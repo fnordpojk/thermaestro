@@ -146,6 +146,49 @@ async def test_a_stored_remainder_is_a_suppliers_total_again(tmp_path: Path) -> 
         assert vat.applies_to == ("energy-spot", "tax.energy")
 
 
+@pytest.mark.parametrize("applies_to", [["energy-spot", "tax.energy"], []])
+async def test_vats_list_stored_as_a_string_is_a_list_again(
+    tmp_path: Path, applies_to: list[str]
+) -> None:
+    """Migration 8 before its fix, under SQLite 3.54, stored the list as a string holding
+    it; a database that ran it is repaired on its next start."""
+    path = tmp_path / "thermaestro.db"
+    async with await Database.open(path):
+        pass
+    with closing(sqlite3.connect(path, autocommit=True)) as raw:
+        # A bound parameter is plain text to json_set, as the subquery's result was.
+        raw.execute(
+            "INSERT INTO settings (kind, id, body, updated)"
+            " VALUES ('price.vat', '', json_set('{\"rate\": 0.25}', '$.applies_to', ?), '')",
+            (json.dumps(applies_to),),
+        )
+        assert raw.execute("SELECT json_type(body, '$.applies_to') FROM settings").fetchone() == (
+            "text",
+        )
+        raw.execute("PRAGMA user_version = 32")
+    async with await Database.open(path) as db:
+        assert await db.get(Vat) == Vat(rate=0.25, applies_to=tuple(applies_to))
+
+
+async def test_a_vat_string_that_isnt_a_list_is_left_as_it_is(tmp_path: Path) -> None:
+    path = tmp_path / "thermaestro.db"
+    async with await Database.open(path):
+        pass
+    body = '{"rate": 0.25, "applies_to": "energy-spot"}'
+    with closing(sqlite3.connect(path, autocommit=True)) as raw:
+        raw.execute(
+            "INSERT INTO settings (kind, id, body, updated) VALUES ('price.vat', '', ?, '')",
+            (body,),
+        )
+        raw.execute("PRAGMA user_version = 32")
+    async with await Database.open(path) as db:
+        assert await db.version() == VERSION
+    with closing(sqlite3.connect(path)) as raw:
+        assert raw.execute("SELECT body FROM settings WHERE kind = 'price.vat'").fetchone() == (
+            body,
+        )
+
+
 async def test_a_newer_database_is_refused(tmp_path: Path) -> None:
     path = tmp_path / "thermaestro.db"
     async with await Database.open(path):

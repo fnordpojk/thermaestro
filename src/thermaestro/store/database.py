@@ -476,6 +476,16 @@ MIGRATIONS: tuple[str, ...] = (
     ) STRICT;
     CREATE INDEX IF NOT EXISTS occupancy_by_time ON occupancy (concluded);
     """,
+    # 33: VAT's list of layers as migration 8 stored it before its fix, where SQLite 3.54
+    # made it a string holding the list: the list again. A string that isn't a list stays.
+    """
+    UPDATE settings
+    SET body = json_set(body, '$.applies_to', json(json_extract(body, '$.applies_to')))
+    WHERE kind = 'price.vat'
+      AND json_type(body, '$.applies_to') = 'text'
+      AND CASE WHEN json_valid(json_extract(body, '$.applies_to'))
+          THEN json_type(json_extract(body, '$.applies_to')) END = 'array';
+    """,
 )
 VERSION = len(MIGRATIONS)
 
