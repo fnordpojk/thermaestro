@@ -361,13 +361,14 @@ async def _write_described(db: Database, instance: str, described: Described) ->
 
 def _merge(old: Described, change: Described) -> Described:
     """A partial `described` applied to the full one: changed items replace, removed
-    paths go."""
+    paths go. A changed item keeps its place, so pages that list them in order don't
+    move it; only new items go at the end."""
     removed = set(change.removed)
 
     def merged[T](current: tuple[T, ...], new: tuple[T, ...], key: str) -> tuple[T, ...]:
-        replaced = {getattr(item, key) for item in new}
-        kept = [i for i in current if getattr(i, key) not in replaced | removed]
-        return (*kept, *new)
+        changed = {getattr(item, key): item for item in new}
+        kept = [changed.pop(getattr(i, key), i) for i in current if getattr(i, key) not in removed]
+        return (*kept, *changed.values())
 
     return old.model_copy(
         update={

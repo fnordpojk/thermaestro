@@ -19,6 +19,7 @@ from thermaestro.cap.messages import (
     Subscribe,
 )
 from thermaestro.core import AuditLog, Key, PluginContext, PluginHost, State, Values
+from thermaestro.core.host import _merge
 from thermaestro.core.series import Key as SeriesKey
 from thermaestro.core.series import Series
 from thermaestro.store import Database, Plugin, SecretStore
@@ -302,6 +303,21 @@ async def test_a_point_described_later_is_followed(db: Database, tmp_path: Path)
         await until(lambda: Key("pump", "hp1/outdoor.temp") in h.values.latest)
     finally:
         await h.stop()
+
+
+def test_an_item_described_again_keeps_its_place() -> None:
+    whole = FakePump().describe(1)
+    first, *_ = whole.levers
+    again = first.model_copy(update={"touches": ("described again",)})
+    new = whole.points[0].model_copy(update={"path": "hp1/new.temp"})
+    gone = whole.points[1].path
+    merged = _merge(
+        whole, Described(complete=False, levers=(again,), points=(new,), removed=(gone,))
+    )
+    assert [lv.path for lv in merged.levers] == [lv.path for lv in whole.levers]
+    assert merged.levers[0].touches == ("described again",)
+    paths = [p.path for p in whole.points if p.path != gone]
+    assert [p.path for p in merged.points] == [*paths, "hp1/new.temp"]
 
 
 class LateSeries(FakePump):
