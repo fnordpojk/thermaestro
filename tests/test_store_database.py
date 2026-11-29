@@ -350,10 +350,10 @@ async def test_a_proof_an_earlier_version_kept_is_judged_again(tmp_path: Path) -
         "kind": "model",
         "value": {"heating": 1.9, "dhw": 3.2},
         "state": "proved",
-        "why": KEPT_PROOF,
+        "why": "Proved when last judged, %(seen)s; too little since to judge it again.",
         "args": {"seen": 1.0},
         "n": 30,
-    }
+    }  # as a version-30 database holds it, in the wording before migration 34
     rows = [
         ("compressor.draw@dev:hp1", json.dumps({**kept, "scope": "dev:hp1"}), 1.0),
         ("compressor.draw@dev:hp2", json.dumps({**kept, "scope": "dev:hp2", "pinned": 2.5}), 1.0),
@@ -388,3 +388,52 @@ async def test_a_proof_an_earlier_version_kept_is_judged_again(tmp_path: Path) -
     assert (one["state"], one["why"], one["args"]) == ("learning", SET_ASIDE, {})
     assert (pinned["state"], pinned["pinned"]) == ("learning", 2.5)
     assert (tau["state"], tau["why"]) == ("proved", "proved")
+
+
+async def test_messages_stored_in_their_earlier_wording_are_reworded(tmp_path: Path) -> None:
+    """What compares a stored message with the current one still finds it: a learned value
+    kept proved, an open event that hasn't changed."""
+    path = tmp_path / "thermaestro.db"
+    old_proof = "Proved when last judged, %(seen)s; too little since to judge it again."
+    old_event = "While Thermaestro was silent, the gateway put %(lever)s back as found"
+    untouched = "Rose in %(warmed)s of %(charges)s hot-water charges."
+    learned = {"name": "house.model", "kind": "model", "state": "proved", "why": old_proof}
+
+    def fill(t: Transaction) -> None:
+        t.execute(
+            "INSERT INTO learned (key, body, updated) VALUES (?, ?, 1)",
+            ("house.model@x", json.dumps(learned)),
+        )
+        t.execute(
+            "INSERT INTO events (key, kind, scope, audience, principal, message, args, raised,"
+            " changed, cleared) VALUES ('k', 'lever.fired', 's', 'house', NULL, ?, '{}', 1, 1,"
+            " NULL)",
+            (old_event,),
+        )
+        t.executemany(
+            "INSERT INTO input_checks (instance, point, verdict, why, args, checked)"
+            " VALUES ('pump', ?, 'not_yet', ?, '{}', 1)",
+            [("a", "Not seen enough yet"), ("b", untouched)],
+        )
+        t.execute(
+            "INSERT INTO occupancy (concluded, began, state, why, args)"
+            " VALUES (1, NULL, 'unknown', 'Not seen enough yet', '{}')"
+        )
+
+    async with await Database.open(path) as db:
+        await db.run(fill)
+    with closing(sqlite3.connect(path, autocommit=True)) as raw:
+        raw.execute("PRAGMA user_version = 33")
+    async with await Database.open(path) as db:
+        body = await db.run(lambda t: t.execute("SELECT body FROM learned").fetchone()[0])
+        message = await db.run(lambda t: t.execute("SELECT message FROM events").fetchone()[0])
+        checks = await db.run(
+            lambda t: dict(t.execute("SELECT point, why FROM input_checks").fetchall())
+        )
+        why = await db.run(lambda t: t.execute("SELECT why FROM occupancy").fetchone()[0])
+    assert json.loads(body)["why"] == KEPT_PROOF
+    assert message == (
+        "While Thermaestro was offline, the gateway restored %(lever)s to its original value"
+    )
+    assert checks == {"a": "Not observed enough yet", "b": untouched}
+    assert why == "Not observed enough yet"

@@ -82,4 +82,4 @@ def test_what_gives_way_for_it() -> None:
     current = planned(alone, Watched(deadlines=deadline))
     band = kinds.comfort_band(CS, [("day", ((), None, None))], principal="user:a", created=T)
     found = said(band.model_copy(update={"id": "band-1"}), preview, current)
-    assert "Bath gives way for it" in found
+    assert "Bath yields to it" in found

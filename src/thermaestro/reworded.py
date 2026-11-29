@@ -1,9 +1,10 @@
 # ruff: noqa: E501
-"""Messages as earlier versions stored them (in events, learned values and intents' reasons),
-to the wording they have now, so that what was stored before a rewording is still said, and
-translated, as it reads today."""
+"""Messages as versions before 2026-11-30 stored them (in events, learned values, intents'
+reasons and the like), to the wording they have now. Database migration 34 rewrites what
+is stored; what is only shown again later (summaries, plans, the planners' reasons) is
+said in the wording it has now through this table too."""
 
-RENAMED: dict[str, str] = {
+REWORDED: dict[str, str] = {
     "%(lever)s couldn't be put back as found (%(why)s): it is tried again": "%(lever)s couldn't be restored to its original value (%(why)s): it is tried again",
     "%(lever)s was let go: %(why)s": "%(lever)s was released: %(why)s",
     "%(n)s days judged so far, of %(least)s.": "%(n)s days evaluated so far, of %(least)s.",

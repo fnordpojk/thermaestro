@@ -37,7 +37,7 @@ async def test_requests_over_mqtt_have_the_mqtt_groups_rights(tmp_path: Path) ->
         await grant(db, "*")
         standing = await ask({"kind": "cost_stance", "slider": 1})
         assert not standing["accepted"]
-        assert standing["messages"][0].startswith("a request over MQTT is for a while")
+        assert standing["messages"][0].startswith("a request over MQTT is temporary")
         nonsense = await ask({"kind": "nonsense"})
         assert not nonsense["accepted"]
         extra = await ask({"kind": "boost_now", "offset": 1})

@@ -10,8 +10,8 @@ from babel.messages.pofile import read_po
 
 import thermaestro
 from thermaestro.auth import Preferences
+from thermaestro.reworded import REWORDED
 from thermaestro.web import i18n
-from thermaestro.web.renamed import RENAMED
 
 ROOT = Path(__file__).parent.parent
 PACKAGE = Path(thermaestro.__file__).parent
@@ -148,5 +148,5 @@ def test_every_rewording_leads_to_a_message_in_the_catalog() -> None:
     template = Path(thermaestro.__file__).parent / "web/locale/messages.pot"
     with template.open("rb") as f:
         known = {m.id for m in read_po(f) if m.id}
-    assert {new for new in RENAMED.values() if new not in known} == set()
-    assert not set(RENAMED) & set(RENAMED.values())
+    assert {new for new in REWORDED.values() if new not in known} == set()
+    assert not set(REWORDED) & set(REWORDED.values())

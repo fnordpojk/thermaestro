@@ -26,7 +26,7 @@ from babel.messages.pofile import read_po
 from babel.numbers import format_decimal
 
 from ..auth.preferences import Preferences
-from .renamed import RENAMED
+from ..reworded import REWORDED
 
 LANGUAGES = ("en", "sv", "de")
 DEFAULT = "en"
@@ -220,7 +220,7 @@ def said(message: str | None, values: Mapping[str, object] | None = None) -> str
     itself a message, said too."""
     if not message:
         return ""
-    message = RENAMED.get(message, message)
+    message = REWORDED.get(message, message)
     shown: dict[str, object] = {}
     for name, value in (values or {}).items():
         if name.endswith("_label") and isinstance(value, str):

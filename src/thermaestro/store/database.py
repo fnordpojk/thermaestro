@@ -22,10 +22,37 @@ from pydantic import ValidationError
 
 from .. import clock
 from ..files import UnsafePath, check_private_file
+from ..reworded import REWORDED
 from .errors import StoreError, name_fields
 from .settings import Setting
 
 log = logging.getLogger(__name__)
+
+
+def _quoted(text: str) -> str:
+    return "'" + text.replace("'", "''") + "'"
+
+
+def _reworded(column: str) -> str:
+    """`column` in the wording its message has now, where it holds one in an older wording."""
+    cases = " ".join(f"WHEN {_quoted(old)} THEN {_quoted(new)}" for old, new in REWORDED.items())
+    return f"CASE {column} {cases} ELSE {column} END"
+
+
+_OLD_WORDING = ", ".join(_quoted(old) for old in REWORDED)
+_WHY = "json_extract(body, '$.why')"
+REWORDING = f"""
+    UPDATE learned SET body = json_set(body, '$.why', {_reworded(_WHY)})
+    WHERE {_WHY} IN ({_OLD_WORDING});
+    UPDATE intents SET body = json_set(body, '$.why', {_reworded(_WHY)})
+    WHERE {_WHY} IN ({_OLD_WORDING});
+    UPDATE input_checks SET why = {_reworded("why")} WHERE why IN ({_OLD_WORDING});
+    UPDATE events SET message = {_reworded("message")} WHERE message IN ({_OLD_WORDING});
+    UPDATE occupancy SET why = {_reworded("why")} WHERE why IN ({_OLD_WORDING});
+    """  # noqa: S608 (only this code's own messages, quoted)
+"""Migration 34: messages stored in an older wording, in the wording they have now, so that
+what compares a stored message with the current one (a learned value's reason, whether an
+open event changed) still finds it."""
 
 MIGRATIONS: tuple[str, ...] = (
     # 1: settings, one JSON document per kind and id
@@ -486,6 +513,8 @@ MIGRATIONS: tuple[str, ...] = (
       AND CASE WHEN json_valid(json_extract(body, '$.applies_to'))
           THEN json_type(json_extract(body, '$.applies_to')) END = 'array';
     """,
+    # 34: messages stored in their earlier wording, in the wording they have now
+    REWORDING,
 )
 VERSION = len(MIGRATIONS)
 

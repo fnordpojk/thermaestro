@@ -108,7 +108,7 @@ async def test_an_administrator_sees_the_house_too_in_their_language(tmp_path: P
         assert [e["kind"] for e in found] == ["floor.broken", "comfort.missed"]
         assert found[0]["cleared"] is None
         page = (await client.get("/events")).text
-        assert "The hot water fell below its floor of 42.0 °C" in page
+        assert "The hot water fell below its minimum temperature of 42.0 °C" in page
         client.cookies.set("lang", "sv")
         swedish = (await client.get("/events")).text
         assert "Varmvattnet föll under sin lägsta temperatur, 42,0 °C" in swedish
@@ -154,7 +154,7 @@ async def test_the_day_before_summed_up(tmp_path: Path) -> None:
         assert "The pump used 52.0 kWh, costing 80.25 SEK." in page
         assert "Bath: missed (The hot water was 46.0 °C at its latest, short of 50.0 °C)" in page
         assert "Guests: 38.2 kWh while it ran, 61.40 SEK" in page
-        assert "Living room was below its band for 40 minutes." in page
+        assert "Living room was below its comfort range for 40 minutes." in page
         assert "settings written" not in page
         client.cookies.clear()
         await login(client, "admin")

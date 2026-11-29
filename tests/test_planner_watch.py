@@ -44,7 +44,7 @@ async def test_a_broken_floor_is_raised_once_and_cleared(tmp_path: Path) -> None
         await watch.look(situation([floor(42.0)], top=40.5))  # colder: the same event
         events = await Events(db).open()
         assert [(e.key, e.text()) for e in events] == [
-            (f"floor.broken:{TANK}", "The hot water fell below its floor of 42.0 °C")
+            (f"floor.broken:{TANK}", "The hot water fell below its minimum temperature of 42.0 °C")
         ]
         assert events[0].changed == events[0].raised
         await watch.look(situation([floor(42.0)], top=44.0))
@@ -67,7 +67,7 @@ async def test_a_setting_let_go(tmp_path: Path) -> None:
         )
         await watching(db, {claim.lever: claim}).look(situation([]))
         [event] = await Events(db).open()
-        assert event.text() == "pump:hp1/cs1/heating.offset was let go: set to 3 at the pump"
+        assert event.text() == "pump:hp1/cs1/heating.offset was released: set to 3 at the pump"
 
 
 async def test_a_plugin_missing_for_over_an_hour(tmp_path: Path) -> None:
