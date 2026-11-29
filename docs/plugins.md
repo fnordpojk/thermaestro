@@ -6,7 +6,7 @@ The code is in [`src/thermaestro/cap/`](../src/thermaestro/cap/). The message ty
 
 ## The model
 
-A plugin speaks for its devices in four terms only: nodes, points, levers and series. The core never sees registers, frames or URLs.
+A plugin speaks for its devices in four terms only: nodes, points, controlled settings and series. The core never sees registers, frames or URLs.
 
 ### Nodes: the device tree
 
@@ -16,7 +16,7 @@ A plugin describes its devices as a tree of **nodes**. Each node has a path, a k
 - **Kind:** `site`, `unit`, `climate_system`, `dhw_tank`, `pool`, `compressor`, `addition`, `brine_circuit`, `ventilation`, `room`, `meter` or `output`. A kind outside this list goes under the plugin's own namespace (see [Names](#names)).
 - **Presence:** how the node is known to exist: `detected` (the rule that detected it must be named), `configured` or `assumed`. A register that answers is not proof: some pumps answer for hardware that isn't fitted.
 
-A `unit` node (a heat pump, for example) also carries an **identity**: vendor, model, firmware, serial number, and the register map the plugin resolved for it. It may also carry the **promises** of its connection: whether a write's fate is known, what the device's acknowledgment means, whether other clients' writes can be seen, call limits, and whether the connection can restore settings by itself if the core goes silent.
+A `unit` node (a heat pump, for example) also carries an **identity**: vendor, model, firmware, serial number, and the register map the plugin resolved for it. It may also carry the **promises** of its connection: whether a write's fate is known, what the device's acknowledgment means, whether other clients' writes can be observed, call limits, and whether the connection can restore settings by itself if the core stops responding.
 
 Any node may carry a **rating**: what its maker documents about it, and where. A hot-water tank's `liters`; a compressor's `heating` at standard conditions (EN 14511), each point its source and supply temperatures, heat and electricity in kW where given, and COP; and its `cop_dhw` making hot water (EN 16147); a climate system's `offset_step_k`, how many degrees one step of its heating offset moves the supply. `basis` names the document. The core reckons what heat costs from them; where a plugin gives none, the household is asked under House.
 
@@ -48,26 +48,26 @@ Every value arrives in an **envelope**:
 
 The **quality** is one of `good`, `stale`, `not_connected`, `no_flow`, `transitional`, `assumed`, `out_of_range` or `unknown`. Only `good` may drive a decision; anything else is shown and logged. A `good` value must have a value, and a `not_connected` one must not.
 
-### Levers: settings to act with
+### Controlled settings: settings to act with
 
-A **lever** is something the core can change. It has one of four kinds:
+A **controlled setting** is something the core can change. It has one of four kinds:
 
 | Kind | What it is | Operations |
 |---|---|---|
 | `setting` | a value that stays until changed | `set` |
-| `hold` | a state engaged and then released, restoring what was there | `engage`, `release` |
+| `hold` | a block: a state activated and then released, restoring what was there | `engage`, `release` |
 | `trigger` | a one-shot request the device completes by itself | `fire`, `cancel` |
 | `feed` | a value supplied continuously, which lapses if not renewed | `feed` |
 
-A lever must list the datapoints it writes, in the plugin's own terms (`touches`). Two levers whose lists overlap can't be taken over together. A lever that can't be used on this connection says why in `unavailable` instead.
+A controlled setting must list the datapoints it writes, in the plugin's own terms (`touches`). The core can't take control of two controlled settings whose lists overlap at the same time. A controlled setting that can't be used on this connection says why in `unavailable` instead.
 
-A lever also says how a change can be checked (`verify`):
+A controlled setting also says how a change can be checked (`verify`):
 
 - `readback`: read a point and compare;
 - `effect`: watch a point for a stated expectation;
 - `none`: it can't be checked.
 
-The rest of a lever's description says how it behaves: its parameters and their ranges, whether it works at all, its preconditions, whether it is stored or volatile or leased, what happens when a lease lapses, wear (such as flash memory), the shortest time between changes, the delay before its effect shows, features of the device that move the same thing, and anything outside software that overrides it.
+The rest of a controlled setting's description says how it behaves: its parameters and their ranges, whether it works at all, its preconditions, whether it is stored or volatile or leased, what happens when a lease lapses, wear (such as flash memory), the shortest time between changes, the delay before its effect shows, features of the device that move the same thing, and anything outside software that overrides it.
 
 ### Knowledge
 
@@ -77,7 +77,7 @@ Most facts about a device are wrapped in a **knowledge** object: a value, how it
 |---|---|
 | `documented` | from a vendor document |
 | `verified` | tested on this model and firmware |
-| `observed` | seen in normal running |
+| `observed` | observed in normal operation |
 | `user` | confirmed by the user |
 | `reported` | from a third-party source |
 | `refuted` | tested and found false |
@@ -85,7 +85,7 @@ Most facts about a device are wrapped in a **knowledge** object: a value, how it
 
 `basis` says where the fact came from: a document and page, a test and its date, a model and firmware. Sources that disagree are all listed.
 
-Any knowledge may make the core more careful. Only `documented`, `verified` or `user` knowledge may make it less careful. An unknown field is treated conservatively: a lever whose `works` isn't trusted is never used unattended, unknown persistence counts as stored, and unknown wear counts as flash wear. The rules are in [`cap/defaults.py`](../src/thermaestro/cap/defaults.py).
+Any knowledge may make the core more careful. Only `documented`, `verified` or `user` knowledge may make it less careful. An unknown field is treated conservatively: a controlled setting whose `works` isn't trusted is never used unattended, unknown persistence counts as stored, and unknown wear counts as flash wear. The rules are in [`cap/defaults.py`](../src/thermaestro/cap/defaults.py).
 
 ### Series: prices, grid rules and forecasts
 
@@ -98,19 +98,19 @@ A **series** is a sequence of intervals over time. It is described by a `SeriesI
 - `resolution`, an ISO 8601 duration such as `PT15M`;
 - optionally the area, the daily publication time, the horizon, and for a forecast its quantity, time steps, weather models, update rate and percentiles.
 
-Each **interval** has a start, an end, a value, a unit, a status (`final`, `preliminary`, `estimate` or `forecast`) and a revision number. A changed value for the same interval is sent again with a higher revision. Revisions count within one connection: a plugin started again may count over, and what it sends then replaces what was kept.
+Each **interval** has a start, an end, a value, a unit, a status (`final`, `preliminary`, `estimate` or `forecast`) and a revision number. A changed value for the same interval is sent again with a higher revision. Revisions count within one connection: a plugin started again may count over, and what it sends then replaces what was stored.
 
 A plugin that offers series also describes its **provider**: who runs the source, what it covers, whether a key is needed, rate limits, and the license and attribution the user interface must show.
 
 ### Names
 
-Standard names make points and levers findable. They are listed in [`cap/vocabulary.py`](../src/thermaestro/cap/vocabulary.py):
+Standard names make points and controlled settings findable. They are listed in [`cap/vocabulary.py`](../src/thermaestro/cap/vocabulary.py):
 
 - **Points**, with their unit and the node kinds they belong on: `outdoor.temp`, `supply.temp`, `temp.top`, `demand`, `degree_minutes`, `heat.produced`, and so on.
 - **Sensor quantities**, by Home Assistant's sensor device classes, with the unit Thermaestro stores: `temperature` in `degC`, `humidity` in `%`, `carbon_dioxide` in `ppm`, and so on. Plugins convert.
 - **Forecast quantities**, with the unit a forecast series gives them in.
 - **On/off states**, by Home Assistant's binary sensor device classes, and a burglar alarm's state (`alarm_panel`, one of Home Assistant's alarm panel states).
-- **Levers**, with the kinds each may have: `heating.offset` is a setting, `dhw.block` a hold, `dhw.boost_once` a trigger. A name ending in `_input`, such as `room.temp_input`, is a feed.
+- **Controlled settings**, with the kinds each may have: `heating.offset` is a `setting`, `dhw.block` a `hold`, `dhw.boost_once` a `trigger`. A name ending in `_input`, such as `room.temp_input`, is a `feed`.
 
 Names are `area.quantity`. On a node of the area's own kind the area may be left out: `dhw.block` on a hot-water tank is written `hp1/dhw/block`. A name may carry qualifiers in braces, `heat.produced{purpose=dhw}`, and a suffix telling several of the same apart, `temperature#2`.
 
@@ -129,8 +129,8 @@ Every request carries an `id` the core chooses, and everything that answers it c
 | `read` | `values`; with `after`, only values sampled after that time |
 | `subscribe` | `update` messages until `unsubscribe` |
 | `unsubscribe` | none; ends the subscription with this `id` |
-| `act` | one or more `fate` messages. With `set`, `baseline` gives the setting as Thermaestro found it: what a dead-man in the route puts back should the core go silent. A plugin whose route has one arms it before the write, and drops a change it can't arm. The op `baseline`, with `params.value`, is a setting's baseline chosen anew, for that dead-man to put back from now on: nothing is written, the plugin refuses it unless the dead-man confirms the change, and the core sends it only where a unit's `transport` has `deadman` `supported` |
-| `write` | one or more `fate` messages: a person's change of one of the device's own settings, a point under `x.<plugin>`, to `value` in the units its reads give. Sent only to a plugin whose `hello` lists the `write` feature, and only for a person, never for the planner |
+| `act` | one or more `fate` messages. With `set`, `baseline` gives the setting as Thermaestro found it: what a fail-safe timeout in the route restores if the core stops responding. A plugin whose route has one arms it before the write, and drops a change it can't arm. The op `baseline`, with `params.value`, is a setting's baseline chosen anew, for that fail-safe timeout to restore from now on: nothing is written, the plugin refuses it unless the fail-safe timeout confirms the change, and the core sends it only where a unit's `transport` has `deadman` `supported` |
+| `write` | one or more `fate` messages: a person's change of one of the device's settings, a point under `x.<plugin>`, to `value` in the units its reads give. Sent only to a plugin whose `hello` lists the `write` feature, and only for a person, never for the planner |
 | `notify.targets` | `notify.list`: where the plugin can send a notification, each target's `id` and, where it says, its `name`. Sent only to a plugin whose `hello` lists the `notify` feature |
 | `notify` | `notified`: whether a notification for a person, `title` and `message`, was handed on to one of those targets, and if not, why (`detail`). Sent only for a person who turned notifications on |
 | `series.get` | `series.data` |
@@ -143,20 +143,20 @@ Every request carries an `id` the core chooses, and everything that answers it c
 |---|---|
 | `health` | the plugin's or a unit's state: `up`, `down` or `contended`; last traffic; counters; why a person must act; series whose publication is late |
 | `device_event` | an alarm or warning from a device, and when it ends |
-| `foreign_write` | another client wrote a datapoint, where the connection can see it |
-| `deadman.fired` | while the core was silent, the route's dead-man fired for a `lever`: `put_back` as found, `skipped` (someone else's value was `found` there and left), `refused` or `no_answer`; `fired` is when, where known, and `t` when the route's report came in. Told at least once: a plugin keeps a report until it is told, and the core takes one twice as once. A change the core sent after the firing (or after `t`, where `fired` isn't known) isn't the one a report is about. For `put_back`, `put` lists every value the dead-man may have written: what its entry was armed with, and any the route sent it and can't say it holds no longer, such as a baseline the core sent and didn't take, the route's answers lost or the plugin stopped while awaiting them. Where one isn't the core's baseline, the core reads the setting, and puts its baseline back where it finds that value, unless it has sent a newer change meanwhile |
+| `foreign_write` | another client wrote a datapoint, where the connection can observe it |
+| `deadman.fired` | while the core was not responding, the route's fail-safe timeout was triggered for a `lever`: `put_back` (restored to its original value), `skipped` (someone else's value was `found` there and left), `refused` or `no_answer`; `fired` is when, where known, and `t` when the route's report came in. Sent at least once: a plugin stores a report until it is notified that the core has it, and the core takes one received twice as once. A change the core sent after the fail-safe timeout was triggered (or after `t`, where `fired` isn't known) isn't the one a report is about. For `put_back`, `put` lists every value the fail-safe timeout may have written: what its entry was armed with, and any the route sent it and can't say it holds no longer, such as a baseline the core sent and didn't take, the route's answers lost or the plugin stopped while awaiting them. Where one isn't the core's baseline, the core reads the setting, and restores its baseline where it finds that value, unless it has sent a newer change meanwhile |
 | `described` | changed parts of the description, with `complete` false and no `id` |
 
 ### Fates
 
-An `act` or a `write` is answered by its fates, in order: optionally `queued`, then optionally `sent`, then one final stage: `device_accepted`, `device_refused`, `dropped` or `unknown`. Accepted isn't applied: whether a change took is the core's to decide, using the lever's `verify`, or for a `write` a read of the point.
+An `act` or a `write` is answered by its fates, in order: optionally `queued`, then optionally `sent`, then one final stage: `device_accepted`, `device_refused`, `dropped` or `unknown`. Accepted isn't applied: whether a change took is the core's to decide, using the controlled setting's `verify`, or for a `write` a read of the point.
 
 ### Errors
 
 A plugin answers a request it can't serve with `error`, with the code `version`, `unsupported` or `invalid`. Two requests have their own way to fail instead:
 
 - a read of an unknown point answers with quality `unknown`;
-- an act on an unknown lever, or a write the plugin won't send, ends with fate `dropped`, saying why.
+- an act on an unknown controlled setting, or a write the plugin won't send, ends with fate `dropped`, saying why.
 
 ### Examples
 
@@ -196,7 +196,7 @@ The test suite fails if the checked-in copy differs from the types.
 
 ### Versions
 
-The protocol is `thermaestro-cap`, version `0.10`. The core says `hello` first, and the plugin answers with its own, naming itself (`plugin`, matching `^[a-z0-9_]+$`) and its version. Major versions must match; a plugin answers a different major version with error `version`. A plugin speaking an older minor version still talks to a newer core: `0.2` added the provider description and the forecast fields of `SeriesInfo`, `0.3` the `write` message, offered with the `write` feature, `0.4` a node's `rating`, `0.5` the `notify.targets` and `notify` messages, offered with the `notify` feature, `0.6` a climate system's `offset_step_k` in its rating, `0.7` an act's `baseline` and the `deadman.fired` message, for a route with a dead-man, `0.8` the `baseline` op, a baseline chosen anew for that dead-man, `0.9` `deadman.fired`'s `put`, what the dead-man may have put back in place of the baseline, and `0.10` `put` as a list of every value it may have written, its entry's own included; a single value, as `0.9` sends it, is still taken.
+The protocol is `thermaestro-cap`, version `0.10`. The core says `hello` first, and the plugin answers with its own, naming itself (`plugin`, matching `^[a-z0-9_]+$`) and its version. Major versions must match; a plugin answers a different major version with error `version`. A plugin speaking an older minor version still talks to a newer core: `0.2` added the provider description and the forecast fields of `SeriesInfo`, `0.3` the `write` message, offered with the `write` feature, `0.4` a node's `rating`, `0.5` the `notify.targets` and `notify` messages, offered with the `notify` feature, `0.6` a climate system's `offset_step_k` in its rating, `0.7` an act's `baseline` and the `deadman.fired` message, for a route with a fail-safe timeout, `0.8` the `baseline` op, a baseline chosen anew for that fail-safe timeout, `0.9` `deadman.fired`'s `put`, what the fail-safe timeout may have restored in place of the baseline, and `0.10` `put` as a list of every value it may have written, its entry's own included; a single value, as `0.9` sends it, is still taken.
 
 ## Running a plugin
 
@@ -218,7 +218,7 @@ It is run with `serve(endpoint, plugin)`, which:
 - answers lines that aren't messages, and messages meant for the core, with `error`;
 - runs each other request as its own task with `handle`, so a slow answer holds up nothing else;
 - cancels a subscription's task on `unsubscribe`;
-- runs `events` for as long as the connection lasts, for what the plugin sends unasked. If `events` raises, or the handling of a `subscribe` or `series.subscribe` does, the connection ends and the core starts the plugin again (below): a plugin that can't go on, such as one whose device closed the connection, raises rather than lingering connected and silent. Returning from `events` ends nothing.
+- runs `events` for as long as the connection lasts, for what the plugin sends unasked. If `events` raises, or the handling of a `subscribe` or `series.subscribe` does, the connection ends and the core starts the plugin again (below): a plugin that can't continue, such as one whose device closed the connection, raises rather than lingering connected and not responding. Returning from `events` ends nothing.
 
 A subscription's `handle` runs for as long as the subscription lasts, sending updates, and is canceled when it ends.
 
@@ -227,11 +227,11 @@ A subscription's `handle` runs for as long as the subscription lasts, sending up
 Once a plugin has said `hello`, the core:
 
 1. asks `describe`, waiting up to 60 seconds, since a plugin may first have to identify its device;
-2. subscribes to every described point, and keeps the values;
-3. for each series, asks `series.get` from a day back to two days ahead, then `series.subscribe`. A series that fails is logged and asked for again a minute later; the others go on;
+2. subscribes to every described point, and stores the values;
+3. for each series, asks `series.get` from a day back to two days ahead, then `series.subscribe`. A series that fails is logged and asked for again a minute later; the others continue;
 4. applies each partial `described` it receives, replacing changed items and dropping removed paths, and subscribes to the points and series it adds.
 
-If a plugin fails or its connection ends, the core restarts the instance after a pause that grows from 1 second to at most 60, and records the failure in the audit log. A session that lasted a minute resets the count. One plugin failing never stops the others. The device events a plugin said were on end with its connection: started again, it tells what is still on.
+If a plugin fails or its connection ends, the core restarts the instance after a pause that grows from 1 second to at most 60, and records the failure in the audit log. A session that lasted a minute resets the count. One plugin failing never stops the others. The device events a plugin said were on end with its connection: started again, it sends what is still on.
 
 ### In process
 
@@ -247,13 +247,13 @@ The factory takes a `PluginContext` ([`core/plugins.py`](../src/thermaestro/core
 - `instance`: the instance's id, which tells several instances of one plugin apart;
 - `settings`: the instance's settings;
 - `secrets`: the secret store, read by name; a setting holds a secret's name, never its value;
-- `state`: a JSON object of the plugin's own, kept in the database across restarts.
+- `state`: a JSON object of the plugin's own, stored in the database across restarts.
 
 The core connects to an in-process plugin through a pair of in-memory endpoints (`cap.pair()`), with the same messages as over a socket.
 
 ### A plugin is trusted
 
-A plugin is software you trust with the whole installation. An in-process plugin runs in Thermaestro's own process, as its user: it is handed the whole secret store, not only the secrets its settings name, and can reach whatever the core can. An out-of-process plugin gets no settings or secrets from the core, but by default it runs as the core's own user, so it can read what the core can. What a plugin describes is checked against this interface and values against what is plausible, which gives structure, not isolation: a plugin can describe any lever, and send any value. Install only plugins you would trust as you trust Thermaestro.
+A plugin is software you trust with the whole installation. An in-process plugin runs in Thermaestro's own process, as its user: it is handed the whole secret store, not only the secrets its settings name, and can reach whatever the core can. An out-of-process plugin gets no settings or secrets from the core, but by default it runs as the core's own user, so it can read what the core can. What a plugin describes is checked against this interface and values against what is plausible, which gives structure, not isolation: a plugin can describe any controlled setting, and send any value. Install only plugins you would trust as you trust Thermaestro.
 
 ### Out of process
 
@@ -279,7 +279,7 @@ The core matches a connecting plugin to a waiting instance by the plugin name in
 
 The simplest real plugins are the day-ahead price sources. [`omie/plugin.py`](../src/thermaestro/omie/plugin.py) fetches Spain's and Portugal's prices from a file OMIE publishes each day. It builds on two shared classes:
 
-- [`seriesplugin.py`](../src/thermaestro/seriesplugin.py): `SeriesPlugin` describes one `site` node with no points and no levers, holds the fetched intervals, answers `series.get` from them, and sends new intervals and revisions to subscribers. It answers `read` and `subscribe` with quality `unknown`, and `act` with fate `dropped`.
+- [`seriesplugin.py`](../src/thermaestro/seriesplugin.py): `SeriesPlugin` describes one `site` node with no points and no controlled settings, holds the fetched intervals, answers `series.get` from them, and sends new intervals and revisions to subscribers. It answers `read` and `subscribe` with quality `unknown`, and `act` with fate `dropped`.
 - [`dayahead.py`](../src/thermaestro/dayahead.py): `DayAheadPlugin` adds the fetching, in `events`: today's and tomorrow's prices at start, then again once the next day's are due, asking every ten minutes until they come, and backing off when the source fails. It sends `health` every minute, `down` with the reason when fetching fails, and lists the series as stale two hours after their publication time if tomorrow's prices still haven't come.
 
 The OMIE plugin itself only says what the source offers:
@@ -291,23 +291,23 @@ The OMIE plugin itself only says what the source offers:
 - `fetch()`: the intervals for the given days, from the source's file;
 - `create(context)`: the entry point, which validates the instance's settings.
 
-A plugin for a device is larger, since it describes nodes, points and levers. The Nibe plugin is one; a small invented heat pump is in [`tests/capfake.py`](../tests/capfake.py), written for the conformance tests. It runs in process or, as a script, connects to a socket from its own process.
+A plugin for a device is larger, since it describes nodes, points and controlled settings. The Nibe plugin is one; a small invented heat pump is in [`tests/capfake.py`](../tests/capfake.py), written for the conformance tests. It runs in process or, as a script, connects to a socket from its own process.
 
 ## The conformance test
 
 [`cap/conformance.py`](../src/thermaestro/cap/conformance.py) plays the core against a plugin and lists what doesn't conform. It checks:
 
 - `hello`, and that a wrong major version is refused with error `version`;
-- that the answer to `describe` is complete and the tree is sound: every node's parent is described, every unit has an identity, no path appears twice, every point and lever is on a described node, standard names are used correctly with their units and on the right node kinds, other names are under the plugin's own namespace, and every lever's `verify` point is described;
+- that the answer to `describe` is complete and the tree is sound: every node's parent is described, every unit has an identity, no path appears twice, every point and controlled setting is on a described node, standard names are used correctly with their units and on the right node kinds, other names are under the plugin's own namespace, and every controlled setting's `verify` point is described;
 - `read` of every point, with the described units; a read of an unknown point answers quality `unknown`; a read with `after` returns no value observed before that time;
-- an `act` on an unknown lever ends with fate `dropped` and a reason;
+- an `act` on an unknown controlled setting ends with fate `dropped` and a reason;
 - a subscription delivers an update and stops after `unsubscribe`;
 - `series.get` for every series, with intervals in order and not overlapping; `series.get` and `rules.get` are answered with error `unsupported` where the plugin offers no series or rules;
 - a message meant for the core is answered with error `unsupported`;
 - what the plugin sent unasked: events only for described units, partial `described` messages only, no unasked fates;
 - that every line was a message.
 
-The only `act` it sends goes to a lever that doesn't exist, unless you name levers to try, so it is meant to be safe against a real device.
+The only `act` it sends goes to a controlled setting that doesn't exist, unless you name controlled settings to try, so it is meant to be safe against a real device.
 
 To check a plugin in another process, start the suite, then start the plugin so it connects there:
 
@@ -320,7 +320,7 @@ Options:
 - `--tcp FILE`: listen on TCP `127.0.0.1` instead, writing the connection file;
 - `--timeout S`: seconds to wait for each answer (default 5);
 - `--wait S`: seconds to wait for the plugin to connect (default 60);
-- `--tries JSON`: levers to act on, such as `[["hp1/dhw/block", "engage", {}]]`.
+- `--tries JSON`: controlled settings to act on, such as `[["hp1/dhw/block", "engage", {}]]`.
 
 It prints `FAIL` and the problem for each finding, then `conforms` or the number of problems, and exits with 0 if the plugin conforms.
 

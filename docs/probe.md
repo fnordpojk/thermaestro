@@ -1,6 +1,6 @@
 # The read-only probe
 
-`thermaestro probe` reads a Nibe pump and writes two files: a report, and a capture of the traffic. It reads a bus-family pump (F-series, VVM, SMO) through its NibeGW gateway, and an S-series pump over its own Modbus TCP. Send the files with an issue about a model Thermaestro doesn't know yet, or with a bug.
+`thermaestro probe` reads a Nibe pump and writes two files: a report, and a capture of the traffic. It reads a bus-family pump (F-series, VVM, SMO) through its NibeGW gateway, and an S-series pump over its built-in Modbus TCP. Send the files with an issue about a model Thermaestro doesn't know yet, or with a bug.
 
 It **writes nothing to the pump**. It reaches the pump only through a transport that has no way to send a write.
 
@@ -30,8 +30,8 @@ It takes about the minutes given, and longer if some values haven't been read by
   - the pump's family, product name, model, firmware and word order; for an S-series pump, also what it answers to Modbus's device identification, if anything;
   - which extra climate systems the model can have, and what detection found, pools too;
   - each of Thermaestro's points that the model's register map has, with its value and quality;
-  - those it lacks, those the pump gave no value for or said it hasn't got, and which control levers Thermaestro could offer;
-  - on the bus, which registers the pump sends by itself, and how many bus exchanges of each kind were seen.
+  - those it lacks, those the pump gave no value for or said it hasn't got, and which controlled settings Thermaestro could offer;
+  - on the bus, which registers the pump sends by itself, and how many bus exchanges of each kind were observed.
 
   It holds no network address, key or personal name.
 - **`probe-<model>-<time>-capture.jsonl`**, the capture, one exchange per line with its time: on the bus, every exchange the gateway forwarded, other devices' traffic too; over Modbus TCP, each answer with the request it answers.

@@ -4,7 +4,7 @@ Thermaestro connects to Home Assistant in two ways:
 
 - it **reads** sensors: from MQTT topics, or from Home Assistant entities through Home Assistant's WebSocket API;
 - it **publishes** its values to Home Assistant through MQTT discovery, if switched on;
-- with discovery on, it **takes requests** for a while ("warmer, please", one extra charge of hot water) on one topic, with only the rights the administrator gives the MQTT group: none at first.
+- with discovery on, it **takes temporary requests** ("warmer, please", one extra charge of hot water) on one topic, with only the rights the administrator gives the MQTT group: none at first.
 
 It writes nothing to Home Assistant, and never takes a pump setting from MQTT: a request is in household terms, as on the Intents page.
 
@@ -21,7 +21,7 @@ One MQTT broker per installation, set under **Setup → External → MQTT broker
 | `tls` | off | TLS, with the broker's certificate checked against the system's trusted certificates |
 | `enabled` | on | off: Thermaestro doesn't connect |
 
-The form keeps the password as the secret `mqtt.password`. Over the API, put the password first with `PUT /api/v1/secrets/mqtt.password`, then name it in the broker setting. A secret is never shown back.
+The form stores the password as the secret `mqtt.password`. Over the API, put the password first with `PUT /api/v1/secrets/mqtt.password`, then name it in the broker setting. A secret is never shown back.
 
 Thermaestro connects only while there is something to do: an MQTT sensor to read, or discovery to publish or clear. It connects with a random client id. If the connection fails, it tries again after 1 second, then 2, 4 and so on, up to once a minute. It starts over whenever the broker setting, the sensors or the discovery setting change. The page shows the connection's state (`off`, `connecting`, `connected`, `failed`) and the last error.
 
@@ -50,11 +50,11 @@ A sensor with the topic `t/hall` and no JSON field reads 19.0 from the payload `
 
 Each sensor also has its quantity, its place (a room, outdoors, or elsewhere), a calibration offset that is added to each value, and how long it may stay quiet before its value is stale. Left empty, that time is learned: twice the sensor's longest silence over the last week, at least one hour and at most twelve. A silence while Thermaestro was stopped, or while the broker or Home Assistant was away, isn't the sensor's and isn't counted. An on/off state or an alarm from Home Assistant, which is reported only when it changes, has no time limit: it counts while Home Assistant is connected, and is stale while it isn't. Over MQTT an on/off sensor keeps its time limit, since nothing there says the device is alive.
 
-After a restart each sensor starts from its last reading, as old as it is, so rooms are known at once and a sensor quiet for too long is stale at once. The broker sends what it kept for a topic (a retained message) at every connection, however old: the value already held is nothing new, and another is taken as stale until the sensor next reports.
+After a restart each sensor starts from its last reading, as old as it is, so rooms are known at once and a sensor quiet for too long is stale at once. The broker sends what it stored for a topic (a retained message) at every connection, however old: the value already held is nothing new, and another is taken as stale until the sensor next reports.
 
 ## Reading sensors from Home Assistant
 
-Home Assistant's entities don't come through MQTT. The Home Assistant plugin connects to Home Assistant's WebSocket API (`<url>/api/websocket`) and logs in with a long-lived access token. Make the token in Home Assistant (your profile, Security), and enter it with the address under **Setup → External → Home Assistant**. The token is kept in the secrets file.
+Home Assistant's entities don't come through MQTT. The Home Assistant plugin connects to Home Assistant's WebSocket API (`<url>/api/websocket`) and logs in with a long-lived access token. Make the token in Home Assistant (your profile, Security), and enter it with the address under **Setup → External → Home Assistant**. The token is stored in the secrets file.
 
 The plugin subscribes only to the entities chosen under **Setup → Sensors → From Home Assistant**. It changes nothing in Home Assistant: the one service it calls is a `notify` service a user picked for their own notifications (see [the Events page](setup.md#notifications)). Values are converted to Thermaestro's units (°F to °C, mbar to hPa, and so on). Home Assistant's `unavailable` and `unknown` become an unknown value. A thermostat's heating demand and open window are read where Home Assistant reports them, also when they first come after the plugin started, as while Home Assistant is still starting.
 
@@ -185,7 +185,7 @@ The state topic then carries `21.25`.
 
 ### Requests
 
-A request is a JSON object on `thermaestro/<id>/request`, in the same household terms as the API's `POST /api/v1/intents` ([the requests](api.md#intents-and-levels)), for example:
+A request is a JSON object on `thermaestro/<id>/request`, in the same household terms as the API's `POST /api/v1/intents` ([the requests](api.md#intents-and-presets)), for example:
 
 ```json
 {"kind": "warmer", "scope": "pump:hp1/cs1", "offset": 1}
@@ -193,7 +193,7 @@ A request is a JSON object on `thermaestro/<id>/request`, in the same household 
 {"kind": "boost_now", "scope": "pump:hp1/dhw"}
 ```
 
-- **Only for a while.** What always applies (bands, the cost stance, limits) is set on the Intents page. Every request ends by itself: warmer and cooler at the pattern's next change, at most a day later, unless an `until` is given.
+- **Only temporary.** What always applies (comfort ranges, the cost/comfort balance, limits) is set on the Intents page. Every request ends by itself: warmer and cooler at the pattern's next change, at most a day later, unless an `until` is given.
 - **Rights:** a request is asked as the principal `mqtt`, with the rights of the group **MQTT** under System → Users and groups. That group has none at first, so every request is refused until the administrator gives it some, typically `intent.temporary.create` (warmer, cooler, a bath, a boost, a fireplace). The broker isn't trusted to say who sent a message: in Home Assistant's own broker add-on, every user and add-on may publish anything.
 - **The answer** goes to `thermaestro/<id>/request/result`, not retained: `{"accepted": true, "id": "in-…", "messages": ["Warmer, please (+1 °C): until …"]}`, or `accepted: false` with why.
 - **A retained request is ignored:** it would be asked again at every connection.

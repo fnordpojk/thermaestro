@@ -4,15 +4,15 @@ Thermaestro can take over from NibePi on the same pump and gateway. This is the 
 
 ## 1. Copy NibePi's settings
 
-NibePi keeps its settings in `/etc/nibepi/config.json`; in Docker, wherever its volume maps `/etc/nibepi`. Copy it to the computer you use Thermaestro's web pages from. It holds the MQTT password and the price token in plain text, so delete the copy afterward.
+NibePi stores its settings in `/etc/nibepi/config.json`; in Docker, wherever its volume maps `/etc/nibepi`. Copy it to the computer you use Thermaestro's web pages from. It holds the MQTT password and the price token in plain text, so delete the copy afterward.
 
-NibePi 1.0 kept its settings in another shape, which Thermaestro doesn't read: set Thermaestro up by hand instead.
+NibePi 1.0 stored its settings in another shape, which Thermaestro doesn't read: set Thermaestro up by hand instead.
 
 ## 2. Let Thermaestro hear the gateway
 
 Thermaestro talks to the pump's gateway as NibePi does, and both can use it at once. NibePi sends its requests to the gateway's ports 10000 (reads) and 10001 (writes); the import sets Thermaestro up the same way.
 - **esphome-nibe** answers where each request came from, so nothing changes on the gateway.
-- **A gateway that sends only to fixed addresses**, such as openHAB's NibeGW: add Thermaestro's host as a target beside NibePi's, and the port it sends to as the local port under Setup → Pump.
+- **A gateway that sends only to fixed addresses**, such as openHAB's NibeGW: add Thermaestro's host as a target alongside NibePi's, and the port it sends to as the local port under Setup → Pump.
 - **The Thermaestro gateway protocol**, from [Thermaestro's fork of esphome-nibe](https://github.com/fnordpojk/esphome-nibe) or `thermaestro-gateway`, reports what happened to every request. It is set up under Setup → Pump, with the gateway's key.
 - **A serial port:** NibePi read the pump over RS485 on its own host. Thermaestro always goes through a gateway: run `thermaestro-gateway` there, once NibePi has stopped, since only one program can hold the port.
 
@@ -34,20 +34,20 @@ Every key in the file is listed as carried over, translated, or left out, and wh
 
 NibePi's control settings (price levels, offsets, the hot-water features) aren't carried over yet: set what you want on the Intents page.
 
-**NibePi's hot-water profile.** If NibePi's hot-water learning was on, it kept a week of use in `vv_ai_profile.json` next to `config.json` (or in NibePi's package directory). Under **Setup → From NibePi → NibePi's hot-water profile**, choose it and the time zone NibePi ran in: in Docker without a time zone set, that is usually UTC, and a wrong one shifts the whole week by hours. The week is shown hour by hour before anything is kept; check that the morning showers are in the morning. It needs the house's location set first, since the week is kept in the house's time. **Start the week from it** makes it where the hot-water tank's week starts, and what Thermaestro learns itself takes over within a few weeks. NibePi's profile may hold little: its learning missed many draws, and before a later fix it took the pump's own charges for use. It can only start a week nothing has been learned into yet: start it over under Setup → Learned first.
+**NibePi's hot-water profile.** If NibePi's hot-water learning was on, it stored a week of use in `vv_ai_profile.json` next to `config.json` (or in NibePi's package directory). Under **Setup → From NibePi → NibePi's hot-water profile**, choose it and the time zone NibePi ran in: in Docker without a time zone set, that is usually UTC, and a wrong one shifts the whole week by hours. The week is shown hour by hour before anything is stored; check that the morning showers are in the morning. It needs the house's location set first, since the week is stored in the house's time. **Start the week from it** makes it where the hot-water tank's week starts, and what Thermaestro learns itself replaces it within a few weeks. NibePi's profile may hold little: its learning missed many draws, and before a later fix it took the pump's built-in charges for use. It can only start a week nothing has been learned into yet: start it over under Setup → Learned first.
 
 ## 5. Run both for a while
 
-Thermaestro can run beside NibePi in shadow: it decides and shows what it would change, and changes nothing. **Shadow vs the pump** sets each decision beside what the pump showed. Before you switch a setting to control, turn off NibePi's feature for it, or the two fight over it: Thermaestro lets go of a setting another program changes.
+Thermaestro can run alongside NibePi in Shadow: it decides and shows what it would change, and changes nothing. **Shadow vs the pump** sets each decision alongside what the pump showed. Before you switch a setting to Active, turn off NibePi's feature for it, or the two fight over it: Thermaestro releases a setting another program changes.
 
 ## 6. Stop NibePi, and review the pump's settings
 
-NibePi changed some of the pump's own settings and left them so: the hot-water period (47134) held at 0 by its hot-water learning, which makes hot water wait behind heating; the heating offset at the last price level's; the hot-water mode; and others, depending on what was switched on. Once NibePi is stopped for good, **Setup → From NibePi → The pump's settings after NibePi**:
+NibePi changed some of the pump's settings and left them so: the hot-water period (47134) held at 0 by its hot-water learning, which makes hot water wait behind heating; the heating offset at the last price level's; the hot-water mode; and others, depending on what was switched on. Once NibePi is stopped for good, **Setup → From NibePi → The pump's settings after NibePi**:
 
 1. **NibePi is stopped:** while it runs, it keeps writing.
-2. **Read the pump's settings:** each register NibePi is known to change, if the pump has it, with what NibePi did, its value now, its factory default, and its value before NibePi where NibePi kept it (the hot-water period). Putting the hot-water period back is recommended.
+2. **Read the pump's settings:** each register NibePi is known to change, if the pump has it, with what NibePi did, its value now, its factory default, and its value before NibePi where NibePi stored it (the hot-water period). Restoring the hot-water period is recommended.
 3. Keep what you want kept: that is the default. Otherwise set a register to its default, to its value before NibePi, to NibePi's own heating offset, or to a value you enter. Each change needs the password again, and is read back and recorded.
-4. For a setting Thermaestro changes, the heating offset or the hot-water mode, you can choose what Thermaestro puts it back to instead. Once Thermaestro controls a setting, that is the only way: a direct change would only be put back.
+4. For a setting Thermaestro changes, the heating offset or the hot-water mode, you can choose what Thermaestro restores it to instead. Once Thermaestro controls a setting, that is the only way: a direct change would only be reverted.
 5. **Compare every setting**, if you want: every setting the pump lets be changed, about 550 on an F1245, is read, about a second each, and those that differ from the factory default are listed with the same choices. Changes NibePi made that aren't on the list, such as values sent by hand, only show up here; an installer's or your own choice differs too.
 
 NibePi's word order (48852) is shown and never changed: Thermaestro reads the pump correctly either way.

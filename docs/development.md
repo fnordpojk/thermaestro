@@ -20,12 +20,12 @@ The packages under `src/thermaestro/`:
 |---|---|
 | `cap/` | The plugin protocol: the messages, the device model, the standard point names (`vocabulary.py`), the sockets, and the conformance suite for plugins ([plugins.md](plugins.md)) |
 | `core/` | The daemon: the plugin host, the values and their history, sensors, weather, prices, MQTT and Home Assistant discovery, the house model, the write path (`executor.py`) and the audit log |
-| `intents/` | What the household wants: intents, levels, how they resolve, and the intents' JSON Schema |
-| `planner/` | The rule-based planner: what to ask of each lever and why (`rules.py`, pure functions of a `Situation`), and the service that gathers the situation and asks the executor (`service.py`) |
+| `intents/` | What the household wants: intents, presets, how they resolve, and the intents' JSON Schema |
+| `planner/` | The rule-based planner: what to ask of each controlled setting and why (`rules.py`, pure functions of a `Situation`), and the service that gathers the situation and asks the executor (`service.py`) |
 | `store/` | The state database and its migrations, settings, secrets, the start-up file and the directory layout |
 | `auth/` | Accounts, passwords, groups and permissions, user preferences, the setup code |
 | `web/` | The web UI (FastAPI, Jinja2 templates, htmx) and the API ([api.md](api.md)), translations in `web/locale/` |
-| `nibe/` | The Nibe plugin: register maps, the pump families, the transports (plain NibeGW, the Thermaestro gateway protocol, Modbus TCP), the probe ([probe.md](probe.md)) and the rig (`nibe/rig/`, [rig.md](rig.md)) |
+| `nibe/` | The Nibe plugin: register maps, the pump families, the transports (plain NibeGW, the Thermaestro gateway protocol, Modbus TCP), the probe ([probe.md](probe.md)) and the pump test tool (`nibe/rig/`, [rig.md](rig.md)) |
 | `homeassistant/` | The Home Assistant plugin, over its WebSocket API |
 | `energy_charts/`, `entsoe/`, `nordic_sites/`, `octopus_agile/`, `omie/`, `tibber/` | Price plugins |
 | `met_norway/`, `smhi/`, `open_meteo/` | Weather plugins |
@@ -55,7 +55,7 @@ uv sync --all-packages
 | `status` | What Thermaestro reads, through its API; an API token in `THERMAESTRO_TOKEN` |
 | `nibe-logset MODEL OUTPUT` | Write a LOG.SET for a Nibe bus pump, to copy to a USB stick |
 | `probe HOST` | Read a Nibe pump, writing nothing to it ([probe.md](probe.md)) |
-| `rig CHECK HOST [--write]` | Try a setting on a Nibe pump through the write path, and put it back; read-only without `--write` ([rig.md](rig.md)) |
+| `rig CHECK HOST [--write]` | Try a setting on a Nibe pump through the write path, and restore it; read-only without `--write` ([rig.md](rig.md)) |
 
 `--log-level` (before the command) sets the log level; the default is INFO.
 
@@ -63,7 +63,7 @@ The gateway has its own command: `uv run thermaestro-gateway --help`.
 
 ### Running it locally
 
-Thermaestro reads its start-up file from the configuration directory and keeps everything else in the state directory. They default to `/etc/thermaestro` and `/var/lib/thermaestro`. The variables `CONFIGURATION_DIRECTORY` and `STATE_DIRECTORY` move them, as systemd and the Docker image set them. To run from a checkout:
+Thermaestro reads its start-up file from the configuration directory and stores everything else in the state directory. They default to `/etc/thermaestro` and `/var/lib/thermaestro`. The variables `CONFIGURATION_DIRECTORY` and `STATE_DIRECTORY` move them, as systemd and the Docker image set them. To run from a checkout:
 
 ```sh
 mkdir -p dev/config
@@ -112,9 +112,9 @@ uv run pytest -n auto --cov
 uv run coverage report --fail-under=94 --include=src/thermaestro/nibe/transport/tgw.py,src/thermaestro/core/executor.py,src/thermaestro/nibe/plugin.py,src/thermaestro/nibe/rig/checks.py
 ```
 
-**Coverage** counts lines and branches in `thermaestro` and `thermaestro_gateway`, and prints what each file misses. The nightly run fails below 90 % in all. The write path has a floor of its own, 94 %: the gateway client, the executor, the Nibe plugin and the rig's checks, which decide what reaches a pump. That floor is raised as their tests grow.
+**Coverage** counts lines and branches in `thermaestro` and `thermaestro_gateway`, and prints what each file misses. The nightly run fails below 90 % in all. The write path has a floor of its own, 94 %: the gateway client, the executor, the Nibe plugin and the pump test tool's checks, which decide what reaches a pump. That floor is raised as their tests grow.
 
-Among them, the optimizer against the rules on six seeded houses, and beside them the optimizer told the truth: the weather as it comes, every price, each day's draws. Each night's warnings give all three for each house. A gap to the rules is reported, and only a loss far beyond what the optimizer has shown fails. Told the truth, the optimizer isn't a floor for a single house: acting on a model that is a little off, better information can cost more there. Only the sum over many houses says what perfect information would be worth.
+Among them, the optimizer against the rules on six seeded houses, and alongside them the optimizer given the truth: the weather as it comes, every price, each day's draws. Each night's warnings give all three for each house. A gap to the rules is reported, and only a loss far beyond what the optimizer has shown fails. Given the truth, the optimizer isn't a floor for a single house: acting on a model that is a little off, better information can cost more there. Only the sum over many houses says what perfect information would be worth.
 
 ### What the tests run against
 
@@ -126,19 +126,19 @@ Nothing in the tests reaches a real device or the internet. They use stand-ins:
 | `tests/simspump.py` | A Nibe S-series pump: a small Modbus TCP server. Writes are recorded and never applied. |
 | `tests/plant/` | A house, a hot-water tank and a pool behind a simulated Nibe pump, in simulated time. See below. |
 | `tests/capfake.py` | One invented heat pump, for the plugin conformance suite. `flaws` makes it break one rule at a time. Run as a script, it connects to a core from its own process. |
-| `tests/leverfake.py` | An invented device with one lever of each kind, for the write path. It can accept a write but not keep it, refuse one, answer slowly, or be changed by someone else. |
+| `tests/leverfake.py` | An invented device with one controlled setting of each kind, for the write path. It can accept a write but not keep it, refuse one, answer slowly, or be changed by someone else. |
 | `tests/hafake.py` | Home Assistant's WebSocket API, as much as the plugin uses. |
 | `tests/tibberfake.py`, `tests/entsoefake.py`, `tests/spotfake.py` | The price sources, in their real formats with invented values. `spotfake.py` covers Energy-Charts, Beneficial Apps' Nordic price sites, OMIE, Octopus and the ECB's rates. |
 | `tests/weatherfake.py` | MET Norway, SMHI and Open-Meteo. |
 
-**The plant** (`tests/plant/`) is for behavior tests of the whole core. A `Scenario` is drawn from a seed (`draw(seed, emitter=...)`), with the house's parameters taken from plausible ranges, so the core is never tested against its own assumptions. A scenario is plain data and can be saved as JSON to keep a failing case. The model (`plant/model.py`) heats it roughly as an F1245 in auto mode does. Each house is its air, its walls and its emitter, with the air following the walls as a room's does, so a room doesn't lose a degree in minutes when its heating stops. With a planner driving (`tests/test_planner_plant.py`), the house is run as a household lives in it: each day's hot-water draws differ a little, the next day's prices come out at 13:00 and are estimated beyond, and the optimizer's weather forecast is off by an error that grows with how far ahead it looks. Everything the pump shows or is told is a register word, so a write over the bus takes effect.
+**The plant** (`tests/plant/`) is for behavior tests of the whole core. A `Scenario` is drawn from a seed (`draw(seed, emitter=...)`), with the house's parameters taken from plausible ranges, so the core is never tested against its own assumptions. A scenario is plain data and can be saved as JSON to keep a failing case. The model (`plant/model.py`) heats it roughly as an F1245 in auto mode does. Each house is its air, its walls and its emitter, with the air following the walls as a room's does, so a room doesn't lose a degree in minutes when its heating stops. With a planner driving (`tests/test_planner_plant.py`), the house is run as a household lives in it: each day's hot-water draws differ a little, the next day's prices come out at 13:00 and are estimated beyond, and the optimizer's weather forecast is off by an error that grows with how far ahead it looks. Everything the pump shows or is sent is a register word, so a write over the bus takes effect.
 
 - `plant/vloop.py` runs the test in simulated time: the event loop's clock jumps ahead whenever nothing is ready, so days pass in seconds. `simulate(main, start_time)` runs a coroutine that way.
 - `plant/bus.py` is the pump's bus in process, encoded and parsed by the same code as the gateway.
 - `plant/harness.py` runs the core against it: `async with running(Sim(scenario, tmp_path)) as sim:`, then `await sim.advance(seconds)`, `sim.value(point)`, `sim.plant`, `sim.bus.writes`. A `decide` callback stands in for the planner and asks for changes through `Sim.act`.
 - `plant/planning.py` runs the real planner on it instead: rooms with the plant's sensors, the intents given, and the prices from `plant/market.py`, a seeded day-ahead series with optional extremes.
 
-`tests/test_plant_stack.py` shows the pattern with a stand-in; `tests/test_planner_plant.py` with the planner; `tests/test_rig.py` runs the rig's checks on the plant, its own small core over `plant/bus.py`.
+`tests/test_plant_stack.py` shows the pattern with a stand-in; `tests/test_planner_plant.py` with the planner; `tests/test_rig.py` runs the pump test tool's checks on the plant, its own small core over `plant/bus.py`.
 
 `tests/test_web_lived_in.py` loads every page and every read of the API, in each language, over a house the plant has run for three days with an outage on the second, the learners run over what was recorded. None may answer with a server error, and no failure may be left open. A new page or endpoint is in it without more: its path parameters need a value in `PARAMS`. A test over an empty site shows a page renders; this one shows it renders with what a running installation collects.
 
@@ -177,7 +177,7 @@ A license string the script doesn't know fails the check, and needs a person to 
 
 ## Translations
 
-The web UI is in English, Swedish and German. The messages are marked in code with `_()`, `gettext`, `ngettext`, and `mark()` for text kept in a table and translated where it is shown (`web/i18n.py`, as in `web/labels.py`), and in templates with `{{ _("...") }}`. `babel.cfg` says which files are read.
+The web UI is in English, Swedish and German. The messages are marked in code with `_()`, `gettext`, `ngettext`, and `mark()` for text stored in a table and translated where it is shown (`web/i18n.py`, as in `web/labels.py`), and in templates with `{{ _("...") }}`. `babel.cfg` says which files are read.
 
 The catalogs are in `src/thermaestro/web/locale/`: the template `messages.pot` and `sv/LC_MESSAGES/messages.po` and `de/LC_MESSAGES/messages.po`. Thermaestro reads the `.po` files when it starts, so there are no `.mo` files to compile.
 
@@ -209,7 +209,7 @@ To change the schema, append a script to `MIGRATIONS`, with a comment saying wha
 - Secrets live in the secrets file (`store/secrets.py`), never in settings. Their values never appear in a repr, a log line or an error message; logs name a secret only.
 - A change that adds a translatable message updates the catalogs and both translations in the same commit, or the tests fail.
 - **No error only in the log.** Where code catches an error and goes on, it hands it to `core.failures`: `failures.failed(part, what, error)` logs it with its traceback and raises it as an event, and `failures.worked(part)` clears it when that part next works (`moment=True` where there is no next time). The web UI and the API answer an error nothing else handled with an ID instead of a bare 500 (`web/failing.py`), and a page made of independent parts builds each through `Parts`, so one failing doesn't take the page with it.
-- **The learners' rows are typed.** What the learners keep in `learn_events` is written and read through `learn/records.py` only, each kind a model. A day passed over for a gap is its own model (`Gap`), so a reader that takes a day's counts has to tell the two apart, or the type check fails. A field added to a kind needs a default: rows are kept 400 days.
+- **The learners' rows are typed.** What the learners store in `learn_events` is written and read through `learn/records.py` only, each kind a model. A day passed over for a gap is its own model (`Gap`), so a reader that takes a day's counts has to tell the two apart, or the type check fails. A field added to a kind needs a default: rows are stored for 400 days.
 
 ## More
 
@@ -218,5 +218,5 @@ To change the schema, append a script to `MIGRATIONS`, with a comment saying wha
 - [mqtt.md](mqtt.md): the MQTT topics and Home Assistant discovery
 - [gateway-protocol.md](gateway-protocol.md): the Thermaestro gateway protocol and the Nibe bus
 - [probe.md](probe.md): the read-only probe
-- [rig.md](rig.md): the rig, trying a setting on a pump
+- [rig.md](rig.md): the pump test tool, trying a setting on a pump
 - [docker.md](docker.md): running it in Docker

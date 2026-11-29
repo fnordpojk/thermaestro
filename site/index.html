@@ -53,7 +53,7 @@
       <p class="lead">Thermaestro plans a home's heating and hot water around electricity prices, the weather and what the household wants: warm rooms, hot water by seven, cost before comfort within limits. It works out how, changes only the settings it needs, and checks the result.</p>
       <ul class="points">
         <li>One plan for a heat pump's climate systems, hot-water tanks and pool, with sensors and meters.</li>
-        <li>Goals in household terms, a ranking of what gives way, and plain reports when a goal can't be met.</li>
+        <li>Intents in household terms, a priority order for what yields, and plain reports when an intent can't be met.</li>
         <li>The house and the hot-water tank used as heat storage, within limits the household sets.</li>
       </ul>
       <p>Brand-neutral: devices come in through plugins, and Nibe is the first. Thermaestro is meant to replace NibePi, and is open source under the AGPL.</p>
@@ -72,9 +72,9 @@
     <p class="legend">Unmarked is built and runs today; <span class="tag l">later</span> is planned, not built. <a href="#status">Where it stands</a> says what is being worked on.</p>
     <div class="two">
       <div>
-        <p>The household states its goals and what may give way when not all can be met. A planner turns them into a schedule; Thermaestro changes the few settings it needs, checks what happens and learns from it. The approach follows intent-based management (RFC 9315 and 9316).</p>
-        <p><strong>Each device stays in charge of itself.</strong> A heat pump keeps its own regulation, defrosting, compressor protection and its periodic hot-water increase against legionella. Thermaestro only adjusts the settings a device offers: a heating offset, the hot-water mode, holding off or starting a hot-water charge. Setting the flow temperature directly comes later. <span class="tag l">later</span></p>
-        <p><strong>One controller per setting.</strong> A device feature that changes the same setting (a maker's price function, the pump's own schedule, its room control) must be off. Otherwise Thermaestro leaves that setting alone and says why.</p>
+        <p>The household states its intents and which of them yield when not all can be met. A planner turns them into a schedule; Thermaestro changes the few settings it needs, checks what happens and learns from it. The approach follows intent-based management (RFC 9315 and 9316).</p>
+        <p><strong>Each device stays in charge of itself.</strong> A heat pump keeps its own regulation, defrosting, compressor protection and its periodic hot-water increase against legionella. Thermaestro only adjusts the settings a device offers: a heating offset, the hot-water mode, blocking or starting a hot-water charge. Setting the flow temperature directly comes later. <span class="tag l">later</span></p>
+        <p><strong>One controller per setting.</strong> A device feature that changes the same setting (a maker's price function, the pump's built-in schedule, its room control) must be off. Otherwise Thermaestro leaves that setting alone and says why.</p>
       </div>
       <div>
         <svg class="diagram" viewBox="0 0 86 88" role="img" aria-labelledby="loop-title">
@@ -91,7 +91,7 @@
           <text class="s" x="43" y="76.6" text-anchor="middle">changes settings, checks</text>
           <rect class="box" x="1" y="34" width="30" height="14"/>
           <text class="t" x="16" y="40" text-anchor="middle">Follow-up</text>
-          <text class="s" x="16" y="44.6" text-anchor="middle">goals met? learns</text>
+          <text class="s" x="16" y="44.6" text-anchor="middle">intents met? learns</text>
           <rect class="box device" x="33" y="35.5" width="20" height="11"/>
           <text class="t device" x="43" y="42.4" text-anchor="middle">heat pump</text>
           <g class="arrows" marker-end="url(#arrow)">
@@ -108,9 +108,9 @@
 
     <div class="box-note">
       <h4>Fail-safe</h4>
-      <p>When Thermaestro stops, loses a room sensor or trips its watchdog, it puts back the settings it found, or values you chose. Behind a gateway with a dead-man, a stop leaves hot water held off, so a restart doesn't start a charge in an expensive hour; the gateway puts it back if Thermaestro stays away. A setting it can't reach is tried again until it can, and a change cut off by a crash or a power cut is checked on the next start. Missing prices only stop the moving of heat to cheaper hours. Every change is read back; a value the pump doesn't keep is reported, not retried forever, and a change someone else makes is reported, never fought.</p>
-      <p>A pump keeps its settings while Thermaestro is stopped, so Thermaestro only sets values a house can live with if they are left behind: the heating offset within three steps of the household's own, hot water held off never below 35 °C, the electric addition kept off only while the mean outdoor temperature is above −15 °C, and a pool never switched off. The documentation says how to put each back by hand.</p>
-      <p>Behind a gateway that speaks Thermaestro's protocol, with a key, there is also a dead-man: after 15 minutes of silence the gateway puts each setting back as found, unless someone changed it meanwhile, and tells Thermaestro what it did. Without one, hot water is held off three hours at most.</p>
+      <p>When Thermaestro stops, loses a room sensor or trips its watchdog, it restores the settings to their original values, or to values you chose. Behind a gateway with a fail-safe timeout, a stop leaves the hot-water block active, so a restart doesn't start a charge in an expensive hour; the gateway restores it if Thermaestro stays offline. A setting it can't reach is tried again until it can, and a change cut off by a crash or a power cut is checked on the next start. Missing prices only stop the moving of heat to cheaper hours. Every change is read back; a value the pump doesn't keep is reported, not retried forever, and a change someone else makes is reported, never fought.</p>
+      <p>A pump keeps its settings while Thermaestro is stopped, so Thermaestro only sets values a house can live with if they are left behind: the heating offset within three steps of the household's own, the hot-water block never below 35 °C, the auxiliary heater kept off only while the mean outdoor temperature is above −15 °C, and a pool never switched off. The documentation says how to restore each by hand.</p>
+      <p>Behind a gateway that speaks Thermaestro's protocol, with a key, there is also a fail-safe timeout: after 15 minutes without hearing from Thermaestro, the gateway restores each setting to its original value, unless someone changed it meanwhile, and notifies Thermaestro of what it did. Without one, hot water is blocked three hours at most.</p>
     </div>
   </div>
 </section>
@@ -119,30 +119,30 @@
   <div class="wrap">
     <p class="kicker">Functions</p>
     <h2>What it does</h2>
-    <p class="intro">Two planners decide every 15 minutes what each setting should be, and say why. The rules look at the household's goals, the rooms, the tank and the prices around now. The optimizer looks two days ahead: the heat each climate system needs, the weather, the heat stored in the house and the tank, and the pump's efficiency hour by hour. The household chooses which one drives; the optimizer drives only where what it has learned has proved itself. Every setting change counts as a small cost.</p>
+    <p class="intro">Two planners decide every 15 minutes what each setting should be, and say why. The rules look at the household's intents, the rooms, the tank and the prices around now. The optimizer looks two days ahead: the heat each climate system needs, the weather, the heat stored in the house and the tank, and the pump's efficiency hour by hour. The household chooses which one drives; the optimizer drives only where what it has learned has been validated. Every setting change counts as a small cost.</p>
 
     <div class="group">
       <h3>Intents</h3>
       <div class="features">
         <div class="feat">
           <div class="ico"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 8 V5 L5 2 L8 5 V8 Z"/></svg></div>
-          <p><strong>Standing intents</strong> apply all the time: a comfort range per climate system on a weekly schedule, hot water by set times, a lowest hot-water temperature, cost against comfort, when the electric heater may help, the pool, a power peak limit, quiet hours.</p>
+          <p><strong>Permanent intents</strong> apply all the time: a comfort range per climate system on a weekly schedule, hot water by set times, a minimum hot-water temperature, cost against comfort, when the electric heater may help, the pool, a power peak limit, quiet hours.</p>
         </div>
         <div class="feat">
           <div class="ico"><svg viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="3.2"/><path d="M5 3 V5 L6.5 6"/></svg></div>
-          <p><strong>Temporary intents</strong> always end: warmer or cooler, please; a bath by 19:30; guests until Sunday; away until the 12th, ready when back; hands off for at most 48 hours; boost now; a fire in the fireplace. The newest wins, and the one before applies again when it ends. Thermaestro also works out whether anyone is home, from a burglar alarm, presence sensors and hot water drawn; heating less while nobody is home comes later. <span class="tag l">later</span></p>
+          <p><strong>Temporary requests</strong> always end: warmer or cooler, please; a bath by 19:30; guests until Sunday; away until the 12th, ready when back; control paused for at most 48 hours; boost now; a fire in the fireplace. The newest wins, and the one before applies again when it ends. Thermaestro also works out whether anyone is home, from a burglar alarm, presence sensors and hot water drawn; heating less while nobody is home comes later. <span class="tag l">later</span></p>
         </div>
         <div class="feat">
           <div class="ico"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3 H8 M2 5 H6 M2 7 H7"/></svg></div>
-          <p><strong>Levels are the household's own:</strong> named settings such as "Comfort, 21–22 °C". The weekly schedule uses them, so changing a level changes it everywhere. A new installation starts with levels from the devices' own settings.</p>
+          <p><strong>Presets are the household's own:</strong> named settings such as "Comfort, 21–22 °C". The weekly schedule uses them, so changing a preset changes it everywhere. A new installation starts with presets from the devices' own settings.</p>
         </div>
         <div class="feat">
           <div class="ico"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 2 V8 M2 5 H8"/></svg></div>
-          <p><strong>When intents conflict,</strong> a fixed order decides: protection, the limits on changing settings, "hands off", temporary intents, standing intents, and last the devices' own settings.</p>
+          <p><strong>When intents conflict,</strong> a fixed order decides: protection, the limits on changing settings, "control paused", temporary requests, permanent intents, and last the devices' built-in settings.</p>
         </div>
         <div class="feat">
           <div class="ico"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 7 H8 M3 7 V4 M5 7 V2.5 M7 7 V5"/></svg></div>
-          <p><strong>A ranking decides what gives way</strong>, most important first: protective minimum temperatures, the low edge of each comfort range, hot water marked <i>must</i>, then <i>should</i>, the high edge of each comfort range, the power peak. One slider sets cost against closeness to the target, shown as real limits ("price may move the target up to 0.75 °C either way"). The optimizer solves the ranking stage by stage and shows what each stage leaves short.</p>
+          <p><strong>A priority order decides what yields</strong>, most important first: protective minimum temperatures, the low edge of each comfort range, hot water marked <i>must</i>, then <i>should</i>, the high edge of each comfort range, the power peak. The cost/comfort balance sets how much cost counts against closeness to the target, shown as real limits ("price may move the target up to 0.75 °C either way"). The optimizer solves the priority order stage by stage and shows what each stage leaves short.</p>
         </div>
       </div>
     </div>
@@ -152,19 +152,19 @@
       <div class="features">
         <div class="feat">
           <div class="ico"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M4 2 V6.5 A1.6 1.6 0 1 0 6 6.5 V2 Z"/></svg></div>
-          <p><strong>A comfort range per climate system</strong>, measured by room sensors from Home Assistant or MQTT. Thermaestro regulates the rooms itself, so the pump's own room control must be off. Air/air units in single rooms are still to be designed. <span class="tag l">later</span></p>
+          <p><strong>A comfort range per climate system</strong>, measured by room sensors from Home Assistant or MQTT. Thermaestro regulates the rooms itself, so the pump's built-in room control must be off. Air/air units in single rooms are still to be designed. <span class="tag l">later</span></p>
         </div>
         <div class="feat">
           <div class="ico"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 6 Q5 2 8 6"/><path d="M5 6 V8"/></svg></div>
-          <p><strong>No room sensor?</strong> The pump heats on its own curve, and Thermaestro may shift heat by up to a set amount toward cheaper hours. Once it has learned how the supply follows the weather and the offset, a slow system is heated ahead of the forecast, by at most three steps.</p>
+          <p><strong>No room sensor?</strong> The pump heats on its built-in curve, and Thermaestro may shift heat by up to a set amount toward cheaper hours. Once it has learned how the supply follows the weather and the offset, a slow system is heated ahead of the forecast, by at most three steps.</p>
         </div>
         <div class="feat">
           <div class="ico"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 Q2.5 3.5 3.5 5 Q4.5 6.5 3.5 8 M6.5 2 Q5.5 3.5 6.5 5 Q7.5 6.5 6.5 8"/></svg></div>
-          <p><strong>Hot water as °C at the top of the tank by a time;</strong> liters or showers once the tank model is calibrated. <span class="tag l">later</span> Behind a gateway with the dead-man, the tank is a battery: the pump's own charges are held off and let go in the cheapest hours when the tank has room, and the comfort mode set at the pump says how full a charge makes it. Without the dead-man, charges are held off only in expensive hours. Either way the lowest hot-water temperature is kept, and the pump's periodic increase against legionella runs on its own schedule.</p>
+          <p><strong>Hot water as °C at the top of the tank by a time;</strong> liters or showers once the tank model is calibrated. <span class="tag l">later</span> Behind a gateway with the fail-safe timeout, the tank is thermal storage: the pump's built-in charges are blocked and the block released in the cheapest hours when the tank has room, and the comfort mode set at the pump says how full a charge makes it. Without the fail-safe timeout, charges are blocked only in expensive hours. Either way the minimum hot-water temperature is kept, and the pump's periodic increase against legionella runs on its own schedule.</p>
         </div>
         <div class="feat">
           <div class="ico"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 8 L4 5 L6 6.5 L8 2"/></svg></div>
-          <p><strong>A learned demand profile.</strong> Thermaestro sees hot water used, from how the tank cools outside its charges, and learns a typical week, the tank's heat loss, and what is drawn on days at home, away, leaving or coming back. Once these predict better than a simple guess, the planner uses them before a hot-water deadline, and the busiest hours are suggested as hot-water times, never applied without asking.</p>
+          <p><strong>A learned demand profile.</strong> Thermaestro observes hot water used, from how the tank cools outside its charges, and learns a typical week, the tank's heat loss, and what is drawn on days at home, away, leaving or coming back. Once these predict better than a simple guess, the planner uses them before a hot-water deadline, and the busiest hours are suggested as hot-water times, never applied without asking.</p>
         </div>
       </div>
     </div>
@@ -178,7 +178,7 @@
         </div>
         <div class="feat">
           <div class="ico"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 8 V4.5 L5 2 L8 4.5 V8 Z"/><path d="M3.5 7 H6.5 V5.5 H3.5 Z"/></svg></div>
-          <p><strong>A reasonably insulated house is storage.</strong> Within each comfort range, price moves a room's target toward the warm edge in cheap hours and the cool edge in expensive ones, as far as the slider allows. How fast the house loses heat, how long its heating takes to show, and what its radiators or floor store are learned from the rooms, the water and the weather. The optimizer heats ahead only where the price difference pays for the extra heat lost.</p>
+          <p><strong>A reasonably insulated house is storage.</strong> Within each comfort range, price moves a room's target toward the warm edge in cheap hours and the cool edge in expensive ones, as far as the cost/comfort balance allows. How fast the house loses heat, how long its heating takes to show, and what its radiators or floor store are learned from the rooms, the water and the weather. The optimizer heats ahead only where the price difference pays for the extra heat lost.</p>
         </div>
         <div class="feat">
           <div class="ico"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 7 H8 M2 5 Q4 3 6 5 T8 5"/></svg></div>
@@ -187,19 +187,19 @@
         <div class="feat">
           <div class="ico"><svg viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="3"/><path d="M5 2 V1 M5 9 V8 M2 5 H1 M9 5 H8"/></svg></div>
           <div>
-            <p><strong>The real world.</strong> Open windows, a fire in the fireplace, quiet hours and public holidays are part of the plan, and the pump's own heating stop is followed. The sun and the household's own heat are learned as part of the house; what a kWh gives in heat is learned from hot-water charges and the brine. The optimizer keeps the compressor's starts to the pace the pump kept on its own, corrects the forecasts' learned bias, and reckons each hour's COP from the brine, or the outdoor air for a pump without brine.</p>
-            <p>The ground cooling over a winter, defrosting, a margin on <i>must</i> goals sized from forecast misses, and cooling come later. <span class="tag l">later</span></p>
+            <p><strong>The real world.</strong> Open windows, a fire in the fireplace, quiet hours and public holidays are part of the plan, and the pump's built-in heating stop is followed. The sun and internal heat gains are learned as part of the house; what a kWh gives in heat is learned from hot-water charges and the brine. The optimizer keeps the compressor's starts to the pace the pump kept on its own, corrects the forecasts' learned bias, and reckons each hour's COP from the brine, or the outdoor air for a pump without brine.</p>
+            <p>The ground cooling over a winter, defrosting, a margin on <i>must</i> intents sized from forecast misses, and cooling come later. <span class="tag l">later</span></p>
           </div>
         </div>
       </div>
     </div>
 
     <div class="group">
-      <h3>Reports, wear and shadow mode</h3>
+      <h3>Reports, wear and Shadow mode</h3>
       <div class="features">
         <div class="feat">
           <div class="ico"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 2 H7.5 V8 H2.5 Z M3.8 4 H6.2 M3.8 5.5 H6.2"/></svg></div>
-          <p><strong>Plain reports.</strong> Asking for something gets an answer at once: when it ends, what it sets aside, and whether it will be ready in time, or how late and how warm instead. While it runs it shows whether it is on track, at risk, or giving way to something more important, and to what. An events page lists what happened, such as a room below its range or a part of Thermaestro that failed, and why. Each morning a summary says what the pump used and what it cost the day before. Each person can turn on notifications to their phone through Home Assistant, or to MQTT. Savings against a reference the household can check come later. <span class="tag l">later</span></p>
+          <p><strong>Plain reports.</strong> Asking for something gets an answer at once: when it ends, what it sets aside, and whether it will be ready in time, or how late and how warm instead. While it runs it shows whether it is on track, at risk, or yielding to something more important, and to what. An events page lists what happened, such as a room below its range or a part of Thermaestro that failed, and why. Each morning a summary says what the pump used and what it cost the day before. Each person can turn on notifications to their phone through Home Assistant, or to MQTT. Savings against a reference the household can check come later. <span class="tag l">later</span></p>
         </div>
         <div class="feat">
           <div class="ico"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 2 V5 L7 7"/><path d="M2 5 A3 3 0 1 0 5 2"/></svg></div>
@@ -207,7 +207,7 @@
         </div>
         <div class="feat">
           <div class="ico"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 5 Q5 1.5 8.5 5 Q5 8.5 1.5 5 Z"/><circle cx="5" cy="5" r="1.2"/></svg></div>
-          <p><strong>Shadow mode.</strong> Thermaestro plans but changes nothing, and shows each decision beside what the pump showed at the time, as charts, a table and a CSV. Coming from NibePi, run it alongside, then switch one setting at a time.</p>
+          <p><strong>Shadow mode.</strong> Thermaestro plans but changes nothing, and shows each decision alongside what the pump showed at the time, as charts, a table and a CSV. Coming from NibePi, run it alongside, then switch one setting at a time.</p>
         </div>
         <div class="feat">
           <div class="ico"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.5 L4 7.5 L8 2.5"/></svg></div>
@@ -233,7 +233,7 @@
       </div>
       <div>
         <p><strong>Nibe first:</strong> F-series and related models through a small gateway on the pump's accessory bus, S-series over their built-in Modbus TCP. Other brands follow as plugins. <span class="tag l">later</span></p>
-        <p><strong>Gateways for Nibe's bus.</strong> Thermaestro's <a href="https://github.com/fnordpojk/esphome-nibe">fork of esphome-nibe</a> runs on an ESP32 with RS485, and <a href="https://github.com/fnordpojk/thermaestro/tree/main/gateway">thermaestro-gateway</a> on Linux with an RS485 adapter. Both speak plain NibeGW and the Thermaestro gateway protocol, which adds a report for every request, bus timing, health statistics, optional authentication and, with a key, the dead-man. Plain NibeGW gateways work too, with less information.</p>
+        <p><strong>Gateways for Nibe's bus.</strong> Thermaestro's <a href="https://github.com/fnordpojk/esphome-nibe">fork of esphome-nibe</a> runs on an ESP32 with RS485, and <a href="https://github.com/fnordpojk/thermaestro/tree/main/gateway">thermaestro-gateway</a> on Linux with an RS485 adapter. Both speak plain NibeGW and the Thermaestro gateway protocol, which adds a report for every request, bus timing, health statistics, optional authentication and, with a key, the fail-safe timeout. Plain NibeGW gateways work too, with less information.</p>
       </div>
     </div>
 
@@ -248,7 +248,7 @@
       </div>
       <div>
         <h3>Coming from NibePi</h3>
-        <p>Upload NibePi's <code>config.json</code>: the gateway, MQTT broker, sensors, rooms, location, prices and secrets come over once you confirm. Run Thermaestro in shadow beside NibePi before switching. Once NibePi is stopped, the pump settings it changed are listed beside their factory values and their values before NibePi, to keep or set back one at a time. NibePi's learned hot-water profile can start the tank's week.</p>
+        <p>Upload NibePi's <code>config.json</code>: the gateway, MQTT broker, sensors, rooms, location, prices and secrets come over once you confirm. Run Thermaestro in Shadow alongside NibePi before switching. Once NibePi is stopped, the pump settings it changed are listed alongside their factory values and their values before NibePi, to keep or set back one at a time. NibePi's learned hot-water profile can start the tank's week.</p>
         <p>NibePi's control settings as draft intents. <span class="tag l">later</span></p>
       </div>
     </div>
@@ -265,7 +265,7 @@
         <p><strong>At release:</strong> Docker images for amd64 and arm64, and <code>.deb</code> packages for Raspberry Pi OS, 32-bit and 64-bit, from the project's own apt repository. thermaestro-gateway is its own small package, so it can run on a Pi next to the pump with the core elsewhere.</p>
       </div>
       <div>
-        <p><strong>Setup</strong> adds each device through its plugin, detects its model, firmware, climate systems, tanks and pool, asks what heats each climate system, and takes the sensors, the location and the price source, suggested from the bidding zone. Starting levels come from the pump, so on day one it behaves like the pump on its own.</p>
+        <p><strong>Setup</strong> adds each device through its plugin, detects its model, firmware, climate systems, tanks and pool, asks what heats each climate system, and takes the sensors, the location and the price source, suggested from the bidding zone. Starting presets come from the pump, so on day one it behaves like the pump on its own.</p>
       </div>
     </div>
   </div>
@@ -294,8 +294,8 @@
             <caption>Planner</caption>
             <tbody>
               <tr><th scope="row">Time step</th><td>15 minutes</td></tr>
-              <tr><th scope="row">Method</th><td>Rules, from the prices 12 hours either side; beside them, linear programming (HiGHS) over 48 hours, goals solved by rank</td></tr>
-              <tr><th scope="row">Goals</th><td>Give way in the household's order; only device limits and protections are absolute</td></tr>
+              <tr><th scope="row">Method</th><td>Rules, from the prices 12 hours either side; alongside them, linear programming (HiGHS) over 48 hours, intents solved by rank</td></tr>
+              <tr><th scope="row">Intents</th><td>Yield in the household's priority order; only device limits and protections are absolute</td></tr>
               <tr><th scope="row">Setting changes</th><td>About 50 per device and day planned; a hard stop at 200 per setting and day; both configurable</td></tr>
             </tbody>
           </table>
@@ -336,19 +336,19 @@
   <div class="wrap">
     <p class="kicker">Where it stands</p>
     <h2>On its first pump</h2>
-    <p class="intro">Thermaestro runs in Docker beside NibePi on its first test pump, a Nibe F1245. It ran there in shadow from October, deciding and showing what it would change, and each setting it uses was tried on that pump first. Control is handed over one setting at a time: the hot water since 22 November, the rest still in shadow. There is no release yet.</p>
+    <p class="intro">Thermaestro runs in Docker alongside NibePi on its first test pump, a Nibe F1245. It ran there in Shadow from October, deciding and showing what it would change, and each setting it uses was tried on that pump first. Settings are switched to Active one at a time: the hot water since 22 November, the rest still in Shadow. There is no release yet.</p>
     <div class="three">
       <div>
         <h3>Now</h3>
         <ul>
-          <li>Hot water in control on the test pump since 22 November: a week with the tank used as a battery, its cost per kWh compared with each day's average price.</li>
+          <li>Hot water in Active mode on the test pump since 22 November, the tank used as thermal storage: a week run with every write verified and no minimum temperature broken, its cost per kWh compared with each day's average price.</li>
           <li>Learning by watching: the tank, the house, the pump's curve and what electricity gives in heat.</li>
         </ul>
       </div>
       <div>
         <h3>Next</h3>
         <ul>
-          <li>The heating offset in control, decided by cost within the comfort ranges.</li>
+          <li>The learned models' validation, hot water planned ahead of its minimum temperature, then the heating offset in Active mode, decided by cost within the comfort ranges.</li>
         </ul>
       </div>
       <div>
@@ -376,7 +376,7 @@
         <li><a href="https://github.com/fnordpojk/thermaestro/blob/main/docs/setup.md">Setting it up</a></li>
         <li><a href="https://github.com/fnordpojk/thermaestro/blob/main/docs/docker.md">Running it in Docker</a></li>
         <li><a href="https://github.com/fnordpojk/thermaestro/blob/main/docs/probe.md">The read-only probe, for testers</a></li>
-        <li><a href="https://github.com/fnordpojk/thermaestro/blob/main/docs/rig.md">The rig: trying a setting on a pump</a></li>
+        <li><a href="https://github.com/fnordpojk/thermaestro/blob/main/docs/rig.md">The pump test tool: trying a setting on a pump</a></li>
         <li><a href="https://github.com/fnordpojk/thermaestro/blob/main/docs/plugins.md">Writing a plugin</a></li>
         <li><a href="https://github.com/fnordpojk/thermaestro/blob/main/docs/gateway-protocol.md">The gateway protocol</a></li>
       </ul>
