@@ -37,7 +37,7 @@ def test_a_bath_short_for_the_rooms_gives_way_to_comfort() -> None:
     found = judged(watched, problem)
     state, text = found["bath-1"]
     assert state == "giving_way"
-    assert text.startswith("Gives way to comfort: the plan has the hot water at ")
+    assert text.startswith("Yields to comfort: the plan has the hot water at ")
     assert text.endswith(", short of 59.0 °C")
 
 

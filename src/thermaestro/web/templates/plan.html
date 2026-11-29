@@ -8,14 +8,14 @@
 {% block main %}
 {% set names = {"house": _("The whole house")} %}
 {% for group in scopes.values() %}{% for ref, label in group %}{% set ignored = names.update({ref: label}) %}{% endfor %}{% endfor %}
-{% macro asked(op, params) %}{% if op == "set" %}{{ _("set to %(value)s", value=params.value) }}{% elif op == "engage" %}{{ _("hold") }}{% elif op == "release" %}{{ _("let go") }}{% elif op == "fire" %}{{ _("start") }}{% elif op == "restore" %}{{ _("put back as found") }}{% elif op == "write" %}{{ _("written by hand: %(value)s", value=params.value) }}{% else %}{{ op }}{% endif %}{% endmacro %}
-{% macro serves(rank) %}{% if rank == 1 %}{{ _("the hot water's floor") }}{% elif rank == 7 %}{{ _("price") }}{% elif plan.ranking and plan.ranking[rank - 2] in ranks %}{{ _(ranks[plan.ranking[rank - 2]]) }}{% endif %}{% endmacro %}
+{% macro asked(op, params) %}{% if op == "set" %}{{ _("set to %(value)s", value=params.value) }}{% elif op == "engage" %}{{ _("activate") }}{% elif op == "release" %}{{ _("release") }}{% elif op == "fire" %}{{ _("start") }}{% elif op == "restore" %}{{ _("restored to its original value") }}{% elif op == "write" %}{{ _("written by hand: %(value)s", value=params.value) }}{% else %}{{ op }}{% endif %}{% endmacro %}
+{% macro serves(rank) %}{% if rank == 1 %}{{ _("the hot water's minimum temperature") }}{% elif rank == 7 %}{{ _("price") }}{% elif plan.ranking and plan.ranking[rank - 2] in ranks %}{{ _(ranks[plan.ranking[rank - 2]]) }}{% endif %}{% endmacro %}
 <h1>{{ _("Plan") }}</h1>
 <p>{{ _("What Thermaestro decides every 15 minutes, and why.") }} <a href="/intents">{{ _("Intents") }}</a> · <a href="/shadow">{{ _("Shadow vs the pump") }}</a></p>
 {% if plan.at %}<p class="hint">{{ _("Last decided %(when)s.", when=plan.at | when) }}</p>{% endif %}
 
 <section id="now">
-<h2>{{ _("In control now") }}</h2>
+<h2>{{ _("Active now") }}</h2>
 <table>
   <thead><tr><th>{{ _("Setting") }}</th><th>{{ _("Mode") }}</th><th>{{ _("Asked now") }}</th><th>{{ _("Why") }}</th><th>{{ _("What became of it") }}</th></tr></thead>
   <tbody>
@@ -24,7 +24,7 @@
       <td>{{ lv.lever | lever }}</td>
       <td>{{ _(labels.MODES[lv.mode]) if lv.mode in labels.MODES else "" }}</td>
       <td>{% if d %}{{ asked(d.op, d.params) }}{% else %}–{% endif %}</td>
-      <td>{% if d %}{{ d.reason }}{% if serves(d.rank) | trim %} <small>({{ serves(d.rank) | trim }})</small>{% endif %}{% if d.planner == "optimizer" %} <small>{{ _("by the optimizer") }}</small>{% endif %}{% elif lv.mode == "off" %}{{ _("off: the pump's own") }}{% else %}–{% endif %}</td>
+      <td>{% if d %}{{ d.reason }}{% if serves(d.rank) | trim %} <small>({{ serves(d.rank) | trim }})</small>{% endif %}{% if d.planner == "optimizer" %} <small>{{ _("by the optimizer") }}</small>{% endif %}{% elif lv.mode == "off" %}{{ _("off: the pump's built-in") }}{% else %}–{% endif %}</td>
       <td>{% if d %}{{ labels.choice(labels.OUTCOMES, d.outcome) }}{% if d.detail %} <small>{{ d.detail }}</small>{% endif %}{% endif %}</td>
     </tr>
   {% else %}
@@ -47,10 +47,10 @@
 <p class="hint">{{ _("Prices not published yet are estimated from the same hours of the last four weeks, and drawn dashed. The plan firms up when they are published.") }}</p>
 {% set short = o.stages.items() | selectattr(1, "gt", 0.01) | list %}
 {% if short %}
-<p>{{ _("What the plan leaves short, in the order things give way:") }}</p>
+<p>{{ _("What the plan leaves short, in the order things yield:") }}</p>
 <ul>{% for stage, value in short %}<li>{{ labels.choice(labels.STAGES, stage) }}: {{ _("short by %(value)s %(unit)s", value=value | num(1), unit=labels.STAGE_UNITS.get(stage, "")) }}</li>{% endfor %}</ul>
 {% else %}
-<p>{{ _("The plan keeps every goal.") }}</p>
+<p>{{ _("The plan meets every intent.") }}</p>
 {% endif %}
 {% elif o.ok is none %}
 <p class="hint">{{ _("The optimizer hasn't planned a slot yet.") }}</p>
@@ -62,7 +62,7 @@
 
 {% if beside and beside.asked %}
 <section id="beside">
-<h2>{{ _("Beside the rules") }}</h2>
+<h2>{{ _("Alongside the rules") }}</h2>
 <p>{{ _("Both planners decide every slot; what each asked in the last one. The one driving is marked.") }}</p>
 <table>
   <thead><tr><th>{{ _("Setting") }}</th><th>{{ _("The rules") }}</th><th>{{ _("The optimizer") }}</th></tr></thead>

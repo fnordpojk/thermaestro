@@ -51,7 +51,7 @@ log = logging.getLogger(__name__)
 LEARNING = mark("Learning")
 
 CHECK_S = 3600.0
-KEPT = mark("Behaved as it should when last seen, %(seen)s; not seen since.")
+KEPT = mark("Behaved as it should when last observed, %(seen)s; not observed since.")
 FIRST_S = 600.0
 """The first check waits this long after a start: until then the devices may not have
 said what they have, and what was kept from before stands."""

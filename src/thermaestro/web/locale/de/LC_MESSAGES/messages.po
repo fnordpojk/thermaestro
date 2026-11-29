@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Thermaestro 0.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-22 02:28+0100\n"
+"POT-Creation-Date: 2026-11-30 00:04+0100\n"
 "PO-Revision-Date: 2026-10-08 02:28+0200\n"
 "Last-Translator: \n"
 "Language: de\n"
@@ -100,13 +100,13 @@ msgid "%(kwh)s kWh per °C"
 msgstr "%(kwh)s kWh je °C"
 
 #, python-format
-msgid "%(lever)s couldn't be put back as found (%(why)s): it is tried again"
+msgid "%(lever)s couldn't be restored to its original value (%(why)s): it is tried again"
 msgstr ""
-"%(lever)s konnte nicht wie vorgefunden zurückgesetzt werden (%(why)s): es wird erneut"
-" versucht"
+"%(lever)s konnte nicht auf seinen ursprünglichen Wert zurückgesetzt werden (%(why)s):"
+" es wird erneut versucht"
 
 #, python-format
-msgid "%(lever)s was let go: %(why)s"
+msgid "%(lever)s was released: %(why)s"
 msgstr "%(lever)s wurde freigegeben: %(why)s"
 
 #, python-format
@@ -122,8 +122,8 @@ msgid "%(n)s d"
 msgstr "%(n)s T"
 
 #, python-format
-msgid "%(n)s days judged so far, of %(least)s."
-msgstr "Bisher %(n)s Tage beurteilt, von %(least)s."
+msgid "%(n)s days evaluated so far, of %(least)s."
+msgstr "Bisher %(n)s Tage ausgewertet, von %(least)s."
 
 #, python-format
 msgid "%(n)s entities, %(enabled)s enabled"
@@ -138,8 +138,8 @@ msgid "%(n)s h ahead"
 msgstr "%(n)s h voraus"
 
 #, python-format
-msgid "%(n)s held-out comparisons with time away so far, of %(least)s, to judge it by."
-msgstr "Bisher %(n)s von %(least)s Vergleichen mit Zeit außer Haus, um es zu beurteilen."
+msgid "%(n)s held-out comparisons with time away so far, of %(least)s, to evaluate it by."
+msgstr "Bisher %(n)s von %(least)s Vergleichen mit Zeit außer Haus, um es auszuwerten."
 
 #, python-format
 msgid "%(n)s min"
@@ -190,7 +190,7 @@ msgid "%(name_label)s (%(offset)s °C) (%(principal)s) is set aside meanwhile"
 msgstr "%(name_label)s (%(offset)s °C) (%(principal)s) wird so lange zurückgestellt"
 
 #, python-format
-msgid "%(name_label)s (%(offset)s °C) gives way for it"
+msgid "%(name_label)s (%(offset)s °C) yields to it"
 msgstr "%(name_label)s (%(offset)s °C) gibt dafür nach"
 
 #, python-format
@@ -210,10 +210,6 @@ msgid "%(name_label)s (%(principal)s) is set aside meanwhile"
 msgstr "%(name_label)s (%(principal)s) wird so lange zurückgestellt"
 
 #, python-format
-msgid "%(name_label)s gives way for it"
-msgstr "%(name_label)s gibt dafür nach"
-
-#, python-format
 msgid "%(name_label)s was missed"
 msgstr "%(name_label)s wurde verpasst"
 
@@ -224,6 +220,10 @@ msgid ""
 msgstr ""
 "%(name_label)s wurde verpasst: das Warmwasser hatte zum spätesten Zeitpunkt %(top)s "
 "°C, unter %(least)s °C"
+
+#, python-format
+msgid "%(name_label)s yields to it"
+msgstr "%(name_label)s gibt dafür nach"
 
 #, python-format
 msgid "%(name_label)s: until %(when)s"
@@ -268,8 +268,8 @@ msgstr[0] "%(num)s Zapfung"
 msgstr[1] "%(num)s Zapfungen"
 
 #, python-format
-msgid "%(offset)s °C on whatever band is in force"
-msgstr "%(offset)s °C auf dem jeweils geltenden Band"
+msgid "%(offset)s °C on whatever comfort range is in force"
+msgstr "%(offset)s °C auf dem jeweils geltenden Komfortbereich"
 
 #, python-format
 msgid "%(part)s couldn't be shown: something went wrong (error %(id)s)."
@@ -292,16 +292,16 @@ msgid "%(room)s has been below its %(low)s °C for over half an hour"
 msgstr "%(room)s liegt seit über einer halben Stunde unter seinen %(low)s °C"
 
 #, python-format
-msgid "%(room)s was below its band for %(minutes)s minutes."
-msgstr "%(room)s lag %(minutes)s Minuten unter seinem Band."
+msgid "%(room)s was below its comfort range for %(minutes)s minutes."
+msgstr "%(room)s lag %(minutes)s Minuten unter seinem Komfortbereich."
 
 #, python-format
 msgid "%(room)s will reach %(temp)s °C, not %(low)s °C, by %(time)s"
 msgstr "%(room)s erreicht bis %(time)s %(temp)s °C, nicht %(low)s °C"
 
 #, python-format
-msgid "%(seen)s of %(least)s charges or hours seen to learn from."
-msgstr "%(seen)s von %(least)s Ladungen oder Stunden gesehen, um daraus zu lernen."
+msgid "%(seen)s of %(least)s charges or hours observed to learn from."
+msgstr "%(seen)s von %(least)s Ladungen oder Stunden beobachtet, um daraus zu lernen."
 
 #, python-format
 msgid "%(start)s–%(end)s"
@@ -320,16 +320,18 @@ msgid "%(step)s °C of water per offset step, %(slope)s °C per degree colder"
 msgstr "%(step)s °C Wasser je Verschiebungsschritt, %(slope)s °C je Grad kälter"
 
 #, python-format
-msgid "%(steps)s steps of the house's power seen at the compressor's starts and stops."
-msgstr "%(steps)s Sprünge der Hausleistung beim Starten und Stoppen des Verdichters gesehen."
+msgid "%(steps)s steps of the house's power observed at the compressor's starts and stops."
+msgstr ""
+"%(steps)s Sprünge der Hausleistung beim Starten und Stoppen des Verdichters "
+"beobachtet."
 
 #, python-format
 msgid ""
 "%(system)s has no room sensor: normal heat, shifted by price within a bound instead "
-"of a band"
+"of a comfort range"
 msgstr ""
 "%(system)s hat keinen Raumfühler: normale Wärme, nach dem Preis innerhalb einer "
-"Grenze verschoben statt eines Bands"
+"Grenze verschoben statt eines Komfortbereichs"
 
 #, python-format
 msgid "%(system)s's heating can't be changed: shown, not acted on"
@@ -438,7 +440,7 @@ msgstr ""
 
 msgid ""
 "A decision is recorded when what shadow would have changes; until the next one, it "
-"stands."
+"remains in force."
 msgstr ""
 "Eine Entscheidung wird festgehalten, wenn sich ändert, was der Schatten hätte; sie "
 "gilt bis zur nächsten."
@@ -447,8 +449,9 @@ msgid "A fireplace is on"
 msgstr "Ein Kaminfeuer brennt"
 
 msgid ""
-"A pinned number is used instead of what was learned, and learning goes on beside it; "
-"leave the field empty and pin to lift it. Starting over forgets what was learned."
+"A pinned number is used instead of what was learned, and learning continues alongside"
+" it; leave the field empty and pin to lift it. Starting over forgets what was "
+"learned."
 msgstr ""
 "Eine festgelegte Zahl wird statt des Gelernten verwendet, und das Lernen geht daneben"
 " weiter; lass das Feld leer und lege fest, um sie aufzuheben. Neu beginnen vergisst "
@@ -463,8 +466,8 @@ msgstr "Ein Feiertag zählt als"
 msgid "A request over MQTT"
 msgstr "Eine Anfrage über MQTT"
 
-msgid "A room below its band"
-msgstr "Ein Raum unter seinem Band"
+msgid "A room below its comfort range"
+msgstr "Ein Raum unter seinem Komfortbereich"
 
 msgid ""
 "A room is suggested from the entity's area: the room of that name, or a new room made"
@@ -494,11 +497,11 @@ msgstr ""
 msgid ""
 "A simple thermostat cuts the room off at its own setting. Where Thermaestro steers "
 "the room, turn the thermostat up to its highest setting, so it doesn't stop the room "
-"before Thermaestro's band is reached."
+"before Thermaestro's comfort range is reached."
 msgstr ""
 "Ein einfaches Thermostat schaltet den Raum bei seiner eigenen Einstellung ab. Wo "
 "Thermaestro den Raum steuert, drehen Sie das Thermostat ganz auf, damit es den Raum "
-"nicht abschaltet, bevor Thermaestros Bereich erreicht ist."
+"nicht abschaltet, bevor Thermaestros Komfortbereich erreicht ist."
 
 msgid "A step of stopping Thermaestro"
 msgstr "Ein Schritt beim Beenden von Thermaestro"
@@ -540,6 +543,12 @@ msgstr "Über das Haus"
 msgid "Absolute humidity"
 msgstr "Absolute Luftfeuchte"
 
+msgid "Active"
+msgstr "Aktiv"
+
+msgid "Active now"
+msgstr "Jetzt aktiv"
+
 #, python-format
 msgid "Activity at %(at)s, not yet enough to say someone is back."
 msgstr "Bewegung um %(at)s, noch nicht genug, um zu sagen, dass jemand zurück ist."
@@ -577,12 +586,6 @@ msgstr "MQTT-Sensor hinzufügen"
 msgid "Add the pump's connection under Setup."
 msgstr "Fügen Sie die Verbindung der Pumpe unter Einrichtung hinzu."
 
-msgid "Addition"
-msgstr "Zusatzheizung"
-
-msgid "Addition policy"
-msgstr "Zuheizer"
-
 msgid "Address"
 msgstr "Adresse"
 
@@ -603,6 +606,9 @@ msgstr "Alle"
 
 msgid "All the pump's values"
 msgstr "Alle Werte der Pumpe"
+
+msgid "Alongside the rules"
+msgstr "Neben den Regeln"
 
 msgid "Also each sensor's own values"
 msgstr "Auch die eigenen Werte jedes Sensors"
@@ -633,11 +639,11 @@ msgstr ""
 "einer echten Pumpe geprüft."
 
 msgid ""
-"An earlier version kept this proof for values it may not have tested: it is judged "
-"again."
+"An earlier version stored this validation for values it may not have tested: it is "
+"evaluated again."
 msgstr ""
-"Eine frühere Version hat diesen Nachweis für Werte behalten, die sie womöglich nicht "
-"geprüft hat: er wird erneut beurteilt."
+"Eine frühere Version hat diese Validierung für Werte gespeichert, die sie womöglich "
+"nicht geprüft hat: sie wird erneut ausgewertet."
 
 msgid "An energy counter"
 msgstr "Ein Energiezähler"
@@ -669,9 +675,6 @@ msgstr "Bereiche, die noch keine Räume sind"
 
 msgid "As the pump does it"
 msgstr "Wie die Pumpe es macht"
-
-msgid "Ask for a while"
-msgstr "Für eine Weile bitten"
 
 msgid "Ask for it"
 msgstr "Darum bitten"
@@ -707,6 +710,12 @@ msgstr "Höchstens, kW"
 
 msgid "Audit log"
 msgstr "Prüfprotokoll"
+
+msgid "Auxiliary heater"
+msgstr "Zusatzheizung"
+
+msgid "Auxiliary heater policy"
+msgstr "Zuheizer"
 
 msgid "Average"
 msgstr "Durchschnittlich"
@@ -745,13 +754,10 @@ msgid "Behaved as it should in the last week."
 msgstr "Hat sich in der letzten Woche verhalten, wie es soll."
 
 #, python-format
-msgid "Behaved as it should when last seen, %(seen)s; not seen since."
+msgid "Behaved as it should when last observed, %(seen)s; not observed since."
 msgstr ""
-"Hat sich wie vorgesehen verhalten, als es zuletzt gesehen wurde, %(seen)s; seitdem "
-"nicht gesehen."
-
-msgid "Beside the rules"
-msgstr "Neben den Regeln"
+"Hat sich wie vorgesehen verhalten, als es zuletzt beobachtet wurde, %(seen)s; seitdem"
+" nicht beobachtet."
 
 msgid ""
 "Bias / mean error in kelvin, with the number of comparisons. Shown once there are a "
@@ -762,6 +768,9 @@ msgstr ""
 
 msgid "Bidding zone"
 msgstr "Gebotszone"
+
+msgid "Block its heating"
+msgstr "Seine Heizung sperren"
 
 msgid "Boost now"
 msgstr "Jetzt zusätzlich aufheizen"
@@ -938,11 +947,11 @@ msgstr "Farben: hell"
 msgid "Comfort"
 msgstr "Komfort"
 
-msgid "Comfort band"
-msgstr "Komfortband"
+msgid "Comfort range"
+msgstr "Komfortbereich"
 
-msgid "Comfort: a band for a climate system or a room, on a weekly pattern"
-msgstr "Komfort: ein Band für ein Heizsystem oder einen Raum, nach einem Wochenplan"
+msgid "Comfort range: for a climate system or a room, on a weekly pattern"
+msgstr "Komfortbereich: für ein Heizsystem oder einen Raum, nach einem Wochenplan"
 
 msgid "Compare every setting"
 msgstr "Jede Einstellung vergleichen"
@@ -970,6 +979,13 @@ msgstr "Verbinden Sie Home Assistant unter Extern, um hier seine Entitäten zu w
 
 msgid "Control"
 msgstr "Steuerung"
+
+msgid "Control paused"
+msgstr "Steuerung pausiert"
+
+#, python-format
+msgid "Control paused until %(until)s: Thermaestro changes nothing on the pump."
+msgstr "Steuerung pausiert bis %(until)s: Thermaestro ändert nichts an der Pumpe."
 
 msgid "Control port"
 msgstr "Steuerport"
@@ -1047,8 +1063,8 @@ msgid "Days it lasts"
 msgstr "Gültigkeit in Tagen"
 
 #, python-format
-msgid "Days learned from: %(days)s. Judged once each weekday has been seen."
-msgstr "Gelernte Tage: %(days)s. Beurteilt, sobald jeder Wochentag gesehen wurde."
+msgid "Days learned from: %(days)s. Evaluated once each weekday has been observed."
+msgstr "Gelernte Tage: %(days)s. Ausgewertet, sobald jeder Wochentag beobachtet wurde."
 
 msgid "Decimal sign"
 msgstr "Dezimalzeichen"
@@ -1115,24 +1131,23 @@ msgid "Each decision"
 msgstr "Jede Entscheidung"
 
 msgid ""
-"Each room has its own sensors, and a comfort band of its own later. A room's "
-"temperature is the mean of its sensors, or its reference sensor alone."
+"Each room has its own sensors and its own comfort range. A room's temperature is the "
+"mean of its sensors, or its reference sensor alone."
 msgstr ""
-"Jeder Raum hat eigene Sensoren und später einen eigenen Komfortbereich. Die "
-"Temperatur eines Raums ist der Mittelwert seiner Sensoren oder sein Referenzsensor "
-"allein."
+"Jeder Raum hat eigene Sensoren und einen eigenen Komfortbereich. Die Temperatur eines"
+" Raums ist der Mittelwert seiner Sensoren oder sein Referenzsensor allein."
 
 msgid ""
-"Each setting Thermaestro could change starts off: Thermaestro reads and plans, and "
-"changes nothing. In shadow it decides and shows what it would do, and still changes "
-"nothing. In control it makes the change, reads it back, and puts it back as it found "
-"it when it stops or something goes wrong."
+"Each setting Thermaestro could change starts Off: Thermaestro reads and plans, and "
+"changes nothing. In Shadow it decides and shows what it would do, and still changes "
+"nothing. In Active it makes the change, reads it back, and restores the original "
+"value when it stops or something goes wrong."
 msgstr ""
-"Jede Einstellung, die Thermaestro ändern könnte, ist zunächst aus: Thermaestro liest "
-"und plant und ändert nichts. Im Schatten entscheidet es und zeigt, was es tun würde, "
-"und ändert weiterhin nichts. In der Steuerung nimmt es die Änderung vor, liest sie "
-"zurück und stellt sie wieder her, wie es sie vorgefunden hat, wenn es stoppt oder "
-"etwas schiefgeht."
+"Jede Einstellung, die Thermaestro ändern könnte, steht zunächst auf Aus: Thermaestro "
+"liest und plant und ändert nichts. Im Schatten entscheidet es und zeigt, was es tun "
+"würde, und ändert weiterhin nichts. In Aktiv nimmt es die Änderung vor, liest sie "
+"zurück und stellt den ursprünglichen Wert wieder her, wenn es stoppt oder etwas "
+"schiefgeht."
 
 msgid ""
 "Each value is a band over the time it held, with its total time in the period below. "
@@ -1189,6 +1204,18 @@ msgstr "Geschätzt aus der Laufzeit des Verdichters und seiner gelernten Leistun
 msgid "Estimated from the compressor's run time and the maker's figures."
 msgstr "Geschätzt aus der Laufzeit des Verdichters und den Herstellerangaben."
 
+msgid "Evaluated once there are two days to test it on."
+msgstr "Ausgewertet, sobald es zwei Tage gibt, an denen es geprüft werden kann."
+
+msgid "Evaluated once there are two more days to test it on."
+msgstr "Ausgewertet, sobald es zwei weitere Tage gibt, an denen es geprüft werden kann."
+
+msgid "Evaluated once there is a week more to test it on."
+msgstr "Ausgewertet, sobald es eine weitere Woche gibt, an der es geprüft werden kann."
+
+msgid "Evaluating the requests in the plan"
+msgstr "Die Auswertung der Anfragen im Plan"
+
 msgid "Events"
 msgstr "Ereignisse"
 
@@ -1198,8 +1225,8 @@ msgstr "Jeder Schlüssel in der Datei"
 msgid "Every other setting is at its factory default."
 msgstr "Alle anderen Einstellungen stehen auf Werkseinstellung."
 
-msgid "Every setting beside its default"
-msgstr "Jede Einstellung neben ihrer Werkseinstellung"
+msgid "Every setting compared with its default"
+msgstr "Jede Einstellung im Vergleich mit ihrer Werkseinstellung"
 
 msgid "Everyday"
 msgstr "Alltägliche"
@@ -1256,9 +1283,6 @@ msgstr "Für"
 msgid "For %(tank)s, read as NibePi's time in %(zone)s."
 msgstr "Für %(tank)s, gelesen als NibePis Zeit in %(zone)s."
 
-msgid "For a while"
-msgstr "Für eine Weile"
-
 msgid "For forecasts and the sun. Coordinates with a decimal point, such as 59.33."
 msgstr "Für Vorhersagen und den Sonnenstand. Koordinaten mit Dezimalpunkt, zum Beispiel 59.33."
 
@@ -1269,12 +1293,12 @@ msgid "For the tank"
 msgstr "Für den Speicher"
 
 msgid ""
-"Forecasts for 1, 6, 24 and 48 hours ahead are kept, and compared with the outdoor "
+"Forecasts for 1, 6, 24 and 48 hours ahead are stored, and compared with the outdoor "
 "reference once the hour has come: the bias (forecast less measured) and the mean "
 "error, over the last 30 days. The outdoor sensor isn't a weather station's, so a "
 "steady bias is expected; how much the error varies says more."
 msgstr ""
-"Vorhersagen für 1, 6, 24 und 48 Stunden im Voraus werden aufbewahrt und mit der "
+"Vorhersagen für 1, 6, 24 und 48 Stunden im Voraus werden gespeichert und mit der "
 "Außenreferenz verglichen, sobald die Stunde gekommen ist: der systematische Fehler "
 "(Vorhersage minus gemessen) und der mittlere Fehler, über die letzten 30 Tage. Der "
 "Außenfühler ist nicht der einer Wetterstation, ein gleichbleibender systematischer "
@@ -1333,22 +1357,6 @@ msgstr "Aus dem Archiv von Open-Meteo holen"
 msgid "Given"
 msgstr "Geliefert"
 
-#, python-format
-msgid ""
-"Gives way to %(what_label)s: the plan has %(room)s at %(temp)s °C at %(time)s, below "
-"its %(low)s °C"
-msgstr ""
-"Gibt nach für %(what_label)s: der Plan hat %(room)s um %(time)s bei %(temp)s °C, "
-"unter seinen %(low)s °C"
-
-#, python-format
-msgid ""
-"Gives way to %(what_label)s: the plan has the hot water at %(temp)s °C at %(time)s, "
-"short of %(least)s °C"
-msgstr ""
-"Gibt nach für %(what_label)s: der Plan hat das Warmwasser um %(time)s bei %(temp)s "
-"°C, unter %(least)s °C"
-
 msgid ""
 "Great Britain left the European day-ahead market, and no source gives its auction's "
 "price without an account. For a household on Octopus Energy's Agile tariff, its half-"
@@ -1392,13 +1400,6 @@ msgstr "HTTPS"
 msgid "HTTPS is off."
 msgstr "HTTPS ist ausgeschaltet."
 
-msgid "Hands off"
-msgstr "Finger weg"
-
-#, python-format
-msgid "Hands off until %(until)s: Thermaestro changes nothing on the pump."
-msgstr "Finger weg bis %(until)s: Thermaestro ändert nichts an der Pumpe."
-
 msgid "Health"
 msgstr "Zustand"
 
@@ -1417,11 +1418,6 @@ msgstr "Erzeugte Wärme"
 msgid "Heating"
 msgstr "Heizt"
 
-msgid "Heating is held off by the pump's heating stop: kept as learned until it heats."
-msgstr ""
-"Die Heizung ruht wegen der Heizgrenze der Pumpe: bleibt wie gelernt, bis sie wieder "
-"heizt."
-
 msgid "Heating medium flow"
 msgstr "Durchfluss Heizmedium"
 
@@ -1430,9 +1426,6 @@ msgstr "Heizkurvenverschiebung"
 
 msgid "Heating stop"
 msgstr "Heizgrenze"
-
-msgid "Hold its heating off"
-msgstr "Seine Heizung zurückhalten"
 
 msgid "Holds until"
 msgstr "Reicht bis"
@@ -1471,9 +1464,6 @@ msgstr "Gezapftes Warmwasser, nach Art des Tages: zu Hause, weg, Abreise oder R�
 msgid "Hot water drawn, through the week"
 msgstr "Gezapftes Warmwasser, über die Woche"
 
-msgid "Hot water floor"
-msgstr "Niedrigste Warmwassertemperatur"
-
 msgid "Hot water that must be ready"
 msgstr "Warmwasser, das bereit sein muss"
 
@@ -1489,6 +1479,9 @@ msgstr "Warmwasser: %(name)s"
 
 msgid "Hot water: ready by a time, and its lowest temperature"
 msgstr "Warmwasser: bereit zu einer Zeit, und seine niedrigste Temperatur"
+
+msgid "Hot-water minimum temperature"
+msgstr "Niedrigste Warmwassertemperatur"
 
 msgid "Hot-water mode"
 msgstr "Warmwassermodus"
@@ -1548,8 +1541,8 @@ msgstr "Wie die Vorhersagen des Optimierers für die Räume eintrafen:"
 msgid "How the rooms follow the heating and the weather"
 msgstr "Wie die Räume der Heizung und dem Wetter folgen"
 
-msgid "How the rooms follow the heating, the weather and the household's own heat"
-msgstr "Wie die Räume der Heizung, dem Wetter und der eigenen Wärme des Haushalts folgen"
+msgid "How the rooms follow the heating, the weather and internal heat gains"
+msgstr "Wie die Räume der Heizung, dem Wetter und internen Wärmegewinnen folgen"
 
 msgid "How the supply follows the weather and the offset"
 msgstr "Wie der Vorlauf dem Wetter und der Verschiebung folgt"
@@ -1564,6 +1557,13 @@ msgid "ISO 8601 (2026-10-06)"
 msgstr "ISO 8601 (2026-10-06)"
 
 msgid ""
+"If Thermaestro stops responding for 15 minutes, the pump's gateway restores this to "
+"its original value."
+msgstr ""
+"Antwortet Thermaestro 15 Minuten lang nicht, setzt das Gateway der Pumpe dies auf den"
+" ursprünglichen Wert zurück."
+
+msgid ""
 "In Denmark, every grid company's tariff, Energinet's tariffs and the electricity tax "
 "come from Energi Data Service, with no account. Pick your grid company and tariff "
 "from its list: nothing about your house is sent. Each becomes a layer of the stack "
@@ -1574,19 +1574,16 @@ msgstr ""
 " aus seiner Liste: nichts über dein Haus wird gesendet. Jeder wird zu einer Schicht, "
 "wo noch keine Schicht seine Rolle hat."
 
-msgid "In control now"
-msgstr "Jetzt gesteuert"
-
 msgid ""
-"In shadow, Thermaestro decides as it would in control and changes nothing. Here each "
-"of its decisions is set beside what the pump showed at that moment, so it can be "
+"In Shadow, Thermaestro decides as it would in Active and changes nothing. Here each "
+"of its decisions is set alongside what the pump showed at that moment, so it can be "
 "compared with what the pump did meanwhile, by itself or as another program such as "
 "NibePi set it."
 msgstr ""
-"Im Schatten entscheidet Thermaestro wie in der Steuerung und ändert nichts. Hier "
-"steht jede Entscheidung neben dem, was die Pumpe in diesem Moment zeigte, damit sie "
-"mit dem verglichen werden kann, was die Pumpe inzwischen tat, von selbst oder wie ein"
-" anderes Programm wie NibePi sie einstellte."
+"Im Schatten entscheidet Thermaestro wie in Aktiv und ändert nichts. Hier steht jede "
+"Entscheidung neben dem, was die Pumpe in diesem Moment zeigte, damit sie mit dem "
+"verglichen werden kann, was die Pumpe inzwischen tat, von selbst oder wie ein anderes"
+" Programm wie NibePi sie einstellte."
 
 msgid "Instance"
 msgstr "Instanz"
@@ -1622,27 +1619,15 @@ msgstr ""
 msgid "Its own control"
 msgstr "Eigene Regelung"
 
-msgid "Its rooms kept their band throughout"
-msgstr "Die Räume blieben die ganze Zeit in ihrem Band"
+msgid "Its rooms stayed in their comfort range throughout"
+msgstr "Die Räume blieben die ganze Zeit in ihrem Komfortbereich"
 
 #, python-format
-msgid "Its rooms were below their band for %(minutes)s minutes in all"
-msgstr "Die Räume lagen insgesamt %(minutes)s Minuten unter ihrem Band"
+msgid "Its rooms were below their comfort range for %(minutes)s minutes in all"
+msgstr "Die Räume lagen insgesamt %(minutes)s Minuten unter ihrem Komfortbereich"
 
 msgid "JSON field"
 msgstr "JSON-Feld"
-
-msgid "Judged once there are two days to test it on."
-msgstr "Beurteilt, sobald es zwei Tage gibt, an denen es geprüft werden kann."
-
-msgid "Judged once there are two more days to test it on."
-msgstr "Beurteilt, sobald es zwei weitere Tage gibt, an denen es geprüft werden kann."
-
-msgid "Judged once there is a week more to test it on."
-msgstr "Beurteilt, sobald es eine weitere Woche gibt, an der es geprüft werden kann."
-
-msgid "Judging the requests in the plan"
-msgstr "Die Beurteilung der Anfragen im Plan"
 
 msgid "Keep heating until it is met, or the next one is due"
 msgstr "Weiterheizen, bis sie erreicht ist oder die nächste fällig wird"
@@ -1650,8 +1635,8 @@ msgstr "Weiterheizen, bis sie erreicht ist oder die nächste fällig wird"
 msgid "Keep it"
 msgstr "Behalten"
 
-msgid "Keep the change, and take it over from there"
-msgstr "Die Änderung behalten und von dort übernehmen"
+msgid "Keep the change, and take control from there"
+msgstr "Die Änderung behalten und von dort die Steuerung übernehmen"
 
 msgid "Keeping a plugin's restart in the audit log"
 msgstr "Das Eintragen eines Plugin-Neustarts ins Prüfprotokoll"
@@ -1686,6 +1671,9 @@ msgstr "Sprache und Formate"
 msgid "Language of the names"
 msgstr "Sprache der Namen"
 
+msgid "Last active"
+msgstr "Zuletzt aktiv"
+
 msgid "Last change"
 msgstr "Letzte Änderung"
 
@@ -1695,9 +1683,6 @@ msgstr "Zuletzt entschieden %(when)s."
 
 msgid "Last error:"
 msgstr "Letzter Fehler:"
-
-msgid "Last seen"
-msgstr "Zuletzt aktiv"
 
 msgid "Last used"
 msgstr "Zuletzt verwendet"
@@ -1714,14 +1699,14 @@ msgstr "Schichten"
 msgid "Learned"
 msgstr "Gelernt"
 
-msgid "Learned once the brine's heat per kelvin has proved itself."
-msgstr "Wird gelernt, sobald sich die Wärme der Sole je Kelvin bewährt hat."
+msgid "Learned once the brine's heat per kelvin has been validated."
+msgstr "Wird gelernt, sobald die Wärme der Sole je Kelvin validiert ist."
 
 msgid "Learned once the compressor's draw and COP are known."
 msgstr "Wird gelernt, sobald Leistungsaufnahme und COP des Verdichters bekannt sind."
 
-msgid "Learned once the compressor's draw has proved itself."
-msgstr "Wird gelernt, sobald sich die Leistungsaufnahme des Verdichters bewährt hat."
+msgid "Learned once the compressor's draw has been validated."
+msgstr "Wird gelernt, sobald die Leistungsaufnahme des Verdichters validiert ist."
 
 msgid "Learned once the tank's volume is known: enter it under House."
 msgstr "Wird gelernt, sobald das Volumen des Speichers bekannt ist: unter Haus eingeben."
@@ -1758,18 +1743,6 @@ msgstr "Den Regeln überlassen, bis gelernt ist, worauf es beruht:"
 
 msgid "Left wherever NibePi's airflow control last stepped it."
 msgstr "Dort belassen, wohin NibePis Lüftungssteuerung sie zuletzt stellte."
-
-#, python-format
-msgid "Let go after a change made elsewhere: %(why)s. Thermaestro doesn't write over it."
-msgstr ""
-"Freigegeben nach einer anderswo gemachten Änderung: %(why)s. Thermaestro überschreibt"
-" sie nicht."
-
-msgid "Level"
-msgstr "Stufe"
-
-msgid "Levels"
-msgstr "Stufen"
 
 msgid "Levy"
 msgstr "Umlage"
@@ -1824,6 +1797,9 @@ msgstr "Hauptanbieter"
 
 msgid "Make a display link"
 msgstr "Bildschirm-Link erstellen"
+
+msgid "Make a temporary request"
+msgstr "Einen vorübergehenden Wunsch äußern"
 
 msgid "Make it"
 msgstr "Anlegen"
@@ -1896,7 +1872,7 @@ msgstr "Leitungswasser"
 msgid "Must be met."
 msgstr "Muss erfüllt werden."
 
-msgid "My requests: at risk, giving way or missed"
+msgid "My requests: at risk, yielding or missed"
 msgstr "Meine Wünsche: gefährdet, gibt nach oder verpasst"
 
 msgid "Name"
@@ -1908,8 +1884,8 @@ msgstr "Namen"
 msgid "Needs attention"
 msgstr "Braucht Aufmerksamkeit"
 
-msgid "Never 0 in the last week: never seen off."
-msgstr "In der letzten Woche nie 0: nie aus gesehen."
+msgid "Never 0 in the last week: never observed off."
+msgstr "In der letzten Woche nie 0: nie aus beobachtet."
 
 msgid "Never below, °C"
 msgstr "Nie unter, °C"
@@ -1941,16 +1917,16 @@ msgid "NibeGW (plain)"
 msgstr "NibeGW (einfach)"
 
 msgid ""
-"NibePi changed some of the pump's own settings and left them so. Once NibePi is "
-"stopped for good, they are read here, each beside its factory default and, where "
-"NibePi kept it, its value before NibePi, to keep or set back one at a time. While "
-"NibePi runs it keeps writing, so stop it first."
+"NibePi changed some of the pump's settings and left them so. Once NibePi is stopped "
+"for good, they are read here, each alongside its factory default and, where NibePi "
+"stored it, its value before NibePi, to keep or set back one at a time. While NibePi "
+"runs it keeps writing, so stop it first."
 msgstr ""
-"NibePi hat einige der eigenen Einstellungen der Pumpe geändert und so belassen. "
-"Sobald NibePi endgültig gestoppt ist, werden sie hier gelesen, jede neben ihrer "
-"Werkseinstellung und, wo NibePi ihn aufbewahrte, ihrem Wert vor NibePi, um sie "
-"einzeln zu behalten oder zurückzusetzen. Solange NibePi läuft, schreibt es weiter, "
-"also stoppe es zuerst."
+"NibePi hat einige Einstellungen der Pumpe geändert und so belassen. Sobald NibePi "
+"endgültig gestoppt ist, werden sie hier gelesen, jede neben ihrer Werkseinstellung "
+"und, wo NibePi ihn gespeichert hat, ihrem Wert vor NibePi, um sie einzeln zu behalten"
+" oder zurückzusetzen. Solange NibePi läuft, schreibt es weiter, also stoppe es "
+"zuerst."
 
 msgid "NibePi is stopped"
 msgstr "NibePi ist gestoppt"
@@ -1998,7 +1974,7 @@ msgstr ""
 "selbst."
 
 msgid ""
-"NibePi's hot-water learning held it at 0, and didn't put it back when learning was "
+"NibePi's hot-water learning held it at 0, and didn't restore it when learning was "
 "switched off or NibePi removed: hot water then waits behind heating."
 msgstr ""
 "NibePis Warmwasser-Lernfunktion hielt ihn auf 0 und setzte ihn nicht zurück, als das "
@@ -2006,13 +1982,13 @@ msgstr ""
 "Heizung."
 
 msgid ""
-"NibePi's hot-water learning kept a week of use in vv_ai_profile.json, next to "
+"NibePi's hot-water learning stored a week of use in vv_ai_profile.json, next to "
 "config.json. It can be where the hot-water tank's week starts: what Thermaestro "
-"learns itself takes over within a few weeks. Nothing changes but that week."
+"learns itself replaces it within a few weeks. Nothing changes but that week."
 msgstr ""
 "NibePis Warmwasser-Lernfunktion hat eine Woche der Nutzung in vv_ai_profile.json "
 "neben config.json gespeichert. Dort kann die Woche des Warmwasserspeichers beginnen: "
-"was Thermaestro selbst lernt, übernimmt innerhalb weniger Wochen. Nichts als diese "
+"was Thermaestro selbst lernt, ersetzt sie innerhalb weniger Wochen. Nichts als diese "
 "Woche ändert sich."
 
 msgid "NibePi's hot-water profile"
@@ -2061,10 +2037,11 @@ msgstr ""
 
 msgid ""
 "No days ticked: every day. No times: all day. A step that ends before it starts runs "
-"past midnight. A step without a level is left out."
+"past midnight. A step without a preset is left out."
 msgstr ""
 "Keine Tage angekreuzt: jeden Tag. Keine Zeiten: den ganzen Tag. Ein Schritt, der vor "
-"seinem Beginn endet, läuft über Mitternacht. Ein Schritt ohne Stufe entfällt."
+"seinem Beginn endet, läuft über Mitternacht. Ein Schritt ohne Voreinstellung "
+"entfällt."
 
 msgid "No decisions in shadow in this period."
 msgstr "Keine Entscheidungen im Schatten in diesem Zeitraum."
@@ -2076,8 +2053,8 @@ msgstr "Noch keine Vorhersage: Wählen Sie unter Einrichtung einen Hauptanbieter
 msgid "No good value in the last week, only: %(qualities)s."
 msgstr "In der letzten Woche kein guter Wert, nur: %(qualities)s."
 
-msgid "No hot-water charge seen in the last week."
-msgstr "In der letzten Woche keine Warmwasserladung gesehen."
+msgid "No hot-water charge observed in the last week."
+msgstr "In der letzten Woche keine Warmwasserladung beobachtet."
 
 msgid "No layers yet."
 msgstr "Noch keine Schichten."
@@ -2113,10 +2090,12 @@ msgid "No pump yet."
 msgstr "Noch keine Pumpe."
 
 #, python-format
-msgid "No room in %(system)s has a fresh temperature: its offset is the pump's own meanwhile"
+msgid ""
+"No room in %(system)s has a fresh temperature: its offset is left to the pump "
+"meanwhile"
 msgstr ""
-"Kein Raum in %(system)s hat eine aktuelle Temperatur: die Verschiebung ist so lange "
-"die der Pumpe"
+"Kein Raum in %(system)s hat eine aktuelle Temperatur: die Verschiebung bleibt so "
+"lange der Pumpe überlassen"
 
 msgid "No rooms yet."
 msgstr "Noch keine Räume."
@@ -2202,15 +2181,15 @@ msgstr "Nicht angelegt:"
 msgid "Not now"
 msgstr "Nicht jetzt"
 
+msgid "Not observed enough yet"
+msgstr "Noch nicht genug beobachtet"
+
 #, python-format
 msgid "Not offered: %(why)s."
 msgstr "Nicht angeboten: %(why)s."
 
 msgid "Not said"
 msgstr "Nicht angegeben"
-
-msgid "Not seen enough yet"
-msgstr "Noch nicht genug gesehen"
 
 msgid "Not sent, the last week"
 msgstr "Nicht gesendet, letzte Woche"
@@ -2261,10 +2240,10 @@ msgid "Nothing recorded in the last week."
 msgstr "In der letzten Woche nichts aufgezeichnet."
 
 msgid ""
-"Nothing to compare yet. Forecasts are kept from now on, and compared as their hours "
-"come."
+"Nothing to compare yet. Forecasts are stored from now on, and compared as their hours"
+" come."
 msgstr ""
-"Noch nichts zu vergleichen. Vorhersagen werden ab jetzt aufbewahrt und verglichen, "
+"Noch nichts zu vergleichen. Vorhersagen werden ab jetzt gespeichert und verglichen, "
 "sobald ihre Stunden kommen."
 
 msgid "Nothing to make from this file."
@@ -2281,8 +2260,8 @@ msgstr ""
 "Noch nichts: Ein Anbieter erscheint hier, sobald er seine erste Vorhersage geschickt "
 "hat."
 
-msgid "Nothing yet: the pump runs on its own settings."
-msgstr "Noch nichts: die Pumpe läuft mit ihren eigenen Einstellungen."
+msgid "Nothing yet: the pump runs on its built-in control."
+msgstr "Noch nichts: die Pumpe läuft mit ihrer eingebauten Regelung."
 
 msgid "Notifications"
 msgstr "Benachrichtigungen"
@@ -2374,12 +2353,12 @@ msgid "One hot-water charge, now."
 msgstr "Eine Warmwasserladung, jetzt."
 
 #, python-format
-msgid "Only %(kelvin)s K warmer while the compressor heats than while it stands."
-msgstr "Nur %(kelvin)s K wärmer, während der Verdichter heizt, als während er steht."
+msgid "Only %(kelvin)s K warmer while the compressor heats than while it is idle."
+msgstr "Nur %(kelvin)s K wärmer, während der Verdichter heizt, als im Stillstand."
 
 #, python-format
-msgid "Only %(kw)s kW more while the compressor runs than while it stands."
-msgstr "Nur %(kw)s kW mehr, während der Verdichter läuft, als während er steht."
+msgid "Only %(kw)s kW more while the compressor runs than while it is idle."
+msgstr "Nur %(kw)s kW mehr, während der Verdichter läuft, als im Stillstand."
 
 msgid ""
 "Only sensors placed outdoors are offered. For one already added, open its Change "
@@ -2425,8 +2404,8 @@ msgstr "Betreiber"
 msgid "Or a hot-water top, °C"
 msgstr "Oder eine Warmwasser-Obergrenze, °C"
 
-msgid "Or a level"
-msgstr "Oder eine Stufe"
+msgid "Or a preset"
+msgstr "Oder eine Voreinstellung"
 
 msgid "Or one day"
 msgstr "Oder ein Tag"
@@ -2560,6 +2539,12 @@ msgstr "Niederschlag"
 msgid "Presence sensors"
 msgstr "Präsenzsensoren"
 
+msgid "Preset"
+msgstr "Voreinstellung"
+
+msgid "Presets"
+msgstr "Voreinstellungen"
+
 msgid "Price"
 msgstr "Preis"
 
@@ -2589,13 +2574,6 @@ msgstr ""
 msgid "Protocol"
 msgstr "Protokoll"
 
-msgid "Proved"
-msgstr "Bewährt"
-
-#, python-format
-msgid "Proved when last judged, %(seen)s; too little since to judge it again."
-msgstr "Bewährt, als zuletzt beurteilt, %(seen)s; seitdem zu wenig, um erneut zu beurteilen."
-
 msgid "Provider"
 msgstr "Anbieter"
 
@@ -2613,9 +2591,6 @@ msgstr "Veröffentlichte Verifikation"
 
 msgid "Pump"
 msgstr "Wärmepumpe"
-
-msgid "Put back to"
-msgstr "Zurückgesetzt auf"
 
 msgid "Putting a setting back"
 msgstr "Das Zurücksetzen einer Einstellung"
@@ -2705,6 +2680,12 @@ msgstr "Region"
 msgid "Rejected"
 msgstr "Verworfen"
 
+#, python-format
+msgid "Released after a change made elsewhere: %(why)s. Thermaestro doesn't write over it."
+msgstr ""
+"Freigegeben nach einer anderswo gemachten Änderung: %(why)s. Thermaestro überschreibt"
+" sie nicht."
+
 msgid "Remove"
 msgstr "Entfernen"
 
@@ -2722,6 +2703,9 @@ msgstr "Den Alarm zurücksetzen"
 
 msgid "Restarts"
 msgstr "Neustarts"
+
+msgid "Restore value"
+msgstr "Wiederherstellungswert"
 
 msgid "Return temperature"
 msgstr "Rücklauftemperatur"
@@ -2744,11 +2728,11 @@ msgstr "Raumtemperatur"
 msgid "Rooms"
 msgstr "Räume"
 
-msgid "Rooms not above their band"
-msgstr "Räume nicht über ihrem Band"
+msgid "Rooms not above their comfort range"
+msgstr "Räume nicht über ihrem Komfortbereich"
 
-msgid "Rooms not below their band"
-msgstr "Räume nicht unter ihrem Band"
+msgid "Rooms not below their comfort range"
+msgstr "Räume nicht unter ihrem Komfortbereich"
 
 #, python-format
 msgid "Rooms: %(name)s"
@@ -2800,7 +2784,9 @@ msgid "Season to"
 msgstr "Saison bis"
 
 #, python-format
-msgid "Secrets kept in the secrets file with what needs them: %(names)s. They're never shown."
+msgid ""
+"Secrets stored in the secrets file with what needs them: %(names)s. They're never "
+"shown."
 msgstr ""
 "Geheimnisse, die mit dem, was sie braucht, in der Geheimnisdatei abgelegt werden: "
 "%(names)s. Sie werden nie angezeigt."
@@ -2844,12 +2830,12 @@ msgstr "Einstellen"
 
 msgid ""
 "Set from NibePi's dashboard when one of its controls was moved: most likely your own "
-"choice. Choosing Off for the room sensor there wrote 0 even if the pump's own room "
-"control was on."
+"choice. Choosing Off for the room sensor there wrote 0 even if the pump's built-in "
+"room control was on."
 msgstr ""
 "Über NibePis Oberfläche gesetzt, als eines seiner Bedienelemente bewegt wurde: "
 "höchstwahrscheinlich deine eigene Wahl. Aus für den Raumfühler zu wählen schrieb dort"
-" 0, auch wenn die eigene Raumregelung der Pumpe an war."
+" 0, auch wenn die eingebaute Raumregelung der Pumpe an war."
 
 msgid "Set password and log out everywhere"
 msgstr "Passwort setzen und überall abmelden"
@@ -2899,14 +2885,7 @@ msgstr "Schatten gegen Pumpe"
 msgid "Shadow would have"
 msgstr "Der Schatten hätte"
 
-msgid ""
-"Should Thermaestro go silent for 15 minutes, the pump's gateway puts this back as "
-"found."
-msgstr ""
-"Schweigt Thermaestro 15 Minuten lang, setzt das Gateway der Pumpe dies wie "
-"vorgefunden zurück."
-
-msgid "Should be met; may give way."
+msgid "Should be met; may yield."
 msgstr "Sollte erfüllt werden; kann nachgeben."
 
 msgid "Show"
@@ -2990,7 +2969,7 @@ msgstr "Starttemperatur"
 msgid "Start the week from it"
 msgstr "Die Woche damit beginnen"
 
-msgid "Started from NibePi's hot-water profile; learning goes on from there."
+msgid "Started from NibePi's hot-water profile; learning continues from there."
 msgstr "Begonnen mit NibePis Warmwasserprofil; das Lernen geht von dort weiter."
 
 msgid "Started over."
@@ -3078,17 +3057,11 @@ msgstr "Temperatur, 10. Perzentil"
 msgid "Temperature, 90th percentile"
 msgstr "Temperatur, 90. Perzentil"
 
+msgid "Temporary"
+msgstr "Vorübergehend"
+
 msgid "The S-series pump's model"
 msgstr "Das Modell der S-Serien-Pumpe"
-
-msgid "The addition"
-msgstr "Der Zuheizer"
-
-msgid "The addition wasn't seen running in the last week."
-msgstr "Der Zuheizer wurde in der letzten Woche nicht laufend gesehen."
-
-msgid "The addition, the pool, a power limit, quiet hours"
-msgstr "Der Zuheizer, der Pool, eine Leistungsgrenze, Ruhezeiten"
 
 msgid "The alarm"
 msgstr "Die Alarmanlage"
@@ -3100,19 +3073,28 @@ msgstr ""
 "Die mittlere Jahrestemperatur und wie weit das Mittel des wärmsten Monats von dem des"
 " kältesten entfernt ist. Thermaestro schätzt daraus die Temperatur des Kaltwassers."
 
-msgid "The compressor wasn't seen both running and standing in the last week."
+msgid "The auxiliary heater"
+msgstr "Der Zuheizer"
+
+msgid "The auxiliary heater wasn't observed running in the last week."
+msgstr "Der Zuheizer wurde in der letzten Woche nicht laufend beobachtet."
+
+msgid "The auxiliary heater, the pool, a power limit, quiet hours"
+msgstr "Der Zuheizer, der Pool, eine Leistungsgrenze, Ruhezeiten"
+
+msgid "The compressor wasn't observed both running and idle in the last week."
 msgstr ""
-"Der Verdichter wurde in der letzten Woche nicht sowohl laufend als auch stehend "
-"gesehen."
+"Der Verdichter wurde in der letzten Woche nicht sowohl laufend als auch im Stillstand"
+" beobachtet."
 
-msgid "The compressor wasn't seen heating the house in the last week."
-msgstr "Der Verdichter wurde in der letzten Woche nicht beim Heizen des Hauses gesehen."
+msgid "The compressor wasn't observed heating the house in the last week."
+msgstr "Der Verdichter wurde in der letzten Woche nicht beim Heizen des Hauses beobachtet."
 
-msgid "The compressor wasn't seen running in the last week."
-msgstr "Der Verdichter wurde in der letzten Woche nicht laufend gesehen."
+msgid "The compressor wasn't observed idle in the last week."
+msgstr "Der Verdichter wurde in der letzten Woche nicht im Stillstand beobachtet."
 
-msgid "The compressor wasn't seen standing in the last week."
-msgstr "Der Verdichter wurde in der letzten Woche nicht stehend gesehen."
+msgid "The compressor wasn't observed running in the last week."
+msgstr "Der Verdichter wurde in der letzten Woche nicht laufend beobachtet."
 
 msgid "The daily summary"
 msgstr "Die tägliche Zusammenfassung"
@@ -3194,7 +3176,7 @@ msgid "The highest, how many"
 msgstr "Die höchsten, wie viele"
 
 #, python-format
-msgid "The hot water fell below its floor of %(floor)s °C"
+msgid "The hot water fell below its minimum temperature of %(floor)s °C"
 msgstr "Das Warmwasser fiel unter seine Mindesttemperatur von %(floor)s °C"
 
 #, python-format
@@ -3202,11 +3184,11 @@ msgid "The hot water was %(top)s °C at its latest, short of %(least)s °C"
 msgstr "Das Warmwasser hatte zum spätesten Zeitpunkt %(top)s °C, unter %(least)s °C"
 
 #, python-format
-msgid "The hot water was below its floor for %(minutes)s minutes."
+msgid "The hot water was below its minimum temperature for %(minutes)s minutes."
 msgstr "Das Warmwasser lag %(minutes)s Minuten unter seiner Mindesttemperatur."
 
-msgid "The hot water's floor"
-msgstr "Die Untergrenze des Warmwassers"
+msgid "The hot water's minimum temperature"
+msgstr "Die Mindesttemperatur des Warmwassers"
 
 msgid "The house"
 msgstr "Das Haus"
@@ -3218,7 +3200,7 @@ msgstr "Das Haus höchstens, kW"
 msgid "The house now: %(now)s kW, of at most %(limit)s kW."
 msgstr "Das Haus jetzt: %(now)s kW, von höchstens %(limit)s kW."
 
-msgid "The house's workings: floors, settings let go, plugins, warnings"
+msgid "The house's workings: minimum temperatures, released settings, plugins, warnings"
 msgstr ""
 "Die Technik des Hauses: Mindesttemperaturen, freigegebene Einstellungen, Plugins, "
 "Warnungen"
@@ -3236,13 +3218,13 @@ msgstr "Die letzten 24 Stunden"
 msgid "The location's climate"
 msgstr "Das Klima des Standorts"
 
-msgid "The mean of the charges seen, the newest weighing most."
-msgstr "Der Mittelwert der gesehenen Ladungen, die neueste zählt am meisten."
+msgid "The mean of the charges observed, the newest weighted most."
+msgstr "Der Mittelwert der beobachteten Ladungen, die neueste zählt am meisten."
 
 #, python-format
 msgid ""
 "The mean over the last %(days)s days, from the electricity meter on the pump's "
-"supply; %(addition)s kWh a day of it while the addition ran."
+"supply; %(addition)s kWh a day of it while the auxiliary heater ran."
 msgstr ""
 "Der Mittelwert der letzten %(days)s Tage, vom Stromzähler an der Zuleitung der "
 "Wärmepumpe; %(addition)s kWh am Tag davon, während der Zuheizer lief."
@@ -3266,11 +3248,11 @@ msgstr "Der Optimierer hat die letzte Viertelstunde nicht geplant: %(why)s."
 
 msgid ""
 "The optimizer drives only what its learned models cover, and only the settings in "
-"control; the rules drive the rest, and everything when a plan fails. Thermaestro "
-"never switches planners by itself."
+"Active; the rules drive the rest, and everything when a plan fails. Thermaestro never"
+" switches planners by itself."
 msgstr ""
 "Der Optimierer steuert nur, was seine gelernten Modelle abdecken, und nur "
-"Einstellungen in Steuerung; die Regeln steuern den Rest, und alles, wenn ein Plan "
+"Einstellungen in Aktiv; die Regeln steuern den Rest, und alles, wenn ein Plan "
 "scheitert. Thermaestro wechselt nie von selbst den Planer."
 
 msgid "The optimizer hasn't planned a slot yet."
@@ -3293,8 +3275,8 @@ msgstr ""
 msgid "The outdoor temperature has hardly changed: a spread of %(spread)s °C."
 msgstr "Die Außentemperatur hat sich kaum geändert: eine Spanne von %(spread)s °C."
 
-msgid "The periodic hot-water increase, last seen"
-msgstr "Die periodische Warmwassererhöhung, zuletzt gesehen"
+msgid "The periodic hot-water increase, last observed"
+msgstr "Die periodische Warmwassererhöhung, zuletzt beobachtet"
 
 msgid "The plan"
 msgstr "Der Plan"
@@ -3320,13 +3302,15 @@ msgstr "Der Plan hat es bis %(time)s fertig"
 msgid "The plan has the hot water at %(temp)s °C at %(time)s, short of %(least)s °C"
 msgstr "Der Plan hat das Warmwasser um %(time)s bei %(temp)s °C, unter %(least)s °C"
 
-msgid "The plan keeps every goal."
-msgstr "Der Plan hält jedes Ziel ein."
+msgid "The plan meets every intent."
+msgstr "Der Plan erfüllt jeden Wunsch."
 
-msgid "The planner stopped answering: every setting Thermaestro changed was put back as found"
+msgid ""
+"The planner stopped answering: every setting Thermaestro changed was restored to its "
+"original value"
 msgstr ""
 "Der Planer antwortete nicht mehr: jede von Thermaestro geänderte Einstellung wurde "
-"wie vorgefunden zurückgesetzt"
+"auf ihren ursprünglichen Wert zurückgesetzt"
 
 msgid "The pool"
 msgstr "Der Pool"
@@ -3376,6 +3360,9 @@ msgstr "Die Pumpe verbrauchte %(kwh)s kWh für %(cost)s %(currency)s."
 msgid "The pump used %(kwh)s kWh."
 msgstr "Die Pumpe verbrauchte %(kwh)s kWh."
 
+msgid "The pump's built-in features that change the same, and must be off"
+msgstr "Die eingebauten Funktionen der Pumpe, die dasselbe ändern und aus sein müssen"
+
 msgid "The pump's connection"
 msgstr "Verbindung zur Pumpe"
 
@@ -3393,16 +3380,20 @@ msgstr ""
 " seinen einfachen Schreibport ab."
 
 msgid ""
+"The pump's heating stop has heating off: the learned value stays as it is until it "
+"heats."
+msgstr ""
+"Die Heizgrenze der Pumpe hat die Heizung ausgeschaltet: der gelernte Wert bleibt, bis"
+" sie wieder heizt."
+
+msgid ""
 "The pump's line is what it measured or was set to; shadow's is what Thermaestro would"
-" have had from each of its decisions until the next. A hold or a start shows as bands"
-" below."
+" have had from each of its decisions until the next. A block or a start shows as "
+"bands below."
 msgstr ""
 "Die Linie der Pumpe ist, was sie gemessen hat oder worauf sie eingestellt war; die "
 "des Schattens, was Thermaestro von jeder Entscheidung bis zur nächsten gehabt hätte. "
-"Ein Halten oder ein Start erscheint als Band darunter."
-
-msgid "The pump's own features that change the same, and must be off"
-msgstr "Die eigenen Funktionen der Pumpe, die dasselbe ändern und aus sein müssen"
+"Eine Sperre oder ein Start erscheint als Band darunter."
 
 msgid "The pump's settings after NibePi"
 msgstr "Die Einstellungen der Pumpe nach NibePi"
@@ -3453,14 +3444,14 @@ msgstr "Thermaestro-Gateway (mit Schlüssel)"
 msgid ""
 "Thermaestro learns how the house, the hot-water tank and the pump behave, only by "
 "watching: learning never changes anything. A learned value is used once it has shown "
-"it predicts better than a simple guess; until then the answer given at setup stands. "
-"A few figures, such as how long a charge takes, are used as seen."
+"it predicts better than a simple guess; until then the answer given at setup applies."
+" A few figures, such as how long a charge takes, are used as observed."
 msgstr ""
 "Thermaestro lernt, wie sich das Haus, der Warmwasserspeicher und die Pumpe verhalten,"
 " nur durch Beobachten: Das Lernen ändert nie etwas. Ein gelernter Wert wird "
 "verwendet, sobald er gezeigt hat, dass er besser vorhersagt als eine einfache "
 "Schätzung; bis dahin gilt die Antwort aus der Einrichtung. Einige Zahlen, etwa wie "
-"lange eine Ladung dauert, werden so verwendet, wie sie gesehen wurden."
+"lange eine Ladung dauert, werden so verwendet, wie sie beobachtet wurden."
 
 msgid "Thermaestro puts it back to"
 msgstr "Thermaestro setzt sie zurück auf"
@@ -3468,7 +3459,7 @@ msgstr "Thermaestro setzt sie zurück auf"
 msgid ""
 "Thermaestro reads the entities you choose, through Home Assistant's WebSocket API. "
 "Make a long-lived access token in Home Assistant (your profile, Security) and enter "
-"it here; it is kept in the secrets file."
+"it here; it is stored in the secrets file."
 msgstr ""
 "Thermaestro liest die Entitäten, die Sie wählen, über die WebSocket-API von Home "
 "Assistant. Erstellen Sie in Home Assistant ein langlebiges Zugriffstoken (Ihr Profil,"
@@ -3582,13 +3573,13 @@ msgid ""
 "Two planners decide every 15 minutes: the rules, which look at the hours around now, "
 "and the optimizer, which plans the next two days at once from what Thermaestro has "
 "learned of the house, the tank and the pump. Both decide; the one chosen here drives,"
-" and the other's decisions are kept beside it on the Plan page, to compare."
+" and the other's decisions are stored alongside it on the Plan page, to compare."
 msgstr ""
 "Zwei Planer entscheiden alle 15 Minuten: die Regeln, die auf die Stunden um jetzt "
 "schauen, und der Optimierer, der die nächsten zwei Tage auf einmal plant, aus dem, "
 "was Thermaestro über das Haus, den Speicher und die Pumpe gelernt hat. Beide "
 "entscheiden; der hier gewählte steuert, und die Entscheidungen des anderen werden "
-"daneben auf der Seite Plan aufbewahrt, zum Vergleich."
+"daneben auf der Seite Plan gespeichert, zum Vergleich."
 
 msgid "Underfloor heating in boards or grooves"
 msgstr "Fußbodenheizung in Platten oder Nuten"
@@ -3628,6 +3619,15 @@ msgstr "Gültig ab"
 
 msgid "Valid to"
 msgstr "Gültig bis"
+
+msgid "Validated"
+msgstr "Validiert"
+
+#, python-format
+msgid "Validated when last evaluated, %(seen)s; too little data since to evaluate it again."
+msgstr ""
+"Validiert bei der letzten Auswertung, %(seen)s; seitdem zu wenig Daten, um sie erneut"
+" auszuwerten."
 
 msgid "Value"
 msgstr "Wert"
@@ -3713,13 +3713,13 @@ msgstr ""
 msgid ""
 "What heat costs is reckoned from the hot-water tank's volume and the compressor's "
 "COP. A pump's plugin gives them for the models it knows; otherwise enter them from "
-"the pump's documentation. Without them, the COP is only what the pump is seen to do, "
-"once that has proved itself."
+"the pump's documentation. Without them, the COP is only what the pump is observed to "
+"do, once that has been validated."
 msgstr ""
 "Was Wärme kostet, wird aus dem Volumen des Warmwasserspeichers und dem COP des "
 "Verdichters berechnet. Das Plugin einer Wärmepumpe gibt sie für die Modelle an, die "
 "es kennt; sonst tragen Sie sie aus der Dokumentation der Wärmepumpe ein. Ohne sie ist"
-" der COP nur das, was die Wärmepumpe nachweislich tut, sobald es sich bewährt hat."
+" der COP nur das, was die Wärmepumpe beobachtbar tut, sobald das validiert ist."
 
 #, python-format
 msgid "What heats %(system)s"
@@ -3757,13 +3757,13 @@ msgid "What the compressor draws while it runs"
 msgstr "Was der Verdichter im Betrieb aufnimmt"
 
 msgid ""
-"What the household wants. Thermaestro plans for it, ranks what gives way when not "
+"What the household wants. Thermaestro plans for it, ranks what yields when not "
 "everything can be met, and says so."
 msgstr ""
 "Was der Haushalt möchte. Thermaestro plant dafür, ordnet, was nachgibt, wenn nicht "
 "alles erfüllt werden kann, und sagt es."
 
-msgid "What the plan leaves short, in the order things give way:"
+msgid "What the plan leaves short, in the order things yield:"
 msgstr "Was der Plan nicht erreicht, in der Reihenfolge, in der Dinge nachgeben:"
 
 msgid "What the pump uses a day, by the electricity meter on its supply"
@@ -3781,13 +3781,13 @@ msgstr "Was die Rechte erlauben"
 msgid "When"
 msgstr "Wann"
 
-msgid "When not everything can be met, these give way last to first"
+msgid "When not everything can be met, these yield last to first"
 msgstr "Wenn nicht alles erfüllt werden kann, geben diese vom letzten zum ersten nach"
 
 msgid "When power counts"
 msgstr "Wann die Leistung zählt"
 
-msgid "When the charge sensor was last seen at the periodic increase's stop."
+msgid "When the charge sensor was last observed at the periodic increase's stop."
 msgstr "Wann der Ladefühler zuletzt die Stopptemperatur der periodischen Erhöhung erreichte."
 
 msgid "Where"
@@ -3797,11 +3797,11 @@ msgid "Where it's shown"
 msgstr "Wo es angezeigt wird"
 
 msgid ""
-"Where the spot price, and your supplier's price, come from. Tokens are kept in the "
+"Where the spot price, and your supplier's price, come from. Tokens are stored in the "
 "secrets file."
 msgstr ""
 "Woher der Spotpreis und der Preis Ihres Stromanbieters kommen. Tokens werden in der "
-"Geheimnisdatei aufbewahrt."
+"Geheimnisdatei gespeichert."
 
 msgid "Where the value wasn't valid, the last valid one is drawn on in gray."
 msgstr "Wo der Wert nicht gültig war, wird der letzte gültige in Grau weitergezeichnet."
@@ -3814,7 +3814,7 @@ msgstr "Ob jemand zu Hause ist"
 
 msgid ""
 "Which outdoor sensor counts for each quantity: forecasts are checked against it, and "
-"the house model learns from it. Without one for temperature, the pump's own outdoor "
+"the house model learns from it. Without one for temperature, the pump's outdoor "
 "sensor is used."
 msgstr ""
 "Welcher Außensensor für jede Größe gilt: Vorhersagen werden mit ihm verglichen, und "
@@ -3829,31 +3829,33 @@ msgstr "Welcher Anbieter wofür"
 
 #, python-format
 msgid ""
-"While Thermaestro was silent, the gateway found %(lever)s changed by someone else, to"
-" %(found)s, and left it"
+"While Thermaestro was offline, the gateway found %(lever)s changed by someone else, "
+"to %(found)s, and left it"
 msgstr ""
-"Während Thermaestro schwieg, fand das Gateway %(lever)s von jemand anderem auf "
+"Während Thermaestro offline war, fand das Gateway %(lever)s von jemand anderem auf "
 "%(found)s geändert vor und ließ es so"
 
 #, python-format
-msgid "While Thermaestro was silent, the gateway put %(lever)s back as found"
-msgstr "Während Thermaestro schwieg, hat das Gateway %(lever)s wie vorgefunden zurückgesetzt"
+msgid "While Thermaestro was offline, the gateway restored %(lever)s to its original value"
+msgstr ""
+"Während Thermaestro offline war, hat das Gateway %(lever)s auf den ursprünglichen "
+"Wert zurückgesetzt"
 
 #, python-format
 msgid ""
-"While Thermaestro was silent, the gateway tried to put %(lever)s back, and got no "
+"While Thermaestro was offline, the gateway tried to restore %(lever)s, and got no "
 "answer"
 msgstr ""
-"Während Thermaestro schwieg, versuchte das Gateway, %(lever)s zurückzusetzen, und "
-"bekam keine Antwort"
+"Während Thermaestro offline war, versuchte das Gateway, %(lever)s zurückzusetzen, und"
+" bekam keine Antwort"
 
 #, python-format
 msgid ""
-"While Thermaestro was silent, the gateway tried to put %(lever)s back, and the pump "
+"While Thermaestro was offline, the gateway tried to restore %(lever)s, and the pump "
 "refused"
 msgstr ""
-"Während Thermaestro schwieg, versuchte das Gateway, %(lever)s zurückzusetzen, und die"
-" Pumpe lehnte ab"
+"Während Thermaestro offline war, versuchte das Gateway, %(lever)s zurückzusetzen, und"
+" die Pumpe lehnte ab"
 
 msgid "Who"
 msgstr "Wer"
@@ -3907,9 +3909,11 @@ msgstr ""
 msgid "Without it, the extra heat loss in wind can't be planned ahead."
 msgstr "Ohne ihn lässt sich der zusätzliche Wärmeverlust bei Wind nicht vorausplanen."
 
-msgid "Without it, the margin on firm goals comes from this house's own forecast errors only."
+msgid ""
+"Without it, the margin on firm intents comes from this house's own forecast errors "
+"only."
 msgstr ""
-"Ohne es kommt die Reserve für feste Ziele nur aus den eigenen Vorhersagefehlern "
+"Ohne es kommt die Reserve für feste Wünsche nur aus den eigenen Vorhersagefehlern "
 "dieses Hauses."
 
 msgid "Working out the prices"
@@ -3921,6 +3925,22 @@ msgstr "Schreibport"
 msgid "Writing the value history"
 msgstr "Das Schreiben des Werteverlaufs"
 
+#, python-format
+msgid ""
+"Yields to %(what_label)s: the plan has %(room)s at %(temp)s °C at %(time)s, below its"
+" %(low)s °C"
+msgstr ""
+"Gibt nach für %(what_label)s: der Plan hat %(room)s um %(time)s bei %(temp)s °C, "
+"unter seinen %(low)s °C"
+
+#, python-format
+msgid ""
+"Yields to %(what_label)s: the plan has the hot water at %(temp)s °C at %(time)s, "
+"short of %(least)s °C"
+msgstr ""
+"Gibt nach für %(what_label)s: der Plan hat das Warmwasser um %(time)s bei %(temp)s "
+"°C, unter %(least)s °C"
+
 msgid "You don't have the right to do that."
 msgstr "Dazu haben Sie nicht das Recht."
 
@@ -3928,7 +3948,7 @@ msgid ""
 "Your grid company's rules, entered by hand: a price per kWh that changes with the "
 "time, a charge on your highest power, or a subscribed power that trips. A flat "
 "transfer fee is a fixed amount under Layers. A time-of-use price becomes a layer of "
-"its own; a rule that isn't in force is kept, to show why nothing is charged."
+"its own; a rule that isn't in force is stored, to show why nothing is charged."
 msgstr ""
 "Die Regeln deines Netzbetreibers, von Hand eingegeben: ein Preis je kWh, der sich mit"
 " der Zeit ändert, ein Entgelt auf deine höchste Leistung, oder eine abonnierte "
@@ -3983,6 +4003,9 @@ msgstr "ein Passwort darf höchstens 256 Zeichen haben"
 msgid "a password needs at least 15 characters"
 msgstr "ein Passwort braucht mindestens 15 Zeichen"
 
+msgid "a pause in control lasts at most 48 hours"
+msgstr "eine Steuerungspause gilt höchstens 48 Stunden"
+
 msgid "a power limit needs a whole-house power reading; there is none yet"
 msgstr ""
 "eine Leistungsgrenze braucht eine Leistungsmessung für das ganze Haus; es gibt noch "
@@ -3993,13 +4016,13 @@ msgstr ""
 "eine Leistungsmessung: ein Stromzähler an der Zuleitung der Wärmepumpe, oder der des "
 "ganzen Hauses"
 
-msgid "a protection floor"
+msgid "a protection minimum"
 msgstr "eine Schutzgrenze"
 
-msgid "a request over MQTT is for a while: standing intents are set in the UI"
+msgid "a request over MQTT is temporary: permanent intents are set in the UI"
 msgstr ""
-"eine Anfrage über MQTT gilt für eine Weile: was immer gilt, wird in der Weboberfläche"
-" eingestellt"
+"eine Anfrage über MQTT ist vorübergehend: dauerhafte Wünsche werden in der "
+"Weboberfläche eingestellt"
 
 msgid "a room temperature in this climate system"
 msgstr "eine Raumtemperatur in diesem Heizkreis"
@@ -4022,8 +4045,17 @@ msgstr "eine Zonenregelung"
 msgid "about to sound"
 msgstr "Alarm steht bevor"
 
-msgid "accepted, but not kept"
-msgstr "angenommen, aber nicht behalten"
+msgid "accepted, but it didn't stick"
+msgstr "angenommen, aber nicht wirksam geblieben"
+
+msgid "activate"
+msgstr "aktivieren"
+
+msgid "activated"
+msgstr "aktiviert"
+
+msgid "activated now"
+msgstr "jetzt aktiviert"
 
 msgid "active"
 msgstr "aktiv"
@@ -4036,9 +4068,6 @@ msgstr "Benutzer und ihre Rechte hinzufügen, ändern und entfernen"
 
 msgid "added to each value"
 msgstr "wird zu jedem Wert addiert"
-
-msgid "addition"
-msgstr "Zusatzheizung"
 
 msgid "all"
 msgstr "alle"
@@ -4132,6 +4161,9 @@ msgstr "gefährdet"
 msgid "at the brine pump's speed, %%"
 msgstr "bei der Drehzahl der Solepumpe, %%"
 
+msgid "auxiliary heater"
+msgstr "Zusatzheizung"
+
 msgid "away until Sunday"
 msgstr "weg bis Sonntag"
 
@@ -4171,6 +4203,9 @@ msgstr "verbindet"
 
 msgid "contended"
 msgstr "belegt"
+
+msgid "control paused for 2 days"
+msgstr "Steuerung pausiert für 2 Tage"
 
 msgid "cooling"
 msgstr "Kühlung"
@@ -4322,38 +4357,20 @@ msgstr "laut seiner Dokumentation"
 msgid "gives the formats"
 msgstr "bestimmt die Formate"
 
-msgid "giving way"
-msgstr "gibt nach"
-
 msgid "good"
 msgstr "gut"
 
 msgid "guests until tomorrow 18:00"
 msgstr "Gäste bis morgen 18:00"
 
-msgid "hands off for 2 days"
-msgstr "Finger weg für 2 Tage"
-
-msgid "hands off lasts at most 48 hours"
-msgstr "Finger weg gilt höchstens 48 Stunden"
-
 msgid "heating"
 msgstr "Heizung"
-
-msgid "held"
-msgstr "gehalten"
 
 msgid "held back by the limit"
 msgstr "durch die Grenze zurückgehalten"
 
-msgid "held now"
-msgstr "jetzt gehalten"
-
 msgid "highest"
 msgstr "höchster"
-
-msgid "hold"
-msgstr "halten"
 
 msgid "hot water"
 msgstr "Warmwasser"
@@ -4371,11 +4388,11 @@ msgstr "Warmwasser, das bereit sein sollte"
 msgid "hours"
 msgstr "Stunden"
 
-msgid "how it warms and cools hasn't proved itself"
-msgstr "wie er sich erwärmt und abkühlt, hat sich noch nicht bewährt"
+msgid "how it warms and cools hasn't been validated"
+msgstr "wie er sich erwärmt und abkühlt, ist noch nicht validiert"
 
-msgid "how its water follows the offset hasn't proved itself"
-msgstr "wie sein Wasser der Verschiebung folgt, hat sich noch nicht bewährt"
+msgid "how its water follows the offset hasn't been validated"
+msgstr "wie sein Wasser der Verschiebung folgt, ist noch nicht validiert"
 
 msgid "how many peaks"
 msgstr "wie viele Spitzen"
@@ -4409,8 +4426,8 @@ msgstr ""
 "es widerspricht dem, was für %(scope)s eingestellt ist: %(target)s mindestens %(low)s"
 " und höchstens %(high)s, %(when)s"
 
-msgid "it has no band"
-msgstr "er hat keinen Bereich"
+msgid "it has no comfort range"
+msgstr "er hat keinen Komfortbereich"
 
 msgid "it took over 30 seconds"
 msgstr "es dauerte über 30 Sekunden"
@@ -4425,14 +4442,14 @@ msgstr "sein COP oder die Leistungsaufnahme des Verdichters ist nicht bekannt"
 msgid "its cheapest time to charge, if it needs one: from %(when)s"
 msgstr "die günstigste Zeit zum Laden, falls nötig: ab %(when)s"
 
-msgid "its house model hasn't proved itself"
-msgstr "sein Hausmodell hat sich noch nicht bewährt"
+msgid "its house model hasn't been validated"
+msgstr "sein Hausmodell ist noch nicht validiert"
 
-msgid "its offset isn't a lever in use"
+msgid "its offset isn't a controlled setting in use"
 msgstr "seine Verschiebung ist keine genutzte Einstellung"
 
-msgid "its standing loss and its week haven't proved themselves"
-msgstr "sein Bereitschaftsverlust und seine Woche haben sich noch nicht bewährt"
+msgid "its standing loss and its week haven't been validated"
+msgstr "sein Bereitschaftsverlust und seine Woche sind noch nicht validiert"
 
 msgid "its volume isn't known"
 msgstr "sein Volumen ist nicht bekannt"
@@ -4452,9 +4469,6 @@ msgid "less %(spot)s: what the supplier adds; the spot price comes from the spot
 msgstr ""
 "abzüglich %(spot)s: was der Lieferant aufschlägt; der Spotpreis kommt aus der "
 "Spotpreis-Schicht"
-
-msgid "let go"
-msgstr "loslassen"
 
 msgid "logged out"
 msgstr "abgemeldet"
@@ -4489,7 +4503,7 @@ msgstr "muss bereit sein"
 msgid "needs Home Assistant discovery over MQTT switched on"
 msgstr "braucht die eingeschaltete Erkennung in Home Assistant über MQTT"
 
-msgid "neither its block nor its boost is a lever in use"
+msgid "neither its block nor its boost is a controlled setting in use"
 msgstr "weder seine Sperre noch seine Extraladung ist eine genutzte Einstellung"
 
 msgid "no"
@@ -4525,7 +4539,7 @@ msgstr "kein Durchfluss"
 msgid "none"
 msgstr "keiner"
 
-msgid "none of its levers is in use"
+msgid "none of its controlled settings is in use"
 msgstr "keine seiner Einstellungen ist in Gebrauch"
 
 msgid "none yet"
@@ -4568,8 +4582,8 @@ msgstr "ungültig: der letzte gültige Wert"
 msgid "not_connected"
 msgstr "nicht angeschlossen"
 
-msgid "nothing it could plan yet: every goal is with the rules"
-msgstr "noch nichts, was er planen konnte: jedes Ziel liegt bei den Regeln"
+msgid "nothing it could plan yet: every intent is with the rules"
+msgstr "noch nichts, was er planen konnte: jeder Wunsch liegt bei den Regeln"
 
 msgid "nothing of its own"
 msgstr "nichts Eigenes"
@@ -4579,6 +4593,15 @@ msgstr "noch nichts"
 
 msgid "nowhere"
 msgstr "nirgendwohin"
+
+msgid "observed"
+msgstr "beobachtet"
+
+msgid "observed in its answers"
+msgstr "in seinen Antworten beobachtet"
+
+msgid "observed in operation"
+msgstr "im Betrieb beobachtet"
 
 msgid "off"
 msgstr "aus"
@@ -4595,8 +4618,8 @@ msgstr ""
 "im Mittel %(error)s °C daneben, sechs Stunden voraus; der Haushalt hält die Räume "
 "%(warmer)s °C wärmer"
 
-msgid "off: the pump's own"
-msgstr "aus: die eigene der Pumpe"
+msgid "off: the pump's built-in"
+msgstr "aus: die eingebaute der Pumpe"
 
 msgid "on"
 msgstr "ein"
@@ -4657,13 +4680,6 @@ msgstr "Propylenglykol, etwa 30 %%"
 msgid "publishing"
 msgstr "veröffentlicht"
 
-msgid "put back as found"
-msgstr "wie vorgefunden zurückgestellt"
-
-#, python-format
-msgid "put back to %(value)s"
-msgstr "wird auf %(value)s zurückgesetzt"
-
 msgid "quiet hours"
 msgstr "Ruhezeiten"
 
@@ -4688,11 +4704,21 @@ msgstr "Referenz"
 msgid "refused"
 msgstr "abgelehnt"
 
+msgid "release"
+msgstr "freigeben"
+
 msgid "released"
 msgstr "freigegeben"
 
 msgid "restarting"
 msgstr "startet neu"
+
+#, python-format
+msgid "restored to %(value)s"
+msgstr "wird auf %(value)s zurückgesetzt"
+
+msgid "restored to its original value"
+msgstr "auf den ursprünglichen Wert zurückgesetzt"
 
 #, python-format
 msgid "rooms %(low)s–%(high)s °C"
@@ -4709,15 +4735,6 @@ msgstr "Geräte, Werte und ihren Verlauf sehen"
 
 msgid "see the installation's settings"
 msgstr "die Einstellungen der Installation sehen"
-
-msgid "seen"
-msgstr "sichtbar"
-
-msgid "seen in its answers"
-msgstr "in seinen Antworten gesehen"
-
-msgid "seen in running"
-msgstr "im Betrieb gesehen"
 
 msgid "sent"
 msgstr "gesendet"
@@ -4789,14 +4806,14 @@ msgid "that would leave no user who can manage users"
 msgstr "dann könnte kein Benutzer mehr Benutzer verwalten"
 
 #, python-format
-msgid "the addition at most %(kw)s kW"
+msgid "the auxiliary heater at most %(kw)s kW"
 msgstr "der Zuheizer höchstens %(kw)s kW"
 
-msgid "the addition can't be changed here: the pump's own logic stays"
-msgstr "der Zuheizer kann hier nicht geändert werden: die eigene Logik der Pumpe bleibt"
+msgid "the auxiliary heater can't be changed here: the pump's built-in logic stays"
+msgstr "der Zuheizer kann hier nicht geändert werden: die eingebaute Logik der Pumpe bleibt"
 
 #, python-format
-msgid "the addition: %(policy)s"
+msgid "the auxiliary heater: %(policy)s"
 msgstr "der Zuheizer: %(policy)s"
 
 #, python-format
@@ -4849,8 +4866,8 @@ msgstr "die des Gateways oder die eigene einer Pumpe der S-Serie"
 msgid "the heating"
 msgstr "die Heizung"
 
-msgid "the hot water's floor"
-msgstr "die Untergrenze des Warmwassers"
+msgid "the hot water's minimum temperature"
+msgstr "die Mindesttemperatur des Warmwassers"
 
 #, python-format
 msgid "the house at most %(kw)s kW"
@@ -4865,8 +4882,10 @@ msgstr "der Hauptanbieter"
 msgid "the password you entered isn't right"
 msgstr "das eingegebene Passwort ist nicht richtig"
 
-msgid "the pool can't be changed here: the pump's own pool control stays"
-msgstr "der Pool kann hier nicht geändert werden: die eigene Poolsteuerung der Pumpe bleibt"
+msgid "the pool can't be changed here: the pump's built-in pool control stays"
+msgstr ""
+"der Pool kann hier nicht geändert werden: die eingebaute Poolsteuerung der Pumpe "
+"bleibt"
 
 msgid "the pool's temperature"
 msgstr "die Pooltemperatur"
@@ -4883,14 +4902,14 @@ msgstr "den Preis je kW"
 msgid "the pump refused it"
 msgstr "die Pumpe hat abgelehnt"
 
+msgid "the pump's built-in"
+msgstr "die eingebaute der Pumpe"
+
 msgid "the pump's demand"
 msgstr "der Bedarf der Pumpe"
 
 msgid "the pump's heating stop has heating off"
 msgstr "die Heizgrenze der Pumpe hat die Heizung ausgeschaltet"
-
-msgid "the pump's own"
-msgstr "der der Pumpe"
 
 msgid "the radiators"
 msgstr "die Heizkörper"
@@ -4920,8 +4939,8 @@ msgid "there is already an administrator"
 msgstr "es gibt bereits einen Administrator"
 
 #, python-format
-msgid "there is no level '%(level)s'"
-msgstr "es gibt keine Stufe '%(level)s'"
+msgid "there is no preset '%(level)s'"
+msgstr "es gibt keine Voreinstellung '%(level)s'"
 
 msgid "this display link has been used, has expired, or was revoked"
 msgstr "der Display-Link wurde schon verwendet, ist abgelaufen oder wurde widerrufen"
@@ -4990,11 +5009,13 @@ msgstr "Wochenenden"
 msgid "weekends and holidays"
 msgstr "Wochenenden und Feiertage"
 
-msgid "what Thermaestro sets when it lets go; at first, what it found"
-msgstr "was Thermaestro einstellt, wenn es loslässt; zuerst der Wert, den es vorfand"
+msgid "what Thermaestro sets when it releases the setting; at first, the value it found"
+msgstr ""
+"was Thermaestro einstellt, wenn es die Einstellung freigibt; zuerst der Wert, den es "
+"vorfand"
 
-msgid "what its emitters give hasn't proved itself"
-msgstr "was seine Heizkörper oder sein Fußboden abgeben, hat sich noch nicht bewährt"
+msgid "what its emitters give hasn't been validated"
+msgstr "was seine Heizkörper oder sein Fußboden abgeben, ist noch nicht validiert"
 
 msgid "where it's from"
 msgstr "woher sie stammt"
@@ -5014,10 +5035,10 @@ msgstr "mit der Quelle bei, °C"
 msgid "withdrawn"
 msgstr "zurückgezogen"
 
-msgid "without a hot-water block, charges can only be added when cheap, not held off"
+msgid "without a hot-water block, charges can only be added when cheap, not blocked"
 msgstr ""
 "ohne Warmwassersperre können Ladungen nur hinzugefügt werden, wenn es günstig ist, "
-"nicht zurückgehalten"
+"nicht gesperrt"
 
 msgid "working days"
 msgstr "Werktage"
@@ -5044,44 +5065,12 @@ msgstr "falscher Benutzername oder falsches Passwort"
 msgid "yes"
 msgstr "ja"
 
+msgid "yielding"
+msgstr "gibt nach"
+
 msgid "your token"
 msgstr "Ihr Token"
 
 msgid "°C an hour at 50 °C"
 msgstr "°C pro Stunde bei 50 °C"
-
-#~ msgid "%(hours)s hours of heating of %(least)s."
-#~ msgstr "%(hours)s Stunden Heizbetrieb von %(least)s."
-
-#~ msgid "%(name)s has been %(state)s for over an hour"
-#~ msgstr ""
-
-#~ msgid ""
-#~ "What Thermaestro decides every 15 minutes, and"
-#~ " why. It decides for now from what "
-#~ "applies now; a plan that looks a day "
-#~ "or two ahead comes with the house's "
-#~ "model."
-#~ msgstr ""
-#~ "Was Thermaestro alle 15 Minuten entscheidet, "
-#~ "und warum. Es entscheidet für jetzt aus "
-#~ "dem, was jetzt gilt; ein Plan, der ein"
-#~ " oder zwei Tage vorausschaut, kommt mit dem"
-#~ " Modell des Hauses."
-
-#~ msgid ""
-#~ "What heat costs is reckoned from the "
-#~ "hot-water tank's volume and the compressor's "
-#~ "COP. A pump's plugin gives them for the"
-#~ " models it knows; otherwise enter them from"
-#~ " the pump's documentation. Until then the "
-#~ "COP is taken as half of what physics "
-#~ "allows."
-#~ msgstr ""
-
-#~ msgid "When the tank was last seen well above its stop temperature."
-#~ msgstr "Wann der Speicher zuletzt deutlich über seiner Stopptemperatur gesehen wurde."
-
-#~ msgid "a whole-house power reading"
-#~ msgstr "eine Messung der Leistung des ganzen Hauses"
 

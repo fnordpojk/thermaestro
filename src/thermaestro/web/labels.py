@@ -58,7 +58,7 @@ QUALIFIERS = {
     "pool": mark("pool"),
     "total": mark("total"),
     "compressor": mark("compressor"),
-    "addition": mark("addition"),
+    "addition": mark("auxiliary heater"),
 }
 
 VALUES = {
@@ -94,7 +94,7 @@ NODES = {
     "dhw_tank": mark("Hot water"),
     "compressor": mark("Compressor"),
     "brine_circuit": mark("Brine circuit"),
-    "addition": mark("Addition"),
+    "addition": mark("Auxiliary heater"),
     "ventilation": mark("Ventilation"),
     "room": mark("Room"),
     "pool": mark("Pool"),
@@ -230,10 +230,10 @@ def occupancy_source(name: str) -> str:
 WITHOUT = {
     "temperature": mark("Without it, heat loss and the pump's efficiency can't be planned ahead."),
     "temperature.p10": mark(
-        "Without it, the margin on firm goals comes from this house's own forecast errors only."
+        "Without it, the margin on firm intents comes from this house's own forecast errors only."
     ),
     "temperature.p90": mark(
-        "Without it, the margin on firm goals comes from this house's own forecast errors only."
+        "Without it, the margin on firm intents comes from this house's own forecast errors only."
     ),
     "dew_point": mark(
         "Without it or humidity, there's no defrost estimate, and indoor humidity can't be"
@@ -264,8 +264,8 @@ def without(name: str) -> str:
 
 KNOWN = {
     "documented": mark("from its documents"),
-    "verified": mark("seen in its answers"),
-    "observed": mark("seen in running"),
+    "verified": mark("observed in its answers"),
+    "observed": mark("observed in operation"),
     "user": mark("as you set it"),
     "reported": mark("from a third party"),
     "refuted": mark("found to be false"),
@@ -331,7 +331,7 @@ def own_device(kind: str) -> str:
 LEVERS = {
     "heating.offset": mark("Heating offset"),
     "mode": mark("Hot-water mode"),
-    "block": mark("Hold its heating off"),
+    "block": mark("Block its heating"),
     "boost_once": mark("One extra charge"),
     "stop_temp": mark("Stop temperature"),
     "start_temp": mark("Start temperature"),
@@ -339,14 +339,14 @@ LEVERS = {
     "alarm.reset": mark("Reset the alarm"),
 }
 """The settings Thermaestro could change, by their standard name."""
-MODES = {"off": mark("Off"), "shadow": mark("Shadow"), "control": mark("Control")}
+MODES = {"off": mark("Off"), "shadow": mark("Shadow"), "control": mark("Active")}
 PLANNERS = {"rules": mark("The rules"), "optimizer": mark("The optimizer")}
 STAGES = {
-    "floors": mark("The hot water's floor"),
-    "comfort_low": mark("Rooms not below their band"),
+    "floors": mark("The hot water's minimum temperature"),
+    "comfort_low": mark("Rooms not below their comfort range"),
     "must_deadlines": mark("Hot water that must be ready"),
     "should_deadlines": mark("Hot water that should be ready"),
-    "comfort_high": mark("Rooms not above their band"),
+    "comfort_high": mark("Rooms not above their comfort range"),
     "power_peak": mark("The power limit"),
     "pools": mark("The pools' bands"),
 }
@@ -392,7 +392,7 @@ KINDS = {
     "hot_water_by": mark("Hot water by"),
     "hot_water_floor": mark("Lowest hot-water temperature"),
     "cost_stance": mark("Cost and comfort"),
-    "addition_policy": mark("The addition"),
+    "addition_policy": mark("The auxiliary heater"),
     "pool": mark("The pool"),
     "power_peak": mark("Power limit"),
     "quiet_hours": mark("Quiet hours"),
@@ -400,7 +400,7 @@ KINDS = {
     "bath": mark("A bath"),
     "guests": mark("Guests"),
     "away": mark("Away"),
-    "hands_off": mark("Hands off"),
+    "hands_off": mark("Control paused"),
     "fireplace": mark("A fireplace is on"),
     "boost_now": mark("Boost now"),
 }
@@ -452,10 +452,10 @@ def intent_name(kind: str, parameters: Mapping[str, object]) -> str:
 
 
 RANKS = {
-    "comfort_low": mark("Rooms not below their band"),
+    "comfort_low": mark("Rooms not below their comfort range"),
     "must_deadlines": mark("Hot water that must be ready"),
     "should_deadlines": mark("Hot water that should be ready"),
-    "comfort_high": mark("Rooms not above their band"),
+    "comfort_high": mark("Rooms not above their comfort range"),
     "power_peak": mark("The power limit"),
 }
 POLICIES = {
@@ -469,7 +469,7 @@ STATES = {
     "scheduled": mark("scheduled"),
     "active": mark("active"),
     "at_risk": mark("at risk"),
-    "giving_way": mark("giving way"),
+    "giving_way": mark("yielding"),
     "met": mark("met"),
     "missed": mark("missed"),
     "finished": mark("finished"),
@@ -539,7 +539,7 @@ def summary_lines(summary: Mapping[str, object]) -> list[str]:
     for r in rooms:
         out.append(
             i18n._(
-                "%(room)s was below its band for %(minutes)s minutes.",
+                "%(room)s was below its comfort range for %(minutes)s minutes.",
                 room=r.get("name"),
                 minutes=r.get("minutes"),
             )
@@ -547,7 +547,7 @@ def summary_lines(summary: Mapping[str, object]) -> list[str]:
     for f in floors:
         out.append(
             i18n._(
-                "The hot water was below its floor for %(minutes)s minutes.",
+                "The hot water was below its minimum temperature for %(minutes)s minutes.",
                 minutes=f.get("minutes"),
             )
         )
@@ -580,7 +580,7 @@ def _named(name: object) -> str:
 
 OUTCOMES = {
     "verified": mark("done, and read back"),
-    "not_kept": mark("accepted, but not kept"),
+    "not_kept": mark("accepted, but it didn't stick"),
     "unverifiable": mark("sent; it can't be checked"),
     "awaiting_effect": mark("sent; its effect is awaited"),
     "timeout": mark("no answer in time"),

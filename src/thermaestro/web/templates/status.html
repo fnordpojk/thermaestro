@@ -36,14 +36,14 @@
   <p>{{ labels.occupancy(occupancy) }}</p>
   {% if occupancy.seen_since %}<p>{{ _("Activity at %(at)s, not yet enough to say someone is back.", at=occupancy.seen_since | when) }}</p>{% endif %}
   {% if occupancy.sources %}<ul class="plain">
-    {% for s in occupancy.sources %}<li>{{ labels.occupancy_source(s.source) }}: {% if s.known %}{{ _("seen") }}{% else %}{{ _("not known") }}{% if s.why %} ({{ s.why }}){% endif %}{% endif %}</li>{% endfor %}
+    {% for s in occupancy.sources %}<li>{{ labels.occupancy_source(s.source) }}: {% if s.known %}{{ _("observed") }}{% else %}{{ _("not known") }}{% if s.why %} ({{ s.why }}){% endif %}{% endif %}</li>{% endfor %}
   </ul>{% endif %}
   <p class="hint">{{ _("Shown only; Thermaestro doesn't plan with it yet.") }}</p>
 </section>
 {% endif %}
 {% if asking and (asking.scopes.systems or asking.scopes.tanks) %}
 <section class="card asking">
-  <h2><a href="/intents">{{ _("Ask for a while") }}</a></h2>
+  <h2><a href="/intents">{{ _("Make a temporary request") }}</a></h2>
   {% for v in asking.temporary %}{% set i = v.intent %}
   <p>{{ labels.intent_name(i.kind, i.parameters) }}{% if i.kind == "warmer" %} ({{ "%+g" | format(i.parameters.offset) }} °C){% endif %}:
     {% if v.when_met %}{{ _("until done, at the latest %(end)s", end=v.end | when) }}{% else %}{{ _("until %(end)s", end=v.end | when) }}{% endif %}

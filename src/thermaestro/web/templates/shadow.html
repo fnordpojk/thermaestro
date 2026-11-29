@@ -6,10 +6,10 @@
 {% endblock %}
 {% block refresh %}1{% endblock %}
 {% block main %}
-{% macro asked(op, params) %}{% if op == "set" %}{{ _("set to %(value)s", value=shown(params.value)) }}{% elif op == "engage" %}{{ _("hold") }}{% elif op == "release" %}{{ _("let go") }}{% elif op == "fire" %}{{ _("start") }}{% else %}{{ op }}{% endif %}{% endmacro %}
+{% macro asked(op, params) %}{% if op == "set" %}{{ _("set to %(value)s", value=shown(params.value)) }}{% elif op == "engage" %}{{ _("activate") }}{% elif op == "release" %}{{ _("release") }}{% elif op == "fire" %}{{ _("start") }}{% else %}{{ op }}{% endif %}{% endmacro %}
 {% macro shown(value, unit=none) %}{% if value is boolean %}{{ ("yes" if value else "no") | value_label }}{% elif value is integer %}{{ value | num(0) }}{% elif value is number %}{{ value | num(1) }}{% elif value is none %}–{% else %}{{ value | value_label }}{% endif %}{% if unit %} {{ unit | unit }}{% endif %}{% endmacro %}
 <h1>{{ _("Shadow vs the pump") }}</h1>
-<p>{{ _("In shadow, Thermaestro decides as it would in control and changes nothing. Here each of its decisions is set beside what the pump showed at that moment, so it can be compared with what the pump did meanwhile, by itself or as another program such as NibePi set it.") }} <a href="/plan">{{ _("Plan") }}</a> · <a href="/setup/control">{{ _("Control") }}</a></p>
+<p>{{ _("In Shadow, Thermaestro decides as it would in Active and changes nothing. Here each of its decisions is set alongside what the pump showed at that moment, so it can be compared with what the pump did meanwhile, by itself or as another program such as NibePi set it.") }} <a href="/plan">{{ _("Plan") }}</a> · <a href="/setup/control">{{ _("Control") }}</a></p>
 {% if error %}<p class="notice error">{{ error }}</p>{% endif %}
 
 <form method="get" action="/shadow" class="grid">
@@ -29,9 +29,9 @@
 <div class="shadow-chart" data-source="/api/v1/shadow/series?lever={{ ref | urlencode }}&amp;days={{ days }}"
      data-decimal="{{ decimal }}" data-digits="1" data-locale="{{ formats.tag }}" data-zone="{{ zone }}" data-clock="{{ formats.clock or '' }}" data-dates="{{ formats.dates or '' }}"
      data-labels='{{ state_labels | tojson }}'
-     data-texts='{{ {"pump": _("The pump"), "shadow": _("Shadow would have"), "held": _("held"), "released": _("released"), "started": _("started"), "none": _("nothing yet"), "empty": _("Nothing in this period."), "failed": _("The values could not be loaded.")} | tojson }}'>{{ _("Loading…") }}</div>
+     data-texts='{{ {"pump": _("The pump"), "shadow": _("Shadow would have"), "held": _("activated"), "released": _("released"), "started": _("started"), "none": _("nothing yet"), "empty": _("Nothing in this period."), "failed": _("The values could not be loaded.")} | tojson }}'>{{ _("Loading…") }}</div>
 {% endfor %}
-<p class="hint">{{ _("The pump's line is what it measured or was set to; shadow's is what Thermaestro would have had from each of its decisions until the next. A hold or a start shows as bands below.") }}</p>
+<p class="hint">{{ _("The pump's line is what it measured or was set to; shadow's is what Thermaestro would have had from each of its decisions until the next. A block or a start shows as bands below.") }}</p>
 </section>
 {% endif %}
 
@@ -53,6 +53,6 @@
   {% endfor %}
   </tbody>
 </table>
-{% if rows %}<p class="hint">{{ _("A decision is recorded when what shadow would have changes; until the next one, it stands.") }}</p>{% endif %}
+{% if rows %}<p class="hint">{{ _("A decision is recorded when what shadow would have changes; until the next one, it remains in force.") }}</p>{% endif %}
 </section>
 {% endblock %}

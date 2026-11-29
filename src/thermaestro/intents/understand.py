@@ -45,9 +45,11 @@ class Understood:
 
 # The first that matches decides; complaints come before the words inside them.
 KINDS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("hands_off", ("hands off", "don't touch", "do not touch", "leave it alone",
-                   "händerna borta", "rör inte", "låt bli", "finger weg", "hände weg",
-                   "nicht anfassen")),
+    ("hands_off", ("control paused", "pause control", "pause the control", "hands off",
+                   "don't touch", "do not touch", "leave it alone",
+                   "styrning pausad", "pausa styrningen", "händerna borta", "rör inte",
+                   "låt bli", "steuerung pausiert", "steuerung pausieren",
+                   "finger weg", "hände weg", "nicht anfassen")),
     ("cooler", ("too warm", "too hot", "för varmt", "för varm", "zu warm", "zu heiß")),
     ("warmer", ("too cold", "too cool", "freezing", "för kallt", "för kall", "fryser",
                 "zu kalt", "zu kühl", "friere", "frieren")),

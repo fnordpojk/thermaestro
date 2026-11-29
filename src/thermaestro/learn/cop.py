@@ -51,10 +51,10 @@ WARM = 5
 LEAST = 8
 """Comparisons a verdict needs: a charge with no draw near it may come once a day."""
 
-FEW = unjudged(mark("%(seen)s of %(least)s charges or hours seen to learn from."))
-NO_DRAW = mark("Learned once the compressor's draw has proved itself.")
+FEW = unjudged(mark("%(seen)s of %(least)s charges or hours observed to learn from."))
+NO_DRAW = mark("Learned once the compressor's draw has been validated.")
 NO_VOLUME = mark("Learned once the tank's volume is known: enter it under House.")
-NO_BRINE = mark("Learned once the brine's heat per kelvin has proved itself.")
+NO_BRINE = mark("Learned once the brine's heat per kelvin has been validated.")
 ENTERED = mark("From the brine flow entered for the pump, over %(hours)s hours of heating.")
 NO_SOURCE = mark(
     "Nothing measures the heat of a pump without brine: its documented or entered figure is used."

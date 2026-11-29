@@ -47,7 +47,7 @@ NOT_USABLE = mark("Not learned: %(what)s isn't usable on this pump yet.")
 STARTS_WHY = mark("The mean over the last %(days)s days.")
 ENERGY_WHY = mark(
     "The mean over the last %(days)s days, from the electricity meter on the pump's supply;"
-    " %(addition)s kWh a day of it while the addition ran."
+    " %(addition)s kWh a day of it while the auxiliary heater ran."
 )
 WHAT = {
     "house": mark(

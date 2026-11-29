@@ -53,11 +53,13 @@ NEEDS: dict[Condition, tuple[str, ...]] = {
 }
 """The rights each condition needs: what the Events page shows to whom."""
 LABELS: dict[Condition, str] = {
-    "mine": i18n.mark("My requests: at risk, giving way or missed"),
+    "mine": i18n.mark("My requests: at risk, yielding or missed"),
     "everyone": i18n.mark("Everyone's requests"),
-    "rooms": i18n.mark("A room below its band"),
+    "rooms": i18n.mark("A room below its comfort range"),
     "summary": i18n.mark("The daily summary"),
-    "house": i18n.mark("The house's workings: floors, settings let go, plugins, warnings"),
+    "house": i18n.mark(
+        "The house's workings: minimum temperatures, released settings, plugins, warnings"
+    ),
 }
 CHANNELS = {
     "home_assistant": "Home Assistant",

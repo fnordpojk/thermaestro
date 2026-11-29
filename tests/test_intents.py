@@ -303,7 +303,7 @@ def test_what_is_refused_at_once() -> None:
     peak = kinds.power_peak(10, principal="u", created=T0)
     assert "power reading" in (check(peak, [], LEVELS, CAPS, CAL, T0).intent.why or "")
     unknown = kinds.comfort_band(CS, [("nope", ((), None, None))], principal="u", created=T0)
-    assert check(unknown, [], LEVELS, CAPS, CAL, T0).intent.why == "there is no level 'nope'"
+    assert check(unknown, [], LEVELS, CAPS, CAL, T0).intent.why == "there is no preset 'nope'"
     late = kinds.bath(
         TANK, 50, T0 - timedelta(hours=3), principal="u", created=T0 - timedelta(hours=4)
     )
@@ -336,7 +336,7 @@ def test_hands_off_lasts_at_most_two_days() -> None:
     long = off.model_copy(update={"validity": Validity(ends="at", at=local(28, 8))})
     verdict = check(long, [], LEVELS, CAPS, CAL, local(21, 8))
     assert verdict.intent.validity.at == local(23, 8)
-    assert "hands off lasts at most 48 hours" in verdict.messages
+    assert "a pause in control lasts at most 48 hours" in verdict.messages
 
 
 def test_what_the_house_lacks_is_said() -> None:
@@ -345,7 +345,7 @@ def test_what_the_house_lacks_is_said() -> None:
     assert verdict.accepted
     assert any("has no room sensor" in m for m in verdict.messages)
     morning = kinds.hot_water_by(TANK, [("tank", WEEKDAYS, time(7))], principal="u", created=T0)
-    assert any("not held off" in m for m in check(morning, [], LEVELS, bare, CAL, T0).messages)
+    assert any("not blocked" in m for m in check(morning, [], LEVELS, bare, CAL, T0).messages)
 
 
 # --- kept ---------------------------------------------------------------------------------

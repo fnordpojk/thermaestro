@@ -53,14 +53,14 @@
   {{ choose("scope", scopes.systems + scopes.rooms, r.get("scope")) }}
   {% for step in r.get("pattern", []) + [{}] %}{% set i = loop.index0 %}
   <fieldset><legend>{{ _("Step %(n)s", n=i + 1) }}</legend>
-    <label>{{ _("Level") }}
+    <label>{{ _("Preset") }}
       <select name="p{{ i }}.level"><option value="">–</option>{% for lid, lv in levels.items() if lv.low is not none %}<option value="{{ lid }}"{% if step.get("level") == lid %} selected{% endif %}>{{ lv.name }} ({{ lv.low | num(1) }}–{{ lv.high | num(1) }} °C)</option>{% endfor %}</select></label>
     {{ days("p" ~ i ~ ".days", step.get("days")) }}
     <label>{{ _("From") }} {{ clock("p" ~ i ~ ".start", step.get("start")) }}</label>
     <label>{{ _("To") }} {{ clock("p" ~ i ~ ".end", step.get("end")) }}</label>
   </fieldset>
   {% endfor %}
-  <p class="hint">{{ _("No days ticked: every day. No times: all day. A step that ends before it starts runs past midnight. A step without a level is left out.") }}</p>
+  <p class="hint">{{ _("No days ticked: every day. No times: all day. A step that ends before it starts runs past midnight. A step without a preset is left out.") }}</p>
   {% set season = r.get("season") or ["", ""] %}
   <label>{{ _("Season from") }} <small>MM-DD</small> <input name="season_from" pattern="\d\d-\d\d" value="{{ season[0] }}"></label>
   <label>{{ _("Season to") }} <small>MM-DD</small> <input name="season_to" pattern="\d\d-\d\d" value="{{ season[1] }}"></label>
@@ -70,7 +70,7 @@
   <fieldset><legend>{{ _("By") }}</legend>
     <label>{{ _("Time") }} {{ clock("d" ~ i ~ ".by", due.get("by")) }}</label>
     <label>{{ _("At least, °C") }} <input name="d{{ i }}.temp" inputmode="decimal" value="{{ due.get('temp') | num(1) if due.get('temp') is not none else '' }}"></label>
-    <label>{{ _("Or a level") }}
+    <label>{{ _("Or a preset") }}
       <select name="d{{ i }}.level"><option value="">–</option>{% for lid, lv in levels.items() if lv.top is not none %}<option value="{{ lid }}"{% if due.get("level") == lid %} selected{% endif %}>{{ lv.name }} ({{ lv.top | num(1) }} °C)</option>{% endfor %}</select></label>
     {{ days("d" ~ i ~ ".days", due.get("days")) }}
   </fieldset>
@@ -83,7 +83,7 @@
 {% elif k == "cost_stance" %}
   <label>{{ _("Savings, in percent") }} <small>{{ _("0: comfort first, prices only where nothing gives; 100: as much of each band as it allows") }}</small>
     <input type="range" name="slider" min="0" max="100" step="5" value="{{ ((r.get('slider') or 0) * 100) | round | int }}"></label>
-  <fieldset><legend>{{ _("When not everything can be met, these give way last to first") }}</legend>
+  <fieldset><legend>{{ _("When not everything can be met, these yield last to first") }}</legend>
   {% set ranking = r.get("ranking") or labels.RANKS.keys() | list %}
   {% for n in range(1, 6) %}
   <label>{{ n }}.
@@ -91,12 +91,12 @@
   {% endfor %}
   </fieldset>
 {% elif k == "addition_policy" %}
-  <label>{{ _("The addition") }}
+  <label>{{ _("The auxiliary heater") }}
     <select name="policy">{% for key, name in labels.POLICIES.items() %}<option value="{{ key }}"{% if r.get("policy") == key %} selected{% endif %}>{{ _(name) }}</option>{% endfor %}</select></label>
   <label>{{ _("Power limit, kW") }} <small>{{ _("with a power limit only") }}</small> <input name="kw" inputmode="decimal" value="{{ r.get('kw') | num(1) if r.get('kw') is not none else '' }}"></label>
 {% elif k == "pool" %}
   {{ choose("scope", scopes.pools, r.get("scope")) }}
-  <label>{{ _("Level") }}
+  <label>{{ _("Preset") }}
     <select name="level" required>{% for lid, lv in levels.items() if lv.low is not none %}<option value="{{ lid }}"{% if r.get("level") == lid %} selected{% endif %}>{{ lv.name }}</option>{% endfor %}</select></label>
   {{ spans(r.get("spans", [])) }}
 {% elif k == "power_peak" %}

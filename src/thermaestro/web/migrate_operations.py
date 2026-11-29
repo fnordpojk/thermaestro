@@ -44,7 +44,7 @@ BROKER_WAIT_S = 2.0
 READ_S = 15.0
 """The longest wait for one register: a read waits its turn on the bus."""
 REVIEWED = "the review of the pump's settings after NibePi"
-SEEDED = mark("Started from NibePi's hot-water profile; learning goes on from there.")
+SEEDED = mark("Started from NibePi's hot-water profile; learning continues from there.")
 
 
 @dataclass

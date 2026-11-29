@@ -134,7 +134,7 @@ async def follows_demand(
         return None
     running = spans(samples, recorded.end, lambda s: s.text == "running")
     if seconds(running) < CHARGE_LEAST_S:
-        return "not_yet", mark("The compressor wasn't seen running in the last week."), {}
+        return "not_yet", mark("The compressor wasn't observed running in the last week."), {}
     demand = await recorded.get(context.demand)
     idle = spans(demand, recorded.end, lambda s: s.text == "idle")
     share = overlap(running, idle) / seconds(running)
@@ -164,7 +164,7 @@ async def warms_in_charges(
         if first is not None and last is not None:
             rises.append(last - first)
     if not rises:
-        return "not_yet", mark("No hot-water charge seen in the last week."), {}
+        return "not_yet", mark("No hot-water charge observed in the last week."), {}
     warmed = sum(1 for r in rises if r >= 0.3)
     if warmed * 2 < len(rises):
         why = mark("Rose in %(warmed)s of %(charges)s hot-water charges.")
@@ -185,12 +185,12 @@ async def warmer_when_heating(
     heating = intersect(running, spans(demand, recorded.end, lambda s: s.text == "heating"))
     warm, cold = mean_in(samples, heating, recorded.end), mean_in(samples, stopped, recorded.end)
     if warm is None:
-        why = mark("The compressor wasn't seen heating the house in the last week.")
+        why = mark("The compressor wasn't observed heating the house in the last week.")
         return "not_yet", why, {}
     if cold is None:
-        return "not_yet", mark("The compressor wasn't seen standing in the last week."), {}
+        return "not_yet", mark("The compressor wasn't observed idle in the last week."), {}
     if warm - cold < 1.0:
-        why = mark("Only %(kelvin)s K warmer while the compressor heats than while it stands.")
+        why = mark("Only %(kelvin)s K warmer while the compressor heats than while it is idle.")
         return "not_usable", why, {"kelvin": round(warm - cold, 1)}
     return None
 
@@ -207,11 +207,11 @@ async def draws_with_compressor(
     stopped = spans(compressor, recorded.end, lambda s: s.text == "stopped")
     on, off = mean_in(samples, running, recorded.end), mean_in(samples, stopped, recorded.end)
     if on is None or off is None:
-        why = mark("The compressor wasn't seen both running and standing in the last week.")
+        why = mark("The compressor wasn't observed both running and idle in the last week.")
         return "not_yet", why, {}
     more = (on - off) * factor
     if more < 0.3:
-        why = mark("Only %(kw)s kW more while the compressor runs than while it stands.")
+        why = mark("Only %(kw)s kW more while the compressor runs than while it is idle.")
         return "not_usable", why, {"kw": round(more, 2)}
     return None
 
@@ -223,9 +223,9 @@ async def runs_and_stops(
     nothing wrong; it just hasn't been seen."""
     good = [s.value for s in samples if s.quality == "good" and s.value is not None]
     if all(v == 0 for v in good):
-        return "not_yet", mark("The addition wasn't seen running in the last week."), {}
+        return "not_yet", mark("The auxiliary heater wasn't observed running in the last week."), {}
     if all(v != 0 for v in good):
-        return "not_usable", mark("Never 0 in the last week: never seen off."), {}
+        return "not_usable", mark("Never 0 in the last week: never observed off."), {}
     return None
 
 
@@ -328,11 +328,11 @@ async def counts_with_compressor(
     stopped = spans(compressor, recorded.end, lambda s: s.text == "stopped")
     on, off = _rate(samples, running), _rate(samples, stopped)
     if on is None or off is None:
-        why = mark("The compressor wasn't seen both running and standing in the last week.")
+        why = mark("The compressor wasn't observed both running and idle in the last week.")
         return "not_yet", why, {}
     more = on - off
     if more < 0.3:
-        why = mark("Only %(kw)s kW more while the compressor runs than while it stands.")
+        why = mark("Only %(kw)s kW more while the compressor runs than while it is idle.")
         return "not_usable", why, {"kw": round(more, 2)}
     return None
 

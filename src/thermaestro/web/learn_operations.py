@@ -27,14 +27,14 @@ if TYPE_CHECKING:
 
 NAMES = {
     "tank.charge_s": mark("How long a hot-water charge takes"),
-    "tank.periodic": mark("The periodic hot-water increase, last seen"),
+    "tank.periodic": mark("The periodic hot-water increase, last observed"),
     "tank.loss": mark("The tank's standing loss"),
     "tank.demand": mark("Hot water drawn, through the week"),
     "tank.draws": mark("Hot water drawn, by kind of day: home, away, leaving or coming back"),
     "tank.ceiling": mark("The warmest a charge has made the top"),
     "house.model": mark("How the rooms follow the heating and the weather"),
     "house.household": mark(
-        "How the rooms follow the heating, the weather and the household's own heat"
+        "How the rooms follow the heating, the weather and internal heat gains"
     ),
     "house.tau_h": mark("How fast the house loses its heat (its time constant)"),
     "house.response_h": mark("How long the heating takes to show in the rooms"),
@@ -91,12 +91,12 @@ water."""
 VERDICTS = {
     "usable": mark("Usable"),
     "not_usable": mark("Not usable on this pump"),
-    "not_yet": mark("Not seen enough yet"),
+    "not_yet": mark("Not observed enough yet"),
 }
 STATES = {
     "starting": mark("Not learned yet"),
     "learning": mark("Learning"),
-    "proved": mark("Proved"),
+    "proved": mark("Validated"),
     "frozen": mark("Frozen"),
     "rejected": mark("Rejected"),
 }

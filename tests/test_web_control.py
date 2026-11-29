@@ -402,7 +402,7 @@ async def test_the_plan_ahead_and_the_planners_side_by_side(tmp_path: Path) -> N
         }
         assert beside["asked"][OFFSET]["optimizer"]["params"] == {"value": 2}
         page = (await client.get("/plan")).text
-        assert "Beside the rules" in page
+        assert "Alongside the rules" in page
         assert "optimizer says" in page
 
 
@@ -435,7 +435,7 @@ async def test_the_control_page_says_which_settings_the_gateway_puts_back(tmp_pa
     async with site(tmp_path, device) as (_, _, client):
         await login(client, "admin")
         page = (await client.get("/setup/control")).text
-        assert page.count("gateway puts this back as found") == 7  # each setting, and the hold
+        assert page.count("gateway restores this to its original value") == 7  # and the block
         rows = {lv["lever"]: lv["deadman"] for lv in (await client.get("/api/v1/levers")).json()}
         assert rows[OFFSET] is True  # a setting
         assert rows["dev:hp1/block"] is True  # a hold
@@ -547,9 +547,9 @@ async def test_what_was_asked_for_folds_out(tmp_path: Path) -> None:
         assert page.count('class="intent"') == 2
         band = "<li>Day time: rooms 20.5\N{EN DASH}22.0 °C: Monday, 6:00"  # the clock's own
         assert band in page
-        assert "<li>Should be met; may give way.</li>" in page
+        assert "<li>Should be met; may yield.</li>" in page
         assert "<li>Savings: 40 %</li>" in page
-        assert "<li>Rooms not below their band</li>" in page
+        assert "<li>Rooms not below their comfort range</li>" in page
 
 
 async def test_changing_what_was_asked_for(tmp_path: Path) -> None:
@@ -845,12 +845,12 @@ async def test_the_overview_asks_for_a_while(
         page = await client.get("/")
         assert page.status_code == 200
         # Nothing to control yet (the pump not read, or none): nothing to ask for.
-        assert "Ask for a while" not in page.text
+        assert "Make a temporary request" not in page.text
         assert 'value="fireplace"' not in page.text
         scopes = {"systems": [(CS, "Radiators")], "tanks": [], "pools": [], "rooms": []}
         monkeypatch.setattr(services, "intent_scopes", lambda caller: scopes)
         page = await client.get("/")
-        assert "Ask for a while" in page.text
+        assert "Make a temporary request" in page.text
         assert 'value="fireplace"' in page.text
         assert "Warmer" in page.text
         assert 'value="boost_now"' not in page.text  # no tank
@@ -898,7 +898,7 @@ async def test_saying_what_you_want(tmp_path: Path) -> None:
         assert "hx-trigger" not in refused.headers
         # Without scripts, the answer is a page of its own.
         page = await client.post("/ask", data={"csrf": token, "text": "a bath at 19:30"})
-        assert "<h1>Ask for a while</h1>" in page.text
+        assert "<h1>Make a temporary request</h1>" in page.text
 
 
 async def test_the_plan_page_shows_what_was_asked(tmp_path: Path) -> None:

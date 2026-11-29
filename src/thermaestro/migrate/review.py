@@ -60,7 +60,7 @@ ENTRIES: tuple[Entry, ...] = (
     Entry(
         (47134,),
         mark(
-            "NibePi's hot-water learning held it at 0, and didn't put it back when learning"
+            "NibePi's hot-water learning held it at 0, and didn't restore it when learning"
             " was switched off or NibePi removed: hot water then waits behind heating."
         ),
         "nibepi",
@@ -84,8 +84,8 @@ ENTRIES: tuple[Entry, ...] = (
         (47007, 47006, 47398, 47397, 47402, 47401, 47375, 47394, 47393, 47365, 47366, 47367),
         mark(
             "Set from NibePi's dashboard when one of its controls was moved: most likely your"
-            " own choice. Choosing Off for the room sensor there wrote 0 even if the pump's own"
-            " room control was on."
+            " own choice. Choosing Off for the room sensor there wrote 0 even if the pump's"
+            " built-in room control was on."
         ),
         "yours",
     ),

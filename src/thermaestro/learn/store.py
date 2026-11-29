@@ -10,9 +10,12 @@ from ..store import Database, Transaction
 from .model import Learned, Number, key, mark
 from .validate import UNJUDGED
 
-KEPT_PROOF = mark("Proved when last judged, %(seen)s; too little since to judge it again.")
+KEPT_PROOF = mark(
+    "Validated when last evaluated, %(seen)s; too little data since to evaluate it again."
+)
 SET_ASIDE = mark(
-    "An earlier version kept this proof for values it may not have tested: it is judged again."
+    "An earlier version stored this validation for values it may not have tested: it is"
+    " evaluated again."
 )
 """Why a proof kept by an earlier version is no longer: it used values added since it was
 proved (database migration 31)."""

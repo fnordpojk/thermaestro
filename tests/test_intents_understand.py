@@ -127,6 +127,9 @@ def test_guests_get_the_warmest_level() -> None:
 
 def test_hands_off_and_a_fireplace() -> None:
     assert read("hands off for 2 days")[1] == {"kind": "hands_off", "until": at(12, 15)}
+    assert read("control paused for 2 days")[1] == {"kind": "hands_off", "until": at(12, 15)}
+    assert read("pausa styrningen i 2 dagar")[0] == "hands_off"
+    assert read("Steuerung pausieren für 2 Tage")[0] == "hands_off"
     assert read("rör inte pumpen")[2] == ("until",)
     assert read("brasan är tänd") == ("fireplace", {"kind": "fireplace"}, ())
     assert read("Der Kamin brennt")[0] == "fireplace"
@@ -144,7 +147,7 @@ EXAMPLES = {
     "away until Sunday": "away",
     "guests until tomorrow 18:00": "guests",
     "the fireplace is lit": "fireplace",
-    "hands off for 2 days": "hands_off",
+    "control paused for 2 days": "hands_off",
 }
 
 

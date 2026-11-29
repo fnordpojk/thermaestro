@@ -4,7 +4,7 @@
 
 <section id="sources">
 <h2>{{ _("Price sources") }}</h2>
-<p>{{ _("Where the spot price, and your supplier's price, come from. Tokens are kept in the secrets file.") }}</p>
+<p>{{ _("Where the spot price, and your supplier's price, come from. Tokens are stored in the secrets file.") }}</p>
 {% for id, src in sources | dictsort %}
 <p><strong>{{ id }}</strong> · {{ _(src.state) }}{% if src.settings.get("zone") %} · {{ src.settings.zone }}, {{ src.settings.currency }}{% elif src.settings.get("region") in octopus_regions %} · {{ octopus_regions[src.settings.region] }}{% elif src.area or src.currency %} · {{ [src.area, src.currency] | select | join(", ") }}{% endif %}
   {% if src.needs_user_action %}<br><span class="error">{{ src.needs_user_action }}</span>{% elif src.error %}<br><span class="hint">{{ src.error }}</span>{% endif %}</p>
@@ -106,7 +106,7 @@
 
 <section id="grid">
 <h2>{{ _("Grid rules") }}</h2>
-<p>{{ _("Your grid company's rules, entered by hand: a price per kWh that changes with the time, a charge on your highest power, or a subscribed power that trips. A flat transfer fee is a fixed amount under Layers. A time-of-use price becomes a layer of its own; a rule that isn't in force is kept, to show why nothing is charged.") }}</p>
+<p>{{ _("Your grid company's rules, entered by hand: a price per kWh that changes with the time, a charge on your highest power, or a subscribed power that trips. A flat transfer fee is a fixed amount under Layers. A time-of-use price becomes a layer of its own; a rule that isn't in force is stored, to show why nothing is charged.") }}</p>
 {% macro when_text(w) -%}
 {%- set parts = [] -%}
 {%- if w.months %}{% set ignored = parts.append(w.months | map("month") | join(", ")) %}{% endif -%}

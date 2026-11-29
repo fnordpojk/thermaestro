@@ -84,7 +84,7 @@ log = logging.getLogger(__name__)
 PLANNING = mark("Planning")
 SUMMING_UP = mark("Making the daily summary")
 WATCHING = mark("Watching for events")
-JUDGING = mark("Judging the requests in the plan")
+JUDGING = mark("Evaluating the requests in the plan")
 KEEPING = mark("Keeping the round's decisions")
 READING_AHEAD = mark("Reading the temperature forecast for heating ahead")
 PRICING = mark("Working out the prices")
@@ -159,8 +159,8 @@ class Plan:
 
 
 MISSED_WATER = mark("The hot water was %(top)s °C at its latest, short of %(least)s °C")
-KEPT_BAND = mark("Its rooms kept their band throughout")
-BELOW_BAND = mark("Its rooms were below their band for %(minutes)s minutes in all")
+KEPT_BAND = mark("Its rooms stayed in their comfort range throughout")
+BELOW_BAND = mark("Its rooms were below their comfort range for %(minutes)s minutes in all")
 INTENT_MISSED = mark("%(name_label)s was missed")
 INTENT_MISSED_WATER = mark(
     "%(name_label)s was missed: the hot water was %(top)s °C at its latest, short of %(least)s °C"
@@ -1277,7 +1277,7 @@ class Planner:
                 value=float(learned),
                 unit="s",
                 state="learning",
-                why=mark("The mean of the charges seen, the newest weighing most."),
+                why=mark("The mean of the charges observed, the newest weighted most."),
                 n=n + 1,
                 since=first,
             )
@@ -1301,7 +1301,9 @@ class Planner:
                 kind="observed",
                 value=seen,
                 state="learning",
-                why=mark("When the charge sensor was last seen at the periodic increase's stop."),
+                why=mark(
+                    "When the charge sensor was last observed at the periodic increase's stop."
+                ),
                 n=len(seen),
                 since=min(seen.values()),
             )

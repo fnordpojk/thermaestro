@@ -1,6 +1,6 @@
 {% extends "setup-base.html" %}
 {% block topic %}
-<p>{{ _("Each setting Thermaestro could change starts off: Thermaestro reads and plans, and changes nothing. In shadow it decides and shows what it would do, and still changes nothing. In control it makes the change, reads it back, and puts it back as it found it when it stops or something goes wrong.") }}</p>
+<p>{{ _("Each setting Thermaestro could change starts Off: Thermaestro reads and plans, and changes nothing. In Shadow it decides and shows what it would do, and still changes nothing. In Active it makes the change, reads it back, and restores the original value when it stops or something goes wrong.") }}</p>
 {% if error %}<p class="notice error">{{ error }}</p>{% endif %}
 
 {% for id, host, port in open_ports %}
@@ -14,7 +14,7 @@
 {% if planner %}{% set o = planner.optimizer %}
 <section id="planner">
 <h2>{{ _("Which planner drives") }}</h2>
-<p>{{ _("Two planners decide every 15 minutes: the rules, which look at the hours around now, and the optimizer, which plans the next two days at once from what Thermaestro has learned of the house, the tank and the pump. Both decide; the one chosen here drives, and the other's decisions are kept beside it on the Plan page, to compare.") }}</p>
+<p>{{ _("Two planners decide every 15 minutes: the rules, which look at the hours around now, and the optimizer, which plans the next two days at once from what Thermaestro has learned of the house, the tank and the pump. Both decide; the one chosen here drives, and the other's decisions are stored alongside it on the Plan page, to compare.") }}</p>
 <p>{{ _("Now:") }} <strong>{{ labels.choice(labels.PLANNERS, planner.planner) }}</strong></p>
 {% if o.running %}
 {% if o.ok %}
@@ -41,7 +41,7 @@
     </select></label>
   <button type="submit">{{ _("Save") }}</button>
 </form>
-<p class="hint">{{ _("The optimizer drives only what its learned models cover, and only the settings in control; the rules drive the rest, and everything when a plan fails. Thermaestro never switches planners by itself.") }}</p>
+<p class="hint">{{ _("The optimizer drives only what its learned models cover, and only the settings in Active; the rules drive the rest, and everything when a plan fails. Thermaestro never switches planners by itself.") }}</p>
 {% endif %}
 </section>
 {% endif %}
@@ -54,17 +54,17 @@
   <p>
     {{ _("Now:") }} <strong>{{ _(modes[lv.mode]) }}</strong>
     {% if lv.claimed %}
-    · {{ _("put back to %(value)s", value=lv.baseline if lv.baseline is not none else "–") }}
-    {% if lv.held %}· {{ _("held now") }}{% elif lv.last is not none %}· {{ _("set to %(value)s", value=lv.last) }}{% endif %}
+    · {{ _("restored to %(value)s", value=lv.baseline if lv.baseline is not none else "–") }}
+    {% if lv.held %}· {{ _("activated now") }}{% elif lv.last is not none %}· {{ _("set to %(value)s", value=lv.last) }}{% endif %}
     {% endif %}
   </p>
-  {% if lv.deadman %}<p class="hint">{{ _("Should Thermaestro go silent for 15 minutes, the pump's gateway puts this back as found.") }}</p>{% endif %}
+  {% if lv.deadman %}<p class="hint">{{ _("If Thermaestro stops responding for 15 minutes, the pump's gateway restores this to its original value.") }}</p>{% endif %}
   {% if lv.drift %}
-  <p class="notice">{{ _("Let go after a change made elsewhere: %(why)s. Thermaestro doesn't write over it.", why=lv.drift) }}</p>
+  <p class="notice">{{ _("Released after a change made elsewhere: %(why)s. Thermaestro doesn't write over it.", why=lv.drift) }}</p>
   {% if can("levers.control") %}
   <form method="post" action="/levers/{{ lv.lever }}/accept-drift" class="inline">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <button type="submit">{{ _("Keep the change, and take it over from there") }}</button>
+    <button type="submit">{{ _("Keep the change, and take control from there") }}</button>
   </form>
   {% endif %}
   {% endif %}
@@ -72,7 +72,7 @@
   {% if lv.competing %}
   <form method="post" action="/levers/{{ lv.lever }}/confirmed-off" class="grid">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <fieldset><legend>{{ _("The pump's own features that change the same, and must be off") }}</legend>
+    <fieldset><legend>{{ _("The pump's built-in features that change the same, and must be off") }}</legend>
     {% for f in lv.competing %}<label class="check"><input type="checkbox" name="features" value="{{ f.name }}"{% if f.confirmed_off %} checked{% endif %}{% if not can("levers.control") %} disabled{% endif %}> {{ _("%(feature)s is off", feature=f.name) }}</label>{% endfor %}
     </fieldset>
     {% if can("levers.control") %}<button type="submit">{{ _("Save") }}</button>{% endif %}
@@ -90,7 +90,7 @@
   {% if lv.kind == "setting" and not lv.drift %}
   <form method="post" action="/levers/{{ lv.lever }}/baseline" class="inline">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label>{{ _("Put back to") }} <small>{{ _("what Thermaestro sets when it lets go; at first, what it found") }}</small>
+    <label>{{ _("Restore value") }} <small>{{ _("what Thermaestro sets when it releases the setting; at first, the value it found") }}</small>
       {% if lv.choices %}
       <select name="value">
         {% for c in lv.choices %}<option value="{{ c }}"{% if c == lv.baseline %} selected{% endif %}>{{ c }}</option>{% endfor %}

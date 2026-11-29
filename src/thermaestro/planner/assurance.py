@@ -36,15 +36,15 @@ STAGE = {"must": "must_deadlines", "should": "should_deadlines"}
 AT_RISK_ROOM = mark("The plan has %(room)s at %(temp)s °C at %(time)s, below its %(low)s °C")
 AT_RISK_WATER = mark("The plan has the hot water at %(temp)s °C at %(time)s, short of %(least)s °C")
 GIVING_WAY_ROOM = mark(
-    "Gives way to %(what_label)s: the plan has %(room)s at %(temp)s °C at %(time)s,"
+    "Yields to %(what_label)s: the plan has %(room)s at %(temp)s °C at %(time)s,"
     " below its %(low)s °C"
 )
 GIVING_WAY_WATER = mark(
-    "Gives way to %(what_label)s: the plan has the hot water at %(temp)s °C at %(time)s,"
+    "Yields to %(what_label)s: the plan has the hot water at %(temp)s °C at %(time)s,"
     " short of %(least)s °C"
 )
 GIVEN_WAY_TO = {
-    "floors": mark("a protection floor"),
+    "floors": mark("a protection minimum"),
     "comfort_low": mark("comfort"),
     "must_deadlines": mark("hot water that must be ready"),
     "should_deadlines": mark("hot water that should be ready"),

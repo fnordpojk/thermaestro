@@ -37,7 +37,7 @@ router = APIRouter(default_response_class=HTMLResponse)
 
 # Parts of pages, each built on its own (`failing.Parts`), named as the page heads them.
 AT_A_GLANCE = i18n.mark("The price and weather at a glance")
-ASK_FOR_A_WHILE = i18n.mark("Ask for a while")
+ASK_FOR_A_WHILE = i18n.mark("Make a temporary request")
 ANYONE_HOME = i18n.mark("Whether anyone is home")
 PLUGINS = i18n.mark("Plugins")
 EVENTS = i18n.mark("The events")

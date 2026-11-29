@@ -29,7 +29,8 @@ def mark(text: str) -> str:
 
 
 PUT_BACK = mark(
-    "The planner stopped answering: every setting Thermaestro changed was put back as found"
+    "The planner stopped answering: every setting Thermaestro changed was restored to its"
+    " original value"
 )
 KEEP_S = 90 * 86_400.0
 """How long an event is kept after it cleared."""

@@ -59,14 +59,14 @@ NAMES = {
     "bath": mark("Bath"),
     "guests": mark("Guests"),
     "away": mark("Away"),
-    "hands_off": mark("Hands off"),
+    "hands_off": mark("Control paused"),
     "fireplace": mark("Fireplace"),
     "boost_now": mark("Boost now"),
-    "comfort_band": mark("Comfort band"),
+    "comfort_band": mark("Comfort range"),
     "hot_water_by": mark("Hot water by"),
-    "hot_water_floor": mark("Hot water floor"),
+    "hot_water_floor": mark("Hot-water minimum temperature"),
     "cost_stance": mark("Cost stance"),
-    "addition_policy": mark("Addition policy"),
+    "addition_policy": mark("Auxiliary heater policy"),
     "pool": mark("Pool"),
     "power_peak": mark("Power peak"),
     "quiet_hours": mark("Quiet hours"),
@@ -74,15 +74,15 @@ NAMES = {
 COOLER = mark("Cooler, please")
 """How an intent is named in an answer."""
 
-MQTT_STANDING = mark("a request over MQTT is for a while: standing intents are set in the UI")
+MQTT_STANDING = mark("a request over MQTT is temporary: permanent intents are set in the UI")
 NO_POWER = mark("a power limit needs a whole-house power reading; there is none yet")
 ENDED = mark("it would already have ended")
-NO_LEVEL = mark("there is no level '%(level)s'")
+NO_LEVEL = mark("there is no preset '%(level)s'")
 CONTRADICTS = mark(
     "it contradicts what is set for %(scope)s: %(target)s at least %(low)s and at most %(high)s,"
     " %(when)s"
 )
-HANDS_OFF_MOST_SAID = mark("hands off lasts at most 48 hours")
+HANDS_OFF_MOST_SAID = mark("a pause in control lasts at most 48 hours")
 SET_ASIDE = mark("%(name_label)s (%(principal)s) is set aside meanwhile")
 SET_ASIDE_OFFSET = mark("%(name_label)s (%(offset)s °C) (%(principal)s) is set aside meanwhile")
 UNTIL_DONE = mark("%(name_label)s: until done, at the latest %(when)s")
@@ -93,12 +93,13 @@ UNTIL = mark("%(name_label)s: until %(when)s")
 UNTIL_OFFSET = mark("%(name_label)s (%(offset)s °C): until %(when)s")
 NOT_CHANGEABLE = mark("%(system)s's heating can't be changed: shown, not acted on")
 NO_ROOM_SENSOR = mark(
-    "%(system)s has no room sensor: normal heat, shifted by price within a bound instead of a band"
+    "%(system)s has no room sensor: normal heat, shifted by price within a bound instead of a"
+    " comfort range"
 )
-NO_BLOCK = mark("without a hot-water block, charges can only be added when cheap, not held off")
+NO_BLOCK = mark("without a hot-water block, charges can only be added when cheap, not blocked")
 NO_PRICES = mark("no prices yet: comfort only, no shifting by price")
-NO_ADDITION = mark("the addition can't be changed here: the pump's own logic stays")
-NO_POOL = mark("the pool can't be changed here: the pump's own pool control stays")
+NO_ADDITION = mark("the auxiliary heater can't be changed here: the pump's built-in logic stays")
+NO_POOL = mark("the pool can't be changed here: the pump's built-in pool control stays")
 WARMER_IN = mark("%(emitter_label)s will be %(offset)s °C warmer in about %(hours)s hours")
 COOLER_IN = mark("%(emitter_label)s will be %(offset)s °C cooler in about %(hours)s hours")
 

@@ -46,7 +46,7 @@ GUESS_KW = 2.0
 TEST_S = 2 * 86_400.0
 
 FEW = unjudged(
-    mark("%(steps)s steps of the house's power seen at the compressor's starts and stops.")
+    mark("%(steps)s steps of the house's power observed at the compressor's starts and stops.")
 )
 
 Edge = Literal["start", "stop", "run"]

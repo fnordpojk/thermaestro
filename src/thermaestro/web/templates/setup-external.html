@@ -2,7 +2,7 @@
 {% block topic %}
 <section id="homeassistant">
 <h2>Home Assistant</h2>
-<p>{{ _("Thermaestro reads the entities you choose, through Home Assistant's WebSocket API. Make a long-lived access token in Home Assistant (your profile, Security) and enter it here; it is kept in the secrets file.") }}</p>
+<p>{{ _("Thermaestro reads the entities you choose, through Home Assistant's WebSocket API. Make a long-lived access token in Home Assistant (your profile, Security) and enter it here; it is stored in the secrets file.") }}</p>
 {% for id, p in connections.items() %}
 {% set i = states.get(id) %}
 <p>{% if i %}{{ _("State:") }} <span class="state state-{{ i.state }}">{{ _(i.state) }}</span>

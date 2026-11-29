@@ -37,7 +37,7 @@
 
 <section id="scores">
 <h2>{{ _("How each has done at this house") }}</h2>
-<p>{{ _("Forecasts for 1, 6, 24 and 48 hours ahead are kept, and compared with the outdoor reference once the hour has come: the bias (forecast less measured) and the mean error, over the last 30 days. The outdoor sensor isn't a weather station's, so a steady bias is expected; how much the error varies says more.") }}</p>
+<p>{{ _("Forecasts for 1, 6, 24 and 48 hours ahead are stored, and compared with the outdoor reference once the hour has come: the bias (forecast less measured) and the mean error, over the last 30 days. The outdoor sensor isn't a weather station's, so a steady bias is expected; how much the error varies says more.") }}</p>
 {% if scores %}
 <table>
   <thead><tr><th>{{ _("Provider") }}</th><th>{{ _("Quantity") }}</th>{% for lead in leads %}<th class="num">{{ _("%(n)s h ahead", n=lead) }}</th>{% endfor %}</tr></thead>
@@ -55,7 +55,7 @@
 </table>
 <p class="hint">{{ _("Bias / mean error in kelvin, with the number of comparisons. Shown once there are a day's worth.") }}</p>
 {% else %}
-<p class="hint">{{ _("Nothing to compare yet. Forecasts are kept from now on, and compared as their hours come.") }}</p>
+<p class="hint">{{ _("Nothing to compare yet. Forecasts are stored from now on, and compared as their hours come.") }}</p>
 {% endif %}
 </section>
 {% endblock %}

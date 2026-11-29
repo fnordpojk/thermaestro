@@ -91,19 +91,21 @@ DESCRIBED_S = 120.0
 """How long a dead-man's report waits for its lever's description: a plugin that tells it as
 it starts describes its levers once it has identified its device, which may take this long."""
 
-NOT_BACK = mark("%(lever)s couldn't be put back as found (%(why)s): it is tried again")
+NOT_BACK = mark("%(lever)s couldn't be restored to its original value (%(why)s): it is tried again")
 FIRED = {
-    "put_back": mark("While Thermaestro was silent, the gateway put %(lever)s back as found"),
+    "put_back": mark(
+        "While Thermaestro was offline, the gateway restored %(lever)s to its original value"
+    ),
     "skipped": mark(
-        "While Thermaestro was silent, the gateway found %(lever)s changed by someone else,"
+        "While Thermaestro was offline, the gateway found %(lever)s changed by someone else,"
         " to %(found)s, and left it"
     ),
     "refused": mark(
-        "While Thermaestro was silent, the gateway tried to put %(lever)s back,"
+        "While Thermaestro was offline, the gateway tried to restore %(lever)s,"
         " and the pump refused"
     ),
     "no_answer": mark(
-        "While Thermaestro was silent, the gateway tried to put %(lever)s back, and got no answer"
+        "While Thermaestro was offline, the gateway tried to restore %(lever)s, and got no answer"
     ),
 }
 """What a dead-man in a lever's route did, by its outcome."""

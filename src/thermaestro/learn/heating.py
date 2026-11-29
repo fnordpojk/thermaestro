@@ -85,9 +85,11 @@ TAU_START = {"poorly_insulated": 20.0, "average": 40.0, "well_insulated": 70.0, 
 """A start for the house's time constant, hours, from setup's answer, until it is learned."""
 
 NOT_FITTED = mark("Not fitted yet.")
-TESTING = unjudged(mark("Judged once there are two more days to test it on."))
-HOUSE_TESTING = unjudged(mark("Judged once there is a week more to test it on."))
-FROZEN = mark("Heating is held off by the pump's heating stop: kept as learned until it heats.")
+TESTING = unjudged(mark("Evaluated once there are two more days to test it on."))
+HOUSE_TESTING = unjudged(mark("Evaluated once there is a week more to test it on."))
+FROZEN = mark(
+    "The pump's heating stop has heating off: the learned value stays as it is until it heats."
+)
 MISSING = mark("Not learned: %(what)s isn't usable on this pump yet.")
 WHAT = {
     "water": mark("the climate system's supply temperature"),

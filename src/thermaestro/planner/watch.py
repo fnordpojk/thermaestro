@@ -32,11 +32,11 @@ MISSED_S = 1800.0
 BELOW = 0.1
 """°C below its band's low edge a room must be to count as below it."""
 
-FLOOR_BROKEN = mark("The hot water fell below its floor of %(floor)s °C")
+FLOOR_BROKEN = mark("The hot water fell below its minimum temperature of %(floor)s °C")
 NO_FRESH_ROOM = mark(
-    "No room in %(system)s has a fresh temperature: its offset is the pump's own meanwhile"
+    "No room in %(system)s has a fresh temperature: its offset is left to the pump meanwhile"
 )
-LET_GO = mark("%(lever)s was let go: %(why)s")
+LET_GO = mark("%(lever)s was released: %(why)s")
 DOWN = mark("%(name)s has been %(state_label)s for over an hour")
 UNHEALTHY = mark("%(name)s has been down for over an hour")
 ASKS = mark("%(name)s needs you: %(why)s")

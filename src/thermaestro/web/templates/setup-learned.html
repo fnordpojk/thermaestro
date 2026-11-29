@@ -1,7 +1,7 @@
 {% extends "setup-base.html" %}
 {% from "week-grid.html" import week_grid %}
 {% block topic %}
-<p>{{ _("Thermaestro learns how the house, the hot-water tank and the pump behave, only by watching: learning never changes anything. A learned value is used once it has shown it predicts better than a simple guess; until then the answer given at setup stands. A few figures, such as how long a charge takes, are used as seen.") }}</p>
+<p>{{ _("Thermaestro learns how the house, the hot-water tank and the pump behave, only by watching: learning never changes anything. A learned value is used once it has shown it predicts better than a simple guess; until then the answer given at setup applies. A few figures, such as how long a charge takes, are used as observed.") }}</p>
 {% if error %}<p class="notice error">{{ error }}</p>{% endif %}
 {% if learned is none %}
 <p class="notice">{{ _("Learning isn't running here.") }}</p>
@@ -117,7 +117,7 @@
   {% endfor %}
   </tbody>
 </table>
-<p class="hint">{{ _("A pinned number is used instead of what was learned, and learning goes on beside it; leave the field empty and pin to lift it. Starting over forgets what was learned.") }}</p>
+<p class="hint">{{ _("A pinned number is used instead of what was learned, and learning continues alongside it; leave the field empty and pin to lift it. Starting over forgets what was learned.") }}</p>
 {% else %}
 <p>{{ _("Nothing yet.") }}</p>
 {% endif %}

@@ -20,8 +20,8 @@
 {%- elif t.name == "tank_top_temp" and top is not none -%}{{ _("hot water at least %(temp)s °C", temp=top | num(1)) }}
 {%- elif t.name == "offset_shift" -%}{{ _("no room sensor: the heat shifted by price at most %(steps)s steps", steps=t.high | num(0)) }}
 {%- elif t.name == "house_power" -%}{{ _("the house at most %(kw)s kW", kw=t.value | num(1)) }}
-{%- elif t.name == "addition" and t.condition == "at_most" -%}{{ _("the addition at most %(kw)s kW", kw=t.value | num(1)) }}
-{%- elif t.name == "addition" -%}{{ _("the addition: %(policy)s", policy=_(policies[t.value]) if t.value in policies else t.value) }}
+{%- elif t.name == "addition" and t.condition == "at_most" -%}{{ _("the auxiliary heater at most %(kw)s kW", kw=t.value | num(1)) }}
+{%- elif t.name == "addition" -%}{{ _("the auxiliary heater: %(policy)s", policy=_(policies[t.value]) if t.value in policies else t.value) }}
 {%- elif t.name == "quiet" -%}{{ _("quiet hours") }}
 {%- elif not t.level -%}{{ t.name }}{%- endif -%}
 {%- endmacro %}
@@ -40,7 +40,7 @@
 {{ parts | join(", ") }}
 {%- endmacro %}
 <h1>{{ _("Intents") }}</h1>
-<p>{{ _("What the household wants. Thermaestro plans for it, ranks what gives way when not everything can be met, and says so.") }} <a href="/plan">{{ _("The plan") }}</a></p>
+<p>{{ _("What the household wants. Thermaestro plans for it, ranks what yields when not everything can be met, and says so.") }} <a href="/plan">{{ _("The plan") }}</a></p>
 
 {% if error %}<p class="notice error">{{ error }}</p>{% endif %}
 {% if answer %}
@@ -52,7 +52,7 @@
 
 <section id="now">
 <h2>{{ _("Now") }}</h2>
-{% if force.hands_off_until %}<p class="notice">{{ _("Hands off until %(until)s: Thermaestro changes nothing on the pump.", until=force.hands_off_until | when) }}</p>{% endif %}
+{% if force.hands_off_until %}<p class="notice">{{ _("Control paused until %(until)s: Thermaestro changes nothing on the pump.", until=force.hands_off_until | when) }}</p>{% endif %}
 <ul>
 {% for b in force.bounds %}
   <li>{{ names.get(b.scope, b.scope) }}:
@@ -61,12 +61,12 @@
     {% elif b.target == "tank_top_temp" %}{{ _("hot water at least %(temp)s °C", temp=b.low | num(1)) }}
     {% elif b.target == "pool_temp" %}{{ _("pool %(low)s–%(high)s °C", low=b.low | num(1), high=b.high | num(1)) }}
     {% elif b.target == "house_power" %}{{ _("the house at most %(kw)s kW", kw=b.high | num(1)) }}
-    {% elif b.target == "addition" %}{{ _("the addition: %(policy)s", policy=_(policies[b.value]) if b.value in policies else b.value) }}
+    {% elif b.target == "addition" %}{{ _("the auxiliary heater: %(policy)s", policy=_(policies[b.value]) if b.value in policies else b.value) }}
     {% elif b.target == "quiet" %}{{ _("quiet hours") }}
     {% else %}{{ b.target }}{% endif %}
   </li>
 {% else %}
-  <li>{{ _("Nothing yet: the pump runs on its own settings.") }}</li>
+  <li>{{ _("Nothing yet: the pump runs on its built-in control.") }}</li>
 {% endfor %}
 </ul>
 {% if force.slider is none %}<p class="hint">{{ _("No cost stance: nothing is moved by price.") }}</p>{% endif %}
@@ -84,7 +84,7 @@
         {% for e in i.expectations %}
           <li>{% for t in e.targets %}{{ target_text(t) }}{% if not loop.last %}; {% endif %}{% endfor %}{% if e.contexts %}: {% for c in e.contexts %}{{ context_text(c) }}{% if not loop.last %}; {{ _("or") }} {% endif %}{% endfor %}{% elif i.tier not in ("temporary", "hands_off") %}: {{ _("always") }}{% endif %}</li>
         {% endfor %}
-        {% if i.kind == "warmer" %}<li>{{ _("%(offset)s °C on whatever band is in force", offset="%+g" | format(i.parameters.offset)) }}</li>{% endif %}
+        {% if i.kind == "warmer" %}<li>{{ _("%(offset)s °C on whatever comfort range is in force", offset="%+g" | format(i.parameters.offset)) }}</li>{% endif %}
         {% if i.kind == "away" %}<li>{{ _("Hot water down to its lowest, and the house ready again by the return.") }}</li>{% endif %}
         {% if i.kind == "hands_off" %}<li>{{ _("Thermaestro changes nothing on the pump.") }}</li>{% endif %}
         {% if i.kind == "fireplace" %}<li>{{ _("Another heat source is warming the house: comfort eases off.") }}</li>{% endif %}
@@ -93,10 +93,10 @@
         {% if i.parameters.get("hot_water") %}<li>{{ _("Hot water") }}: {{ level_name(i.parameters.get("hot_water")) }}</li>{% endif %}
         {% if i.kind == "cost_stance" %}
           <li>{{ _("Savings: %(percent)s %%", percent=((i.parameters.get("slider") or 0) * 100) | num(0)) }}</li>
-          <li>{{ _("When not everything can be met, these give way last to first") }}:
+          <li>{{ _("When not everything can be met, these yield last to first") }}:
             <ol>{% for key in i.parameters.get("ranking") or [] %}<li>{{ _(ranks[key]) if key in ranks else key }}</li>{% endfor %}</ol></li>
         {% endif %}
-        {% if i.strength == "must" %}<li>{{ _("Must be met.") }}</li>{% elif i.strength == "should" %}<li>{{ _("Should be met; may give way.") }}</li>{% endif %}
+        {% if i.strength == "must" %}<li>{{ _("Must be met.") }}</li>{% elif i.strength == "should" %}<li>{{ _("Should be met; may yield.") }}</li>{% endif %}
         <li>{{ _("State: %(state)s", state=_(states[i.state]) if i.state in states else i.state) }}{% if i.why_message %} ({{ said(i.why_message, i.why_args) }}){% elif i.why %} ({{ i.why }}){% endif %}</li>
         {% if i.validity.starts %}<li>{{ _("Starts %(when)s", when=i.validity.starts.isoformat() | when) }}</li>{% endif %}
         <li>{{ _("Asked %(when)s", when=i.created.isoformat() | when) }}</li>
@@ -131,7 +131,7 @@
 
 {% if scopes.systems or scopes.tanks %}
 <section id="for-a-while">
-<h2>{{ _("For a while") }}</h2>
+<h2>{{ _("Temporary") }}</h2>
 {% include "ask-quick.html" %}
 </section>
 {% endif %}
@@ -140,14 +140,14 @@
 <section id="always">
 <h2>{{ _("Always") }}</h2>
 {% if scopes.systems %}
-<details><summary>{{ _("Comfort: a band for a climate system or a room, on a weekly pattern") }}</summary>
+<details><summary>{{ _("Comfort range: for a climate system or a room, on a weekly pattern") }}</summary>
 <form method="post" action="/intents" class="grid">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="comfort_band">
   <label>{{ _("For") }}
     <select name="scope" required>{% for ref, label in scopes.systems + scopes.rooms %}<option value="{{ ref }}">{{ label }}</option>{% endfor %}</select></label>
   {% for i in range(rows.pattern) %}
   <fieldset><legend>{{ _("Step %(n)s", n=i + 1) }}</legend>
-    <label>{{ _("Level") }}
+    <label>{{ _("Preset") }}
       <select name="p{{ i }}.level"><option value="">–</option>{% for lid, lv in levels.items() if lv.low is not none %}<option value="{{ lid }}">{{ lv.name }} ({{ lv.low | num(1) }}–{{ lv.high | num(1) }} °C)</option>{% endfor %}</select></label>
     {{ days("p" ~ i ~ ".days") }}
     <label>{{ _("From") }} <input type="time" name="p{{ i }}.start"></label>
@@ -195,7 +195,7 @@
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="cost_stance">
   <label>{{ _("Savings, in percent") }} <small>{{ _("0: comfort first, prices only where nothing gives; 100: as much of each band as it allows") }}</small>
     <input type="range" name="slider" min="0" max="100" step="5" value="{{ ((force.slider or 0) * 100) | int }}"></label>
-  <fieldset><legend>{{ _("When not everything can be met, these give way last to first") }}</legend>
+  <fieldset><legend>{{ _("When not everything can be met, these yield last to first") }}</legend>
   {% for n in range(1, 6) %}
   <label>{{ n }}.
     <select name="rank{{ n }}">{% for key, name in ranks.items() %}<option value="{{ key }}"{% if force.ranking[n - 1] == key %} selected{% endif %}>{{ _(name) }}</option>{% endfor %}</select></label>
@@ -204,10 +204,10 @@
   <button type="submit">{{ _("Ask for it") }}</button>
 </form>
 </details>
-<details><summary>{{ _("The addition, the pool, a power limit, quiet hours") }}</summary>
+<details><summary>{{ _("The auxiliary heater, the pool, a power limit, quiet hours") }}</summary>
 <form method="post" action="/intents" class="grid">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="addition_policy">
-  <label>{{ _("The addition") }}
+  <label>{{ _("The auxiliary heater") }}
     <select name="policy">{% for key, name in policies.items() %}<option value="{{ key }}">{{ _(name) }}</option>{% endfor %}</select></label>
   <label>{{ _("Power limit, kW") }} <small>{{ _("with a power limit only") }}</small> <input name="kw" inputmode="decimal"></label>
   <button type="submit">{{ _("Ask for it") }}</button>
@@ -216,7 +216,7 @@
 <form method="post" action="/intents" class="grid">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="pool">
   <label>{{ _("For") }} {{ scope_select("pools") }}</label>
-  <label>{{ _("Level") }}
+  <label>{{ _("Preset") }}
     <select name="level" required>{% for lid, lv in levels.items() if lv.low is not none %}<option value="{{ lid }}">{{ lv.name }}</option>{% endfor %}</select></label>
   <button type="submit">{{ _("Ask for it") }}</button>
 </form>
@@ -242,7 +242,7 @@
 {% endif %}
 
 <section id="levels">
-<h2>{{ _("Levels") }}</h2>
+<h2>{{ _("Presets") }}</h2>
 <p>{{ _("The household's own named settings, used by name: changing one changes every intent that names it.") }}</p>
 <ul>
 {% for lid, lv in levels.items() %}

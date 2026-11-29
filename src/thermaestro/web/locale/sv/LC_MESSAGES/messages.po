@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Thermaestro 0.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-22 02:28+0100\n"
+"POT-Creation-Date: 2026-11-30 00:04+0100\n"
 "PO-Revision-Date: 2026-10-08 02:28+0200\n"
 "Last-Translator: \n"
 "Language: sv\n"
@@ -98,11 +98,13 @@ msgid "%(kwh)s kWh per °C"
 msgstr "%(kwh)s kWh per °C"
 
 #, python-format
-msgid "%(lever)s couldn't be put back as found (%(why)s): it is tried again"
-msgstr "%(lever)s kunde inte återställas som den var (%(why)s): det görs nya försök"
+msgid "%(lever)s couldn't be restored to its original value (%(why)s): it is tried again"
+msgstr ""
+"%(lever)s kunde inte återställas till sitt ursprungliga värde (%(why)s): det görs nya"
+" försök"
 
 #, python-format
-msgid "%(lever)s was let go: %(why)s"
+msgid "%(lever)s was released: %(why)s"
 msgstr "%(lever)s släpptes: %(why)s"
 
 #, python-format
@@ -118,8 +120,8 @@ msgid "%(n)s d"
 msgstr "%(n)s d"
 
 #, python-format
-msgid "%(n)s days judged so far, of %(least)s."
-msgstr "%(n)s dagar bedömda hittills, av %(least)s."
+msgid "%(n)s days evaluated so far, of %(least)s."
+msgstr "%(n)s dagar utvärderade hittills, av %(least)s."
 
 #, python-format
 msgid "%(n)s entities, %(enabled)s enabled"
@@ -134,8 +136,8 @@ msgid "%(n)s h ahead"
 msgstr "%(n)s h framåt"
 
 #, python-format
-msgid "%(n)s held-out comparisons with time away so far, of %(least)s, to judge it by."
-msgstr "%(n)s av %(least)s jämförelser med tid borta hittills att bedöma den efter."
+msgid "%(n)s held-out comparisons with time away so far, of %(least)s, to evaluate it by."
+msgstr "%(n)s av %(least)s jämförelser med tid borta hittills att utvärdera den efter."
 
 #, python-format
 msgid "%(n)s min"
@@ -186,7 +188,7 @@ msgid "%(name_label)s (%(offset)s °C) (%(principal)s) is set aside meanwhile"
 msgstr "%(name_label)s (%(offset)s °C) (%(principal)s) läggs åt sidan så länge"
 
 #, python-format
-msgid "%(name_label)s (%(offset)s °C) gives way for it"
+msgid "%(name_label)s (%(offset)s °C) yields to it"
 msgstr "%(name_label)s (%(offset)s °C) ger vika för det"
 
 #, python-format
@@ -206,10 +208,6 @@ msgid "%(name_label)s (%(principal)s) is set aside meanwhile"
 msgstr "%(name_label)s (%(principal)s) läggs åt sidan så länge"
 
 #, python-format
-msgid "%(name_label)s gives way for it"
-msgstr "%(name_label)s ger vika för det"
-
-#, python-format
 msgid "%(name_label)s was missed"
 msgstr "%(name_label)s missades"
 
@@ -218,6 +216,10 @@ msgid ""
 "%(name_label)s was missed: the hot water was %(top)s °C at its latest, short of "
 "%(least)s °C"
 msgstr "%(name_label)s missades: varmvattnet var %(top)s °C som senast, under %(least)s °C"
+
+#, python-format
+msgid "%(name_label)s yields to it"
+msgstr "%(name_label)s ger vika för det"
 
 #, python-format
 msgid "%(name_label)s: until %(when)s"
@@ -262,8 +264,8 @@ msgstr[0] "%(num)s tappning"
 msgstr[1] "%(num)s tappningar"
 
 #, python-format
-msgid "%(offset)s °C on whatever band is in force"
-msgstr "%(offset)s °C på det intervall som gäller"
+msgid "%(offset)s °C on whatever comfort range is in force"
+msgstr "%(offset)s °C på det komfortintervall som gäller"
 
 #, python-format
 msgid "%(part)s couldn't be shown: something went wrong (error %(id)s)."
@@ -286,16 +288,16 @@ msgid "%(room)s has been below its %(low)s °C for over half an hour"
 msgstr "%(room)s har varit under sina %(low)s °C i mer än en halvtimme"
 
 #, python-format
-msgid "%(room)s was below its band for %(minutes)s minutes."
-msgstr "%(room)s var under sitt intervall i %(minutes)s minuter."
+msgid "%(room)s was below its comfort range for %(minutes)s minutes."
+msgstr "%(room)s var under sitt komfortintervall i %(minutes)s minuter."
 
 #, python-format
 msgid "%(room)s will reach %(temp)s °C, not %(low)s °C, by %(time)s"
 msgstr "%(room)s når %(temp)s °C, inte %(low)s °C, till kl. %(time)s"
 
 #, python-format
-msgid "%(seen)s of %(least)s charges or hours seen to learn from."
-msgstr "%(seen)s av %(least)s laddningar eller timmar sedda att lära av."
+msgid "%(seen)s of %(least)s charges or hours observed to learn from."
+msgstr "%(seen)s av %(least)s laddningar eller timmar observerade att lära av."
 
 #, python-format
 msgid "%(start)s–%(end)s"
@@ -314,16 +316,16 @@ msgid "%(step)s °C of water per offset step, %(slope)s °C per degree colder"
 msgstr "%(step)s °C vatten per förskjutningssteg, %(slope)s °C per grad kallare"
 
 #, python-format
-msgid "%(steps)s steps of the house's power seen at the compressor's starts and stops."
-msgstr "%(steps)s steg i husets effekt sedda när kompressorn startat och stannat."
+msgid "%(steps)s steps of the house's power observed at the compressor's starts and stops."
+msgstr "%(steps)s steg i husets effekt observerade när kompressorn startat och stannat."
 
 #, python-format
 msgid ""
 "%(system)s has no room sensor: normal heat, shifted by price within a bound instead "
-"of a band"
+"of a comfort range"
 msgstr ""
 "%(system)s har ingen rumsgivare: normal värme, flyttad efter priset inom en gräns i "
-"stället för ett intervall"
+"stället för ett komfortintervall"
 
 #, python-format
 msgid "%(system)s's heating can't be changed: shown, not acted on"
@@ -429,15 +431,16 @@ msgstr ""
 
 msgid ""
 "A decision is recorded when what shadow would have changes; until the next one, it "
-"stands."
+"remains in force."
 msgstr "Ett beslut sparas när det skuggan skulle ha haft ändras; det gäller tills nästa."
 
 msgid "A fireplace is on"
 msgstr "En brasa brinner"
 
 msgid ""
-"A pinned number is used instead of what was learned, and learning goes on beside it; "
-"leave the field empty and pin to lift it. Starting over forgets what was learned."
+"A pinned number is used instead of what was learned, and learning continues alongside"
+" it; leave the field empty and pin to lift it. Starting over forgets what was "
+"learned."
 msgstr ""
 "Ett fäst tal används i stället för det inlärda, och inlärningen fortsätter bredvid; "
 "lämna fältet tomt och fäst för att ta bort det. Att börja om glömmer det som lärts "
@@ -452,8 +455,8 @@ msgstr "En helgdag räknas som"
 msgid "A request over MQTT"
 msgstr "En begäran via MQTT"
 
-msgid "A room below its band"
-msgstr "Ett rum under sitt intervall"
+msgid "A room below its comfort range"
+msgstr "Ett rum under sitt komfortintervall"
 
 msgid ""
 "A room is suggested from the entity's area: the room of that name, or a new room made"
@@ -483,11 +486,11 @@ msgstr ""
 msgid ""
 "A simple thermostat cuts the room off at its own setting. Where Thermaestro steers "
 "the room, turn the thermostat up to its highest setting, so it doesn't stop the room "
-"before Thermaestro's band is reached."
+"before Thermaestro's comfort range is reached."
 msgstr ""
 "En enkel termostat stänger av rummet vid sin egen inställning. Där Thermaestro styr "
 "rummet, vrid upp termostaten till högsta läget, så att den inte stänger rummet innan "
-"Thermaestros intervall är nått."
+"Thermaestros komfortintervall är nått."
 
 msgid "A step of stopping Thermaestro"
 msgstr "Ett steg när Thermaestro stoppades"
@@ -528,6 +531,12 @@ msgstr "Om huset"
 msgid "Absolute humidity"
 msgstr "Absolut luftfuktighet"
 
+msgid "Active"
+msgstr "Aktivt"
+
+msgid "Active now"
+msgstr "Aktivt nu"
+
 #, python-format
 msgid "Activity at %(at)s, not yet enough to say someone is back."
 msgstr "Rörelse kl. %(at)s, inte nog för att säga att någon är tillbaka."
@@ -565,12 +574,6 @@ msgstr "Lägg till en MQTT-givare"
 msgid "Add the pump's connection under Setup."
 msgstr "Lägg till pumpens anslutning under Inställningar."
 
-msgid "Addition"
-msgstr "Tillsats"
-
-msgid "Addition policy"
-msgstr "Tillsatsen"
-
 msgid "Address"
 msgstr "Adress"
 
@@ -591,6 +594,9 @@ msgstr "Alla"
 
 msgid "All the pump's values"
 msgstr "Alla pumpens värden"
+
+msgid "Alongside the rules"
+msgstr "Vid sidan av reglerna"
 
 msgid "Also each sensor's own values"
 msgstr "Även varje sensors egna värden"
@@ -620,11 +626,11 @@ msgstr ""
 "dokument och har ännu inte kontrollerats på en riktig pump."
 
 msgid ""
-"An earlier version kept this proof for values it may not have tested: it is judged "
-"again."
+"An earlier version stored this validation for values it may not have tested: it is "
+"evaluated again."
 msgstr ""
-"En tidigare version behöll det här beviset för värden den kanske inte prövat: det "
-"bedöms igen."
+"En tidigare version sparade den här valideringen för värden den kanske inte prövat: "
+"den utvärderas igen."
 
 msgid "An energy counter"
 msgstr "En energiräknare"
@@ -656,9 +662,6 @@ msgstr "Områden som inte är rum än"
 
 msgid "As the pump does it"
 msgstr "Som pumpen gör"
-
-msgid "Ask for a while"
-msgstr "Be om något en stund"
 
 msgid "Ask for it"
 msgstr "Be om det"
@@ -694,6 +697,12 @@ msgstr "Högst, kW"
 
 msgid "Audit log"
 msgstr "Granskningslogg"
+
+msgid "Auxiliary heater"
+msgstr "Tillsats"
+
+msgid "Auxiliary heater policy"
+msgstr "Tillsatsen"
 
 msgid "Average"
 msgstr "Genomsnittligt"
@@ -732,11 +741,10 @@ msgid "Behaved as it should in the last week."
 msgstr "Betedde sig som det ska under den senaste veckan."
 
 #, python-format
-msgid "Behaved as it should when last seen, %(seen)s; not seen since."
-msgstr "Betedde sig som det ska när det senast sågs, %(seen)s; inte sett sedan dess."
-
-msgid "Beside the rules"
-msgstr "Bredvid reglerna"
+msgid "Behaved as it should when last observed, %(seen)s; not observed since."
+msgstr ""
+"Betedde sig som det ska när det senast observerades, %(seen)s; inte observerat sedan "
+"dess."
 
 msgid ""
 "Bias / mean error in kelvin, with the number of comparisons. Shown once there are a "
@@ -747,6 +755,9 @@ msgstr ""
 
 msgid "Bidding zone"
 msgstr "Elområde"
+
+msgid "Block its heating"
+msgstr "Spärra dess uppvärmning"
 
 msgid "Boost now"
 msgstr "Extra varmvatten nu"
@@ -920,11 +931,11 @@ msgstr "Färger: ljusa"
 msgid "Comfort"
 msgstr "Komfort"
 
-msgid "Comfort band"
+msgid "Comfort range"
 msgstr "Komfortintervall"
 
-msgid "Comfort: a band for a climate system or a room, on a weekly pattern"
-msgstr "Komfort: ett intervall för ett klimatsystem eller ett rum, efter ett veckoschema"
+msgid "Comfort range: for a climate system or a room, on a weekly pattern"
+msgstr "Komfortintervall: för ett klimatsystem eller ett rum, efter ett veckoschema"
 
 msgid "Compare every setting"
 msgstr "Jämför varje inställning"
@@ -952,6 +963,13 @@ msgstr "Anslut Home Assistant under Externt för att välja dess entiteter här.
 
 msgid "Control"
 msgstr "Styrning"
+
+msgid "Control paused"
+msgstr "Styrning pausad"
+
+#, python-format
+msgid "Control paused until %(until)s: Thermaestro changes nothing on the pump."
+msgstr "Styrning pausad till %(until)s: Thermaestro ändrar ingenting på pumpen."
 
 msgid "Control port"
 msgstr "Kontrollport"
@@ -1027,8 +1045,8 @@ msgid "Days it lasts"
 msgstr "Giltig antal dagar"
 
 #, python-format
-msgid "Days learned from: %(days)s. Judged once each weekday has been seen."
-msgstr "Dagar inlärda från: %(days)s. Bedöms när varje veckodag har setts."
+msgid "Days learned from: %(days)s. Evaluated once each weekday has been observed."
+msgstr "Dagar inlärda från: %(days)s. Utvärderas när varje veckodag har observerats."
 
 msgid "Decimal sign"
 msgstr "Decimaltecken"
@@ -1094,22 +1112,22 @@ msgid "Each decision"
 msgstr "Varje beslut"
 
 msgid ""
-"Each room has its own sensors, and a comfort band of its own later. A room's "
-"temperature is the mean of its sensors, or its reference sensor alone."
+"Each room has its own sensors and its own comfort range. A room's temperature is the "
+"mean of its sensors, or its reference sensor alone."
 msgstr ""
-"Varje rum har egna givare, och längre fram ett eget komfortintervall. Ett rums "
-"temperatur är medelvärdet av dess givare, eller dess referensgivare ensam."
+"Varje rum har egna givare och ett eget komfortintervall. Ett rums temperatur är "
+"medelvärdet av dess givare, eller dess referensgivare ensam."
 
 msgid ""
-"Each setting Thermaestro could change starts off: Thermaestro reads and plans, and "
-"changes nothing. In shadow it decides and shows what it would do, and still changes "
-"nothing. In control it makes the change, reads it back, and puts it back as it found "
-"it when it stops or something goes wrong."
+"Each setting Thermaestro could change starts Off: Thermaestro reads and plans, and "
+"changes nothing. In Shadow it decides and shows what it would do, and still changes "
+"nothing. In Active it makes the change, reads it back, and restores the original "
+"value when it stops or something goes wrong."
 msgstr ""
-"Varje inställning Thermaestro kan ändra börjar avstängd: Thermaestro läser och "
-"planerar, och ändrar ingenting. I skugga bestämmer den och visar vad den skulle göra,"
-" och ändrar fortfarande ingenting. I styrning gör den ändringen, läser tillbaka den "
-"och återställer den som den hittade den när den stannar eller något går fel."
+"Varje inställning Thermaestro kan ändra börjar Av: Thermaestro läser och planerar, "
+"och ändrar ingenting. I Skugga bestämmer den och visar vad den skulle göra, och "
+"ändrar fortfarande ingenting. I Aktivt gör den ändringen, läser tillbaka den och "
+"återställer det ursprungliga värdet när den stannar eller något går fel."
 
 msgid ""
 "Each value is a band over the time it held, with its total time in the period below. "
@@ -1165,6 +1183,18 @@ msgstr "Uppskattat från kompressorns gångtid och vad den har lärt sig att den
 msgid "Estimated from the compressor's run time and the maker's figures."
 msgstr "Uppskattat från kompressorns gångtid och tillverkarens uppgifter."
 
+msgid "Evaluated once there are two days to test it on."
+msgstr "Utvärderas när det finns två dagar att pröva det på."
+
+msgid "Evaluated once there are two more days to test it on."
+msgstr "Utvärderas när det finns två dagar till att pröva det på."
+
+msgid "Evaluated once there is a week more to test it on."
+msgstr "Utvärderas när det finns en vecka till att pröva det på."
+
+msgid "Evaluating the requests in the plan"
+msgstr "Utvärderingen av önskemålen i planen"
+
 msgid "Events"
 msgstr "Händelser"
 
@@ -1174,8 +1204,8 @@ msgstr "Varje nyckel i filen"
 msgid "Every other setting is at its factory default."
 msgstr "Alla andra inställningar har sin fabriksinställning."
 
-msgid "Every setting beside its default"
-msgstr "Varje inställning bredvid sin fabriksinställning"
+msgid "Every setting compared with its default"
+msgstr "Varje inställning jämförd med sin fabriksinställning"
 
 msgid "Everyday"
 msgstr "Vardagliga"
@@ -1232,9 +1262,6 @@ msgstr "För"
 msgid "For %(tank)s, read as NibePi's time in %(zone)s."
 msgstr "För %(tank)s, läst som NibePis tid i %(zone)s."
 
-msgid "For a while"
-msgstr "En stund"
-
 msgid "For forecasts and the sun. Coordinates with a decimal point, such as 59.33."
 msgstr "För prognoser och solen. Koordinater med decimalpunkt, till exempel 59.33."
 
@@ -1245,7 +1272,7 @@ msgid "For the tank"
 msgstr "För beredaren"
 
 msgid ""
-"Forecasts for 1, 6, 24 and 48 hours ahead are kept, and compared with the outdoor "
+"Forecasts for 1, 6, 24 and 48 hours ahead are stored, and compared with the outdoor "
 "reference once the hour has come: the bias (forecast less measured) and the mean "
 "error, over the last 30 days. The outdoor sensor isn't a weather station's, so a "
 "steady bias is expected; how much the error varies says more."
@@ -1307,22 +1334,6 @@ msgstr "Hämta det från Open-Meteos arkiv"
 msgid "Given"
 msgstr "Ges"
 
-#, python-format
-msgid ""
-"Gives way to %(what_label)s: the plan has %(room)s at %(temp)s °C at %(time)s, below "
-"its %(low)s °C"
-msgstr ""
-"Ger vika för %(what_label)s: planen har %(room)s på %(temp)s °C kl. %(time)s, under "
-"sina %(low)s °C"
-
-#, python-format
-msgid ""
-"Gives way to %(what_label)s: the plan has the hot water at %(temp)s °C at %(time)s, "
-"short of %(least)s °C"
-msgstr ""
-"Ger vika för %(what_label)s: planen har varmvattnet på %(temp)s °C kl. %(time)s, "
-"under %(least)s °C"
-
 msgid ""
 "Great Britain left the European day-ahead market, and no source gives its auction's "
 "price without an account. For a household on Octopus Energy's Agile tariff, its half-"
@@ -1366,13 +1377,6 @@ msgstr "HTTPS"
 msgid "HTTPS is off."
 msgstr "HTTPS är avstängt."
 
-msgid "Hands off"
-msgstr "Rör inget"
-
-#, python-format
-msgid "Hands off until %(until)s: Thermaestro changes nothing on the pump."
-msgstr "Rör inget till %(until)s: Thermaestro ändrar ingenting på pumpen."
-
 msgid "Health"
 msgstr "Hälsa"
 
@@ -1391,9 +1395,6 @@ msgstr "Producerad värme"
 msgid "Heating"
 msgstr "Värmer"
 
-msgid "Heating is held off by the pump's heating stop: kept as learned until it heats."
-msgstr "Värmen hålls av pumpens värmestopp: behålls som inlärt tills den värmer igen."
-
 msgid "Heating medium flow"
 msgstr "Flöde, värmebärare"
 
@@ -1402,9 +1403,6 @@ msgstr "Förskjutning värmekurva"
 
 msgid "Heating stop"
 msgstr "Värmestopp"
-
-msgid "Hold its heating off"
-msgstr "Håll uppvärmningen borta"
 
 msgid "Holds until"
 msgstr "Räcker till"
@@ -1443,9 +1441,6 @@ msgstr "Tappat varmvatten, efter slags dag: hemma, borta, avresa eller hemkomst"
 msgid "Hot water drawn, through the week"
 msgstr "Tappat varmvatten, veckan igenom"
 
-msgid "Hot water floor"
-msgstr "Lägsta varmvattentemperatur"
-
 msgid "Hot water that must be ready"
 msgstr "Varmvatten som måste vara klart"
 
@@ -1461,6 +1456,9 @@ msgstr "Varmvatten: %(name)s"
 
 msgid "Hot water: ready by a time, and its lowest temperature"
 msgstr "Varmvatten: klart till en tid, och dess lägsta temperatur"
+
+msgid "Hot-water minimum temperature"
+msgstr "Lägsta varmvattentemperatur"
 
 msgid "Hot-water mode"
 msgstr "Varmvattenläge"
@@ -1520,8 +1518,8 @@ msgstr "Hur optimerarens förutsägelser för rummen slog in:"
 msgid "How the rooms follow the heating and the weather"
 msgstr "Hur rummen följer värmen och vädret"
 
-msgid "How the rooms follow the heating, the weather and the household's own heat"
-msgstr "Hur rummen följer värmen, vädret och hushållets egen värme"
+msgid "How the rooms follow the heating, the weather and internal heat gains"
+msgstr "Hur rummen följer värmen, vädret och interna värmetillskott"
 
 msgid "How the supply follows the weather and the offset"
 msgstr "Hur framledningen följer vädret och förskjutningen"
@@ -1536,6 +1534,13 @@ msgid "ISO 8601 (2026-10-06)"
 msgstr "ISO 8601 (2026-10-06)"
 
 msgid ""
+"If Thermaestro stops responding for 15 minutes, the pump's gateway restores this to "
+"its original value."
+msgstr ""
+"Om Thermaestro slutar svara i 15 minuter återställer pumpens gateway detta till sitt "
+"ursprungliga värde."
+
+msgid ""
 "In Denmark, every grid company's tariff, Energinet's tariffs and the electricity tax "
 "come from Energi Data Service, with no account. Pick your grid company and tariff "
 "from its list: nothing about your house is sent. Each becomes a layer of the stack "
@@ -1546,19 +1551,16 @@ msgstr ""
 " inget om ditt hus skickas. Var och en blir ett lager där inget lager har dess roll "
 "än."
 
-msgid "In control now"
-msgstr "Styrs nu"
-
 msgid ""
-"In shadow, Thermaestro decides as it would in control and changes nothing. Here each "
-"of its decisions is set beside what the pump showed at that moment, so it can be "
+"In Shadow, Thermaestro decides as it would in Active and changes nothing. Here each "
+"of its decisions is set alongside what the pump showed at that moment, so it can be "
 "compared with what the pump did meanwhile, by itself or as another program such as "
 "NibePi set it."
 msgstr ""
-"I skugga beslutar Thermaestro som det skulle i styrning och ändrar ingenting. Här "
-"står varje beslut bredvid vad pumpen visade i det ögonblicket, så att det kan "
-"jämföras med vad pumpen gjorde under tiden, av sig själv eller som ett annat program,"
-" till exempel NibePi, ställde in den."
+"I Skugga beslutar Thermaestro som det skulle i Aktivt och ändrar ingenting. Här står "
+"varje beslut bredvid vad pumpen visade i det ögonblicket, så att det kan jämföras med"
+" vad pumpen gjorde under tiden, av sig själv eller som ett annat program, till "
+"exempel NibePi, ställde in den."
 
 msgid "Instance"
 msgstr "Instans"
@@ -1593,27 +1595,15 @@ msgstr ""
 msgid "Its own control"
 msgstr "Egen styrning"
 
-msgid "Its rooms kept their band throughout"
-msgstr "Rummen höll sig inom sitt intervall hela tiden"
+msgid "Its rooms stayed in their comfort range throughout"
+msgstr "Rummen höll sig inom sitt komfortintervall hela tiden"
 
 #, python-format
-msgid "Its rooms were below their band for %(minutes)s minutes in all"
-msgstr "Rummen var under sitt intervall i sammanlagt %(minutes)s minuter"
+msgid "Its rooms were below their comfort range for %(minutes)s minutes in all"
+msgstr "Rummen var under sitt komfortintervall i sammanlagt %(minutes)s minuter"
 
 msgid "JSON field"
 msgstr "JSON-fält"
-
-msgid "Judged once there are two days to test it on."
-msgstr "Bedöms när det finns två dagar att pröva det på."
-
-msgid "Judged once there are two more days to test it on."
-msgstr "Bedöms när det finns två dagar till att pröva det på."
-
-msgid "Judged once there is a week more to test it on."
-msgstr "Bedöms när det finns en vecka till att pröva det på."
-
-msgid "Judging the requests in the plan"
-msgstr "Bedömningen av önskemålen i planen"
 
 msgid "Keep heating until it is met, or the next one is due"
 msgstr "Fortsätt värma tills den är nådd, eller nästa infaller"
@@ -1621,7 +1611,7 @@ msgstr "Fortsätt värma tills den är nådd, eller nästa infaller"
 msgid "Keep it"
 msgstr "Behåll"
 
-msgid "Keep the change, and take it over from there"
+msgid "Keep the change, and take control from there"
 msgstr "Behåll ändringen och ta över därifrån"
 
 msgid "Keeping a plugin's restart in the audit log"
@@ -1657,6 +1647,9 @@ msgstr "Språk och format"
 msgid "Language of the names"
 msgstr "Namnens språk"
 
+msgid "Last active"
+msgstr "Senast aktiv"
+
 msgid "Last change"
 msgstr "Senaste ändring"
 
@@ -1666,9 +1659,6 @@ msgstr "Senast beslutat %(when)s."
 
 msgid "Last error:"
 msgstr "Senaste fel:"
-
-msgid "Last seen"
-msgstr "Senast aktiv"
 
 msgid "Last used"
 msgstr "Senast använd"
@@ -1685,14 +1675,14 @@ msgstr "Lager"
 msgid "Learned"
 msgstr "Inlärt"
 
-msgid "Learned once the brine's heat per kelvin has proved itself."
-msgstr "Lärs in när köldbärarens värme per kelvin har visat sig stämma."
+msgid "Learned once the brine's heat per kelvin has been validated."
+msgstr "Lärs in när köldbärarens värme per kelvin har validerats."
 
 msgid "Learned once the compressor's draw and COP are known."
 msgstr "Lärs in när kompressorns effekt och COP är kända."
 
-msgid "Learned once the compressor's draw has proved itself."
-msgstr "Lärs in när kompressorns effekt har visat sig stämma."
+msgid "Learned once the compressor's draw has been validated."
+msgstr "Lärs in när kompressorns effekt har validerats."
 
 msgid "Learned once the tank's volume is known: enter it under House."
 msgstr "Lärs in när beredarens volym är känd: ange den under Huset."
@@ -1729,18 +1719,6 @@ msgstr "Lämnat åt reglerna tills det de vilar på har lärts in:"
 
 msgid "Left wherever NibePi's airflow control last stepped it."
 msgstr "Lämnad där NibePis luftflödesstyrning senast ställde den."
-
-#, python-format
-msgid "Let go after a change made elsewhere: %(why)s. Thermaestro doesn't write over it."
-msgstr ""
-"Släppt efter en ändring gjord någon annanstans: %(why)s. Thermaestro skriver inte "
-"över den."
-
-msgid "Level"
-msgstr "Nivå"
-
-msgid "Levels"
-msgstr "Nivåer"
 
 msgid "Levy"
 msgstr "Avgift"
@@ -1795,6 +1773,9 @@ msgstr "Huvudleverantör"
 
 msgid "Make a display link"
 msgstr "Skapa en skärmlänk"
+
+msgid "Make a temporary request"
+msgstr "Gör ett tillfälligt önskemål"
 
 msgid "Make it"
 msgstr "Gör det"
@@ -1867,7 +1848,7 @@ msgstr "Kommunalt vatten"
 msgid "Must be met."
 msgstr "Måste uppfyllas."
 
-msgid "My requests: at risk, giving way or missed"
+msgid "My requests: at risk, yielding or missed"
 msgstr "Mina önskemål: i fara, ger vika eller missade"
 
 msgid "Name"
@@ -1879,8 +1860,8 @@ msgstr "Namn"
 msgid "Needs attention"
 msgstr "Behöver åtgärdas"
 
-msgid "Never 0 in the last week: never seen off."
-msgstr "Aldrig 0 under den senaste veckan: aldrig sedd avstängd."
+msgid "Never 0 in the last week: never observed off."
+msgstr "Aldrig 0 under den senaste veckan: aldrig observerad avstängd."
 
 msgid "Never below, °C"
 msgstr "Aldrig under, °C"
@@ -1912,13 +1893,13 @@ msgid "NibeGW (plain)"
 msgstr "NibeGW (vanlig)"
 
 msgid ""
-"NibePi changed some of the pump's own settings and left them so. Once NibePi is "
-"stopped for good, they are read here, each beside its factory default and, where "
-"NibePi kept it, its value before NibePi, to keep or set back one at a time. While "
-"NibePi runs it keeps writing, so stop it first."
+"NibePi changed some of the pump's settings and left them so. Once NibePi is stopped "
+"for good, they are read here, each alongside its factory default and, where NibePi "
+"stored it, its value before NibePi, to keep or set back one at a time. While NibePi "
+"runs it keeps writing, so stop it first."
 msgstr ""
-"NibePi ändrade några av pumpens egna inställningar och lät dem vara så. När NibePi är"
-" stoppat för gott läses de här, var och en bredvid sin fabriksinställning och, där "
+"NibePi ändrade några av pumpens inställningar och lät dem vara så. När NibePi är "
+"stoppat för gott läses de här, var och en bredvid sin fabriksinställning och, där "
 "NibePi sparade det, sitt värde före NibePi, för att behållas eller återställas en i "
 "taget. Medan NibePi kör fortsätter det att skriva, så stoppa det först."
 
@@ -1964,20 +1945,20 @@ msgid "NibePi's hot-water features set a one-time increase here; it ends by itse
 msgstr "NibePis varmvattenfunktioner satte en engångshöjning här; den upphör av sig själv."
 
 msgid ""
-"NibePi's hot-water learning held it at 0, and didn't put it back when learning was "
+"NibePi's hot-water learning held it at 0, and didn't restore it when learning was "
 "switched off or NibePi removed: hot water then waits behind heating."
 msgstr ""
 "NibePis varmvatteninlärning höll den på 0 och återställde den inte när inlärningen "
 "stängdes av eller NibePi togs bort: varmvattnet får då vänta bakom värmen."
 
 msgid ""
-"NibePi's hot-water learning kept a week of use in vv_ai_profile.json, next to "
+"NibePi's hot-water learning stored a week of use in vv_ai_profile.json, next to "
 "config.json. It can be where the hot-water tank's week starts: what Thermaestro "
-"learns itself takes over within a few weeks. Nothing changes but that week."
+"learns itself replaces it within a few weeks. Nothing changes but that week."
 msgstr ""
 "NibePis varmvatteninlärning sparade en vecka av användning i vv_ai_profile.json, "
 "bredvid config.json. Den kan vara där varmvattenberedarens vecka börjar: det "
-"Thermaestro själv lär sig tar över inom några veckor. Inget annat än den veckan "
+"Thermaestro själv lär sig ersätter den inom några veckor. Inget annat än den veckan "
 "ändras."
 
 msgid "NibePi's hot-water profile"
@@ -2025,10 +2006,10 @@ msgstr ""
 
 msgid ""
 "No days ticked: every day. No times: all day. A step that ends before it starts runs "
-"past midnight. A step without a level is left out."
+"past midnight. A step without a preset is left out."
 msgstr ""
 "Inga dagar ikryssade: varje dag. Inga tider: hela dagen. Ett steg som slutar före det"
-" börjar går över midnatt. Ett steg utan nivå tas inte med."
+" börjar går över midnatt. Ett steg utan förval tas inte med."
 
 msgid "No decisions in shadow in this period."
 msgstr "Inga beslut i skugga under den här perioden."
@@ -2040,8 +2021,8 @@ msgstr "Ingen prognos än: välj en huvudleverantör under Inställningar."
 msgid "No good value in the last week, only: %(qualities)s."
 msgstr "Inget bra värde under den senaste veckan, bara: %(qualities)s."
 
-msgid "No hot-water charge seen in the last week."
-msgstr "Ingen varmvattenladdning sedd under den senaste veckan."
+msgid "No hot-water charge observed in the last week."
+msgstr "Ingen varmvattenladdning observerad under den senaste veckan."
 
 msgid "No layers yet."
 msgstr "Inga lager än."
@@ -2076,9 +2057,11 @@ msgid "No pump yet."
 msgstr "Ingen pump än."
 
 #, python-format
-msgid "No room in %(system)s has a fresh temperature: its offset is the pump's own meanwhile"
+msgid ""
+"No room in %(system)s has a fresh temperature: its offset is left to the pump "
+"meanwhile"
 msgstr ""
-"Inget rum i %(system)s har en färsk temperatur: förskjutningen är pumpens egen så "
+"Inget rum i %(system)s har en färsk temperatur: förskjutningen lämnas åt pumpen så "
 "länge"
 
 msgid "No rooms yet."
@@ -2159,15 +2142,15 @@ msgstr "Inte gjort:"
 msgid "Not now"
 msgstr "Inte nu"
 
+msgid "Not observed enough yet"
+msgstr "Inte observerat tillräckligt än"
+
 #, python-format
 msgid "Not offered: %(why)s."
 msgstr "Erbjuds inte: %(why)s."
 
 msgid "Not said"
 msgstr "Inte angivet"
-
-msgid "Not seen enough yet"
-msgstr "Inte sett tillräckligt än"
 
 msgid "Not sent, the last week"
 msgstr "Inte skickade, senaste veckan"
@@ -2217,8 +2200,8 @@ msgid "Nothing recorded in the last week."
 msgstr "Inget registrerat under den senaste veckan."
 
 msgid ""
-"Nothing to compare yet. Forecasts are kept from now on, and compared as their hours "
-"come."
+"Nothing to compare yet. Forecasts are stored from now on, and compared as their hours"
+" come."
 msgstr ""
 "Inget att jämföra än. Prognoser sparas från och med nu och jämförs när deras timmar "
 "kommer."
@@ -2235,8 +2218,8 @@ msgstr "Inget än."
 msgid "Nothing yet: a provider shows here once it has sent its first forecast."
 msgstr "Inget än: en leverantör visas här när den har skickat sin första prognos."
 
-msgid "Nothing yet: the pump runs on its own settings."
-msgstr "Inget än: pumpen går på sina egna inställningar."
+msgid "Nothing yet: the pump runs on its built-in control."
+msgstr "Inget än: pumpen går på sin inbyggda styrning."
 
 msgid "Notifications"
 msgstr "Aviseringar"
@@ -2323,11 +2306,11 @@ msgid "One hot-water charge, now."
 msgstr "En varmvattenladdning, nu."
 
 #, python-format
-msgid "Only %(kelvin)s K warmer while the compressor heats than while it stands."
+msgid "Only %(kelvin)s K warmer while the compressor heats than while it is idle."
 msgstr "Bara %(kelvin)s K varmare när kompressorn värmer än när den står still."
 
 #, python-format
-msgid "Only %(kw)s kW more while the compressor runs than while it stands."
+msgid "Only %(kw)s kW more while the compressor runs than while it is idle."
 msgstr "Bara %(kw)s kW mer när kompressorn går än när den står still."
 
 msgid ""
@@ -2373,8 +2356,8 @@ msgstr "Huvudman"
 msgid "Or a hot-water top, °C"
 msgstr "Eller en varmvattentopp, °C"
 
-msgid "Or a level"
-msgstr "Eller en nivå"
+msgid "Or a preset"
+msgstr "Eller ett förval"
 
 msgid "Or one day"
 msgstr "Eller en dag"
@@ -2508,6 +2491,12 @@ msgstr "Nederbörd"
 msgid "Presence sensors"
 msgstr "Närvarogivare"
 
+msgid "Preset"
+msgstr "Förval"
+
+msgid "Presets"
+msgstr "Förval"
+
 msgid "Price"
 msgstr "Pris"
 
@@ -2536,15 +2525,6 @@ msgstr ""
 msgid "Protocol"
 msgstr "Protokoll"
 
-msgid "Proved"
-msgstr "Bevisad"
-
-#, python-format
-msgid "Proved when last judged, %(seen)s; too little since to judge it again."
-msgstr ""
-"Bevisad när den senast bedömdes, %(seen)s; för lite sedan dess för att bedöma den "
-"igen."
-
 msgid "Provider"
 msgstr "Leverantör"
 
@@ -2562,9 +2542,6 @@ msgstr "Publicerad verifiering"
 
 msgid "Pump"
 msgstr "Värmepump"
-
-msgid "Put back to"
-msgstr "Återställs till"
 
 msgid "Putting a setting back"
 msgstr "Att återställa en inställning"
@@ -2655,6 +2632,12 @@ msgstr "Region"
 msgid "Rejected"
 msgstr "Avvisad"
 
+#, python-format
+msgid "Released after a change made elsewhere: %(why)s. Thermaestro doesn't write over it."
+msgstr ""
+"Släppt efter en ändring gjord någon annanstans: %(why)s. Thermaestro skriver inte "
+"över den."
+
 msgid "Remove"
 msgstr "Ta bort"
 
@@ -2672,6 +2655,9 @@ msgstr "Återställ larmet"
 
 msgid "Restarts"
 msgstr "Omstarter"
+
+msgid "Restore value"
+msgstr "Återställningsvärde"
 
 msgid "Return temperature"
 msgstr "Returtemperatur"
@@ -2694,11 +2680,11 @@ msgstr "Rumstemperatur"
 msgid "Rooms"
 msgstr "Rum"
 
-msgid "Rooms not above their band"
-msgstr "Rum inte över sitt intervall"
+msgid "Rooms not above their comfort range"
+msgstr "Rum inte över sitt komfortintervall"
 
-msgid "Rooms not below their band"
-msgstr "Rum inte under sitt intervall"
+msgid "Rooms not below their comfort range"
+msgstr "Rum inte under sitt komfortintervall"
 
 #, python-format
 msgid "Rooms: %(name)s"
@@ -2750,7 +2736,9 @@ msgid "Season to"
 msgstr "Säsong till"
 
 #, python-format
-msgid "Secrets kept in the secrets file with what needs them: %(names)s. They're never shown."
+msgid ""
+"Secrets stored in the secrets file with what needs them: %(names)s. They're never "
+"shown."
 msgstr ""
 "Hemligheter som sparas i hemlighetsfilen tillsammans med det som behöver dem: "
 "%(names)s. De visas aldrig."
@@ -2794,11 +2782,11 @@ msgstr "Ställ in"
 
 msgid ""
 "Set from NibePi's dashboard when one of its controls was moved: most likely your own "
-"choice. Choosing Off for the room sensor there wrote 0 even if the pump's own room "
-"control was on."
+"choice. Choosing Off for the room sensor there wrote 0 even if the pump's built-in "
+"room control was on."
 msgstr ""
 "Ställd från NibePis instrumentpanel när en av dess kontroller flyttades: troligen "
-"ditt eget val. Att välja Av för rumsgivaren där skrev 0 även om pumpens egen "
+"ditt eget val. Att välja Av för rumsgivaren där skrev 0 även om pumpens inbyggda "
 "rumsstyrning var på."
 
 msgid "Set password and log out everywhere"
@@ -2849,12 +2837,7 @@ msgstr "Skugga mot pumpen"
 msgid "Shadow would have"
 msgstr "Skuggan skulle ha"
 
-msgid ""
-"Should Thermaestro go silent for 15 minutes, the pump's gateway puts this back as "
-"found."
-msgstr "Om Thermaestro tystnar i 15 minuter återställer pumpens gateway detta som det var."
-
-msgid "Should be met; may give way."
+msgid "Should be met; may yield."
 msgstr "Bör uppfyllas; kan ge vika."
 
 msgid "Show"
@@ -2937,7 +2920,7 @@ msgstr "Starttemperatur"
 msgid "Start the week from it"
 msgstr "Börja veckan från den"
 
-msgid "Started from NibePi's hot-water profile; learning goes on from there."
+msgid "Started from NibePi's hot-water profile; learning continues from there."
 msgstr "Började från NibePis varmvattenprofil; inlärningen fortsätter därifrån."
 
 msgid "Started over."
@@ -3025,17 +3008,11 @@ msgstr "Temperatur, 10:e percentilen"
 msgid "Temperature, 90th percentile"
 msgstr "Temperatur, 90:e percentilen"
 
+msgid "Temporary"
+msgstr "Tillfälligt"
+
 msgid "The S-series pump's model"
 msgstr "S-seriepumpens modell"
-
-msgid "The addition"
-msgstr "Tillsatsen"
-
-msgid "The addition wasn't seen running in the last week."
-msgstr "Tillsatsen sågs inte gå under den senaste veckan."
-
-msgid "The addition, the pool, a power limit, quiet hours"
-msgstr "Tillsatsen, poolen, en effektgräns, tysta timmar"
 
 msgid "The alarm"
 msgstr "Larmet"
@@ -3047,17 +3024,26 @@ msgstr ""
 "Årsmedeltemperaturen och hur långt den varmaste månadens medel ligger från den "
 "kallastes. Thermaestro uppskattar kallvattnets temperatur utifrån dem."
 
-msgid "The compressor wasn't seen both running and standing in the last week."
-msgstr "Kompressorn sågs inte både gå och stå still under den senaste veckan."
+msgid "The auxiliary heater"
+msgstr "Tillsatsen"
 
-msgid "The compressor wasn't seen heating the house in the last week."
-msgstr "Kompressorn sågs inte värma huset under den senaste veckan."
+msgid "The auxiliary heater wasn't observed running in the last week."
+msgstr "Tillsatsen observerades inte gå under den senaste veckan."
 
-msgid "The compressor wasn't seen running in the last week."
-msgstr "Kompressorn sågs inte gå under den senaste veckan."
+msgid "The auxiliary heater, the pool, a power limit, quiet hours"
+msgstr "Tillsatsen, poolen, en effektgräns, tysta timmar"
 
-msgid "The compressor wasn't seen standing in the last week."
-msgstr "Kompressorn sågs inte stå still under den senaste veckan."
+msgid "The compressor wasn't observed both running and idle in the last week."
+msgstr "Kompressorn observerades inte både gå och stå still under den senaste veckan."
+
+msgid "The compressor wasn't observed heating the house in the last week."
+msgstr "Kompressorn observerades inte värma huset under den senaste veckan."
+
+msgid "The compressor wasn't observed idle in the last week."
+msgstr "Kompressorn observerades inte stå still under den senaste veckan."
+
+msgid "The compressor wasn't observed running in the last week."
+msgstr "Kompressorn observerades inte gå under den senaste veckan."
 
 msgid "The daily summary"
 msgstr "Den dagliga sammanfattningen"
@@ -3137,7 +3123,7 @@ msgid "The highest, how many"
 msgstr "De högsta, hur många"
 
 #, python-format
-msgid "The hot water fell below its floor of %(floor)s °C"
+msgid "The hot water fell below its minimum temperature of %(floor)s °C"
 msgstr "Varmvattnet föll under sin lägsta temperatur, %(floor)s °C"
 
 #, python-format
@@ -3145,11 +3131,11 @@ msgid "The hot water was %(top)s °C at its latest, short of %(least)s °C"
 msgstr "Varmvattnet var %(top)s °C vid den senaste tiden, under %(least)s °C"
 
 #, python-format
-msgid "The hot water was below its floor for %(minutes)s minutes."
+msgid "The hot water was below its minimum temperature for %(minutes)s minutes."
 msgstr "Varmvattnet var under sin lägsta temperatur i %(minutes)s minuter."
 
-msgid "The hot water's floor"
-msgstr "Varmvattnets lägsta nivå"
+msgid "The hot water's minimum temperature"
+msgstr "Varmvattnets lägsta temperatur"
 
 msgid "The house"
 msgstr "Huset"
@@ -3161,7 +3147,7 @@ msgstr "Huset högst, kW"
 msgid "The house now: %(now)s kW, of at most %(limit)s kW."
 msgstr "Huset nu: %(now)s kW, av högst %(limit)s kW."
 
-msgid "The house's workings: floors, settings let go, plugins, warnings"
+msgid "The house's workings: minimum temperatures, released settings, plugins, warnings"
 msgstr "Husets maskineri: lägsta temperaturer, släppta inställningar, tillägg, varningar"
 
 msgid ""
@@ -3177,13 +3163,13 @@ msgstr "Det senaste dygnet"
 msgid "The location's climate"
 msgstr "Platsens klimat"
 
-msgid "The mean of the charges seen, the newest weighing most."
-msgstr "Medelvärdet av de laddningar som setts, där den senaste väger mest."
+msgid "The mean of the charges observed, the newest weighted most."
+msgstr "Medelvärdet av de observerade laddningarna, där den senaste väger mest."
 
 #, python-format
 msgid ""
 "The mean over the last %(days)s days, from the electricity meter on the pump's "
-"supply; %(addition)s kWh a day of it while the addition ran."
+"supply; %(addition)s kWh a day of it while the auxiliary heater ran."
 msgstr ""
 "Medelvärdet över de senaste %(days)s dygnen, från elmätaren på värmepumpens matning; "
 "%(addition)s kWh per dygn av det medan tillsatsen gick."
@@ -3207,11 +3193,11 @@ msgstr "Optimeraren planerade inte den senaste kvarten: %(why)s."
 
 msgid ""
 "The optimizer drives only what its learned models cover, and only the settings in "
-"control; the rules drive the rest, and everything when a plan fails. Thermaestro "
-"never switches planners by itself."
+"Active; the rules drive the rest, and everything when a plan fails. Thermaestro never"
+" switches planners by itself."
 msgstr ""
 "Optimeraren styr bara det dess inlärda modeller täcker, och bara inställningar i "
-"styrning; reglerna styr resten, och allt när en plan misslyckas. Thermaestro byter "
+"Aktivt; reglerna styr resten, och allt när en plan misslyckas. Thermaestro byter "
 "aldrig planerare av sig själv."
 
 msgid "The optimizer hasn't planned a slot yet."
@@ -3233,8 +3219,8 @@ msgstr ""
 msgid "The outdoor temperature has hardly changed: a spread of %(spread)s °C."
 msgstr "Utetemperaturen har knappt ändrats: en spridning på %(spread)s °C."
 
-msgid "The periodic hot-water increase, last seen"
-msgstr "Den periodiska varmvattenhöjningen, senast sedd"
+msgid "The periodic hot-water increase, last observed"
+msgstr "Den periodiska varmvattenhöjningen, senast observerad"
 
 msgid "The plan"
 msgstr "Planen"
@@ -3260,13 +3246,15 @@ msgstr "Planen har det klart till %(time)s"
 msgid "The plan has the hot water at %(temp)s °C at %(time)s, short of %(least)s °C"
 msgstr "Planen har varmvattnet på %(temp)s °C kl. %(time)s, under %(least)s °C"
 
-msgid "The plan keeps every goal."
-msgstr "Planen håller varje mål."
+msgid "The plan meets every intent."
+msgstr "Planen uppfyller varje önskemål."
 
-msgid "The planner stopped answering: every setting Thermaestro changed was put back as found"
+msgid ""
+"The planner stopped answering: every setting Thermaestro changed was restored to its "
+"original value"
 msgstr ""
-"Planeraren slutade svara: varje inställning Thermaestro ändrat återställdes som den "
-"var"
+"Planeraren slutade svara: varje inställning Thermaestro ändrat återställdes till sitt"
+" ursprungliga värde"
 
 msgid "The pool"
 msgstr "Poolen"
@@ -3316,6 +3304,9 @@ msgstr "Pumpen använde %(kwh)s kWh, som kostade %(cost)s %(currency)s."
 msgid "The pump used %(kwh)s kWh."
 msgstr "Pumpen använde %(kwh)s kWh."
 
+msgid "The pump's built-in features that change the same, and must be off"
+msgstr "Pumpens inbyggda funktioner som ändrar samma sak, och måste vara avstängda"
+
 msgid "The pump's connection"
 msgstr "Pumpens anslutning"
 
@@ -3332,16 +3323,20 @@ msgstr ""
 "gatewayprotokoll, ge den en nyckel och stäng av dess vanliga skrivport."
 
 msgid ""
+"The pump's heating stop has heating off: the learned value stays as it is until it "
+"heats."
+msgstr ""
+"Pumpens värmestopp har värmen avstängd: det inlärda värdet står kvar tills den värmer"
+" igen."
+
+msgid ""
 "The pump's line is what it measured or was set to; shadow's is what Thermaestro would"
-" have had from each of its decisions until the next. A hold or a start shows as bands"
-" below."
+" have had from each of its decisions until the next. A block or a start shows as "
+"bands below."
 msgstr ""
 "Pumpens linje är vad den mätte eller var inställd på; skuggans är vad Thermaestro "
-"skulle ha haft från varje beslut till nästa. Ett hållande eller en start visas som "
-"band nedanför."
-
-msgid "The pump's own features that change the same, and must be off"
-msgstr "Pumpens egna funktioner som ändrar samma sak, och måste vara avstängda"
+"skulle ha haft från varje beslut till nästa. En spärr eller en start visas som band "
+"nedanför."
 
 msgid "The pump's settings after NibePi"
 msgstr "Pumpens inställningar efter NibePi"
@@ -3392,14 +3387,14 @@ msgstr "Thermaestros gateway (med nyckel)"
 msgid ""
 "Thermaestro learns how the house, the hot-water tank and the pump behave, only by "
 "watching: learning never changes anything. A learned value is used once it has shown "
-"it predicts better than a simple guess; until then the answer given at setup stands. "
-"A few figures, such as how long a charge takes, are used as seen."
+"it predicts better than a simple guess; until then the answer given at setup applies."
+" A few figures, such as how long a charge takes, are used as observed."
 msgstr ""
 "Thermaestro lär sig hur huset, varmvattenberedaren och pumpen beter sig, bara genom "
 "att iaktta: inlärningen ändrar aldrig något. Ett inlärt värde används när det har "
 "visat att det förutsäger bättre än en enkel gissning; fram till dess gäller svaret "
 "från installationen. Några siffror, som hur lång tid en laddning tar, används som de "
-"setts."
+"observerats."
 
 msgid "Thermaestro puts it back to"
 msgstr "Thermaestro återställer den till"
@@ -3407,7 +3402,7 @@ msgstr "Thermaestro återställer den till"
 msgid ""
 "Thermaestro reads the entities you choose, through Home Assistant's WebSocket API. "
 "Make a long-lived access token in Home Assistant (your profile, Security) and enter "
-"it here; it is kept in the secrets file."
+"it here; it is stored in the secrets file."
 msgstr ""
 "Thermaestro läser de entiteter du väljer, via Home Assistants WebSocket-API. Skapa en"
 " långlivad åtkomsttoken i Home Assistant (din profil, Säkerhet) och ange den här; den"
@@ -3520,7 +3515,7 @@ msgid ""
 "Two planners decide every 15 minutes: the rules, which look at the hours around now, "
 "and the optimizer, which plans the next two days at once from what Thermaestro has "
 "learned of the house, the tank and the pump. Both decide; the one chosen here drives,"
-" and the other's decisions are kept beside it on the Plan page, to compare."
+" and the other's decisions are stored alongside it on the Plan page, to compare."
 msgstr ""
 "Två planerare bestämmer var 15:e minut: reglerna, som ser till timmarna runt nu, och "
 "optimeraren, som planerar de kommande två dygnen på en gång utifrån vad Thermaestro "
@@ -3565,6 +3560,15 @@ msgstr "Gäller från"
 
 msgid "Valid to"
 msgstr "Gäller till"
+
+msgid "Validated"
+msgstr "Validerad"
+
+#, python-format
+msgid "Validated when last evaluated, %(seen)s; too little data since to evaluate it again."
+msgstr ""
+"Validerad när den senast utvärderades, %(seen)s; för lite data sedan dess för att "
+"utvärdera den igen."
 
 msgid "Value"
 msgstr "Värde"
@@ -3648,13 +3652,13 @@ msgstr ""
 msgid ""
 "What heat costs is reckoned from the hot-water tank's volume and the compressor's "
 "COP. A pump's plugin gives them for the models it knows; otherwise enter them from "
-"the pump's documentation. Without them, the COP is only what the pump is seen to do, "
-"once that has proved itself."
+"the pump's documentation. Without them, the COP is only what the pump is observed to "
+"do, once that has been validated."
 msgstr ""
 "Vad värmen kostar räknas fram ur varmvattenberedarens volym och kompressorns COP. En "
 "värmepumps tillägg anger dem för de modeller det känner till; annars anger du dem ur "
-"värmepumpens dokumentation. Utan dem är COP bara det som värmepumpen ses göra, när "
-"det har visat sig stämma."
+"värmepumpens dokumentation. Utan dem är COP bara det som värmepumpen observeras göra,"
+" när det har validerats."
 
 #, python-format
 msgid "What heats %(system)s"
@@ -3691,13 +3695,13 @@ msgid "What the compressor draws while it runs"
 msgstr "Vad kompressorn drar medan den går"
 
 msgid ""
-"What the household wants. Thermaestro plans for it, ranks what gives way when not "
+"What the household wants. Thermaestro plans for it, ranks what yields when not "
 "everything can be met, and says so."
 msgstr ""
 "Vad hushållet vill. Thermaestro planerar för det, rangordnar vad som ger vika när "
 "inte allt kan uppfyllas, och säger det."
 
-msgid "What the plan leaves short, in the order things give way:"
+msgid "What the plan leaves short, in the order things yield:"
 msgstr "Vad planen inte når, i den ordning saker får ge vika:"
 
 msgid "What the pump uses a day, by the electricity meter on its supply"
@@ -3715,13 +3719,13 @@ msgstr "Vad rättigheterna tillåter"
 msgid "When"
 msgstr "När"
 
-msgid "When not everything can be met, these give way last to first"
+msgid "When not everything can be met, these yield last to first"
 msgstr "När inte allt kan uppfyllas ger dessa vika sist till först"
 
 msgid "When power counts"
 msgstr "När effekten räknas"
 
-msgid "When the charge sensor was last seen at the periodic increase's stop."
+msgid "When the charge sensor was last observed at the periodic increase's stop."
 msgstr "När laddgivaren senast sågs nå den periodiska höjningens stopptemperatur."
 
 msgid "Where"
@@ -3731,7 +3735,7 @@ msgid "Where it's shown"
 msgstr "Var det visas"
 
 msgid ""
-"Where the spot price, and your supplier's price, come from. Tokens are kept in the "
+"Where the spot price, and your supplier's price, come from. Tokens are stored in the "
 "secrets file."
 msgstr "Varifrån spotpriset och din elhandlares pris kommer. Token sparas i hemlighetsfilen."
 
@@ -3746,11 +3750,11 @@ msgstr "Om någon är hemma"
 
 msgid ""
 "Which outdoor sensor counts for each quantity: forecasts are checked against it, and "
-"the house model learns from it. Without one for temperature, the pump's own outdoor "
+"the house model learns from it. Without one for temperature, the pump's outdoor "
 "sensor is used."
 msgstr ""
 "Vilken utomhusgivare som gäller för varje storhet: prognoser jämförs med den, och "
-"husmodellen lär sig av den. Utan en för temperatur används pumpens egen utegivare."
+"husmodellen lär sig av den. Utan en för temperatur används pumpens utegivare."
 
 msgid "Which planner drives"
 msgstr "Vilken planerare som styr"
@@ -3760,29 +3764,33 @@ msgstr "Vilken leverantör för vad"
 
 #, python-format
 msgid ""
-"While Thermaestro was silent, the gateway found %(lever)s changed by someone else, to"
-" %(found)s, and left it"
+"While Thermaestro was offline, the gateway found %(lever)s changed by someone else, "
+"to %(found)s, and left it"
 msgstr ""
-"Medan Thermaestro var tyst fann gatewayen %(lever)s ändrad av någon annan, till "
+"Medan Thermaestro var offline fann gatewayen %(lever)s ändrad av någon annan, till "
 "%(found)s, och lät den vara"
 
 #, python-format
-msgid "While Thermaestro was silent, the gateway put %(lever)s back as found"
-msgstr "Medan Thermaestro var tyst återställde gatewayen %(lever)s som den var"
+msgid "While Thermaestro was offline, the gateway restored %(lever)s to its original value"
+msgstr ""
+"Medan Thermaestro var offline återställde gatewayen %(lever)s till sitt ursprungliga "
+"värde"
 
 #, python-format
 msgid ""
-"While Thermaestro was silent, the gateway tried to put %(lever)s back, and got no "
+"While Thermaestro was offline, the gateway tried to restore %(lever)s, and got no "
 "answer"
 msgstr ""
-"Medan Thermaestro var tyst försökte gatewayen återställa %(lever)s, men fick inget "
-"svar"
+"Medan Thermaestro var offline försökte gatewayen återställa %(lever)s, men fick inget"
+" svar"
 
 #, python-format
 msgid ""
-"While Thermaestro was silent, the gateway tried to put %(lever)s back, and the pump "
+"While Thermaestro was offline, the gateway tried to restore %(lever)s, and the pump "
 "refused"
-msgstr "Medan Thermaestro var tyst försökte gatewayen återställa %(lever)s, och pumpen vägrade"
+msgstr ""
+"Medan Thermaestro var offline försökte gatewayen återställa %(lever)s, och pumpen "
+"vägrade"
 
 msgid "Who"
 msgstr "Vem"
@@ -3834,8 +3842,10 @@ msgstr "Utan det uppskattas solljuset på fönster åt ett visst håll ur det gl
 msgid "Without it, the extra heat loss in wind can't be planned ahead."
 msgstr "Utan den kan den extra värmeförlusten i blåst inte planeras i förväg."
 
-msgid "Without it, the margin on firm goals comes from this house's own forecast errors only."
-msgstr "Utan den kommer marginalen på fasta mål bara från det här husets egna prognosfel."
+msgid ""
+"Without it, the margin on firm intents comes from this house's own forecast errors "
+"only."
+msgstr "Utan den kommer marginalen på fasta önskemål bara från det här husets egna prognosfel."
 
 msgid "Working out the prices"
 msgstr "Att räkna ut priserna"
@@ -3846,6 +3856,22 @@ msgstr "Skrivport"
 msgid "Writing the value history"
 msgstr "Att skriva värdenas historik"
 
+#, python-format
+msgid ""
+"Yields to %(what_label)s: the plan has %(room)s at %(temp)s °C at %(time)s, below its"
+" %(low)s °C"
+msgstr ""
+"Ger vika för %(what_label)s: planen har %(room)s på %(temp)s °C kl. %(time)s, under "
+"sina %(low)s °C"
+
+#, python-format
+msgid ""
+"Yields to %(what_label)s: the plan has the hot water at %(temp)s °C at %(time)s, "
+"short of %(least)s °C"
+msgstr ""
+"Ger vika för %(what_label)s: planen har varmvattnet på %(temp)s °C kl. %(time)s, "
+"under %(least)s °C"
+
 msgid "You don't have the right to do that."
 msgstr "Du har inte rätt att göra det."
 
@@ -3853,7 +3879,7 @@ msgid ""
 "Your grid company's rules, entered by hand: a price per kWh that changes with the "
 "time, a charge on your highest power, or a subscribed power that trips. A flat "
 "transfer fee is a fixed amount under Layers. A time-of-use price becomes a layer of "
-"its own; a rule that isn't in force is kept, to show why nothing is charged."
+"its own; a rule that isn't in force is stored, to show why nothing is charged."
 msgstr ""
 "Elnätsföretagets regler, inmatade för hand: ett pris per kWh som ändras med tiden, en"
 " avgift på din högsta effekt, eller en abonnerad effekt som löser ut. En fast "
@@ -3904,17 +3930,20 @@ msgstr "ett lösenord får ha högst 256 tecken"
 msgid "a password needs at least 15 characters"
 msgstr "ett lösenord måste ha minst 15 tecken"
 
+msgid "a pause in control lasts at most 48 hours"
+msgstr "en paus i styrningen gäller högst 48 timmar"
+
 msgid "a power limit needs a whole-house power reading; there is none yet"
 msgstr "en effektgräns behöver en effektmätning för hela huset; det finns ingen ännu"
 
 msgid "a power reading: an electricity meter on the pump's supply, or the whole house's"
 msgstr "en effektmätning: en elmätare på värmepumpens matning, eller hela husets"
 
-msgid "a protection floor"
+msgid "a protection minimum"
 msgstr "en skyddsgräns"
 
-msgid "a request over MQTT is for a while: standing intents are set in the UI"
-msgstr "en begäran över MQTT gäller en tid: det som alltid gäller ställs in i webbgränssnittet"
+msgid "a request over MQTT is temporary: permanent intents are set in the UI"
+msgstr "en begäran över MQTT är tillfällig: permanenta önskemål ställs in i webbgränssnittet"
 
 msgid "a room temperature in this climate system"
 msgstr "en rumstemperatur i det här klimatsystemet"
@@ -3937,8 +3966,17 @@ msgstr "en zonstyrning"
 msgid "about to sound"
 msgstr "larmar snart"
 
-msgid "accepted, but not kept"
-msgstr "accepterad, men inte behållen"
+msgid "accepted, but it didn't stick"
+msgstr "accepterad, men den höll inte i sig"
+
+msgid "activate"
+msgstr "aktivera"
+
+msgid "activated"
+msgstr "aktiverad"
+
+msgid "activated now"
+msgstr "aktiverad nu"
 
 msgid "active"
 msgstr "aktivt"
@@ -3951,9 +3989,6 @@ msgstr "lägga till, ändra och ta bort användare och deras rättigheter"
 
 msgid "added to each value"
 msgstr "läggs till varje värde"
-
-msgid "addition"
-msgstr "tillsats"
 
 msgid "all"
 msgstr "alla"
@@ -4047,6 +4082,9 @@ msgstr "i fara"
 msgid "at the brine pump's speed, %%"
 msgstr "vid köldbärarpumpens hastighet, %%"
 
+msgid "auxiliary heater"
+msgstr "tillsats"
+
 msgid "away until Sunday"
 msgstr "borta till söndag"
 
@@ -4086,6 +4124,9 @@ msgstr "ansluter"
 
 msgid "contended"
 msgstr "upptagen"
+
+msgid "control paused for 2 days"
+msgstr "styrning pausad i 2 dagar"
 
 msgid "cooling"
 msgstr "kyla"
@@ -4237,38 +4278,20 @@ msgstr "enligt dess dokumentation"
 msgid "gives the formats"
 msgstr "ger formaten"
 
-msgid "giving way"
-msgstr "ger vika"
-
 msgid "good"
 msgstr "god"
 
 msgid "guests until tomorrow 18:00"
 msgstr "gäster till imorgon 18.00"
 
-msgid "hands off for 2 days"
-msgstr "rör inte pumpen i 2 dagar"
-
-msgid "hands off lasts at most 48 hours"
-msgstr "Rör inget gäller högst 48 timmar"
-
 msgid "heating"
 msgstr "värme"
-
-msgid "held"
-msgstr "håller"
 
 msgid "held back by the limit"
 msgstr "hölls tillbaka av gränsen"
 
-msgid "held now"
-msgstr "hålls nu"
-
 msgid "highest"
 msgstr "högsta"
-
-msgid "hold"
-msgstr "håll"
 
 msgid "hot water"
 msgstr "varmvatten"
@@ -4286,11 +4309,11 @@ msgstr "varmvatten som bör vara klart"
 msgid "hours"
 msgstr "timmar"
 
-msgid "how it warms and cools hasn't proved itself"
-msgstr "hur den värms och svalnar har inte visat sig stämma"
+msgid "how it warms and cools hasn't been validated"
+msgstr "hur den värms och svalnar har inte validerats"
 
-msgid "how its water follows the offset hasn't proved itself"
-msgstr "hur dess vatten följer förskjutningen har inte visat sig stämma"
+msgid "how its water follows the offset hasn't been validated"
+msgstr "hur dess vatten följer förskjutningen har inte validerats"
 
 msgid "how many peaks"
 msgstr "hur många toppar"
@@ -4324,8 +4347,8 @@ msgstr ""
 "det motsäger det som är inställt för %(scope)s: %(target)s minst %(low)s och högst "
 "%(high)s, %(when)s"
 
-msgid "it has no band"
-msgstr "den har inget intervall"
+msgid "it has no comfort range"
+msgstr "den har inget komfortintervall"
 
 msgid "it took over 30 seconds"
 msgstr "det tog över 30 sekunder"
@@ -4340,14 +4363,14 @@ msgstr "dess COP eller kompressorns effekt är inte känd"
 msgid "its cheapest time to charge, if it needs one: from %(when)s"
 msgstr "billigaste tiden att ladda, om det behövs: från %(when)s"
 
-msgid "its house model hasn't proved itself"
-msgstr "dess husmodell har inte visat sig stämma"
+msgid "its house model hasn't been validated"
+msgstr "dess husmodell har inte validerats"
 
-msgid "its offset isn't a lever in use"
+msgid "its offset isn't a controlled setting in use"
 msgstr "dess förskjutning är ingen inställning i bruk"
 
-msgid "its standing loss and its week haven't proved themselves"
-msgstr "dess stilleståndsförlust och dess vecka har inte visat sig stämma"
+msgid "its standing loss and its week haven't been validated"
+msgstr "dess stilleståndsförlust och dess vecka har inte validerats"
 
 msgid "its volume isn't known"
 msgstr "dess volym är inte känd"
@@ -4365,9 +4388,6 @@ msgstr "utelämnat"
 #, python-format
 msgid "less %(spot)s: what the supplier adds; the spot price comes from the spot layer"
 msgstr "minus %(spot)s: det leverantören lägger till; spotpriset kommer från spotlagret"
-
-msgid "let go"
-msgstr "släpp"
 
 msgid "logged out"
 msgstr "utloggad"
@@ -4402,7 +4422,7 @@ msgstr "måste vara klart"
 msgid "needs Home Assistant discovery over MQTT switched on"
 msgstr "kräver att upptäckt i Home Assistant över MQTT är påslagen"
 
-msgid "neither its block nor its boost is a lever in use"
+msgid "neither its block nor its boost is a controlled setting in use"
 msgstr "varken dess spärr eller dess extra laddning är en inställning i bruk"
 
 msgid "no"
@@ -4436,7 +4456,7 @@ msgstr "inget flöde"
 msgid "none"
 msgstr "ingen"
 
-msgid "none of its levers is in use"
+msgid "none of its controlled settings is in use"
 msgstr "ingen av dess inställningar är i bruk"
 
 msgid "none yet"
@@ -4479,8 +4499,8 @@ msgstr "ogiltigt: det senaste giltiga värdet"
 msgid "not_connected"
 msgstr "inte ansluten"
 
-msgid "nothing it could plan yet: every goal is with the rules"
-msgstr "inget den kunde planera ännu: varje mål ligger hos reglerna"
+msgid "nothing it could plan yet: every intent is with the rules"
+msgstr "inget den kunde planera ännu: varje önskemål ligger hos reglerna"
 
 msgid "nothing of its own"
 msgstr "inget eget"
@@ -4490,6 +4510,15 @@ msgstr "inget ännu"
 
 msgid "nowhere"
 msgstr "ingenstans"
+
+msgid "observed"
+msgstr "observerad"
+
+msgid "observed in its answers"
+msgstr "observerat i dess svar"
+
+msgid "observed in operation"
+msgstr "observerat under drift"
 
 msgid "off"
 msgstr "av"
@@ -4506,8 +4535,8 @@ msgstr ""
 "i snitt %(error)s °C fel sex timmar framåt; hushållet håller rummen %(warmer)s °C "
 "varmare"
 
-msgid "off: the pump's own"
-msgstr "av: pumpens egen"
+msgid "off: the pump's built-in"
+msgstr "av: pumpens inbyggda"
 
 msgid "on"
 msgstr "på"
@@ -4568,13 +4597,6 @@ msgstr "propylenglykol, omkring 30 %%"
 msgid "publishing"
 msgstr "publicerar"
 
-msgid "put back as found"
-msgstr "återställd som den hittades"
-
-#, python-format
-msgid "put back to %(value)s"
-msgstr "återställs till %(value)s"
-
 msgid "quiet hours"
 msgstr "tysta timmar"
 
@@ -4599,11 +4621,21 @@ msgstr "referens"
 msgid "refused"
 msgstr "nekat"
 
+msgid "release"
+msgstr "släpp"
+
 msgid "released"
 msgstr "släppt"
 
 msgid "restarting"
 msgstr "startar om"
+
+#, python-format
+msgid "restored to %(value)s"
+msgstr "återställs till %(value)s"
+
+msgid "restored to its original value"
+msgstr "återställd till sitt ursprungliga värde"
 
 #, python-format
 msgid "rooms %(low)s–%(high)s °C"
@@ -4620,15 +4652,6 @@ msgstr "se enheter, värden och deras historik"
 
 msgid "see the installation's settings"
 msgstr "se installationens inställningar"
-
-msgid "seen"
-msgstr "syns"
-
-msgid "seen in its answers"
-msgstr "sett i dess svar"
-
-msgid "seen in running"
-msgstr "sett under drift"
 
 msgid "sent"
 msgstr "skickad"
@@ -4700,14 +4723,14 @@ msgid "that would leave no user who can manage users"
 msgstr "då skulle ingen användare kunna hantera användare"
 
 #, python-format
-msgid "the addition at most %(kw)s kW"
+msgid "the auxiliary heater at most %(kw)s kW"
 msgstr "tillsatsen högst %(kw)s kW"
 
-msgid "the addition can't be changed here: the pump's own logic stays"
-msgstr "tillsatsen kan inte ändras här: pumpens egen logik gäller"
+msgid "the auxiliary heater can't be changed here: the pump's built-in logic stays"
+msgstr "tillsatsen kan inte ändras här: pumpens inbyggda logik gäller"
 
 #, python-format
-msgid "the addition: %(policy)s"
+msgid "the auxiliary heater: %(policy)s"
 msgstr "tillsatsen: %(policy)s"
 
 #, python-format
@@ -4760,8 +4783,8 @@ msgstr "gatewayens, eller en S-seriepumps egen"
 msgid "the heating"
 msgstr "värmen"
 
-msgid "the hot water's floor"
-msgstr "varmvattnets lägsta nivå"
+msgid "the hot water's minimum temperature"
+msgstr "varmvattnets lägsta temperatur"
 
 #, python-format
 msgid "the house at most %(kw)s kW"
@@ -4776,8 +4799,8 @@ msgstr "huvudleverantören"
 msgid "the password you entered isn't right"
 msgstr "lösenordet du angav stämmer inte"
 
-msgid "the pool can't be changed here: the pump's own pool control stays"
-msgstr "poolen kan inte ändras här: pumpens egen poolstyrning gäller"
+msgid "the pool can't be changed here: the pump's built-in pool control stays"
+msgstr "poolen kan inte ändras här: pumpens inbyggda poolstyrning gäller"
 
 msgid "the pool's temperature"
 msgstr "poolens temperatur"
@@ -4794,14 +4817,14 @@ msgstr "priset per kW"
 msgid "the pump refused it"
 msgstr "pumpen vägrade"
 
+msgid "the pump's built-in"
+msgstr "pumpens inbyggda"
+
 msgid "the pump's demand"
 msgstr "pumpens behov"
 
 msgid "the pump's heating stop has heating off"
 msgstr "pumpens värmestopp har stängt av värmen"
-
-msgid "the pump's own"
-msgstr "pumpens egen"
 
 msgid "the radiators"
 msgstr "radiatorerna"
@@ -4831,8 +4854,8 @@ msgid "there is already an administrator"
 msgstr "det finns redan en administratör"
 
 #, python-format
-msgid "there is no level '%(level)s'"
-msgstr "det finns ingen nivå '%(level)s'"
+msgid "there is no preset '%(level)s'"
+msgstr "det finns inget förval '%(level)s'"
 
 msgid "this display link has been used, has expired, or was revoked"
 msgstr "skärmlänken har använts, har gått ut eller har återkallats"
@@ -4901,11 +4924,11 @@ msgstr "helger"
 msgid "weekends and holidays"
 msgstr "helger och helgdagar"
 
-msgid "what Thermaestro sets when it lets go; at first, what it found"
+msgid "what Thermaestro sets when it releases the setting; at first, the value it found"
 msgstr "det Thermaestro ställer in när det släpper inställningen; först det värde det hittade"
 
-msgid "what its emitters give hasn't proved itself"
-msgstr "vad dess radiatorer eller golv ger har inte visat sig stämma"
+msgid "what its emitters give hasn't been validated"
+msgstr "vad dess radiatorer eller golv ger har inte validerats"
 
 msgid "where it's from"
 msgstr "var den kommer ifrån"
@@ -4925,10 +4948,8 @@ msgstr "med källan vid, °C"
 msgid "withdrawn"
 msgstr "återkallad"
 
-msgid "without a hot-water block, charges can only be added when cheap, not held off"
-msgstr ""
-"utan varmvattenspärr kan laddningar bara läggas till när det är billigt, inte hållas "
-"tillbaka"
+msgid "without a hot-water block, charges can only be added when cheap, not blocked"
+msgstr "utan varmvattenspärr kan laddningar bara läggas till när det är billigt, inte spärras"
 
 msgid "working days"
 msgstr "helgfria vardagar"
@@ -4955,44 +4976,12 @@ msgstr "fel användarnamn eller lösenord"
 msgid "yes"
 msgstr "ja"
 
+msgid "yielding"
+msgstr "ger vika"
+
 msgid "your token"
 msgstr "din token"
 
 msgid "°C an hour at 50 °C"
 msgstr "°C i timmen vid 50 °C"
-
-#~ msgid "%(hours)s hours of heating of %(least)s."
-#~ msgstr "%(hours)s timmar med värmedrift av %(least)s."
-
-#~ msgid "%(name)s has been %(state)s for over an hour"
-#~ msgstr ""
-
-#~ msgid ""
-#~ "What Thermaestro decides every 15 minutes, and"
-#~ " why. It decides for now from what "
-#~ "applies now; a plan that looks a day "
-#~ "or two ahead comes with the house's "
-#~ "model."
-#~ msgstr ""
-#~ "Vad Thermaestro beslutar var 15:e minut, och"
-#~ " varför. Den beslutar för nu utifrån vad"
-#~ " som gäller nu; en plan som ser ett"
-#~ " eller två dygn framåt kommer med husets"
-#~ " modell."
-
-#~ msgid ""
-#~ "What heat costs is reckoned from the "
-#~ "hot-water tank's volume and the compressor's "
-#~ "COP. A pump's plugin gives them for the"
-#~ " models it knows; otherwise enter them from"
-#~ " the pump's documentation. Until then the "
-#~ "COP is taken as half of what physics "
-#~ "allows."
-#~ msgstr ""
-
-#~ msgid "When the tank was last seen well above its stop temperature."
-#~ msgstr "När beredaren senast sågs väl över sin stopptemperatur."
-
-#~ msgid "a whole-house power reading"
-#~ msgstr "en mätning av hela husets effekt"
 

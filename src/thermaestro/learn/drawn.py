@@ -55,7 +55,7 @@ COMBINATIONS = 1024
 """At most this many combinations of past days are weighed; more are sampled, the same way
 each time."""
 
-FEW = unjudged(mark("%(n)s days judged so far, of %(least)s."))
+FEW = unjudged(mark("%(n)s days evaluated so far, of %(least)s."))
 PROVED = mark(
     "Its line misses by %(loss)s where the best other guess misses by %(other)s; drawn"
     " within it in %(within)s of %(blocks)s blocks, over %(days)s days."

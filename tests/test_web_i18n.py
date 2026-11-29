@@ -11,6 +11,7 @@ from babel.messages.pofile import read_po
 import thermaestro
 from thermaestro.auth import Preferences
 from thermaestro.web import i18n
+from thermaestro.web.renamed import RENAMED
 
 ROOT = Path(__file__).parent.parent
 PACKAGE = Path(thermaestro.__file__).parent
@@ -128,3 +129,24 @@ def test_regions_are_named_in_the_language() -> None:
     assert ("SE", "Sverige") in i18n.regions("sv")
     assert ("SE", "Sweden") in i18n.regions("en")
     assert all(len(code) == 2 for code, _ in i18n.regions("de"))
+
+
+def test_a_message_stored_before_a_rewording_reads_as_it_does_now() -> None:
+    stored = "While Thermaestro was silent, the gateway put %(lever)s back as found"
+    values = {"lever": "the block"}
+    assert i18n.said(stored, values) == (
+        "While Thermaestro was offline, the gateway restored the block to its original value"
+    )
+    with i18n.using("sv", i18n.Formats(Locale.parse("sv"))):
+        assert i18n.said(stored, values) == (
+            "Medan Thermaestro var offline återställde gatewayen the block till sitt"
+            " ursprungliga värde"
+        )
+
+
+def test_every_rewording_leads_to_a_message_in_the_catalog() -> None:
+    template = Path(thermaestro.__file__).parent / "web/locale/messages.pot"
+    with template.open("rb") as f:
+        known = {m.id for m in read_po(f) if m.id}
+    assert {new for new in RENAMED.values() if new not in known} == set()
+    assert not set(RENAMED) & set(RENAMED.values())

@@ -251,7 +251,7 @@ async def test_the_compressor_runs_only_with_a_demand() -> None:
     assert found[0] == "not_usable"
     assert found[2] == {"share": 33}  # half of each idle third
     never = await judged(every(300, lambda t: "stopped" if t % 600 < 300 else "starting"), expect)
-    assert never[:2] == ("not_yet", "The compressor wasn't seen running in the last week.")
+    assert never[:2] == ("not_yet", "The compressor wasn't observed running in the last week.")
 
 
 async def test_the_tank_warms_in_charges() -> None:
@@ -266,7 +266,7 @@ async def test_the_tank_warms_in_charges() -> None:
     assert flat[0] == "not_usable"
     assert flat[1] == "Rose in %(warmed)s of %(charges)s hot-water charges."
     none = await judged(every(60, warming), expect, demand=lambda t: "heating")
-    assert none[:2] == ("not_yet", "No hot-water charge seen in the last week.")
+    assert none[:2] == ("not_yet", "No hot-water charge observed in the last week.")
     # As the pump's plugin marks the charge sensor: transitional for a while after a charge
     # starts, while tank-bottom water passes it. The charge counts from the reading before.
     settling = [
@@ -302,9 +302,9 @@ async def test_the_house_draws_more_while_the_compressor_runs() -> None:
 async def test_the_addition_is_seen_before_it_counts() -> None:
     expect = Expect(moves=False, relation=runs_and_stops)
     off = await judged(every(300, lambda t: 0.0), expect)
-    assert off[:2] == ("not_yet", "The addition wasn't seen running in the last week.")
+    assert off[:2] == ("not_yet", "The auxiliary heater wasn't observed running in the last week.")
     stuck = await judged(every(300, lambda t: 3.0), expect)
-    assert stuck[:2] == ("not_usable", "Never 0 in the last week: never seen off.")
+    assert stuck[:2] == ("not_usable", "Never 0 in the last week: never observed off.")
     runs = await judged(every(300, lambda t: 3.0 if t % DAY < H else 0.0), expect)
     assert runs[0] == "usable"
 

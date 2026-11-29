@@ -97,7 +97,7 @@ NO_AWAY = unjudged(
     mark("%(hours)s hours with nobody home to learn the household's heat from, of %(least)s.")
 )
 FEW_AWAY = unjudged(
-    mark("%(n)s held-out comparisons with time away so far, of %(least)s, to judge it by.")
+    mark("%(n)s held-out comparisons with time away so far, of %(least)s, to evaluate it by.")
 )
 IMPLAUSIBLE_HOUSEHOLD = mark(
     "The fit gives the household %(settled)s °C of the rooms' warmth, which isn't a household's."

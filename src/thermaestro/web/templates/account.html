@@ -99,7 +99,7 @@
 <section>
 <h2>{{ _("Where you're logged in") }}</h2>
 <table>
-  <thead><tr><th>{{ _("Since") }}</th><th>{{ _("Last seen") }}</th><th>{{ _("From") }}</th><th>{{ _("Browser") }}</th><th></th></tr></thead>
+  <thead><tr><th>{{ _("Since") }}</th><th>{{ _("Last active") }}</th><th>{{ _("From") }}</th><th>{{ _("Browser") }}</th><th></th></tr></thead>
   <tbody>
   {% for s in sessions %}
   <tr>
@@ -162,7 +162,7 @@
 <p>{{ _("A screen that shows Thermaestro all the time, such as a tablet on the wall. Its link logs one browser in, and it stays logged in until you revoke it here or change your password. It carries only the rights you give it, never more than yours, and can't make changes that need a password.") }}</p>
 {% if displays %}
 <table>
-  <thead><tr><th>{{ _("Name") }}</th><th>{{ _("Rights") }}</th><th>{{ _("Made") }}</th><th>{{ _("Last seen") }}</th><th></th></tr></thead>
+  <thead><tr><th>{{ _("Name") }}</th><th>{{ _("Rights") }}</th><th>{{ _("Made") }}</th><th>{{ _("Last active") }}</th><th></th></tr></thead>
   <tbody>
   {% for d in displays %}
   <tr>
