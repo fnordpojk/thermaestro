@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Thermaestro 0.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-30 00:04+0100\n"
+"POT-Creation-Date: 2026-11-30 00:16+0100\n"
 "PO-Revision-Date: 2026-10-08 02:28+0200\n"
 "Last-Translator: \n"
 "Language: sv\n"
@@ -2546,9 +2546,6 @@ msgstr "Värmepump"
 msgid "Putting a setting back"
 msgstr "Att återställa en inställning"
 
-msgid "Putting it back is recommended."
-msgstr "Att återställa den rekommenderas."
-
 msgid "Quantity"
 msgstr "Storhet"
 
@@ -2658,6 +2655,9 @@ msgstr "Omstarter"
 
 msgid "Restore value"
 msgstr "Återställningsvärde"
+
+msgid "Restoring it is recommended."
+msgstr "Att återställa den rekommenderas."
 
 msgid "Return temperature"
 msgstr "Returtemperatur"
@@ -3262,7 +3262,7 @@ msgstr "Poolen"
 msgid "The pool hasn't been heated enough to learn how fast it warms."
 msgstr "Poolen har inte värmts tillräckligt för att lära hur fort den värms."
 
-msgid "The pools' bands"
+msgid "The pools' temperature ranges"
 msgstr "Poolernas intervall"
 
 msgid "The power limit"
@@ -3396,9 +3396,6 @@ msgstr ""
 "från installationen. Några siffror, som hur lång tid en laddning tar, används som de "
 "observerats."
 
-msgid "Thermaestro puts it back to"
-msgstr "Thermaestro återställer den till"
-
 msgid ""
 "Thermaestro reads the entities you choose, through Home Assistant's WebSocket API. "
 "Make a long-lived access token in Home Assistant (your profile, Security) and enter "
@@ -3407,6 +3404,9 @@ msgstr ""
 "Thermaestro läser de entiteter du väljer, via Home Assistants WebSocket-API. Skapa en"
 " långlivad åtkomsttoken i Home Assistant (din profil, Säkerhet) och ange den här; den"
 " sparas i hemlighetsfilen."
+
+msgid "Thermaestro restores it to"
+msgstr "Thermaestro återställer den till"
 
 msgid ""
 "Thermaestro starts from these until it has learned the house: how slowly each climate"

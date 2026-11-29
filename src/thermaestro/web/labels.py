@@ -348,7 +348,7 @@ STAGES = {
     "should_deadlines": mark("Hot water that should be ready"),
     "comfort_high": mark("Rooms not above their comfort range"),
     "power_peak": mark("The power limit"),
-    "pools": mark("The pools' bands"),
+    "pools": mark("The pools' temperature ranges"),
 }
 """What each stage of the optimizer's plan keeps, in the order it gives way."""
 STAGE_UNITS = {

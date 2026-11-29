@@ -16,7 +16,7 @@
   {% for row in rows %}
   <tr id="register-{{ row.register }}"{% if row.differs %} class="differs"{% endif %}>
     <td>{{ row.title }} <small><code>{{ row.register }}</code></small></td>
-    <td><small>{{ _(row.did) }}</small>{% if row.recommended %} <strong>{{ _("Putting it back is recommended.") }}</strong>{% endif %}</td>
+    <td><small>{{ _(row.did) }}</small>{% if row.recommended %} <strong>{{ _("Restoring it is recommended.") }}</strong>{% endif %}</td>
     <td>{% if row.now is none %}{{ _("not read yet") }}{% elif row.now.why %}<small>{{ row.now.why }}</small>{% else %}{{ value(row.now.value, row.unit) }}{% if row.differs %} <small>{{ _("not the default") }}</small>{% endif %}{% endif %}</td>
     <td>{% if row.default_text is not none %}{{ row.default_text }}{% if row.unit and not row.names %} {{ row.unit }}{% endif %}{% else %}–{% endif %}</td>
     <td>{% if row.before is not none %}{{ value(row.before, row.unit) }}{% elif row.usual is not none %}<small>{{ _("NibePi's own offset:") }}</small> {{ value(row.usual, row.unit) }}{% else %}–{% endif %}</td>
@@ -43,7 +43,7 @@
       <form method="post" action="/setup/nibepi/baseline" class="inline">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="lever" value="{{ row.lever }}">
-        <label>{{ _("Thermaestro puts it back to") }}
+        <label>{{ _("Thermaestro restores it to") }}
           {% if lv.choices %}
           <select name="value">{% for c in lv.choices %}<option value="{{ c }}"{% if c == lv.baseline %} selected{% endif %}>{{ c }}</option>{% endfor %}</select>
           {% else %}

@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Thermaestro 0.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-30 00:04+0100\n"
+"POT-Creation-Date: 2026-11-30 00:16+0100\n"
 "PO-Revision-Date: 2026-10-08 02:28+0200\n"
 "Last-Translator: \n"
 "Language: de\n"
@@ -2595,9 +2595,6 @@ msgstr "Wärmepumpe"
 msgid "Putting a setting back"
 msgstr "Das Zurücksetzen einer Einstellung"
 
-msgid "Putting it back is recommended."
-msgstr "Ihn zurückzusetzen wird empfohlen."
-
 msgid "Quantity"
 msgstr "Größe"
 
@@ -2706,6 +2703,9 @@ msgstr "Neustarts"
 
 msgid "Restore value"
 msgstr "Wiederherstellungswert"
+
+msgid "Restoring it is recommended."
+msgstr "Ihn zurückzusetzen wird empfohlen."
 
 msgid "Return temperature"
 msgstr "Rücklauftemperatur"
@@ -3318,8 +3318,8 @@ msgstr "Der Pool"
 msgid "The pool hasn't been heated enough to learn how fast it warms."
 msgstr "Der Pool wurde noch nicht genug beheizt, um zu lernen, wie schnell es warm wird."
 
-msgid "The pools' bands"
-msgstr "Die Bereiche der Pools"
+msgid "The pools' temperature ranges"
+msgstr "Die Temperaturbereiche der Pools"
 
 msgid "The power limit"
 msgstr "Die Leistungsgrenze"
@@ -3453,9 +3453,6 @@ msgstr ""
 "Schätzung; bis dahin gilt die Antwort aus der Einrichtung. Einige Zahlen, etwa wie "
 "lange eine Ladung dauert, werden so verwendet, wie sie beobachtet wurden."
 
-msgid "Thermaestro puts it back to"
-msgstr "Thermaestro setzt sie zurück auf"
-
 msgid ""
 "Thermaestro reads the entities you choose, through Home Assistant's WebSocket API. "
 "Make a long-lived access token in Home Assistant (your profile, Security) and enter "
@@ -3464,6 +3461,9 @@ msgstr ""
 "Thermaestro liest die Entitäten, die Sie wählen, über die WebSocket-API von Home "
 "Assistant. Erstellen Sie in Home Assistant ein langlebiges Zugriffstoken (Ihr Profil,"
 " Sicherheit) und geben Sie es hier ein; es wird in der Geheimnisdatei gespeichert."
+
+msgid "Thermaestro restores it to"
+msgstr "Thermaestro setzt sie zurück auf"
 
 msgid ""
 "Thermaestro starts from these until it has learned the house: how slowly each climate"

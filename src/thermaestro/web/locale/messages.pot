@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-30 00:04+0100\n"
+"POT-Creation-Date: 2026-11-30 00:16+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -2423,9 +2423,6 @@ msgstr ""
 msgid "Putting a setting back"
 msgstr ""
 
-msgid "Putting it back is recommended."
-msgstr ""
-
 msgid "Quantity"
 msgstr ""
 
@@ -2532,6 +2529,9 @@ msgid "Restarts"
 msgstr ""
 
 msgid "Restore value"
+msgstr ""
+
+msgid "Restoring it is recommended."
 msgstr ""
 
 msgid "Return temperature"
@@ -3107,7 +3107,7 @@ msgstr ""
 msgid "The pool hasn't been heated enough to learn how fast it warms."
 msgstr ""
 
-msgid "The pools' bands"
+msgid "The pools' temperature ranges"
 msgstr ""
 
 msgid "The power limit"
@@ -3224,13 +3224,13 @@ msgid ""
 "charge takes, are used as observed."
 msgstr ""
 
-msgid "Thermaestro puts it back to"
-msgstr ""
-
 msgid ""
 "Thermaestro reads the entities you choose, through Home Assistant's "
 "WebSocket API. Make a long-lived access token in Home Assistant (your "
 "profile, Security) and enter it here; it is stored in the secrets file."
+msgstr ""
+
+msgid "Thermaestro restores it to"
 msgstr ""
 
 msgid ""
