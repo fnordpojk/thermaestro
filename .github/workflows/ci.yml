@@ -22,6 +22,12 @@ on:
 permissions:
   contents: read
 
+# Only a branch's newest commit counts for merging: a newer push cancels a run still going
+# on an older one. A run on main is never canceled; a later one waits for it.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   # A branch goes into main by fast-forward, so a push to main is usually a commit CI has
   # already passed on its branch: that isn't run again. Anything else runs in full.
