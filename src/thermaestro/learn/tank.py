@@ -195,6 +195,43 @@ def loss_rate(hours: Sequence[tuple[float, float, float, float]]) -> float | Non
     return max(0.0, rates[int(LOSS_SHARE * (len(rates) - 1))])
 
 
+def flat_rate(hours: Sequence[tuple[float, float, float, float]]) -> float | None:
+    """What the standing loss is tested against: a guess built as `loss_rate` is, the same
+    share of the same quiet hours' falls, but in °C an hour whatever the tank's height."""
+    rates = sorted(
+        (m0 - m1) / ((t1 - t0) / 3600)
+        for t0, t1, m0, m1 in hours
+        if (m0 + m1) / 2 - ROOM_C > 5 and t1 - t0 >= 0.9 * 3600
+    )
+    if len(rates) < LOSS_LEAST:
+        return None
+    return max(0.0, rates[int(LOSS_SHARE * (len(rates) - 1))])
+
+
+def judge_loss(
+    train: Sequence[tuple[float, float, float, float]],
+    test: Sequence[tuple[float, float, float, float]],
+) -> Verdict | None:
+    """The standing loss fitted on `train` and tested on `test`'s quiet hours against a flat
+    guess built the same way (`flat_rate`): the tank's height above the room must explain
+    the falls better than a constant does. The median fall can't be the guess: no constant
+    misses less on average, and the loss is a low share of the falls by design. Each hour
+    counts for its length, as one a charge cut short is shorter. None until both can be
+    worked out."""
+    k, flat = loss_rate(train), flat_rate(train)
+    if k is None or flat is None or not test:
+        return None
+    falls = sorted(m0 - m1 for _, _, m0, m1 in train)
+    typical = falls[len(falls) // 2]
+    # Quiet hours only: a draw is no standing loss, and is left out of the test.
+    quiet = [h for h in test if h[2] - h[3] <= 3 * max(typical, 0.1)]
+    length = [(t1 - t0) / 3600 for t0, t1, _, _ in quiet]
+    predicted = [
+        k * ((m0 + m1) / 2 - ROOM_C) * n for (_, _, m0, m1), n in zip(quiet, length, strict=True)
+    ]
+    return held_out(predicted, [flat * n for n in length], [m0 - m1 for _, _, m0, m1 in quiet])
+
+
 def excess(step: tuple[float, float, float, float], k: float) -> float:
     t0, t1, m0, m1 = step
     lost = k * ((m0 + m1) / 2 - ROOM_C) * (t1 - t0) / 3600

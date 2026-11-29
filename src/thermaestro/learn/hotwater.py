@@ -42,7 +42,7 @@ from .records import (
     TankDay,
 )
 from .store import Learnings
-from .validate import held_out, unjudged
+from .validate import unjudged
 
 if TYPE_CHECKING:
     from ..intents import Intents
@@ -323,18 +323,11 @@ class HotWater:
         k_all = tank.loss_rate(hours)
         if k_all is None:
             return
-        k_train = tank.loss_rate(train)
+        verdict = tank.judge_loss(train, test)
         state: State = "learning"
         why: str | None = LOSS_LEARNING
         args: dict[str, float | int | str] = {}
-        if k_train is not None and test:
-            flat = sorted(h[2] - h[3] for h in train)
-            guess = flat[len(flat) // 2] if flat else 0.0
-            # Quiet hours only: a draw is no standing loss, and is left out of the test.
-            quiet = [h for h in test if (h[2] - h[3]) <= 3 * max(guess, 0.1)]
-            predicted = [k_train * ((h[2] + h[3]) / 2 - tank.ROOM_C) for h in quiet]
-            actual = [h[2] - h[3] for h in quiet]
-            verdict = held_out(predicted, [guess] * len(quiet), actual)
+        if verdict is not None:
             state = "proved" if verdict.proved else "learning"
             why, args = verdict.why, verdict.args
         before = self._learnings.get(LOSS, keys.scope)

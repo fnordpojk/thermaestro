@@ -19,6 +19,7 @@ from thermaestro.learn.hotwater import DEMAND, LOSS, HotWater, expected
 from thermaestro.learn.inputs import Check
 from thermaestro.learn.records import Gap, TankDay
 from thermaestro.learn.service import KEPT, _kept_proof
+from thermaestro.learn.validate import held_out
 from thermaestro.planner.model import Tank
 from thermaestro.planner.rules import TANK_LOSS_C_H, expected_top
 from thermaestro.store import Database
@@ -66,6 +67,52 @@ def test_the_standing_loss_is_found() -> None:
     assert k is not None
     # The plant: 1.5 W/K over 180 l of water, about 0.0072 an hour; the room is 18 °C.
     assert k == pytest.approx(scenario.tank.loss_w_k * 3600 / (180 * 4186), rel=0.5)
+
+
+def _hours(fall: Any, n: int, start: int = 0) -> list[tuple[float, float, float, float]]:
+    """`n` quiet hours from hour `start`, the tank 25 to 40 K above the room, each falling by
+    `fall(i, height)`."""
+    out = []
+    for i in range(start, start + n):
+        height = 25 + 15 * (i % 7) / 6
+        f = fall(i, height)
+        m0 = t.ROOM_C + height + f / 2
+        out.append((i * 3600.0, (i + 1) * 3600.0, m0, m0 - f))
+    return out
+
+
+def _small_draws(i: int) -> float:
+    """A little more than the loss in most hours, as small draws make it."""
+    return ((i * 37) % 11) / 40
+
+
+def test_the_standing_loss_is_tested_against_a_guess_built_the_same_way() -> None:
+    def fall(i: int, height: float) -> float:
+        return 0.02 * height + _small_draws(i)
+
+    train, test = _hours(fall, 200), _hours(fall, 48, start=200)
+    verdict = t.judge_loss(train, test)
+    assert verdict is not None
+    assert verdict.proved, verdict
+    # Against the median fall, as it was tested before, a loss this real couldn't pass.
+    median = sorted(m0 - m1 for _, _, m0, m1 in train)[len(train) // 2]
+    k = t.loss_rate(train) or 0.0
+    before = held_out(
+        [k * ((m0 + m1) / 2 - t.ROOM_C) for _, _, m0, m1 in test],
+        [median] * len(test),
+        [m0 - m1 for _, _, m0, m1 in test],
+    )
+    assert not before.proved
+
+
+def test_a_fall_the_tanks_height_doesnt_explain_isnt_validated() -> None:
+    def fall(i: int, height: float) -> float:
+        return 0.6 + _small_draws(i)
+
+    verdict = t.judge_loss(_hours(fall, 200), _hours(fall, 48, start=200))
+    assert verdict is not None
+    assert not verdict.proved
+    assert t.judge_loss(_hours(fall, 10), _hours(fall, 48, start=10)) is None  # too few
 
 
 def test_the_draws_are_found_where_they_were() -> None:
