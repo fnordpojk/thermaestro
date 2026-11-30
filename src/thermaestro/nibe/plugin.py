@@ -534,7 +534,7 @@ class NibePlugin:
         kept = self.holds.get(path)
         if spec is None or kept is None or int(kept["register"]) != register:
             return
-        engaged = profile.BLOCK_START if spec.starts is not None else spec.held
+        engaged = profile.block_start(self._timeout()) if spec.starts is not None else spec.held
         own = [self._encoded(register, v) for v in (engaged, kept["value"]) if v is not None]
         if any(w is not None and self._same_word(register, w, raw) for w in own):
             return
@@ -1214,8 +1214,16 @@ class NibePlugin:
 
     def _specs(self) -> dict[str, profile.Spec]:
         model, layout = self._pump()
-        specs = self.family.levers(model, layout.points, self._snapshot().values, self.firmware)
+        specs = self.family.levers(
+            model, layout.points, self._snapshot().values, self.firmware, timeout=self._timeout()
+        )
         return {spec.path: spec for spec in [*specs, *self._retired(layout)]}
+
+    def _timeout(self) -> bool:
+        """Whether the gateway's fail-safe timeout covers this pump's controlled settings:
+        it sets how far the block lowers the start (`profile.block_start`)."""
+        promises = self._transport.promises if self._transport else None
+        return bool(promises and promises.deadman)
 
     def _retired(self, layout: profile.Layout) -> list[profile.Spec]:
         """Controlled settings no longer offered, for releasing what an earlier version left
@@ -1313,7 +1321,7 @@ class NibePlugin:
             if register is None:
                 title = profile.MODE_TITLES.get(mode, f"mode {mode}")
                 raise Refused(f"{title} has no start temperature of its own to lower")
-            engaged: float | None = profile.BLOCK_START
+            engaged: float | None = profile.block_start(self._timeout())
             extra["mode"] = mode
         else:
             register, engaged = spec.register, spec.held
@@ -2010,7 +2018,10 @@ class NibePlugin:
             self._described_mode = None if mode is None else int(mode)
             self._block_described = True
         levers = [
-            spec.lever for spec in self.family.levers(model, layout.points, values, self.firmware)
+            spec.lever
+            for spec in self.family.levers(
+                model, layout.points, values, self.firmware, timeout=self._timeout()
+            )
         ]
         levers += [spec.lever for spec in self._retired(layout)]
         return Described(id=id, nodes=tuple(nodes), points=tuple(points), levers=tuple(levers))

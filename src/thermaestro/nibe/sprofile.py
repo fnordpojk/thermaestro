@@ -191,9 +191,11 @@ def levers(
     points: Mapping[str, PointDef],
     values: Mapping[int, float | int | None],
     firmware: str | None,
+    *,
+    timeout: bool = False,
 ) -> list[Spec]:
     """Described, and unavailable: what the S-series takes is to be read on a real pump
-    first."""
+    first. `timeout` is as for the bus family's; there is no block here to lower a start."""
     out = []
     for path, register in (("cs1/heating.offset", 40030), ("dhw/mode", 40056)):
         point = f"{path.split('/')[0]}/x.nibe.{register}"

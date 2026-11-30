@@ -9,7 +9,7 @@ has them and how to decode them. A point whose register the model lacks isn't de
 import re
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 
 from .. import durations
 from ..cap.model import (
@@ -622,12 +622,22 @@ Groups = Callable[
     [Iterable[int], Iterable[int]], list[tuple[str | None, str, tuple[PointDef, ...]]]
 ]
 """A family's points by node, with the given climate systems and pools."""
-Levers = Callable[
-    [ModelMap, Mapping[str, PointDef], Mapping[int, float | int | None], str | None],
-    list["Spec"],
-]
-"""A family's controlled settings, from the model, the points it has, the values last read and its
-firmware, where known."""
+
+
+class Levers(Protocol):
+    """A family's controlled settings, from the model, the points it has, the values last
+    read and its firmware, where known; and whether the gateway's fail-safe timeout covers
+    them."""
+
+    def __call__(
+        self,
+        model: ModelMap,
+        points: Mapping[str, PointDef],
+        values: Mapping[int, float | int | None],
+        firmware: str | None,
+        *,
+        timeout: bool = False,
+    ) -> list["Spec"]: ...
 
 
 @dataclass(frozen=True)
@@ -815,10 +825,23 @@ UNIT_SETTINGS = (
 )
 """The heating stop of the auto mode, menu 4.9.2, under a standard name."""
 BLOCK_START = 35.0
-"""What the hot-water block lowers the start temperature to: a charge waits until the
-charge sensor reaches it, so it is also a minimum temperature. Not lower: a block left
-activated by a Thermaestro that stopped lets the tank fall only this far before the pump
-charges again."""
+"""What the hot-water block lowers the start temperature to behind a gateway with no
+fail-safe timeout: a charge waits until the charge sensor reaches it, so it is also a
+minimum temperature. Not lower: a block left activated by a Thermaestro that stopped lets
+the tank fall only this far before the pump charges again."""
+BLOCK_START_TIMEOUT = 15.0
+"""The same behind a gateway with the fail-safe timeout, which restores the start if
+Thermaestro stops: low enough that the pump doesn't start a charge of its own at the end
+of a heating run (it does where the charge sensor is below the midpoint of the mode's start
+and stop), so the planners alone decide when the tank charges."""
+
+
+def block_start(timeout: bool) -> float:
+    """What the block lowers the start temperature to, by whether the gateway's fail-safe
+    timeout covers it."""
+    return BLOCK_START_TIMEOUT if timeout else BLOCK_START
+
+
 BOOST = 48132
 BOOST_ONCE = 4
 """48132's "one time increase": a charge until the need is met, from firmware 7740R2."""
@@ -919,16 +942,15 @@ STORED = Knowledge[Persistence](
 FLASH = Knowledge[Wear](value=Wear(kind="flash"), known="reported")
 
 
-def block_how(mode: float | int | None) -> str:
+def block_how(mode: float | int | None, timeout: bool = False) -> str:
     """What the hot-water block does in the current mode."""
+    start = block_start(timeout)
     if mode is None or int(mode) not in MODE_TITLES:
-        return f"the current mode's start temperature lowered to {BLOCK_START:.1f} °C"
+        return f"the current mode's start temperature lowered to {start:.1f} °C"
     if int(mode) not in MODE_STARTS:
         return f"{MODE_TITLES[int(mode)]} has no start temperature of its own: it can't block"
     register = MODE_STARTS[int(mode)]
-    return (
-        f"{MODE_TITLES[int(mode)]}'s start temperature ({register}) lowered to {BLOCK_START:.1f} °C"
-    )
+    return f"{MODE_TITLES[int(mode)]}'s start temperature ({register}) lowered to {start:.1f} °C"
 
 
 def _setting(
@@ -962,11 +984,16 @@ def levers(
     points: Mapping[str, PointDef],
     values: Mapping[int, float | int | None],
     firmware: str | None,
+    *,
+    timeout: bool = False,
 ) -> list[Spec]:
     """The controlled settings this pump offers, and how each is carried out. `values` are
     the values last read: the hot-water block's description names the mode it would block.
-    Whether each works is verified on the model and `firmware` it was tried on (`TRIED`)."""
+    Whether each works is verified on the model and `firmware` it was tried on (`TRIED`).
+    `timeout`: whether the gateway's fail-safe timeout covers them, which sets how far the
+    block lowers the start (`block_start`)."""
     out = []
+    start = block_start(timeout)
     priced = (PRICE_ADAPTION,) if PRICE_ADAPTION_STATE in model else ()
     for system in SYSTEMS:
         cs = f"cs{system.number}"
@@ -1021,11 +1048,11 @@ def levers(
                     kind="hold",
                     implementation=Implementation(
                         kind="emulated",
-                        how=block_how(values.get(HOT_WATER_MODE)),
+                        how=block_how(values.get(HOT_WATER_MODE), timeout),
                         side_effects=(
                             "a setting write each to activate and release",
                             f"a floor: the pump charges when the charge sensor reaches"
-                            f" {BLOCK_START:.1f} °C",
+                            f" {start:.1f} °C",
                             "it follows the mode: when the mode changes, it is moved",
                         ),
                     ),
@@ -1040,8 +1067,7 @@ def levers(
                     verify=Verify(
                         kind="effect",
                         point=f"{UNIT}/dhw/temp.charge",
-                        expectation="no charge until the charge sensor reaches"
-                        f" {BLOCK_START:.1f} °C",
+                        expectation=f"no charge until the charge sensor reaches {start:.1f} °C",
                     ),
                     competing_features=(SCHEDULE, *priced),
                     touches=tuple(f"x.nibe.{r}" for r in sorted(starts)),

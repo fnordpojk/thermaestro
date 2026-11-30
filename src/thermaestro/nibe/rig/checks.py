@@ -153,11 +153,13 @@ async def block(bench: Bench, o: Options) -> None:
         await bench.put_back([path])
         return
     lowered = await bench.fresh(f"dhw/x.nibe.{register}")
+    # As far as the route says: lower behind the gateway's fail-safe timeout.
+    lowered_to = profile.block_start(bench.plugin is not None and bench.plugin._timeout())
     bench.step(
-        f"the start temperature ({register}) reads {profile.BLOCK_START:.1f} °C",
+        f"the start temperature ({register}) reads {lowered_to:.1f} °C",
         "observed",
         f"it reads {lowered}",
-        same(lowered, profile.BLOCK_START),
+        same(lowered, lowered_to),
     )
 
     def below() -> bool:

@@ -42,6 +42,9 @@ from thermaestro.store import Control, Database, Layout, NibeGateway, Plugin, Se
 
 SCHEDULE = "the pump's hot-water schedule (menu 2.3)"
 PRICED = "the pump's Smart Price Adaption (with myUplink)"
+# The start the block lowers to: behind the gateway's fail-safe timeout, and over plain NibeGW.
+TIMED = 150
+PLAIN = 350
 
 STOCK = {
     **PUMP,
@@ -225,7 +228,7 @@ async def routed(
         ("cs1/heating.offset", "set", {"value": 2}, 47011, 2),
         ("cs1/heating.offset", "set", {"value": -7}, 47011, -7),
         ("dhw/mode", "set", {"value": "eco"}, 47041, 0),
-        ("dhw/block", "engage", {}, 47044, 350),
+        ("dhw/block", "engage", {}, 47044, PLAIN),
         ("dhw/boost_once", "fire", {}, 48132, 4),
         ("dhw/boost_once", "cancel", {}, 48132, 0),
         ("alarm.reset", "fire", {}, 45171, 1),
@@ -236,6 +239,7 @@ async def routed(
     ],
 )
 async def test_each_lever_over_each_route(
+    request: pytest.FixtureRequest,
     stocked: SimPump,
     routed: NibePlugin,
     lever: str,
@@ -244,6 +248,8 @@ async def test_each_lever_over_each_route(
     register: int,
     word: int,
 ) -> None:
+    if lever == "dhw/block" and request.node.callspec.params["routed"] == "thermaestro-gw":
+        word = TIMED
     async with served(routed) as link:
         fate = await act(link, lever, op, params)
     assert fate.stage == "device_accepted", fate.detail
@@ -261,7 +267,7 @@ async def test_over_the_gateway_protocol(
             "device_accepted"
         )
         assert (await act(link, "dhw/block", "engage")).stage == "device_accepted"
-        assert stocked.registers[47044] == 350
+        assert stocked.registers[47044] == TIMED
         assert (await act(link, "dhw/block", "release")).stage == "device_accepted"
         stocked.refuse.add(47041)
         assert (await act(link, "dhw/mode", "set", {"value": "lux"})).stage == "device_refused"
@@ -343,7 +349,7 @@ async def test_each_change_arms_the_gateways_dead_man(
         offset = await act_from(link, "cs1/heating.offset", "set", {"value": 3}, -4)
         assert offset.stage == "device_accepted"
         assert (await act(link, "dhw/block", "engage")).stage == "device_accepted"
-        assert armed(gateway_with_psk) == [(47011, 3, 0xFFFF_FFFC), (47044, 350, 450)]
+        assert armed(gateway_with_psk) == [(47011, 3, 0xFFFF_FFFC), (47044, TIMED, 450)]
         back = await act_from(link, "cs1/heating.offset", "set", {"value": -4}, -4)
         assert back.stage == "device_accepted"
         assert (await act(link, "dhw/block", "release")).stage == "device_accepted"
@@ -445,7 +451,7 @@ async def silenced_with_the_block_engaged(stocked: SimPump, gateway: Gateway, en
     """The block engaged, then silence: the gateway puts the start back. How many writes
     the pump has taken by then."""
     await engage()
-    assert stocked.registers[47044] == 350
+    assert stocked.registers[47044] == TIMED
     set_silence(gateway, 200_000)  # the silence, shortened
     await until(lambda: bool(fired(gateway)), 10)
     assert stocked.registers[47044] == 450
@@ -1413,7 +1419,7 @@ async def test_a_block_engaged_again_the_dead_man_wont_arm_stays_as_it_was(
         assert "fail-safe" in str(fate.detail)
         assert p.holds == {"hp1/dhw/block": {"register": 47044, "value": 45.0, "mode": 1}}
     assert [r for r, _ in stocked.taken_writes] == [47044]
-    assert stocked.registers[47044] == 350
+    assert stocked.registers[47044] == TIMED
 
 
 async def test_a_stray_block_put_back_meanwhile_isnt_written_again(
@@ -1428,7 +1434,7 @@ async def test_a_stray_block_put_back_meanwhile_isnt_written_again(
         stocked.registers[47041] = 0
         assert (await act(link, "dhw/block", "engage")).stage == "device_accepted"
     assert [r for r, _ in stocked.taken_writes] == [47044, 47045]
-    assert (stocked.registers[47044], stocked.registers[47045]) == (460, 350)
+    assert (stocked.registers[47044], stocked.registers[47045]) == (460, PLAIN)
     assert p.holds == {"hp1/dhw/block": {"register": 47045, "value": 42.0, "mode": 0}}
 
 
@@ -1519,7 +1525,7 @@ async def keyed_and_plain(stocked: SimPump, tmp_path: Path) -> AsyncIterator[Gat
 
 @pytest.mark.parametrize(
     ("word", "ends"),
-    [(400, True), (350, False), (450, False)],
+    [(400, True), (TIMED, False), (450, False)],
     ids=["someone-elses-value", "the-holds-own", "what-its-release-puts-back"],
 )
 async def test_another_clients_value_ends_a_hold_and_disarms_its_entries(
@@ -1537,7 +1543,7 @@ async def test_another_clients_value_ends_a_hold_and_disarms_its_entries(
     try:
         async with served(p, events) as link:
             assert (await act(link, "dhw/block", "engage")).stage == "device_accepted"
-            assert armed(gateway) == [(47044, 350, 450)]
+            assert armed(gateway) == [(47044, TIMED, 450)]
             other.write(47044, word)
             await until(lambda: any(isinstance(e, ForeignWrite) for e in events))
             if ends:
@@ -1547,7 +1553,7 @@ async def test_another_clients_value_ends_a_hold_and_disarms_its_entries(
             else:
                 await asyncio.sleep(0.5)
                 assert "hp1/dhw/block" in p.holds
-                assert armed(gateway) == [(47044, 350, 450)]
+                assert armed(gateway) == [(47044, TIMED, 450)]
     finally:
         other.close()
 
