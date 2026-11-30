@@ -828,6 +828,19 @@ class Services(
             if technical or e.audience == "household"
         ]
 
+    async def not_blocked(self, caller: Caller) -> dict[str, tuple[str, dict[str, Any]]]:
+        """Per hot-water block that may not be activated at all, because of how the pump's
+        periodic increase is set, why: its open event's message and values. The Plan page
+        shows it where no decision is asked."""
+        caller.principal.require("settings.read")
+        found = self.planner.events if self.planner is not None else None
+        if found is None:
+            return {}
+        return {
+            f"{e.scope}/block": (e.message, dict(e.args))
+            for e in await found.open("periodic.unsafe:")
+        }
+
     async def clear_event(self, caller: Caller, id: int) -> None:
         """Clear an open failure by hand: it leaves the page, and is raised anew should the
         fault happen again. Recorded, with who cleared which."""

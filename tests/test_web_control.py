@@ -2,6 +2,7 @@
 the house, the levers' modes, and the plan."""
 
 import asyncio
+import html
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -29,9 +30,11 @@ from thermaestro.cap.model import (
     Rating,
 )
 from thermaestro.core import AuditLog, Values
+from thermaestro.core.events import Events, Raise
 from thermaestro.intents import Capabilities, Intents, Level, kinds
 from thermaestro.intents.resolve import RANKS
 from thermaestro.nibe.maps import load
+from thermaestro.planner.watch import PERIODIC_OFF
 from thermaestro.store import Control, Home, NibePiReview, Rated, SecretStore
 from thermaestro.web import Services, create_app
 
@@ -918,6 +921,27 @@ async def test_the_plan_page_shows_what_was_asked(tmp_path: Path) -> None:
         assert page.status_code == 200
         assert "shadow: nothing was changed" in page.text
         assert "cheap hours: warming" in page.text
+
+
+class _PeriodicOff(_NotPlannedYet):
+    def __init__(self, events: Events) -> None:
+        self.events = events
+
+
+async def test_the_plan_page_says_why_hot_water_isnt_blocked(tmp_path: Path) -> None:
+    """The pump's periodic increase off: no block is asked for, and its row says why."""
+    async with site(tmp_path) as (r, services, client):
+        events = Events(r.db)
+        off = Raise("periodic.unsafe", "dev:hp1", PERIODIC_OFF, {})
+        await events.raise_("periodic.unsafe:dev:hp1", off)
+        services.planner = cast(Any, _PeriodicOff(events))
+        await login(client, "admin")
+        page = await client.get("/plan")
+        assert page.status_code == 200, page.text
+        assert "The pump's periodic hot-water increase is off" in html.unescape(page.text)
+        client.cookies.clear()
+        await login(client, "kid")
+        assert "periodic" not in (await client.get("/plan")).text  # the house's workings
 
 
 async def test_the_household_sees_the_plan(tmp_path: Path) -> None:

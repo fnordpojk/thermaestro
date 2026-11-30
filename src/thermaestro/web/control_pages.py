@@ -278,15 +278,18 @@ async def plan_page(request: Request, who: Logged) -> Response:
 
     s = services(request)
     plan = s.plan(who)
+    technical = who.principal.allows("settings.read")
+    not_blocked = await s.not_blocked(who) if technical else {}
     return render(
         request,
         "plan.html",
         who,
         plan=plan,
         decided={d["lever"]: d for d in plan["decisions"]},
+        not_blocked={ref: i18n.said(m, a) for ref, (m, a) in not_blocked.items()},
         levers=(
             await s.levers(who)
-            if who.principal.allows("settings.read")
+            if technical
             else [{"lever": d["lever"], "mode": "", "unavailable": None} for d in plan["decisions"]]
         ),
         changes=await s.recent_acts(who),
