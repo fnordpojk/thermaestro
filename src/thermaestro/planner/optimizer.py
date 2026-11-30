@@ -884,6 +884,7 @@ class Optimizer:
                 or (
                     tank.charge is not None and tank.start is not None and tank.charge < tank.start
                 ),
+                unsafe=rules.periodic_unsafe(tank),
             )
         below: dict[str, str] = {}
         above: dict[str, str] = {}

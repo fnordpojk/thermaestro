@@ -37,6 +37,7 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, tzinfo
+from typing import Any
 
 from ..planner import reasons as R
 from ..planner.model import ADDITION_OFF_C, RANK_SLIDER, Decision, LeverState, part, said
@@ -76,6 +77,8 @@ class TankNow:
     room: bool = True
     """The charge sensor is below the current mode's start: released, the block lets the
     pump charge."""
+    unsafe: tuple[str, dict[str, Any]] | None = None
+    """Why its charges may not be blocked at all (`planner.rules.periodic_unsafe`), or None."""
 
 
 @dataclass(frozen=True)
@@ -290,6 +293,10 @@ def _tanks(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
                 out.append(Decision(boost.ref, "fire", rank=rank, **planned_charge))
                 fired = True
         if block is None or fired:
+            continue
+        if state.unsafe is not None:
+            if block.held:
+                out.append(Decision(block.ref, "release", rank=1, **said(state.unsafe)))
             continue
         later = next((j for j, s in enumerate(share) if s >= CHARGE_SHARE), None)
         safe = top is not None and (floor is None or top >= floor + FLOOR_MARGIN)

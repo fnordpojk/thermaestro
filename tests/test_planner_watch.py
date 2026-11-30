@@ -51,6 +51,23 @@ async def test_a_broken_floor_is_raised_once_and_cleared(tmp_path: Path) -> None
         assert await keys(db) == []
 
 
+async def test_a_periodic_increase_set_too_far_apart_is_said(tmp_path: Path) -> None:
+    def pump_says(**kw: object) -> Situation:
+        sit = situation([floor(40.0)])
+        return replace(sit, tanks={TANK: replace(sit.tanks[TANK], **kw)})  # type: ignore[arg-type]
+
+    async with await Database.open(tmp_path / "t.db") as db:
+        watch = watching(db)
+        await watch.look(pump_says(periodic_on=True, periodic_days=14.0))
+        [event] = await Events(db).open()
+        assert event.key == f"periodic.unsafe:{TANK}"
+        assert "14 days apart" in event.text()
+        await watch.look(pump_says(periodic_on=False))
+        assert "is off" in (await Events(db).open())[0].text()
+        await watch.look(pump_says(periodic_on=True, periodic_days=7.0))
+        assert await keys(db) == []
+
+
 async def test_rooms_without_a_fresh_temperature(tmp_path: Path) -> None:
     async with await Database.open(tmp_path / "t.db") as db:
         watch = watching(db)

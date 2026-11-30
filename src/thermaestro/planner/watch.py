@@ -43,6 +43,14 @@ ASKS = mark("%(name)s needs you: %(why)s")
 LATE = mark("%(name)s hasn't published %(series)s for over an hour")
 WARNING = mark("%(name)s: %(text)s")
 COMFORT_MISSED = mark("%(room)s has been below its %(low)s °C for over half an hour")
+PERIODIC_OFF = mark(
+    "The pump's periodic hot-water increase is off: Thermaestro doesn't block the hot water's"
+    " charges until it is on again (menu 2.9.1)"
+)
+PERIODIC_RARE = mark(
+    "The pump's periodic hot-water increase is set %(days)s days apart: Thermaestro doesn't"
+    " block the hot water's charges until it is 7 days or less (menu 2.9.1)"
+)
 
 
 class Watch:
@@ -100,6 +108,7 @@ class Watch:
         await self._events.sync("plugin.missing:", self._plugins(now), now=now)
         await self._events.sync("device.warning:", self._warnings(), now=now)
         await self._events.sync("comfort.missed:", self._comfort(sit, now), now=now)
+        await self._events.sync("periodic.unsafe:", self._periodic(sit), now=now)
 
     def _steady(self) -> None:
         """The system clock set right (by NTP, say) moves the timers with it, so the jump
@@ -202,6 +211,22 @@ class Watch:
                 args = {"room": room.name or rules._name(room.scope), "low": round(low, 1)}
                 out[f"comfort.missed:{room.scope}"] = Raise(
                     "comfort.missed", room.scope, COMFORT_MISSED, args, audience="household"
+                )
+        return out
+
+    def _periodic(self, sit: Situation) -> dict[str, Raise]:
+        """A tank whose charges may not be blocked, because of how the pump's periodic
+        increase is set: said, so the household can set it at the pump."""
+        out = {}
+        for scope, tank in sorted(sit.tanks.items()):
+            if sit.levers.get(f"{scope}/block") is None:
+                continue
+            if tank.periodic_on is False:
+                out[f"periodic.unsafe:{scope}"] = Raise("periodic.unsafe", scope, PERIODIC_OFF, {})
+            elif tank.periodic_days is not None and tank.periodic_days > rules.PERIODIC_MOST_DAYS:
+                days = {"days": round(tank.periodic_days)}
+                out[f"periodic.unsafe:{scope}"] = Raise(
+                    "periodic.unsafe", scope, PERIODIC_RARE, days
                 )
         return out
 

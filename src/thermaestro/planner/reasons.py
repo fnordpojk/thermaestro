@@ -70,6 +70,10 @@ BLOCK_PLANNED_NONE = mark(
     "the plan: the pump's own hot-water charges blocked; no charge is needed before then"
 )
 CHEAP_CHARGE = mark("a cheap hour: the tank charges")
+PERIODIC_OFF = mark("the pump's periodic increase is off: no block")
+PERIODIC_RARE = mark(
+    "the pump's periodic increase is set %(days)s days apart, more than 7: no block"
+)
 RELEASE_DEADLINE = mark("a deadline is near: the pump may charge again")
 RELEASE_LONG = mark("blocked long enough: the pump may charge again")
 RELEASE_CHEAPER = mark("cheaper now: the pump may charge again")

@@ -366,6 +366,39 @@ def test_the_block_holds_the_pumps_own_charges_off_by_default() -> None:
     assert block(rules.plan(situation(intents, levers=held(), memory=long_ago))) == []
 
 
+def test_the_periodic_increase_must_run_at_most_seven_days_apart() -> None:
+    intents = [floor(40.0), stance()]
+
+    def pump_says(sit: Situation, **kw: object) -> Situation:
+        return replace(sit, tanks={TANK: replace(sit.tanks[TANK], **kw)})  # type: ignore[arg-type]
+
+    free_sit = situation(intents, top=48.0, charge=44.0, levers=free())
+    weekly = pump_says(free_sit, periodic_on=True, periodic_days=7.0)
+    assert block(rules.plan(weekly)) == [("engage", RANK_SLIDER)]
+    assert block(rules.plan(pump_says(free_sit, periodic_on=False))) == []
+    assert block(rules.plan(pump_says(free_sit, periodic_days=14.0))) == []
+    # Activated already: released at once, as protection.
+    held_sit = situation(intents, top=48.0, charge=44.0, levers=held())
+    off = rules.plan(pump_says(held_sit, periodic_on=False))
+    assert block(off) == [("release", 1)]
+    assert "periodic increase is off" in next(d.reason for d in off if d.lever == BLOCK)
+    # Where the pump doesn't say, nothing is held against it.
+    assert block(rules.plan(free_sit)) == [("engage", RANK_SLIDER)]
+
+
+def test_behind_the_fail_safe_timeout_only_the_minimums_own_margin_counts() -> None:
+    intents = [floor(40.0), stance()]
+    expensive = prices(cheap_now=False)
+    # 3 °C above the minimum: blocked behind the timeout, which restores the block if
+    # Thermaestro stops; behind plain NibeGW the 5 °C margin still applies.
+    timeout = rules.plan(situation(intents, top=43.0, charge=42.5, levers=free()))
+    assert block(timeout) == [("engage", RANK_SLIDER)]
+    plain = situation(intents, top=43.0, levers=free(deadman=False), price=expensive)
+    assert block(rules.plan(plain)) == []
+    warmer = situation(intents, top=46.0, levers=free(deadman=False), price=expensive)
+    assert block(rules.plan(warmer)) == [("engage", RANK_SLIDER)]
+
+
 def test_a_cheap_hour_charges_where_the_tank_has_room() -> None:
     intents = [floor(40.0), stance()]
     cheap = prices(cheap_now=True)
@@ -417,9 +450,9 @@ def test_without_a_cost_stance_or_prices_the_pump_charges_on_its_own() -> None:
 
 
 def test_near_the_floor_the_block_is_let_go_whatever_the_price() -> None:
-    near = rules.plan(situation([floor(40.0), stance()], top=44.0, charge=40.0, levers=held()))
+    near = rules.plan(situation([floor(40.0), stance()], top=41.5, charge=40.0, levers=held()))
     assert block(near) == [("release", 1)]
-    assert block(rules.plan(situation([floor(40.0), stance()], top=44.0, levers=free()))) == []
+    assert block(rules.plan(situation([floor(40.0), stance()], top=41.5, levers=free()))) == []
 
 
 def periodic(sit: Situation, *, days: float | None = 7.0) -> Situation:

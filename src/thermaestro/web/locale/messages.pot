@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-30 01:52+0100\n"
+"POT-Creation-Date: 2026-11-30 02:34+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -3192,6 +3192,18 @@ msgid ""
 "block or a start shows as bands below."
 msgstr ""
 
+msgid ""
+"The pump's periodic hot-water increase is off: Thermaestro doesn't block "
+"the hot water's charges until it is on again (menu 2.9.1)"
+msgstr ""
+
+#, python-format
+msgid ""
+"The pump's periodic hot-water increase is set %(days)s days apart: "
+"Thermaestro doesn't block the hot water's charges until it is 7 days or "
+"less (menu 2.9.1)"
+msgstr ""
+
 msgid "The pump's settings after NibePi"
 msgstr ""
 
@@ -4846,6 +4858,15 @@ msgid "the pump's heating stop has heating off: its built-in offset"
 msgstr ""
 
 msgid "the pump's own hot-water charges blocked until a cheap hour"
+msgstr ""
+
+msgid "the pump's periodic increase is off: no block"
+msgstr ""
+
+#, python-format
+msgid ""
+"the pump's periodic increase is set %(days)s days apart, more than 7: no "
+"block"
 msgstr ""
 
 msgid "the radiators"

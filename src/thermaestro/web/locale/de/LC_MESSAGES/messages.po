@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Thermaestro 0.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-30 01:52+0100\n"
+"POT-Creation-Date: 2026-11-30 02:34+0100\n"
 "PO-Revision-Date: 2026-10-08 02:28+0200\n"
 "Last-Translator: \n"
 "Language: de\n"
@@ -3419,6 +3419,22 @@ msgstr ""
 "des Schattens, was Thermaestro von jeder Entscheidung bis zur nächsten gehabt hätte. "
 "Eine Sperre oder ein Start erscheint als Band darunter."
 
+msgid ""
+"The pump's periodic hot-water increase is off: Thermaestro doesn't block the hot "
+"water's charges until it is on again (menu 2.9.1)"
+msgstr ""
+"Die periodische Warmwassererhöhung der Pumpe ist aus: Thermaestro sperrt die "
+"Warmwasserladungen nicht, bis sie wieder an ist (Menü 2.9.1)"
+
+#, python-format
+msgid ""
+"The pump's periodic hot-water increase is set %(days)s days apart: Thermaestro "
+"doesn't block the hot water's charges until it is 7 days or less (menu 2.9.1)"
+msgstr ""
+"Die periodische Warmwassererhöhung der Pumpe ist auf alle %(days)s Tage eingestellt: "
+"Thermaestro sperrt die Warmwasserladungen nicht, bis es 7 Tage oder weniger sind "
+"(Menü 2.9.1)"
+
 msgid "The pump's settings after NibePi"
 msgstr "Die Einstellungen der Pumpe nach NibePi"
 
@@ -5162,6 +5178,15 @@ msgstr "die Heizgrenze der Pumpe hat die Heizung aus: ihre eingebaute Verschiebu
 
 msgid "the pump's own hot-water charges blocked until a cheap hour"
 msgstr "die eigenen Warmwasserladungen der Pumpe bis zu einer günstigen Stunde gesperrt"
+
+msgid "the pump's periodic increase is off: no block"
+msgstr "die periodische Erhöhung der Pumpe ist aus: keine Sperre"
+
+#, python-format
+msgid "the pump's periodic increase is set %(days)s days apart, more than 7: no block"
+msgstr ""
+"die periodische Erhöhung der Pumpe ist auf alle %(days)s Tage eingestellt, mehr als "
+"7: keine Sperre"
 
 msgid "the radiators"
 msgstr "die Heizkörper"

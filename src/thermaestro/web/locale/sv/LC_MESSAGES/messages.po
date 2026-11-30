@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Thermaestro 0.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-30 01:52+0100\n"
+"POT-Creation-Date: 2026-11-30 02:34+0100\n"
 "PO-Revision-Date: 2026-10-08 02:28+0200\n"
 "Last-Translator: \n"
 "Language: sv\n"
@@ -3362,6 +3362,21 @@ msgstr ""
 "skulle ha haft från varje beslut till nästa. En spärr eller en start visas som band "
 "nedanför."
 
+msgid ""
+"The pump's periodic hot-water increase is off: Thermaestro doesn't block the hot "
+"water's charges until it is on again (menu 2.9.1)"
+msgstr ""
+"Pumpens periodiska varmvattenhöjning är avstängd: Thermaestro spärrar inte "
+"varmvattenladdningarna förrän den är på igen (meny 2.9.1)"
+
+#, python-format
+msgid ""
+"The pump's periodic hot-water increase is set %(days)s days apart: Thermaestro "
+"doesn't block the hot water's charges until it is 7 days or less (menu 2.9.1)"
+msgstr ""
+"Pumpens periodiska varmvattenhöjning är inställd på var %(days)s:e dag: Thermaestro "
+"spärrar inte varmvattenladdningarna förrän den är 7 dagar eller mindre (meny 2.9.1)"
+
 msgid "The pump's settings after NibePi"
 msgstr "Pumpens inställningar efter NibePi"
 
@@ -5061,6 +5076,13 @@ msgstr "pumpens värmestopp har värmen avstängd: dess inbyggda förskjutning"
 
 msgid "the pump's own hot-water charges blocked until a cheap hour"
 msgstr "pumpens egna varmvattenladdningar spärrade till en billig timme"
+
+msgid "the pump's periodic increase is off: no block"
+msgstr "pumpens periodiska höjning är avstängd: ingen spärr"
+
+#, python-format
+msgid "the pump's periodic increase is set %(days)s days apart, more than 7: no block"
+msgstr "pumpens periodiska höjning är inställd på var %(days)s:e dag, mer än 7: ingen spärr"
 
 msgid "the radiators"
 msgstr "radiatorerna"

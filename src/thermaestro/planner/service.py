@@ -128,6 +128,9 @@ CHARGE = "tank.charge_s"
 """How long a tank's charges take, as stored."""
 PERIODIC = "tank.periodic"
 """When a tank's periodic increase was last observed, and the time before, as stored."""
+HELD_APART = ("setting", "hold", "trigger")
+"""The kinds of controlled setting the shortest time between two changes holds for: a
+setting, a block and a one-shot setting (a boost) alike."""
 PLANNED_KEEP_S = 90 * 86_400.0
 """How long both planners' decisions are stored."""
 PLANS_KEEP_S = 14 * 86_400.0
@@ -749,6 +752,9 @@ class Planner:
                 periodic_days=self._number(
                     self._values.latest.get(Key(instance, f"{path}/periodic.interval"))
                 ),
+                periodic_on=self._switch(
+                    self._values.latest.get(Key(instance, f"{path}/periodic.on"))
+                ),
             )
         pools = {}
         for scope in sorted(caps.pools):
@@ -943,7 +949,7 @@ class Planner:
         current = claim.last if claim is not None and claim.last is not None else device
         baseline = claim.baseline if claim is not None else device
         hold_until = None
-        if claim is not None and claim.last_t is not None and lever.kind == "setting":
+        if claim is not None and claim.last_t is not None and lever.kind in HELD_APART:
             hold = control.min_hold_s
             if lever.min_interval_s.trusted:
                 hold = max(hold, lever.min_interval_s.value or 0.0)
@@ -1012,6 +1018,16 @@ class Planner:
         value = cls._value(envelope)
         if isinstance(value, int | float) and not isinstance(value, bool):
             return float(value)
+        return None
+
+    @classmethod
+    def _switch(cls, envelope: Envelope | None) -> bool | None:
+        """An on/off point: on, off, or not known."""
+        value = cls._value(envelope)
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, int | float):
+            return value != 0
         return None
 
     def _near_floor(self) -> bool:
@@ -1103,13 +1119,17 @@ class Planner:
                 await self._let_go(decision.lever, _took_effect(result, now))
             return Asked(decision, result.outcome, result.detail)
         state = self._situation_levers.get(decision.lever)
+        changes = state is not None and (
+            not _same(state.current, decision.params.get("value"))
+            if decision.op == "set"
+            else decision.op in ("engage", "release", "fire")
+        )
         if (
-            decision.op == "set"
-            and decision.rank > 1
+            changes
+            and decision.rank > 1  # protection never waits
             and state is not None
             and state.hold_until is not None
             and now < state.hold_until - timedelta(seconds=HOLD_SLACK_S)
-            and not _same(state.current, decision.params.get("value"))
         ):
             return Asked(decision, "skipped", "changed too recently; asked again next slot")
         key = f"{decision.lever} {decision.op} {json.dumps(decision.params, sort_keys=True)}"

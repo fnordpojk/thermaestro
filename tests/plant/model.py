@@ -61,7 +61,7 @@ DEFAULTS: dict[int, int] = {
     47047: 530,
     47046: 550,  # the periodic increase's stop, 55 °C
     47050: 1,  # periodic increase on
-    47051: 14,  # every 14 days
+    47051: 7,  # every 7 days (the factory's is 14; Thermaestro blocks only at 7 or less)
     47375: 170,  # heating stop, 17 °C
     47376: 50,  # addition stop, 5 °C
     47212: 650,  # internal addition at most 6.5 kW
@@ -172,7 +172,8 @@ class Plant:
         if s.pool is not None:
             self.pool = s.pool.start_c
         rng = random.Random(s.seed + 7)
-        self.last_periodic = self.t - rng.uniform(0, 13) * 86_400
+        # Within its interval (47051, 7 days): a pump that has run a while has done one.
+        self.last_periodic = self.t - rng.uniform(0, 6) * 86_400
         registers = dict(DEFAULTS)
         for system in profile.SYSTEMS:
             present = system.number <= len(s.houses)

@@ -116,6 +116,8 @@ class Tank:
     """The periodic increase's own stop temperature, where the pump says."""
     periodic_days: float | None = None
     """How many days apart it runs, where the pump says."""
+    periodic_on: bool | None = None
+    """Whether it runs at all, where the pump says."""
 
 
 @dataclass

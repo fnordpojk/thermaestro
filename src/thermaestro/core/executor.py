@@ -653,7 +653,11 @@ class Executor:
         why: str | None,
         *,
         restoring: bool = False,
+        moving: bool = False,
     ) -> Result:
+        """`moving`: the core moving a block the device described anew, which keeps what is
+        in place rather than changing it, so it doesn't wait for the shortest time between
+        two changes."""
         control = await self._control()
         mode: LeverMode = "control" if restoring else control.levers.get(ref, "off")
         lever = self.lever(ref)
@@ -698,7 +702,9 @@ class Executor:
             back = (op == "release" and claim.held) or (
                 op == "set" and same(params.get("value"), claim.baseline, lever.params.get("value"))
             )
-            refusal = self._limits(lever, claim, control, 0 if back else written)
+            refusal = self._limits(
+                lever, claim, control, 0 if back else written, back=back or moving
+            )
             if refusal is not None:
                 return await self._record(
                     ref, op, params, who, why, mode, Result("refused", refusal)
@@ -917,15 +923,19 @@ class Executor:
             return self._fits(lever, params, claim)
         return None
 
-    def _limits(self, lever: Lever, claim: Claim, control: Control, written: int) -> str | None:
+    def _limits(
+        self, lever: Lever, claim: Claim, control: Control, written: int, *, back: bool = False
+    ) -> str | None:
         """The limits on how often a controlled setting changes, checked once a request would
         change something: the runaway guard (`written`: the setting's writes in the last
-        day), and the shortest time between two changes."""
+        day), and the shortest time between two changes, for a setting, a block and a one-shot
+        setting alike. A change `back` to the original (a block released, a setting to its
+        restore value) never waits: it is what safety asks for."""
         if written >= control.guard:
             return f"stopped by the runaway guard: {control.guard} writes in a day"
-        if claim.last_t is None:
+        if claim.last_t is None or back:
             return None
-        hold = control.min_hold_s if lever.kind == "setting" else 0.0
+        hold = control.min_hold_s if lever.kind in ("setting", "hold", "trigger") else 0.0
         if lever.min_interval_s.trusted:
             hold = max(hold, lever.min_interval_s.value or 0.0)
         if claim.last_t + hold - HOLD_SLACK_S > self._clock():
@@ -1480,7 +1490,7 @@ class Executor:
             if released.outcome not in TAKEN | {"shadowed"}:
                 log.warning("%s: moving it, the release was %s", ref, released.outcome)
                 return
-            engaged = await self._act(ref, "engage", {}, "core", why)
+            engaged = await self._act(ref, "engage", {}, "core", why, moving=True)
             if engaged.outcome not in TAKEN | {"shadowed"}:
                 log.warning("%s: moving it, engaging it again was %s", ref, engaged.outcome)
 

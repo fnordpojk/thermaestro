@@ -65,9 +65,14 @@ FLOOR_MARGIN = 2.0
 """How close to its minimum temperature the tank's top may come before every block on it
 is released."""
 HOLD_MARGIN = 5.0
-"""How far above its minimum temperature the tank's top must be for price to block its
-charges: a shower can take several degrees off the top in minutes, and when the household
-draws water isn't learned yet."""
+"""Behind a gateway with no fail-safe timeout: how far above its minimum temperature the
+tank's top must be for price to block its charges. A shower can take several degrees off
+the top in minutes, and a block left behind by a Thermaestro that stopped stays. Behind the
+fail-safe timeout, the minimum temperature's own margin (`FLOOR_MARGIN`) is the only one."""
+PERIODIC_MOST_DAYS = 7.0
+"""How many days apart the pump's periodic increase (legionella) may run for the hot water's
+charges to be blocked at all: the block lowers the tank's floor, so the increase must come
+often enough to heat it through."""
 DEADLINE_MARGIN = 1.0
 TANK_LOSS_C_H = 0.5
 """How fast the tank's top is assumed to cool, until it is learned."""
@@ -454,6 +459,18 @@ def expected_top(tank: Tank, now: datetime, until: datetime) -> float | None:
     return tank.top - lost - drawn
 
 
+def periodic_unsafe(tank: Tank) -> Part | None:
+    """Why the hot water's charges may not be blocked at all, or None: the pump's periodic
+    increase is off, or set further apart than `PERIODIC_MOST_DAYS`. Where the pump doesn't
+    say, nothing is held against it. Thermaestro never writes these settings: the household
+    sets them at the pump."""
+    if tank.periodic_on is False:
+        return part(R.PERIODIC_OFF)
+    if tank.periodic_days is not None and tank.periodic_days > PERIODIC_MOST_DAYS:
+        return part(R.PERIODIC_RARE, days=tank.periodic_days)
+    return None
+
+
 def hot_water(sit: Situation) -> list[Decision]:
     out: list[Decision] = []
     charging = sit.demand == "dhw"
@@ -508,6 +525,13 @@ def hot_water(sit: Situation) -> list[Decision]:
                     why = part(how, least=need.at_least, when=when)
                     out.append(Decision(boost.ref, "fire", rank=need.rank, **said(why)))
         if block is None:
+            continue
+        unsafe = periodic_unsafe(tank)
+        if unsafe is not None:
+            sit.memory.blocked[scope] = False
+            sit.memory.blocked_since.pop(scope, None)
+            if block.held:
+                out.append(Decision(block.ref, "release", rank=1, **said(unsafe)))
             continue
         if block.deadman:
             out += _hold(sit, scope, tank, block, least, need, boosting, charge_s)
@@ -580,7 +604,9 @@ def _hold(
     boost, and the mode the household picked says how full a charge makes the tank."""
     shifting = sit.force.slider is not None and price_at(sit.prices, sit.now) is not None
     top = tank.top
-    safe = top is not None and (least is None or top >= least + HOLD_MARGIN)
+    # The minimum temperature's own margin only: the fail-safe timeout releases the block
+    # if Thermaestro stops, so no wider one is needed.
+    safe = top is not None and (least is None or top > least + FLOOR_MARGIN)
     near = need is not None and (need.t - sit.now).total_seconds() <= 2 * charge_s
     since = sit.memory.blocked_since.get(scope)
     room = tank.charge is not None and tank.start is not None and tank.charge < tank.start
