@@ -13,8 +13,10 @@
   started below it); a charge in the cheapest window before a deadline the tank won't make
   by itself, or at once when late. Otherwise, with a cost/comfort balance and prices, the
   pump's own charges are blocked while the tank's top is more than `FLOOR_MARGIN` above its
-  minimum temperature, and released in a cheap hour where the charge sensor is below the
-  current mode's start, so the pump charges then. Behind a gateway with no fail-safe
+  minimum temperature, and released where the charge sensor is below the current mode's
+  start, so the pump charges then: in the cheapest time before the top is expected near its
+  minimum, once the tank's standing loss and draws are validated; until then, in a cheap
+  hour. Behind a gateway with no fail-safe
   timeout: blocked only in expensive hours while the top is `HOLD_MARGIN` above its minimum
   temperature and no deadline is near, three hours at most, then not again until it has
   charged. The pump starts its periodic increase on its own schedule, not by the start
@@ -460,6 +462,42 @@ def expected_top(tank: Tank, now: datetime, until: datetime) -> float | None:
     return tank.top - lost - drawn
 
 
+def minimum_reached(tank: Tank, now: datetime, at: float, until: datetime) -> datetime | None:
+    """When the tank's top is expected to have fallen to `at`, slot by slot from now up to
+    `until`, with no charge between (`expected_top`); None if not before then."""
+    t = now
+    while t < until:
+        t = min(until, t + SLOT)
+        top = expected_top(tank, now, t)
+        if top is None:
+            return None
+        if top <= at:
+            return t
+    return None
+
+
+def charge_ahead(
+    sit: Situation, tank: Tank, least: float | None, charge_s: float
+) -> tuple[datetime | None, datetime | None] | None:
+    """Hot water planned ahead: when the top is expected within `FLOOR_MARGIN` of its
+    minimum temperature, where every block is released whatever the price, over the known
+    prices; and when the cheapest charge before then starts: now, where there is barely time
+    left for one. (None, None) where the top stays above that while prices are known. None
+    where the tank's standing loss and its draws aren't both learned and validated, or its
+    top, minimum or prices aren't known: a cheap hour charges instead."""
+    if tank.loss_per_h is None or not tank.draws or least is None or tank.top is None:
+        return None
+    end = max((p.start + SLOT for p in sit.prices), default=None)
+    if end is None:
+        return None
+    due = minimum_reached(tank, sit.now, least + FLOOR_MARGIN, end)
+    if due is None:
+        return None, None
+    if (due - sit.now).total_seconds() <= charge_s + SLOT.total_seconds():
+        return due, sit.now
+    return due, cheapest_start(sit.prices, sit.now, due, charge_s)
+
+
 def periodic_unsafe(tank: Tank) -> Part | None:
     """Why the hot water's charges may not be blocked at all, or None: the pump's periodic
     increase is off, or set further apart than `PERIODIC_MOST_DAYS`. Where the pump doesn't
@@ -599,10 +637,12 @@ def _hold(
     boosting: int | None,
     charge_s: float,
 ) -> list[Decision]:
-    """Thermal storage: the pump's own charges blocked, and a charge let happen in a cheap
-    hour where the tank has room. A release restores the current mode's start, and the
-    pump charges if the charge sensor is below it: so a charge needs no
-    boost, and the mode the household picked says how full a charge makes the tank."""
+    """Thermal storage: the pump's own charges blocked, and a charge let happen where the
+    tank has room: in the cheapest time before its top is expected near its minimum
+    temperature (`charge_ahead`), or until the tank's models are validated, in a cheap hour
+    (not while away). A release restores the current mode's start, and the pump charges if
+    the charge sensor is below it: so a charge needs no boost, and the mode the household
+    picked says how full a charge makes the tank."""
     shifting = sit.force.slider is not None and price_at(sit.prices, sit.now) is not None
     top = tank.top
     # The minimum temperature's own margin only: the fail-safe timeout releases the block
@@ -612,14 +652,12 @@ def _hold(
     since = sit.memory.blocked_since.get(scope)
     room = tank.charge is not None and tank.start is not None and tank.charge < tank.start
     draw = sit.charge_kw if sit.charge_kw is not None else BOOST_KW
-    cheap = (
-        shifting
-        and bool(in_trough(sit.prices, sit.now))
-        and room
-        and not sit.away
-        and not _quiet(sit)
-        and not _over_peak(sit, draw)
-    )
+    ahead = charge_ahead(sit, tank, least, charge_s)
+    if ahead is None:
+        timely = bool(in_trough(sit.prices, sit.now)) and not sit.away
+    else:
+        timely = ahead[1] is not None and ahead[1] <= sit.now < ahead[1] + SLOT
+    cheap = shifting and timely and room and not _quiet(sit) and not _over_peak(sit, draw)
     want = shifting and safe and not near and boosting is None and not cheap
     sit.memory.blocked[scope] = want
     if want and since is None:
@@ -627,7 +665,13 @@ def _hold(
     elif not want:
         sit.memory.blocked_since.pop(scope, None)  # a new block may begin
     if want and not block.held and sit.demand != "dhw":  # a charge under way is let finish
-        return [Decision(block.ref, "engage", rank=RANK_SLIDER, **said(part(R.BLOCK_UNTIL_CHEAP)))]
+        if ahead is None:
+            blocked = part(R.BLOCK_UNTIL_CHEAP)
+        elif ahead[1] is None:
+            blocked = part(R.BLOCK_AHEAD_NONE)
+        else:
+            blocked = part(R.BLOCK_AHEAD, when=_local(sit, ahead[1]))
+        return [Decision(block.ref, "engage", rank=RANK_SLIDER, **said(blocked))]
     if want or not block.held:
         return []
     if near or boosting is not None:
@@ -636,7 +680,11 @@ def _hold(
         why = part(R.RELEASE_UNKNOWN) if top is None else part(R.RELEASE_NEAR_MINIMUM, top=top)
         rank = 1
     elif cheap:
-        return [Decision(block.ref, "release", rank=RANK_SLIDER, **said(part(R.CHEAP_CHARGE)))]
+        if ahead is None or ahead[0] is None:
+            charges = part(R.CHEAP_CHARGE)
+        else:
+            charges = part(R.CHARGE_AHEAD, when=_local(sit, ahead[0]))
+        return [Decision(block.ref, "release", rank=RANK_SLIDER, **said(charges))]
     else:
         why, rank = part(R.RELEASE_NO_SHIFTING), RANK_SLIDER
     return [Decision(block.ref, "release", rank=rank, **said(why))]

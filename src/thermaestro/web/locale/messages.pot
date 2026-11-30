@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-30 02:52+0100\n"
+"POT-Creation-Date: 2026-11-30 03:03+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -4731,6 +4731,12 @@ msgstr ""
 msgid "the brine in, or the outdoor air"
 msgstr ""
 
+#, python-format
+msgid ""
+"the cheapest time to charge before the hot water nears its minimum "
+"temperature, about %(when)s: the tank charges"
+msgstr ""
+
 msgid "the climate system's supply temperature"
 msgstr ""
 
@@ -4868,6 +4874,17 @@ msgid "the pump's heating stop has heating off: its built-in offset"
 msgstr ""
 
 msgid "the pump's own hot-water charges blocked until a cheap hour"
+msgstr ""
+
+#, python-format
+msgid ""
+"the pump's own hot-water charges blocked; the cheapest charge before the "
+"hot water nears its minimum temperature starts at %(when)s"
+msgstr ""
+
+msgid ""
+"the pump's own hot-water charges blocked; the hot water stays above its "
+"minimum temperature while prices are known"
 msgstr ""
 
 msgid "the pump's periodic increase is off: no block"

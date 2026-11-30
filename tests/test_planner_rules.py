@@ -421,6 +421,66 @@ def test_the_room_is_the_current_modes_start() -> None:
     assert block(rules.plan(economy)) == []
 
 
+def learned(sit: Situation, loss: float = 0.01, draws: float = 1.0) -> Situation:
+    """The situation's tank with its standing loss and draws learned: `draws` °C off the
+    top every hour from now."""
+    tank = replace(sit.tanks[TANK], loss_per_h=loss, draws=(draws,) * 36)
+    return replace(sit, tanks={TANK: tank})
+
+
+def reason(decisions: list[Decision]) -> str:
+    return next(d.reason for d in decisions if d.lever == BLOCK)
+
+
+def test_planned_ahead_the_cheapest_charge_before_the_minimum() -> None:
+    """48 °C falling 1.28 °C an hour reaches 42, its minimum's margin, at 16:45: the cheapest
+    hour before then is 13:00, not noon's ordinary price."""
+    intents = [floor(40.0), stance()]
+    sit = learned(situation(intents, top=48.0, charge=42.0, levers=free()))
+    assert rules.charge_ahead(sit, sit.tanks[TANK], 40.0, 3600.0) == (
+        NOW.replace(hour=16, minute=45),
+        NOW.replace(hour=13),
+    )
+    found = rules.plan(sit)
+    assert block(found) == [("engage", RANK_SLIDER)]
+    assert reason(found).endswith("nears its minimum temperature starts at 13:00")
+    # Held, at 13:00 it is released, and the pump charges.
+    at_one = replace(
+        learned(situation(intents, charge=42.0, levers=held())), now=NOW.replace(hour=13)
+    )
+    released = rules.plan(at_one)
+    assert block(released) == [("release", RANK_SLIDER)]
+    assert reason(released).startswith("the cheapest time to charge before the hot water nears")
+    # Noon isn't it, though it would be a cheap hour without the tank's models.
+    assert block(rules.plan(learned(situation(intents, charge=42.0, levers=held())))) == []
+
+
+def test_planned_ahead_a_charge_with_little_time_left_starts_now() -> None:
+    intents = [floor(40.0), stance()]
+    late = rules.plan(learned(situation(intents, top=43.0, charge=41.0, levers=held())))
+    assert block(late) == [("release", RANK_SLIDER)]
+
+
+def test_planned_ahead_a_tank_that_stays_warm_keeps_its_block() -> None:
+    intents = [floor(40.0), stance()]
+    warm = learned(situation(intents, top=55.0, charge=42.0, levers=free()), draws=0.0)
+    assert rules.charge_ahead(warm, warm.tanks[TANK], 40.0, 3600.0) == (None, None)
+    found = rules.plan(warm)
+    assert block(found) == [("engage", RANK_SLIDER)]
+    assert reason(found).endswith("stays above its minimum temperature while prices are known")
+    cheap = prices(cheap_now=True)
+    held_warm = learned(
+        situation(intents, top=55.0, charge=42.0, levers=held(), price=cheap), draws=0.0
+    )
+    assert block(rules.plan(held_warm)) == []  # a cheap hour alone doesn't charge it
+
+
+def test_planned_ahead_away_still_charges_to_keep_the_minimum() -> None:
+    intents = [floor(40.0), stance()]
+    sit = learned(situation(intents, charge=42.0, levers=held(), away=True))
+    assert block(rules.plan(replace(sit, now=NOW.replace(hour=13)))) == [("release", RANK_SLIDER)]
+
+
 def test_a_charge_under_way_is_left_to_finish() -> None:
     intents = [floor(40.0), stance()]
     charging = situation(intents, top=50.0, charge=47.0, levers=free(), demand="dhw")

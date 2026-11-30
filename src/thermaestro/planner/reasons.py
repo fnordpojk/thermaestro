@@ -70,6 +70,18 @@ BLOCK_PLANNED_NONE = mark(
     "the plan: the pump's own hot-water charges blocked; no charge is needed before then"
 )
 CHEAP_CHARGE = mark("a cheap hour: the tank charges")
+BLOCK_AHEAD = mark(
+    "the pump's own hot-water charges blocked; the cheapest charge before the hot water"
+    " nears its minimum temperature starts at %(when)s"
+)
+BLOCK_AHEAD_NONE = mark(
+    "the pump's own hot-water charges blocked; the hot water stays above its minimum"
+    " temperature while prices are known"
+)
+CHARGE_AHEAD = mark(
+    "the cheapest time to charge before the hot water nears its minimum temperature, about"
+    " %(when)s: the tank charges"
+)
 PERIODIC_OFF = mark("the pump's periodic increase is off: no block")
 PERIODIC_RARE = mark(
     "the pump's periodic increase is set %(days)s days apart, more than 7: no block"

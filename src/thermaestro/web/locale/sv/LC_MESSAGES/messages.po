@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Thermaestro 0.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-30 02:52+0100\n"
+"POT-Creation-Date: 2026-11-30 03:03+0100\n"
 "PO-Revision-Date: 2026-10-08 02:28+0200\n"
 "Last-Translator: \n"
 "Language: sv\n"
@@ -4956,6 +4956,14 @@ msgstr "grundpriset"
 msgid "the brine in, or the outdoor air"
 msgstr "köldbäraren in, eller uteluften"
 
+#, python-format
+msgid ""
+"the cheapest time to charge before the hot water nears its minimum temperature, about"
+" %(when)s: the tank charges"
+msgstr ""
+"den billigaste tiden att ladda innan varmvattnet närmar sig sin lägsta temperatur, "
+"omkring %(when)s: beredaren laddas"
+
 msgid "the climate system's supply temperature"
 msgstr "klimatsystemets framledningstemperatur"
 
@@ -5088,6 +5096,21 @@ msgstr "pumpens värmestopp har värmen avstängd: dess inbyggda förskjutning"
 
 msgid "the pump's own hot-water charges blocked until a cheap hour"
 msgstr "pumpens egna varmvattenladdningar spärrade till en billig timme"
+
+#, python-format
+msgid ""
+"the pump's own hot-water charges blocked; the cheapest charge before the hot water "
+"nears its minimum temperature starts at %(when)s"
+msgstr ""
+"pumpens egna varmvattenladdningar spärrade; den billigaste laddningen innan "
+"varmvattnet närmar sig sin lägsta temperatur börjar %(when)s"
+
+msgid ""
+"the pump's own hot-water charges blocked; the hot water stays above its minimum "
+"temperature while prices are known"
+msgstr ""
+"pumpens egna varmvattenladdningar spärrade; varmvattnet håller sig över sin lägsta "
+"temperatur så länge priserna är kända"
 
 msgid "the pump's periodic increase is off: no block"
 msgstr "pumpens periodiska höjning är avstängd: ingen spärr"
