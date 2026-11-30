@@ -208,10 +208,15 @@ async def test_a_precondition_must_hold(tmp_path: Path) -> None:
         await until(lambda: r.host.values.latest[Key("dev", "hp1/x.fake.room_control")].value == 1)
         refused = await r.executor.act("dev:hp1/curve", "set", {"value": 9}, who="planner")
         assert refused.detail == "hp1/x.fake.room_control == 0 doesn't hold"
+        # What the planner is told, so it doesn't ask in vain and says why.
+        assert r.executor.unmet("dev:hp1/curve") == ("hp1/x.fake.room_control == 0",)
         await r.device.someone_writes("x.fake.room_control", 0, tell=False)
         await until(lambda: r.host.values.latest[Key("dev", "hp1/x.fake.room_control")].value == 0)
+        assert r.executor.unmet("dev:hp1/curve") == ()
         done = await r.executor.act("dev:hp1/curve", "set", {"value": 9}, who="planner")
         assert done.outcome == "verified"
+        del r.host.values.latest[Key("dev", "hp1/x.fake.room_control")]
+        assert r.executor.unmet("dev:hp1/curve") == ()  # unread: not known to fail
 
 
 async def test_two_levers_that_change_the_same_thing(tmp_path: Path) -> None:

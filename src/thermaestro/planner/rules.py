@@ -314,6 +314,12 @@ def heating(sit: Situation) -> list[Decision]:
         if not sit.heating:
             out += _restore(lever, part(R.HEATING_STOP))
             continue
+        if lever.unmet:
+            # The pump's own room control is on: it undoes an offset by itself, so no
+            # shifting by price. Asked every round, changed or not, so the page says why.
+            said_why = said(part(R.ROOM_CONTROL_ON))
+            out.append(Decision(lever.ref, "restore", rank=_price(sit), **said_why))
+            continue
         rooms = [r for r in sit.rooms if r.system == system]
         found = _steer(sit, system, lever, rooms) if rooms else _shift(sit, system, lever)
         out += found

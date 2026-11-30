@@ -936,7 +936,7 @@ class Planner:
                     continue
                 state = self._lever_state(instance_id, ref, lever, control)
                 deadman = lever.kind in ("setting", "hold") and lever.path.split("/")[0] in covered
-                out[ref] = replace(state, deadman=deadman)
+                out[ref] = replace(state, deadman=deadman, unmet=self._executor.unmet(ref))
         return out
 
     def _lever_state(self, instance: str, ref: str, lever: Lever, control: Control) -> LeverState:

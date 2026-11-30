@@ -503,6 +503,18 @@ def price_first() -> Intent:
     return kinds.cost_stance(ranking=FIRST_PRICE, price=True, principal="user:a", created=BEFORE)
 
 
+def test_with_the_pumps_room_control_on_nothing_is_shifted_by_price() -> None:
+    """The offset's precondition doesn't hold: no shifting, and every round says why."""
+    on = {
+        OFFSET: LeverState(
+            OFFSET, "setting", -10, 10, 1, current=0, baseline=0, unmet=("cs1/x == 0",)
+        )
+    }
+    found = rules.plan(situation([band(), stance()], temp=20.0, levers=on))
+    assert [(d.lever, d.op) for d in found] == [(OFFSET, "restore")]
+    assert found[0].reason.startswith("the pump's own room control is on")
+
+
 def test_a_should_time_below_price_is_met_only_where_the_price_allows() -> None:
     """A `should` time an hour off, the tank short: charged at once, unless the household
     put price above it; then only in a cheap hour."""

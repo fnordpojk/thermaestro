@@ -1721,6 +1721,22 @@ class Executor:
             return None
         return "the device isn't the one Thermaestro took control of it on: " + ", ".join(changed)
 
+    def unmet(self, ref: str) -> tuple[str, ...]:
+        """A controlled setting's preconditions that the device shows don't hold: read, and
+        another value. Not one unread, nor one the device hasn't described well enough."""
+        lever = self.lever(ref)
+        if lever is None or not lever.preconditions.value or not lever.preconditions.trusted:
+            return ()
+        instance, _ = split(ref)
+        out = []
+        for condition in lever.preconditions.value:
+            match = _CONDITION.match(condition)
+            found = self._values.latest.get(Key(instance, match.group(1))) if match else None
+            read = found is not None and found.quality == "good"
+            if read and not self._holds(instance, condition):
+                out.append(condition)
+        return tuple(out)
+
     def _holds(self, instance: str, condition: str) -> bool:
         """`<point> == <value>` or `!=`, on the point's latest good value."""
         match = _CONDITION.match(condition)

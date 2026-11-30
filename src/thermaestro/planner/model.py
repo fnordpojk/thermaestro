@@ -83,6 +83,9 @@ class LeverState:
     """Until when a new value would be refused: the least time between two changes."""
     deadman: bool = False
     """Whether the gateway's fail-safe timeout restores it should Thermaestro go offline."""
+    unmet: tuple[str, ...] = ()
+    """Its preconditions the device shows don't hold, such as the pump's own room control
+    on for the heating offset: a change would be refused."""
 
     def fit(self, value: float) -> float:
         """A value the controlled setting takes: within its range, on its steps."""

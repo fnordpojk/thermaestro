@@ -109,6 +109,7 @@ NO_POOL_LEVER = mark("none of its controlled settings is in use")
 NO_ROOM = mark("no room in it has a fresh temperature")
 NO_DRAW = mark("the compressor's draw isn't known")
 HEATING_OFF = mark("the pump's heating stop has heating off")
+ROOM_CONTROL = mark("the pump's own room control is on: no shifting by price")
 EMITTERS_UNPROVED = mark("what its emitters give hasn't been validated")
 NOTHING = mark("nothing it could plan yet: every intent is with the rules")
 OVER = mark("it took over 30 seconds")
@@ -564,6 +565,8 @@ class Optimizer:
             return None, NO_OFFSET
         if not sit.heating:
             return None, HEATING_OFF
+        if lever.unmet:
+            return None, ROOM_CONTROL
         model = self.house_model(system)
         water = self._learnings.used(WATER, system)
         k = self._learnings.used(EMITTERS, system)
