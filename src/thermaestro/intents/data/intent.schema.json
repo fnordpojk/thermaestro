@@ -314,7 +314,7 @@
     "JsonValue": {},
     "Level": {
       "additionalProperties": false,
-      "description": "A named band for a climate system or a room, or a named top temperature for the\ntank or a pool's band: the household's own, used by name in patterns and intents.",
+      "description": "A named comfort range for a climate system or a room, or a named top temperature for\nthe tank or a pool's temperature range: the household's own, used by name in patterns\nand intents.",
       "properties": {
         "high": {
           "anyOf": [

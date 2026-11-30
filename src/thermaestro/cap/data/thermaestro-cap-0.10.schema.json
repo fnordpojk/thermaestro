@@ -150,7 +150,7 @@
     },
     "Arming": {
       "additionalProperties": false,
-      "description": "A setting that must be in place before the lever works, restored at release.",
+      "description": "A setting that must be in place before the controlled setting works, restored at release.",
       "properties": {
         "datapoint": {
           "title": "Datapoint",
@@ -201,7 +201,7 @@
     },
     "CompetingFeature": {
       "additionalProperties": false,
-      "description": "A device or route feature that moves the same thing as the lever.",
+      "description": "A device or route feature that moves the same thing as the controlled setting.",
       "properties": {
         "name": {
           "title": "Name",
@@ -236,7 +236,7 @@
     },
     "DeadmanFired": {
       "additionalProperties": false,
-      "description": "While the core was silent, the route's dead-man fired for a lever (protocol 0.7):\nput it back as found, found someone else's value there and left it, or couldn't. Told\nonce.",
+      "description": "While the core was offline, the route's fail-safe timeout triggered for a controlled\nsetting (protocol 0.7): restored it to its original value, found someone else's value\nthere and left it, or couldn't. Sent once.",
       "properties": {
         "type": {
           "const": "deadman.fired",
@@ -416,7 +416,7 @@
     },
     "Described": {
       "additionalProperties": false,
-      "description": "The device tree, every point and lever, and the series. The answer to `describe`\ncarries its `id` and is complete; sent unasked, it carries the changed parts only.",
+      "description": "The device tree, every point and controlled setting, and the series. The answer to `describe`\ncarries its `id` and is complete; sent unasked, it carries the changed parts only.",
       "properties": {
         "type": {
           "const": "described",
@@ -678,7 +678,7 @@
     },
     "Error": {
       "additionalProperties": false,
-      "description": "A plugin's answer to a request it can't serve. Requests with their own way to fail\ndon't use it: a read of an unknown point answers with quality unknown, and an act on\nan unknown lever ends with fate dropped.",
+      "description": "A plugin's answer to a request it can't serve. Requests with their own way to fail\ndon't use it: a read of an unknown point answers with quality unknown, and an act on\nan unknown controlled setting ends with fate dropped.",
       "properties": {
         "type": {
           "const": "error",
@@ -3779,7 +3779,7 @@
     },
     "Write": {
       "additionalProperties": false,
-      "description": "A person's change of one of the device's own settings, outside the levers: a point\nunder `x.<plugin>`, described or not, in the units its reads give (protocol 0.3, the\n`write` feature). Answered with fates, as `act` is. The core sends it only for a person,\nnever for the planner.",
+      "description": "A person's change of one of the device's built-in settings, outside the controlled\nsettings: a point under `x.<plugin>`, described or not, in the units its reads give\n(protocol 0.3, the `write` feature). Answered with fates, as `act` is. The core sends it\nonly for a person, never for the planner.",
       "properties": {
         "type": {
           "const": "write",
