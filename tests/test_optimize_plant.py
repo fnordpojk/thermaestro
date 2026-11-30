@@ -57,7 +57,7 @@ def test_the_plan_comes_true_in_the_simulated_house() -> None:
         draw_kw=statistics.median(seen.drawn_kw),
         emitters_kwh_k=c,
     )
-    found = plan(Problem(slots, systems=(system,), slider=0.7))
+    found = plan(Problem(slots, systems=(system,), price=True))
     assert found.ok, found.why
     planned = found.systems[system.scope]
     after = Recorded([], [], [])

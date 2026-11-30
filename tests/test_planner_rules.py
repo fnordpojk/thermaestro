@@ -51,7 +51,7 @@ def band(level: str = "day") -> Intent:
 
 
 def stance(slider: float = 1.0) -> Intent:
-    return kinds.cost_stance(ranking=RANKS, slider=slider, principal="user:a", created=BEFORE)
+    return kinds.cost_stance(ranking=RANKS, price=True, principal="user:a", created=BEFORE)
 
 
 def floor(temp: float = 40.0) -> Intent:
@@ -486,6 +486,43 @@ def test_a_should_times_charge_is_planned_outside_quiet_hours(strength: str, fir
     assert [d.op for d in rules.plan(at_one) if d.lever == BOOST] == ["fire"]
     quiet = replace(at_one, quiet_ahead=frozenset({NOW.replace(hour=13)}))
     assert bool([d for d in rules.plan(quiet) if d.lever == BOOST]) is fires
+
+
+FIRST_PRICE = (
+    "must_deadlines",
+    "price",
+    "comfort_low",
+    "should_deadlines",
+    "comfort_high",
+    "power_peak",
+    "pools",
+)
+
+
+def price_first() -> Intent:
+    return kinds.cost_stance(ranking=FIRST_PRICE, price=True, principal="user:a", created=BEFORE)
+
+
+def test_a_should_time_below_price_is_met_only_where_the_price_allows() -> None:
+    """A `should` time an hour off, the tank short: charged at once, unless the household
+    put price above it; then only in a cheap hour."""
+    by = kinds.hot_water_by(TANK, [(50.0, (), time(13, 0))], **who())  # type: ignore[arg-type]
+    late = rules.plan(situation([by, stance()], top=45.0))
+    assert [d.op for d in late if d.lever == BOOST] == ["fire"]
+    below = rules.plan(situation([by, price_first()], top=45.0))
+    assert [d for d in below if d.lever == BOOST] == []
+    cheap = rules.plan(situation([by, price_first()], top=45.0, price=prices(cheap_now=True)))
+    assert [d.op for d in cheap if d.lever == BOOST] == ["fire"]
+
+
+def test_a_comfort_range_below_price_isnt_kept_in_an_expensive_hour() -> None:
+    expensive = prices(cheap_now=False)
+    kept = offset(rules.plan(situation([band(), stance()], temp=20.0, price=expensive)))
+    assert value(kept) > 0  # below its 20.5: more heat, whatever the price
+    yielded = offset(rules.plan(situation([band(), price_first()], temp=20.0, price=expensive)))
+    assert value(yielded) == 0
+    assert yielded.reason.endswith("comes after price: not warmed in an expensive hour")
+    assert yielded.rank == 3  # price's place in that order
 
 
 def test_planned_ahead_a_charge_with_little_time_left_starts_now() -> None:

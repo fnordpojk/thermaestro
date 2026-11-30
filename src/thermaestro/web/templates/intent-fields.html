@@ -8,6 +8,8 @@
 {% macro days(prefix, chosen) %}
 <span class="days">{% for d in range(7) %}<label class="check"><input type="checkbox" name="{{ prefix }}" value="{{ d }}"{% if d in (chosen or []) %} checked{% endif %}> {{ d | weekday }}</label>{% endfor %}</span>
 {% endmacro %}
+{% macro price_switch(on) %}<label>{{ _("Shift by price") }}
+  <select name="price"><option value="on"{% if on %} selected{% endif %}>{{ _("on: heat and hot water moved to the cheaper hours") }}</option><option value="off"{% if not on %} selected{% endif %}>{{ _("off: rooms kept mid-range, hot water left to the pump") }}</option></select></label>{% endmacro %}
 {% macro spans(rows) %}
 {% for s in rows + [{}] %}{% set i = loop.index0 %}
 <fieldset><legend>{{ _("When") }}</legend>
@@ -81,15 +83,15 @@
   {{ choose("scope", scopes.tanks, r.get("scope")) }}
   <label>{{ _("Never below, °C") }} <input name="temp" inputmode="decimal" value="{{ r.get('temp') | num(1) if r.get('temp') is not none else '' }}" required></label>
 {% elif k == "cost_stance" %}
-  <label>{{ _("Savings, in percent") }} <small>{{ _("0: comfort first, prices only where nothing gives; 100: as much of each band as it allows") }}</small>
-    <input type="range" name="slider" min="0" max="100" step="5" value="{{ ((r.get('slider') or 0) * 100) | round | int }}"></label>
+  {{ price_switch(r.get("price")) }}
   <fieldset><legend>{{ _("When not everything can be met, these yield last to first") }}</legend>
   {% set ranking = r.get("ranking") or labels.RANKS.keys() | list %}
-  {% for n in range(1, 6) %}
+  {% for n in range(1, (labels.RANKS | length) + 1) %}
   <label>{{ n }}.
     <select name="rank{{ n }}">{% for key, name in labels.RANKS.items() %}<option value="{{ key }}"{% if ranking[n - 1] == key %} selected{% endif %}>{{ _(name) }}</option>{% endfor %}</select></label>
   {% endfor %}
   </fieldset>
+  <p class="hint">{{ _("Price may be placed anywhere below hot water that must be ready. What comes after price is met only where the price allows: to keep a hot-water time above price, make it one that must be ready.") }}</p>
 {% elif k == "addition_policy" %}
   <label>{{ _("The auxiliary heater") }}
     <select name="policy">{% for key, name in labels.POLICIES.items() %}<option value="{{ key }}"{% if r.get("policy") == key %} selected{% endif %}>{{ _(name) }}</option>{% endfor %}</select></label>

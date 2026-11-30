@@ -16,9 +16,21 @@ from datetime import date, datetime, time, timedelta
 from .calendar import Calendar
 from .model import Context, Intent, Level, Target, TargetName
 
-RANKS = ("comfort_low", "must_deadlines", "should_deadlines", "comfort_high", "power_peak")
-"""The default priority order, from rank 2 down; rank 1 is the protection minimums, and
-the cost/comfort balance comes last."""
+RANKS = (
+    "comfort_low",
+    "must_deadlines",
+    "should_deadlines",
+    "comfort_high",
+    "power_peak",
+    "pools",
+    "price",
+)
+"""The default priority order, from rank 2 down; rank 1 is the protection minimums. The
+household may reorder it, with price always below `must` hot water (`BELOW_PRICE_NEVER`)."""
+BELOW_PRICE_NEVER = "must_deadlines"
+"""What price may never be placed above: `must` items are guarantees."""
+ADDED = ("pools", "price")
+"""Rows an order stored before they could be placed lacks: they go last, as they were."""
 PROTECTION = 1
 NEXT_CHANGE_SPAN = timedelta(hours=24)
 """How far ahead an intent that ends at the next change looks for that change: it lasts
@@ -76,8 +88,8 @@ class InForce:
     boost: tuple[str, ...] = ()
     """Boost-now intents still waiting for their charge."""
     ranking: tuple[str, ...] = RANKS
-    slider: float | None = None
-    """None: no cost/comfort balance, so no shifting by price."""
+    price: bool = False
+    """Shifting by price, the switch on price's row: off, nothing is moved by price."""
 
     def rank(self, item: str) -> int:
         return 2 + self.ranking.index(item)
@@ -166,7 +178,7 @@ class Resolver:
         while off, comfort is scheduled, not in force."""
         result = InForce(at)
         live = [i for i in self.intents if self.live(i, at)]
-        result.ranking, result.slider = _stance(live)
+        result.ranking, result.price = _stance(live)
         for intent in live:
             if intent.kind == "hands_off":
                 end = self.end(intent)
@@ -420,21 +432,36 @@ def _newest(intents: Iterable[Intent]) -> Intent | None:
     return max(intents, key=lambda i: i.created, default=None)
 
 
-def _stance(live: list[Intent]) -> tuple[tuple[str, ...], float | None]:
-    """The priority order and the cost/comfort balance of the `cost_stance` intent in force:
-    a confirmed one before a seeded one. Without one, the default priority order and no
-    shifting by price."""
+def ordered(ranking: Iterable[str]) -> tuple[str, ...]:
+    """A priority order as given, with the rows an older one lacks (`ADDED`) placed last.
+    ValueError where it doesn't order every row once, or puts price above `must` hot
+    water."""
+    order = [str(r) for r in ranking]
+    order += [r for r in ADDED if r not in order]
+    if sorted(order) != sorted(RANKS):
+        raise ValueError(f"the order ranks these, each once: {', '.join(RANKS)}")
+    if order.index("price") < order.index(BELOW_PRICE_NEVER):
+        raise ValueError("price can't come before hot water that must be ready")
+    return tuple(order)
+
+
+def _stance(live: list[Intent]) -> tuple[tuple[str, ...], bool]:
+    """The priority order and whether to shift by price, of the `cost_stance` intent in
+    force: a confirmed one before a seeded one. Without one, the default priority order and
+    no shifting by price."""
     stance = _newest(i for i in live if i.kind == "cost_stance" and i.confirmed) or _newest(
         i for i in live if i.kind == "cost_stance"
     )
     if stance is None:
-        return RANKS, None
+        return RANKS, False
     ranking = stance.parameters.get("ranking")
     order: tuple[str, ...] = RANKS
-    if isinstance(ranking, list) and sorted(map(str, ranking)) == sorted(RANKS):
-        order = tuple(map(str, ranking))
-    slider = stance.parameters.get("slider")
-    return order, float(slider) if isinstance(slider, int | float) else None
+    if isinstance(ranking, list):
+        try:
+            order = ordered(map(str, ranking))
+        except ValueError:
+            order = RANKS  # checked when entered: only a hand-edited store gets here
+    return order, stance.parameters.get("price") is True
 
 
 def _in_span(now: time, start: time, end: time) -> bool:

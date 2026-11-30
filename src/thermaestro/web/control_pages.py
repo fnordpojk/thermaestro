@@ -13,6 +13,7 @@ from fastapi.responses import HTMLResponse, Response
 from starlette.datastructures import FormData
 
 from ..auth import AccountError
+from ..intents.resolve import RANKS
 from ..planner.rules import EDGE_MARGIN
 from .app import action, caller, local_path, services
 from .operations import Caller
@@ -180,8 +181,8 @@ def request_from_form(form: FormData, zone: tzinfo) -> dict[str, Any]:
     for name in ("offset", "at_least", "temp", "kw"):
         if _text(form, name):
             body[name] = _number(form, name)
-    if _text(form, "slider"):
-        body["slider"] = _number(form, "slider") / 100
+    if _text(form, "price"):
+        body["price"] = _text(form, "price") == "on"
     if _text(form, "steps"):
         body["steps"] = int(_number(form, "steps"))
     if _text(form, "no_sensor"):
@@ -196,7 +197,7 @@ def request_from_form(form: FormData, zone: tzinfo) -> dict[str, Any]:
     }
     if levels:
         body["levels"] = levels
-    ranking = [_text(form, f"rank{i}") for i in range(1, 6)]
+    ranking = [r for i in range(1, len(RANKS) + 1) if (r := _text(form, f"rank{i}"))]
     if any(ranking):
         body["ranking"] = ranking
     pattern = [
@@ -242,10 +243,13 @@ def request_from_form(form: FormData, zone: tzinfo) -> dict[str, Any]:
 async def _intents_page(
     request: Request, who: Caller, status_code: int = 200, **extra: Any
 ) -> Response:
+    from . import i18n
     from .labels import KINDS, POLICIES, RANKS, STATES
 
     s = services(request)
     force = await s.in_force(who)
+    ranking = list(force["ranking"])
+    after_price = [i18n._(RANKS[k]) for k in ranking[ranking.index("price") + 1 :]]
     reach = {
         b["scope"]: max(0.0, (b["high"] - b["low"]) / 2 - EDGE_MARGIN)
         for b in force["bounds"]
@@ -258,6 +262,7 @@ async def _intents_page(
         status_code=status_code,
         views=await s.intent_views(who),
         force=force,
+        after_price=after_price,
         reach=reach,
         levels=await s.level_list(who),
         scopes=s.intent_scopes(who),

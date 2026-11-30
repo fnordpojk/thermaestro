@@ -1,27 +1,26 @@
 """The rules: what to ask of each controlled setting now, and why, from what is in force.
 
 - **Heating with room sensors:** a PI loop on the curve offset per climate system, steering
-  the room furthest below its target. The target sits mid-range; with a cost/comfort
-  balance it moves toward the comfort range's top in cheap hours and its bottom in expensive
-  ones, as far as the cost/comfort balance allows. A comfort range that rises later is aimed
-  for one response time early; one that falls is kept until it does. An old reading counts
-  less, a stale one not at all. Never more than three steps from the household's own offset
-  (the controlled setting's range says so).
+  the room furthest below its target. The target sits mid-range; with shifting by price on
+  it moves toward the comfort range's top in cheap hours and its bottom in expensive ones.
+  A comfort range that rises later is aimed for one response time early; one that falls is
+  kept until it does. An old reading counts less, a stale one not at all. Never more than
+  three steps from the household's own offset (the controlled setting's range says so).
 - **Heating without:** the offset raised in the cheapest hours and cut in the most expensive, at
   most the household's bound, ranked so it nets out over the window.
 - **Hot water, thermal storage:** the minimum temperature first (a block released, a charge
   started below it); a charge in the cheapest window before a deadline the tank won't make
-  by itself, or at once when late. Otherwise, with a cost/comfort balance and prices, the
+  by itself, or at once when late. Otherwise, with shifting by price on and prices, the
   pump's own charges are blocked while the tank's top is more than `FLOOR_MARGIN` above its
   minimum temperature, and released where the charge sensor is below the current mode's
   start, so the pump charges then: in the cheapest time before the top is expected near its
   minimum, once the tank's standing loss and draws are validated; until then, in a cheap
-  hour. Behind a gateway with no fail-safe
-  timeout: blocked only in expensive hours while the top is `HOLD_MARGIN` above its minimum
-  temperature and no deadline is near, three hours at most, then not again until it has
-  charged. The pump starts its periodic increase on its own schedule, not by the start
-  temperature the block lowers; but a blocked tank is heated through only by it, so nothing
-  is blocked while it is off or set more than `PERIODIC_MOST_DAYS` apart.
+  hour. Behind a gateway with no fail-safe timeout: blocked only in expensive hours while
+  the top is `HOLD_MARGIN` above its minimum temperature and no deadline is near, three
+  hours at most, then not again until it has charged. The pump starts its periodic
+  increase on its own schedule, not by the start temperature the block lowers; but a
+  blocked tank is heated through only by it, so nothing is blocked while it is off or set
+  more than `PERIODIC_MOST_DAYS` apart.
 - **The auxiliary heater, the pool:** as the household's policy says. The auxiliary heater
   is kept off by its stop temperature at -15 °C, no lower; a pool is steered by its start
   temperature, never switched off.
@@ -29,9 +28,15 @@
 - Quiet hours, a fireplace and a power limit keep the heat from being raised, unless a
   room is below its comfort range or the minimum temperature needs it. A charge planned
   ahead, for the minimum or a `should` hot-water time, is planned outside quiet hours, and
-  waits while the house's load and the charge would be over the power limit; control paused asks
-  for nothing; without a cost/comfort balance or prices nothing moves by price; with the
+  waits while the house's load and the charge would be over the power limit. Control paused
+  asks for nothing; with shifting by price off or no prices nothing moves by price; with the
   write budget spent only ranks 1 to 3 still change a controlled setting.
+- **Price's place in the order:** what the household placed below price is met only where
+  the price allows. A `should` hot-water time then gets a charge only in a cheap hour; a
+  room below its comfort range isn't warmed in an expensive hour, nor one above it cooled
+  in a cheap one; the power limit doesn't hold anything back in a cheap hour. The pools'
+  ranges are kept by their start temperatures whatever their place: the optimizer follows
+  their row.
 
 The rules store their loop state in `Situation.memory`; otherwise they only read.
 """
@@ -230,6 +235,17 @@ def _changed(lever: LeverState) -> bool:
     )
 
 
+def _price(sit: Situation) -> int:
+    """Price's place in the priority order: the rank of what is decided by price."""
+    return sit.force.rank("price")
+
+
+def _yields(sit: Situation, item: str) -> bool:
+    """Whether `item` is placed below price in the order, with shifting by price on: it is
+    met only where the price allows."""
+    return sit.force.price and sit.force.rank(item) > _price(sit)
+
+
 def _quiet(sit: Situation) -> bool:
     bound = sit.force.bound("quiet", "house")
     return bound is not None and bound.value is True
@@ -266,6 +282,10 @@ def power_limit(sit: Situation) -> float | None:
 
 
 def _over_peak(sit: Situation, extra_kw: float = 0.0) -> bool:
+    """Whether the house's load, and `extra_kw`, would be over its power limit; never in a
+    cheap hour where the household placed the power limit below price."""
+    if _yields(sit, "power_peak") and in_trough(sit.prices, sit.now):
+        return False
     limit = power_limit(sit)
     return limit is not None and sit.house_kw is not None and sit.house_kw + extra_kw > limit
 
@@ -327,7 +347,7 @@ def _steer(
     response = _response_h(sit, system)
     half = max(WINDOW, timedelta(hours=response))
     s = signal(sit.prices, sit.now, half)
-    lean = sit.force.slider * s if sit.force.slider is not None and s is not None else 0.0
+    lean = s if sit.force.price and s is not None else 0.0
     worst: tuple[float, RoomReading, float, float, float, float] | None = None
     for room in live:
         if room.airing:
@@ -384,7 +404,17 @@ def _steer(
     if held_back is not None:
         value = current
     name = room.name or _name(room.scope)
-    if below:
+    # A comfort edge the household placed below price yields to it: a room below its range
+    # isn't warmed in an expensive hour, nor one above it cooled in a cheap one.
+    price_first = None
+    if below and lean < -0.25 and _yields(sit, "comfort_low") and value > current:
+        value, price_first = current, R.PRICE_BEFORE_LOW
+    elif temp > high and lean > 0.25 and _yields(sit, "comfort_high") and value < current:
+        value, price_first = current, R.PRICE_BEFORE_HIGH
+    if price_first is not None:
+        rank = _price(sit)
+        why = part(price_first, room=name)
+    elif below:
         rank = sit.force.rank("comfort_low")
         shown = math.floor(temp * 10) / 10  # never shown as at the edge it is below
         why = part(R.BELOW, room=name, temp=shown, low=low)
@@ -393,13 +423,13 @@ def _steer(
         shown = math.ceil(temp * 10) / 10
         why = part(R.ABOVE, room=name, temp=shown, high=high)
     elif lean > 0.25:
-        rank = RANK_SLIDER
+        rank = _price(sit)
         why = part(R.CHEAP_WARMING, room=name, target=target)
     elif lean < -0.25:
-        rank = RANK_SLIDER
+        rank = _price(sit)
         why = part(R.EXPENSIVE_DRIFT, room=name, target=target)
     else:
-        rank = RANK_SLIDER
+        rank = _price(sit)
         why = part(R.KEEPING, room=name, target=target)
     parts = [why] if held_back is None else [why, part(R.NOT_RAISED, why_label=held_back)]
     return [Decision(lever.ref, "set", {"value": value}, rank, **said(*parts))]
@@ -413,13 +443,13 @@ def _shift(sit: Situation, system: str, lever: LeverState) -> list[Decision]:
     half = max(WINDOW, timedelta(hours=_response_h(sit, system)))
     s = rank_signal(sit.prices, sit.now, half)
     lead, ahead, hours = sit.lead.get(system, (0, 0.0, 0.0))
-    if sit.force.slider is None or s is None:
+    if not sit.force.price or s is None:
         if not lead:
-            return _restore(lever, part(R.NO_BALANCE if sit.force.slider is None else R.NO_PRICES))
+            return _restore(lever, part(R.NO_SHIFTING if not sit.force.price else R.NO_PRICES))
         shift = 0
     else:
         steps = min(abs(bound.low), abs(bound.high))
-        shift = round(steps * sit.force.slider * s)
+        shift = round(steps * s)
     if _quiet(sit) or _over_peak(sit):
         shift = min(shift, 0)
         lead = min(lead, 0)
@@ -436,7 +466,7 @@ def _shift(sit: Situation, system: str, lever: LeverState) -> list[Decision]:
     parts = [why]
     if lead:
         parts.append(part(R.WEATHER, lead=f"{lead:+d}", temp=round(ahead), hours=round(hours)))
-    return [Decision(lever.ref, "set", {"value": value}, RANK_SLIDER, **said(*parts))]
+    return [Decision(lever.ref, "set", {"value": value}, _price(sit), **said(*parts))]
 
 
 # --- hot water ----------------------------------------------------------------------------
@@ -564,9 +594,12 @@ def hot_water(sit: Situation) -> list[Decision]:
         charge_s = sit.memory.charge_s.get(scope, CHARGE_S)
         periodic = next_periodic(sit.memory, scope, tank.periodic_days)
         need = None
+        cheap_now = bool(in_trough(sit.prices, sit.now))
         for deadline in sit.deadlines:
             if deadline.scope not in (scope, "house") or deadline.t <= sit.now:
                 continue
+            if deadline.strength != "must" and _yields(sit, "should_deadlines") and not cheap_now:
+                continue  # placed below price: met only where the price allows
             if periodic is not None and sit.now < periodic <= deadline.t:
                 continue  # the pump's periodic increase heats it before then anyway
             expected = expected_top(tank, sit.now, deadline.t)
@@ -631,11 +664,7 @@ def _hold_capped(
     top = tank.top
     s = signal(sit.prices, sit.now)
     was = sit.memory.blocked.get(scope, False)
-    expensive = (
-        sit.force.slider is not None
-        and s is not None
-        and s < (STILL_EXPENSIVE if was else EXPENSIVE)
-    )
+    expensive = sit.force.price and s is not None and s < (STILL_EXPENSIVE if was else EXPENSIVE)
     safe = top is not None and (least is None or top >= least + HOLD_MARGIN)
     near = need is not None and (need.t - sit.now).total_seconds() <= 2 * charge_s
     since = sit.memory.blocked_since.get(scope)
@@ -647,7 +676,7 @@ def _hold_capped(
     elif not want and not expensive:
         sit.memory.blocked_since.pop(scope, None)  # a new block may begin
     if want and not block.held:
-        return [Decision(block.ref, "engage", rank=RANK_SLIDER, **said(part(R.BLOCK_EXPENSIVE)))]
+        return [Decision(block.ref, "engage", rank=_price(sit), **said(part(R.BLOCK_EXPENSIVE)))]
     if want or not block.held:
         return []
     why = (
@@ -659,7 +688,7 @@ def _hold_capped(
     )
     # Released before a charge asked for it is triggered: ranked with it. Blocked the
     # longest, it is a limit respected, not price: ranked to survive a spent budget.
-    rank = boosting if boosting is not None else 1 if long else RANK_SLIDER
+    rank = boosting if boosting is not None else 1 if long else _price(sit)
     return [Decision(block.ref, "release", rank=rank, **said(part(why)))]
 
 
@@ -679,7 +708,7 @@ def _hold(
     (not while away). A release restores the current mode's start, and the pump charges if
     the charge sensor is below it: so a charge needs no boost, and the mode the household
     picked says how full a charge makes the tank."""
-    shifting = sit.force.slider is not None and price_at(sit.prices, sit.now) is not None
+    shifting = sit.force.price and price_at(sit.prices, sit.now) is not None
     top = tank.top
     # The minimum temperature's own margin only: the fail-safe timeout releases the block
     # if Thermaestro stops, so no wider one is needed.
@@ -707,11 +736,11 @@ def _hold(
             blocked = part(R.BLOCK_AHEAD_NONE)
         else:
             blocked = part(R.BLOCK_AHEAD, when=_local(sit, ahead[1]))
-        return [Decision(block.ref, "engage", rank=RANK_SLIDER, **said(blocked))]
+        return [Decision(block.ref, "engage", rank=_price(sit), **said(blocked))]
     if want or not block.held:
         return []
     if near or boosting is not None:
-        why, rank = part(R.RELEASE_DEADLINE), boosting if boosting is not None else RANK_SLIDER
+        why, rank = part(R.RELEASE_DEADLINE), boosting if boosting is not None else _price(sit)
     elif shifting and not safe:
         why = part(R.RELEASE_UNKNOWN) if top is None else part(R.RELEASE_NEAR_MINIMUM, top=top)
         rank = 1
@@ -720,9 +749,9 @@ def _hold(
             charges = part(R.CHEAP_CHARGE)
         else:
             charges = part(R.CHARGE_AHEAD, when=_local(sit, ahead[0]))
-        return [Decision(block.ref, "release", rank=RANK_SLIDER, **said(charges))]
+        return [Decision(block.ref, "release", rank=_price(sit), **said(charges))]
     else:
-        why, rank = part(R.RELEASE_NO_SHIFTING), RANK_SLIDER
+        why, rank = part(R.RELEASE_NO_SHIFTING), _price(sit)
     return [Decision(block.ref, "release", rank=rank, **said(why))]
 
 
@@ -747,7 +776,7 @@ def addition(sit: Situation) -> list[Decision]:
         if policy == "limit" and bound is not None and bound.high is not None:
             value = power.fit(bound.high)
             why = part(R.AUX_LIMITED, kw=value)
-            out.append(Decision(power.ref, "set", {"value": value}, RANK_SLIDER, **said(why)))
+            out.append(Decision(power.ref, "set", {"value": value}, _price(sit), **said(why)))
         else:
             out += _restore(power, part(R.AUX_POWER_AS_PUMP))
     if stop is not None:
@@ -757,10 +786,10 @@ def addition(sit: Situation) -> list[Decision]:
         if (expensive or peak) and not cold and stop.low is not None:
             why = part(R.AUX_OFF_EXPENSIVE if expensive else R.AUX_OFF_PEAK)
             value = stop.fit(max(stop.low, ADDITION_OFF_C))
-            out.append(Decision(stop.ref, "set", {"value": value}, RANK_SLIDER, **said(why)))
+            out.append(Decision(stop.ref, "set", {"value": value}, _price(sit), **said(why)))
         else:
             why = part(R.AUX_MAY_HELP if cold else R.AUX_AS_PUMP)
-            out += _restore(stop, why, 2 if cold else RANK_SLIDER)
+            out += _restore(stop, why, 2 if cold else _price(sit))
     return out
 
 
@@ -773,21 +802,21 @@ def pools(sit: Situation) -> list[Decision]:
         s = signal(sit.prices, sit.now)
         if bound is None or bound.low is None or bound.high is None:
             continue
-        if sit.force.slider is None or s is None:
+        if not sit.force.price or s is None:
             for lever in (start, stop):
                 if lever is not None:
                     out += _restore(lever, part(R.POOL_NO_SHIFTING))
             continue
         low, high = bound.low, bound.high
-        lean = sit.force.slider * max(s, 0.0)
+        lean = max(s, 0.0)
         if _quiet(sit) or _over_peak(sit):
             lean = 0.0
         if start is not None:
             value = start.fit(low + (high - low - 0.5) * lean)
             why = part(R.POOL_WARMED if lean > 0 else R.POOL_BOTTOM)
-            out.append(Decision(start.ref, "set", {"value": value}, RANK_SLIDER, **said(why)))
+            out.append(Decision(start.ref, "set", {"value": value}, _price(sit), **said(why)))
         if stop is not None:
             value = stop.fit(high)
             top = said(part(R.POOL_TOP))
-            out.append(Decision(stop.ref, "set", {"value": value}, RANK_SLIDER, **top))
+            out.append(Decision(stop.ref, "set", {"value": value}, _price(sit), **top))
     return out

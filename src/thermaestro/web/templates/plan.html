@@ -9,7 +9,7 @@
 {% set names = {"house": _("The whole house")} %}
 {% for group in scopes.values() %}{% for ref, label in group %}{% set ignored = names.update({ref: label}) %}{% endfor %}{% endfor %}
 {% macro asked(op, params) %}{% if op == "set" %}{{ _("set to %(value)s", value=params.value) }}{% elif op == "engage" %}{{ _("activate") }}{% elif op == "release" %}{{ _("release") }}{% elif op == "fire" %}{{ _("start") }}{% elif op == "restore" %}{{ _("restored to its original value") }}{% elif op == "write" %}{{ _("written by hand: %(value)s", value=params.value) }}{% else %}{{ op }}{% endif %}{% endmacro %}
-{% macro serves(rank) %}{% if rank == 1 %}{{ _("the hot water's minimum temperature") }}{% elif rank == 7 %}{{ _("price") }}{% elif plan.ranking and plan.ranking[rank - 2] in ranks %}{{ _(ranks[plan.ranking[rank - 2]]) }}{% endif %}{% endmacro %}
+{% macro serves(rank) %}{% if rank == 1 %}{{ _("the hot water's minimum temperature") }}{% elif plan.ranking and rank - 2 < plan.ranking | length and plan.ranking[rank - 2] in ranks %}{{ _(ranks[plan.ranking[rank - 2]]) }}{% endif %}{% endmacro %}
 <h1>{{ _("Plan") }}</h1>
 <p>{{ _("What Thermaestro decides every 15 minutes, and why.") }} <a href="/intents">{{ _("Intents") }}</a> · <a href="/shadow">{{ _("Shadow vs the pump") }}</a></p>
 {% if plan.at %}<p class="hint">{{ _("Last decided %(when)s.", when=plan.at | when) }}</p>{% endif %}

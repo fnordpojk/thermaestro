@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Thermaestro 0.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-30 03:23+0100\n"
+"POT-Creation-Date: 2026-11-30 03:40+0100\n"
 "PO-Revision-Date: 2026-10-08 02:28+0200\n"
 "Last-Translator: \n"
 "Language: sv\n"
@@ -304,8 +304,24 @@ msgid "%(room)s is %(temp)s °C, below its %(low)s °C: more heat"
 msgstr "%(room)s är %(temp)s °C, under sina %(low)s °C: mer värme"
 
 #, python-format
+msgid ""
+"%(room)s is above its comfort range, which comes after price: not cooled in a cheap "
+"hour"
+msgstr ""
+"%(room)s är över sitt komfortintervall, som kommer efter pris: kyls inte under en "
+"billig timme"
+
+#, python-format
 msgid "%(room)s is above its comfort range: less heat"
 msgstr "%(room)s är över sitt komfortintervall: mindre värme"
+
+#, python-format
+msgid ""
+"%(room)s is below its comfort range, which comes after price: not warmed in an "
+"expensive hour"
+msgstr ""
+"%(room)s är under sitt komfortintervall, som kommer efter pris: värms inte under en "
+"dyr timme"
 
 #, python-format
 msgid "%(room)s is below its comfort range: more heat"
@@ -395,13 +411,6 @@ msgstr "* från en reservserie, där lagrets egen serie saknar pris."
 
 msgid "0 picks a free one"
 msgstr "0 väljer en ledig"
-
-msgid ""
-"0: comfort first, prices only where nothing gives; 100: as much of each band as it "
-"allows"
-msgstr ""
-"0: komforten först, priset bara där inget ger vika; 100: så mycket av varje intervall"
-" som det tillåter"
 
 msgid "1 year"
 msgstr "1 år"
@@ -1010,10 +1019,8 @@ msgstr "Kopiera den nu: den visas bara den här gången."
 msgid "Cost and comfort"
 msgstr "Kostnad och komfort"
 
-msgid "Cost and comfort: what gives way first, and how much comfort may give for savings"
-msgstr ""
-"Kostnad och komfort: vad som ger vika först, och hur mycket komforten får ge för "
-"besparingar"
+msgid "Cost and comfort: whether to shift by price, and what gives way first"
+msgstr "Kostnad och komfort: om prisstyrning ska användas, och vad som ger vika först"
 
 msgid "Cost stance"
 msgstr "Kostnad och komfort"
@@ -2027,9 +2034,6 @@ msgstr ""
 "Ingen broker svarar på den här datorn. Installera en innan du bekräftar, eller kryssa"
 " ur brokern och ställ in den senare: se anteckningarna nedan."
 
-msgid "No cost stance: nothing is moved by price."
-msgstr "Ingen kostnadsinställning: inget flyttas efter priset."
-
 msgid "No days ticked: every day. No times: all day."
 msgstr "Inga dagar ikryssade: varje dag. Inga tider: hela dagen."
 
@@ -2536,6 +2540,15 @@ msgstr "Förval"
 msgid "Price"
 msgstr "Pris"
 
+msgid ""
+"Price may be placed anywhere below hot water that must be ready. What comes after "
+"price is met only where the price allows: to keep a hot-water time above price, make "
+"it one that must be ready."
+msgstr ""
+"Pris kan placeras var som helst under varmvatten som måste vara klart. Det som kommer"
+" efter pris uppfylls bara där priset tillåter: för att hålla en varmvattentid över "
+"pris, gör den till en som måste vara klar."
+
 msgid "Price per kW and month"
 msgstr "Pris per kW och månad"
 
@@ -2547,6 +2560,9 @@ msgstr "Priskällor"
 
 msgid "Price, estimated"
 msgstr "Pris, uppskattat"
+
+msgid "Price: heat and hot water in the cheaper hours"
+msgstr "Pris: värme och varmvatten under de billigare timmarna"
 
 msgid "Prices"
 msgstr "Priser"
@@ -2755,13 +2771,6 @@ msgstr "Spara och välj entiteter"
 msgid "Save and connect"
 msgstr "Spara och anslut"
 
-msgid "Savings, in percent"
-msgstr "Besparing, i procent"
-
-#, python-format
-msgid "Savings: %(percent)s %%"
-msgstr "Besparing: %(percent)s %%"
-
 msgid "Say what you want"
 msgstr "Säg vad du vill"
 
@@ -2875,6 +2884,37 @@ msgstr "Skugga mot pumpen"
 
 msgid "Shadow would have"
 msgstr "Skuggan skulle ha"
+
+msgid "Shift by price"
+msgstr "Prisstyrning"
+
+msgid "Shift by price: off"
+msgstr "Prisstyrning: av"
+
+msgid "Shift by price: on"
+msgstr "Prisstyrning: på"
+
+msgid ""
+"Shifting by price is off: the rooms are kept in the middle of their range, and hot "
+"water is left to the pump."
+msgstr ""
+"Prisstyrningen är av: rummen hålls mitt i sitt intervall, och varmvattnet sköts av "
+"pumpen."
+
+#, python-format
+msgid ""
+"Shifting by price is on, and price comes before these, met only where the price "
+"allows: %(items)s."
+msgstr ""
+"Prisstyrningen är på, och pris kommer före dessa, som uppfylls bara där priset "
+"tillåter: %(items)s."
+
+msgid ""
+"Shifting by price is on, and price comes last: it decides only what everything else "
+"leaves open."
+msgstr ""
+"Prisstyrningen är på, och pris kommer sist: det avgör bara det som allt annat lämnar "
+"öppet."
 
 msgid "Should be met; may yield."
 msgstr "Bör uppfyllas; kan ge vika."
@@ -3302,7 +3342,7 @@ msgid "The pool hasn't been heated enough to learn how fast it warms."
 msgstr "Poolen har inte värmts tillräckligt för att lära hur fort den värms."
 
 msgid "The pools' temperature ranges"
-msgstr "Poolernas intervall"
+msgstr "Poolernas temperaturintervall"
 
 msgid "The power limit"
 msgstr "Effektgränsen"
@@ -4182,9 +4222,6 @@ msgstr "överfört"
 msgid "change a device's settings directly, outside the controlled settings"
 msgstr "ändra en enhets inställningar direkt, utanför de styrda inställningarna"
 
-msgid "change the cost/comfort balance"
-msgstr "ändra avvägningen mellan kostnad och komfort"
-
 msgid "change the installation's settings"
 msgstr "ändra installationens inställningar"
 
@@ -4719,6 +4756,9 @@ msgstr ""
 "i snitt %(error)s °C fel sex timmar framåt; hushållet håller rummen %(warmer)s °C "
 "varmare"
 
+msgid "off: rooms kept mid-range, hot water left to the pump"
+msgstr "av: rummen hålls mitt i sitt intervall, varmvattnet sköts av pumpen"
+
 msgid "off: the pump's built-in"
 msgstr "av: pumpens inbyggda"
 
@@ -4727,6 +4767,9 @@ msgstr "på"
 
 msgid "on different days"
 msgstr "på olika dagar"
+
+msgid "on: heat and hot water moved to the cheaper hours"
+msgstr "på: värme och varmvatten flyttas till de billigare timmarna"
 
 msgid "or"
 msgstr "eller"
@@ -4766,12 +4809,6 @@ msgstr "pool %(low)s–%(high)s °C"
 
 msgid "preselected from this browser"
 msgstr "förvald från den här webbläsaren"
-
-msgid "price"
-msgstr "priset"
-
-msgid "price doesn't move the target: the savings slider is at 0"
-msgstr "priset flyttar inte målet: besparingsreglaget står på 0"
 
 #, python-format
 msgid "price may move the target up to %(reach)s °C either way"
@@ -4874,6 +4911,9 @@ msgstr "satt till %(value)s"
 
 msgid "shadow: nothing was changed"
 msgstr "skugga: inget ändrades"
+
+msgid "shifting by price is off: the pump's built-in offset"
+msgstr "prisstyrningen är av: pumpens inbyggda förskjutning"
 
 #, python-format
 msgid "short by %(value)s %(unit)s"
@@ -5186,6 +5226,9 @@ msgstr "översatt"
 
 msgid "triggered"
 msgstr "utlöst"
+
+msgid "turn shifting by price on or off"
+msgstr "slå på eller av prisstyrningen"
 
 msgid "uncertain"
 msgstr "osäkert"

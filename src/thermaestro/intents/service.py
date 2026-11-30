@@ -70,9 +70,9 @@ def rights_for(intent: Intent, previous: Intent | None = None) -> set[str]:
         before = previous.parameters if previous is not None else {}
         if before.get("ranking") != intent.parameters.get("ranking"):
             needed.add("intent.ranking.write")
-        if before.get("slider") != intent.parameters.get("slider"):
-            needed.add("intent.slider.write")
-        return needed or {"intent.slider.write"}
+        if before.get("price") != intent.parameters.get("price"):
+            needed.add("intent.price.write")
+        return needed or {"intent.price.write"}
     return {"intent.standing.write"}
 
 

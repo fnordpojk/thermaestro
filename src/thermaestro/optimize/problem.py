@@ -161,9 +161,12 @@ class Problem:
         "should_deadlines",
         "comfort_high",
         "power_peak",
+        "pools",
+        "price",
     )
-    slider: float | None = None
-    """None: no cost/comfort balance, so nothing is moved by price."""
+    """The household's priority order: each row a stage, price's the cost."""
+    price: bool = False
+    """Shifting by price: off, nothing is moved by price."""
 
     @property
     def hours(self) -> int:

@@ -22,7 +22,7 @@ def bath(least: float = 59.0) -> tuple[Watched, Problem]:
     hours = 2
     s = replace(system(hours, low=21.0, high=22.0, room=20.0), offset_low=-10, offset_high=10)
     t = tank(level=30.0, deadlines=(Deadline(slot=7, at_least=least, rank=3, by="bath-1"),))
-    problem = Problem(hourly([0.5] * hours, outdoor=-15.0), systems=(s,), tanks=(t,), slider=0.5)
+    problem = Problem(hourly([0.5] * hours, outdoor=-15.0), systems=(s,), tanks=(t,), price=True)
     watched = Watched({ROOM: room(hours)}, [DeadlineGoal("bath-1", TANK, 7, least, "must")])
     return watched, problem
 
@@ -51,7 +51,7 @@ def test_a_bath_no_charge_can_make_is_at_risk() -> None:
 def test_a_room_the_compressor_cant_keep_warm_is_at_risk_once_it_could_be_reached() -> None:
     hours = 6
     cold = replace(system(hours, room=20.0), offset_high=10, draw_kw=0.6)
-    problem = Problem(hourly([0.5] * hours, outdoor=-25.0), systems=(cold,), slider=0.5)
+    problem = Problem(hourly([0.5] * hours, outdoor=-25.0), systems=(cold,), price=True)
     found = judged(Watched({ROOM: room(hours, low=20.5)}), problem)
     state, text = found["band-1"]
     assert state == "at_risk"

@@ -1,6 +1,7 @@
 """Asking for an intent in household terms: one request per kind, with only what that kind
 takes, built into an intent. The web UI, the API and MQTT use the same requests."""
 
+import contextlib
 from collections.abc import Mapping
 from datetime import datetime, time
 from typing import Annotated, Any
@@ -9,7 +10,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from . import kinds
 from .model import Context, Day, Intent, Kind, MonthDay, Scope, Strength
-from .resolve import RANKS
+from .resolve import RANKS, ordered
 
 
 class _Model(BaseModel):
@@ -51,7 +52,8 @@ class Request(_Model):
     - `comfort_band`: `scope`, `pattern`, `season`; or `no_sensor` with `steps`
     - `hot_water_by`: `scope`, `deadlines`, `strength`
     - `hot_water_floor`: `scope`, `temp`
-    - `cost_stance`: `ranking`, `slider` (0 to 1)
+    - `cost_stance`: `price` (shift by price: on or off), `ranking` (the priority order;
+      price below `must_deadlines`)
     - `addition_policy`: `policy`, `kw`
     - `pool`: `scope`, `level`, `spans`
     - `power_peak`: `kw`, `spans`
@@ -74,7 +76,7 @@ class Request(_Model):
     deadlines: tuple[Due, ...] = ()
     temp: Annotated[float, Field(ge=20, le=90)] | None = None
     ranking: tuple[str, ...] | None = None
-    slider: Annotated[float, Field(ge=0, le=1)] | None = None
+    price: bool | None = None
     policy: kinds.Addition | None = None
     kw: Annotated[float, Field(ge=0, le=100)] | None = None
     level: str | None = None
@@ -92,7 +94,7 @@ ALLOWED: Mapping[str, frozenset[str]] = {
     "comfort_band": frozenset({"scope", "pattern", "season", "no_sensor", "steps"}),
     "hot_water_by": frozenset({"scope", "deadlines", "strength"}),
     "hot_water_floor": frozenset({"scope", "temp"}),
-    "cost_stance": frozenset({"ranking", "slider"}),
+    "cost_stance": frozenset({"ranking", "price"}),
     "addition_policy": frozenset({"policy", "kw"}),
     "pool": frozenset({"scope", "level", "spans"}),
     "power_peak": frozenset({"kw", "spans"}),
@@ -164,12 +166,9 @@ def build(request: Request, *, principal: str, now: datetime) -> Intent:
             assert r.temp is not None  # noqa: S101
             return kinds.hot_water_floor(r.scope, r.temp, **who)
         case "cost_stance":
-            need("slider")
-            assert r.slider is not None  # noqa: S101
-            ranking = r.ranking or RANKS
-            if sorted(ranking) != sorted(RANKS):
-                raise ValueError(f"the ranking orders these, each once: {', '.join(RANKS)}")
-            return kinds.cost_stance(ranking=ranking, slider=r.slider, **who)
+            need("price")
+            assert r.price is not None  # noqa: S101
+            return kinds.cost_stance(ranking=ordered(r.ranking or RANKS), price=r.price, **who)
         case "addition_policy":
             need("policy")
             assert r.policy is not None  # noqa: S101
@@ -264,11 +263,11 @@ def request_of(intent: Intent) -> Request:
             return Request(kind=k, scope=scope, temp=number(first.value if first else None))
         case "cost_stance":
             ranking = p.get("ranking")
-            return Request(
-                kind=k,
-                ranking=tuple(str(r) for r in ranking) if isinstance(ranking, list) else None,
-                slider=number(p.get("slider")),
-            )
+            order = None
+            if isinstance(ranking, list):
+                with contextlib.suppress(ValueError):  # as entered, so never here
+                    order = ordered(map(str, ranking))  # an older one: the rows added since
+            return Request(kind=k, ranking=order, price=p.get("price") is True)
         case "addition_policy":
             policy = first.value if first is not None else None
             return Request(

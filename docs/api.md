@@ -83,7 +83,7 @@ A user has the rights of its groups, plus its own. A new installation has three 
 | `intent.handsoff.create` | stop Thermaestro changing the pump for up to 48 hours |
 | `intent.standing.write` | set what the household always wants: comfort ranges, hot water, limits |
 | `intent.levels.write` | add, change and remove presets |
-| `intent.ranking.write`, `intent.slider.write` | change what yields first, and how much comfort may give for savings |
+| `intent.ranking.write`, `intent.price.write` | change what yields first, and turn shifting by price on or off |
 | `intent.any.end` | end what someone else asked for |
 | `plan.read` | see the intents, the presets and the plan, and why |
 | `levers.control` | put controlled settings in Off, Shadow or Active, and set the values they are restored to ⚿ |
@@ -295,7 +295,7 @@ What the household wants. A request is in household terms, one `kind` with only 
 | `DELETE /intents/{id}` | one's own: the kind's right; anyone's: `intent.any.end` | → the intent, finished |
 | `POST /intents/understand` | `plan.read` | `{text}` → `{kind, request, missing}`: what was typed ("a bath at 19:30", "borta till söndag", "Gäste bis morgen"), read as a temporary request, in English, Swedish or German. Nothing is asked: send `request` to `POST /intents` once `missing` (`until`, `by`, `levels`) is filled in. `kind` is `null` when it wasn't understood. |
 | `POST /intents/{id}/confirm` | `intent.standing.write` | → a seeded intent, now the household's own |
-| `GET /intents/in-force` | `plan.read` | What applies now: `bounds` (`target`, `scope`, `low`, `high`, `value`, the edges' ranks, the intents behind it), `paused` (intent id → why), `hands_off_until`, `ranking`, `slider` |
+| `GET /intents/in-force` | `plan.read` | What applies now: `bounds` (`target`, `scope`, `low`, `high`, `value`, the edges' ranks, the intents behind it), `paused` (intent id → why), `hands_off_until`, `ranking` (the priority order, price and the pools among its rows), `price` (shifting by price on or off) |
 | `GET /levels` | `plan.read` | `[{id, name, scope, low, high, top}]` |
 | `PUT /levels/{id}` | `intent.levels.write` | `{"name": "Day", "scope": "pump:hp1/cs1", "low": 20.5, "high": 22}`, or a tank's `{"name": "Normal", "scope": "pump:hp1/dhw", "top": 50}` |
 | `DELETE /levels/{id}` | `intent.levels.write` | Refused while an intent names it |
@@ -315,7 +315,7 @@ The requests, each with what it takes besides `kind` (times are ISO 8601 with an
 | `comfort_band` | `scope`, `pattern` (`[{level, days, start, end}]`), `season` (`["10-01", "04-30"]`); or `no_sensor: true` with `steps` (1 to 5) |
 | `hot_water_by` | `scope`, `deadlines` (`[{by, days, level}]` or a `temp` instead of a `level`), `strength` |
 | `hot_water_floor` | `scope`, `temp` |
-| `cost_stance` | `slider` (0 to 1), `ranking` (an order of `comfort_low`, `must_deadlines`, `should_deadlines`, `comfort_high`, `power_peak`) |
+| `cost_stance` | `price` (`true` to shift by price), `ranking` (an order of `comfort_low`, `must_deadlines`, `should_deadlines`, `comfort_high`, `power_peak`, `pools`, `price`, with `price` anywhere after `must_deadlines`; an order without `pools` and `price` gets them last) |
 | `addition_policy` | `policy` (`pump`, `when_needed`, `not_when_expensive`, `limit`), `kw` with `limit` |
 | `pool` | `scope`, `level`, `spans` |
 | `power_peak` | `kw`, `spans`; needs a whole-house power reading |

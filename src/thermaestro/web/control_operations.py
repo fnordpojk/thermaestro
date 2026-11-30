@@ -174,7 +174,7 @@ class ControlOperations:
 
     async def in_force(self, caller: "Caller", at: datetime | None = None) -> dict[str, Any]:
         """What applies now: each bound with its edges' ranks and the intents behind it,
-        what is paused and why, whether control is paused, and the cost/comfort balance."""
+        what is paused and why, whether control is paused, and whether to shift by price."""
         caller.principal.require("plan.read")
         found = await self._intents().in_force(at)
         return {
@@ -198,7 +198,7 @@ class ControlOperations:
                 found.hands_off_until.isoformat() if found.hands_off_until else None
             ),
             "ranking": list(found.ranking),
-            "slider": found.slider,
+            "price": found.price,
         }
 
     async def intent_views(self, caller: "Caller") -> list[dict[str, Any]]:

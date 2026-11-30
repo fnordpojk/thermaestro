@@ -17,8 +17,9 @@ from ..intents import Capabilities, Deadline, InForce
 
 SLOT = timedelta(minutes=15)
 
-RANK_SLIDER = 7
-"""What price shifting serves: the last stage, after every ranked intent."""
+RANK_SLIDER = 8
+"""Price's rank in the default priority order, last; a decision for price takes price's
+place in the order in force (`InForce.rank("price")`)."""
 OFFSET_REACH = 3.0
 """How far from the household's own heating offset (what Thermaestro restores it to) either
 planner moves it: left there by a Thermaestro that stopped, it is a few degrees of water."""

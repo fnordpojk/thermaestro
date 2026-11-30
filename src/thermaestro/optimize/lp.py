@@ -23,11 +23,13 @@ the auxiliary heater at COP 1. A tank's level follows its standing loss and the 
 expected; a pool its learned warming and cooling.
 
 **The priority order** is solved in stages: the protection minimums first, then the
-household's priority order (comfort's low edges, `must` and `should` hot-water deadlines,
-comfort's high edges, the power limit), with quiet hours and a fireplace right after
-comfort's low edges and `must` hot water (no charge in quiet hours, and no heat raised in
-them or with a fireplace on), then the pools' temperature ranges, and last cost
-against closeness to each comfort range's middle, by the cost/comfort balance. Every
+household's priority order (by default comfort's low edges, `must` and `should`
+hot-water deadlines, comfort's high edges, the power limit, the pools' temperature ranges,
+and price, which the household may place anywhere below `must` hot water), with quiet
+hours and a fireplace right after comfort's low edges and `must` hot water (no charge in
+quiet hours, and no heat raised in them or with a fireplace on). Price's stage is what the
+electricity costs, there only with shifting by price on; whatever price's stage leaves
+open yields to it. Last, closeness to each comfort range's middle. Every
 household intent is soft, its slack in its own unit (°C·h below a comfort range, °C short
 at a deadline, kWh over a limit), so the plan always exists and says what falls short.
 
@@ -55,7 +57,9 @@ from .solver import INF, Program, Solved, Stage
 FLOORS = "floors"
 QUIET = "quiet"
 POOLS = "pools"
+PRICE = "price"
 SLIDER = "slider"
+"""The last stage: closeness to the middle of each comfort range."""
 TOLERANCE = 0.001
 """How far above its optimum a stage may be relaxed by the ones after, in its own unit
 (°C·h, °C, kWh): next to nothing, so what an earlier stage reached isn't traded away, but
@@ -64,7 +68,7 @@ CALM = 0.002
 """What each degree of change in a planned offset costs in the last stage: enough that it
 doesn't wander between equal plans."""
 UNPRICED = 0.01
-"""Without prices or a cost/comfort balance, energy still counts, a little: no heat for nothing."""
+"""Without prices or shifting by price, energy still counts, a little: no heat for nothing."""
 REFINE = 1
 RAMP = 1.0
 """The most a planned offset rises in an hour, in steps."""
@@ -369,34 +373,39 @@ def _build(p: Problem, supply: dict[str, list[float]]) -> _Built:
             add("power_peak", over, SLOT_H)
     built.kw = kw
 
-    # The last stage: cost against closeness, by the cost/comfort balance.
+    # Price: what the electricity costs, as a stage at price's place in the household's
+    # order, with shifting by price on and prices known. Then last, closeness to the middle
+    # of each comfort range: what decides without price, and breaks ties with it.
+    cost: dict[int, float] = {}
     last: dict[int, float] = {}
     prices = [sl.price for sl in p.slots if sl.price is not None]
-    priced = p.slider is not None and len(prices) >= 4
-    slider, spread = float(p.slider or 0.0), 1.0
+    priced = p.price and len(prices) >= 4
+    spread = 1.0
     if priced:
         ordered = sorted(prices)
         spread = ordered[int(0.9 * (len(ordered) - 1))] - ordered[int(0.1 * (len(ordered) - 1))]
         spread = max(spread, 0.05 * abs(statistics.mean(prices)), 1e-3)
+    energy = cost if priced else last
     for j, sl in enumerate(p.slots):
         for c, v in kw[j].items():
             if priced and sl.price is not None:
-                weight = slider * sl.price * v * SLOT_H / spread
+                weight = sl.price * v * SLOT_H / spread
             else:
                 weight = UNPRICED * v * SLOT_H
-            last[c] = last.get(c, 0.0) + weight
+            energy[c] = energy.get(c, 0.0) + weight
     for c, kw_per_k, h in forced:
         price = statistics.mean(
             [sl.price for sl in p.slots[4 * h : 4 * h + 4] if sl.price is not None] or [0.0]
         )
-        per_kwh = slider * price / spread if priced else UNPRICED
-        last[c] = last.get(c, 0.0) + max(per_kwh, UNPRICED) * kw_per_k
-    closeness = (1 - slider) if priced else 1.0
+        per_kwh = price / spread if priced else UNPRICED
+        energy[c] = energy.get(c, 0.0) + max(per_kwh, UNPRICED) * kw_per_k
+    if cost:
+        stages[PRICE] = cost
     for c, w in distance:
-        last[c] = last.get(c, 0.0) + closeness * w
+        last[c] = last.get(c, 0.0) + w
     for c in calm:
         last[c] = last.get(c, 0.0) + CALM
-    order = [FLOORS, *p.ranking, POOLS]
+    order = [FLOORS, *p.ranking]
     if QUIET in stages:
         # Quiet hours and a fireplace yield to rooms below their comfort ranges and to
         # `must` hot water, as in the rules, and come before the rest.
@@ -467,5 +476,6 @@ def _read(p: Problem, b: _Built, s: Solved, seconds: float) -> Plan:
         k * SLOT_H * sl.price for k, sl in zip(out.kw, p.slots, strict=True) if sl.price is not None
     )
     out.stages.pop(SLIDER, None)
+    out.stages.pop(PRICE, None)  # what it costs, not what falls short
     out.stages = {k: max(0.0, round(v, 6)) for k, v in out.stages.items()}
     return out

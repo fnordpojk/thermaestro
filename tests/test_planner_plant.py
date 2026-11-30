@@ -66,15 +66,15 @@ def run[T](s: Scenario, body: Callable[[], Awaitable[T]]) -> T:
     return simulate(main, s.start_time)
 
 
-def household(*, slider: float | None = 0.5, rooms: bool = True) -> list[Intent]:
+def household(*, price: bool | None = True, rooms: bool = True) -> list[Intent]:
     made = {"principal": "user:test", "created": clock.now() - timedelta(minutes=1)}
     out = [kinds.hot_water_floor(TANK, FLOOR, **made)]  # type: ignore[arg-type]
     if rooms:
         out.append(kinds.comfort_band(CS, [("day", ((), None, None))], **made))  # type: ignore[arg-type]
     else:
         out.append(kinds.no_sensor_band(CS, steps=2, **made))  # type: ignore[arg-type]
-    if slider is not None:
-        out.append(kinds.cost_stance(ranking=RANKS, slider=slider, **made))  # type: ignore[arg-type]
+    if price is not None:
+        out.append(kinds.cost_stance(ranking=RANKS, price=price, **made))  # type: ignore[arg-type]
     return out
 
 
@@ -83,7 +83,7 @@ def simulated(
     s: Scenario,
     days: float,
     *,
-    slider: float | None = 0.5,
+    price: bool | None = True,
     rooms: bool = True,
     levers: dict[str, LeverMode] | None = None,
     spike: float = 1.0,
@@ -120,7 +120,7 @@ def simulated(
             since = s.start_time - timedelta(days=1)
             truth = [p for p in series if p.start >= since]
             prices = truth if hindsight else partial(known, series)
-            intents = household(slider=slider, rooms=rooms) + (more() if more else [])
+            intents = household(price=price, rooms=rooms) + (more() if more else [])
             learnings, weather = None, None
             if optimizer:
                 learnings = Learnings(sim.db, AuditLog(path / "learn-audit"))
@@ -243,7 +243,7 @@ def test_the_tank_charges_in_cheap_hours_and_keeps_its_floor(
     holds, and only where the gateway's dead-man covers the block does a hold outlast three
     hours."""
     s = draw(9, emitter="radiators")
-    sim, writes = simulated(tmp_path, s, 2.0, slider=1.0, deadman=deadman, optimizer=optimizer)
+    sim, writes = simulated(tmp_path, s, 2.0, price=True, deadman=deadman, optimizer=optimizer)
     assert floor_holds(sim, s.start_time)
     longest = longest_hold(writes)
     # Three hours from when the block was first seen held, give or take the slots the
@@ -257,7 +257,7 @@ def test_the_tank_charges_in_cheap_hours_and_keeps_its_floor(
 @pytest.mark.parametrize("optimizer", BOTH)
 def test_extreme_prices_buy_neither_cold_nor_heat(tmp_path: Path, optimizer: bool) -> None:
     s = draw(4, emitter="radiators")
-    sim, _ = simulated(tmp_path, s, 2.0, slider=1.0, spike=25.0, negative=True, optimizer=optimizer)
+    sim, _ = simulated(tmp_path, s, 2.0, price=True, spike=25.0, negative=True, optimizer=optimizer)
     temps = indoor(sim, s.start_time, 1.0)
     assert min(temps) >= 19.5
     assert max(temps) <= 23.0
@@ -266,7 +266,7 @@ def test_extreme_prices_buy_neither_cold_nor_heat(tmp_path: Path, optimizer: boo
 
 def test_without_a_room_sensor_the_shift_nets_out(tmp_path: Path) -> None:
     s = draw(5, emitter="radiators")
-    sim, writes = simulated(tmp_path, s, 2.0, rooms=False, slider=1.0)
+    sim, writes = simulated(tmp_path, s, 2.0, rooms=False, price=True)
     changes = offsets(writes)
     base = sim.executor.claims[OFFSET].baseline
     assert isinstance(base, int | float)
@@ -305,7 +305,7 @@ def test_a_lost_room_sensor_puts_the_offset_back(tmp_path: Path, optimizer: bool
         stopped.append(clock.time())
 
     sim, writes = simulated(
-        tmp_path, s, 1.5, slider=1.0, spike=3.0, during=silence, optimizer=optimizer
+        tmp_path, s, 1.5, price=True, spike=3.0, during=silence, optimizer=optimizer
     )
     claim = sim.executor.claims[OFFSET]
     assert not claim.changed  # back as found
@@ -321,7 +321,7 @@ def test_a_value_not_kept_is_not_asked_for_again_at_once(tmp_path: Path) -> None
         sim.plant.registers[47011] = -5 & 0xFF  # a cold house, so the planner asks
         sim.plant.not_kept.add(47011)
 
-    _, writes = simulated(tmp_path, s, 1.0, slider=1.0, during=refuse)
+    _, writes = simulated(tmp_path, s, 1.0, price=True, during=refuse)
     asked = [w for w in writes if w[1] == OFFSET]
     assert asked  # it tried
     by_value: dict[str, list[float]] = {}

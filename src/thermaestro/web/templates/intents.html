@@ -56,7 +56,7 @@
 <ul>
 {% for b in force.bounds %}
   <li>{{ names.get(b.scope, b.scope) }}:
-    {% if b.target == "room_temp" %}{{ _("rooms %(low)s–%(high)s °C", low=b.low | num(1), high=b.high | num(1)) }}{% if b.scope in reach and force.slider is not none %}{% set moved = reach[b.scope] * force.slider %} · {% if reach[b.scope] <= 0 %}{{ _("the band is too narrow for price to move the target, which stays %(edge)s °C inside each edge", edge=edge | num(2)) }}{% elif moved <= 0 %}{{ _("price doesn't move the target: the savings slider is at 0") }}{% else %}{{ _("price may move the target up to %(reach)s °C either way", reach=moved | num(2 if (moved * 10) % 1 > 0.01 else 1)) }}{% endif %}{% endif %}
+    {% if b.target == "room_temp" %}{{ _("rooms %(low)s–%(high)s °C", low=b.low | num(1), high=b.high | num(1)) }}{% if b.scope in reach and force.price %}{% set moved = reach[b.scope] %} · {% if reach[b.scope] <= 0 %}{{ _("the band is too narrow for price to move the target, which stays %(edge)s °C inside each edge", edge=edge | num(2)) }}{% else %}{{ _("price may move the target up to %(reach)s °C either way", reach=moved | num(2 if (moved * 10) % 1 > 0.01 else 1)) }}{% endif %}{% endif %}
     {% elif b.target == "offset_shift" %}{{ _("no room sensor: the heat shifted by price at most %(steps)s steps", steps=b.high | num(0)) }}
     {% elif b.target == "tank_top_temp" %}{{ _("hot water at least %(temp)s °C", temp=b.low | num(1)) }}
     {% elif b.target == "pool_temp" %}{{ _("pool %(low)s–%(high)s °C", low=b.low | num(1), high=b.high | num(1)) }}
@@ -69,7 +69,9 @@
   <li>{{ _("Nothing yet: the pump runs on its built-in control.") }}</li>
 {% endfor %}
 </ul>
-{% if force.slider is none %}<p class="hint">{{ _("No cost stance: nothing is moved by price.") }}</p>{% endif %}
+{% if force.price %}
+<p class="hint">{% if after_price %}{{ _("Shifting by price is on, and price comes before these, met only where the price allows: %(items)s.", items=after_price | join("; ")) }}{% else %}{{ _("Shifting by price is on, and price comes last: it decides only what everything else leaves open.") }}{% endif %}</p>
+{% else %}<p class="hint">{{ _("Shifting by price is off: the rooms are kept in the middle of their range, and hot water is left to the pump.") }}</p>{% endif %}
 </section>
 
 <section id="asked">
@@ -92,7 +94,7 @@
         {% for scope, lid in (i.parameters.get("levels") or {}).items() %}<li>{{ names.get(scope, scope) }}: {{ level_name(lid) }}</li>{% endfor %}
         {% if i.parameters.get("hot_water") %}<li>{{ _("Hot water") }}: {{ level_name(i.parameters.get("hot_water")) }}</li>{% endif %}
         {% if i.kind == "cost_stance" %}
-          <li>{{ _("Savings: %(percent)s %%", percent=((i.parameters.get("slider") or 0) * 100) | num(0)) }}</li>
+          <li>{% if i.parameters.get("price") %}{{ _("Shift by price: on") }}{% else %}{{ _("Shift by price: off") }}{% endif %}</li>
           <li>{{ _("When not everything can be met, these yield last to first") }}:
             <ol>{% for key in i.parameters.get("ranking") or [] %}<li>{{ _(ranks[key]) if key in ranks else key }}</li>{% endfor %}</ol></li>
         {% endif %}
@@ -136,7 +138,7 @@
 </section>
 {% endif %}
 
-{% if can("intent.standing.write") or can("intent.slider.write") %}
+{% if can("intent.standing.write") or can("intent.price.write") %}
 <section id="always">
 <h2>{{ _("Always") }}</h2>
 {% if scopes.systems %}
@@ -190,17 +192,11 @@
 </form>
 </details>
 {% endif %}
-<details><summary>{{ _("Cost and comfort: what gives way first, and how much comfort may give for savings") }}</summary>
+<details><summary>{{ _("Cost and comfort: whether to shift by price, and what gives way first") }}</summary>
 <form method="post" action="/intents" class="grid">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="cost_stance">
-  <label>{{ _("Savings, in percent") }} <small>{{ _("0: comfort first, prices only where nothing gives; 100: as much of each band as it allows") }}</small>
-    <input type="range" name="slider" min="0" max="100" step="5" value="{{ ((force.slider or 0) * 100) | int }}"></label>
-  <fieldset><legend>{{ _("When not everything can be met, these yield last to first") }}</legend>
-  {% for n in range(1, 6) %}
-  <label>{{ n }}.
-    <select name="rank{{ n }}">{% for key, name in ranks.items() %}<option value="{{ key }}"{% if force.ranking[n - 1] == key %} selected{% endif %}>{{ _(name) }}</option>{% endfor %}</select></label>
-  {% endfor %}
-  </fieldset>
+  {% set k = "cost_stance" %}{% set r = {"price": force.price, "ranking": force.ranking | list} %}
+  {% include "intent-fields.html" %}
   <button type="submit">{{ _("Ask for it") }}</button>
 </form>
 </details>

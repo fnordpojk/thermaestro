@@ -174,7 +174,7 @@ class Intent(Model):
     expectations: tuple[Expectation, ...] = ()
     parameters: dict[str, JsonValue] = Field(default_factory=dict)
     """What the kind takes besides targets: the offset of "warmer", the priority order and
-    the cost/comfort balance of `cost_stance`, the presets "away" picks."""
+    whether `cost_stance` shifts by price, the presets "away" picks."""
     state: State = "received"
     why: str | None = None
     """What the state means here: why it was rejected, what it is short by."""

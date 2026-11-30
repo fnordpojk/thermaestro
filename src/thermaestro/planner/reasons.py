@@ -29,6 +29,14 @@ NO_FRESH_ROOM = mark("no room in it has a fresh temperature: the pump's built-in
 # --- heating, without a room sensor -------------------------------------------------------
 
 NO_BALANCE = mark("no cost/comfort balance: the pump's built-in offset")
+"""As stored before price got its switch: kept, so earlier decisions are still said."""
+NO_SHIFTING = mark("shifting by price is off: the pump's built-in offset")
+PRICE_BEFORE_LOW = mark(
+    "%(room)s is below its comfort range, which comes after price: not warmed in an expensive hour"
+)
+PRICE_BEFORE_HIGH = mark(
+    "%(room)s is above its comfort range, which comes after price: not cooled in a cheap hour"
+)
 NO_PRICES = mark("no prices: the pump's built-in offset")
 CHEAP_RAISED = mark("cheap hour: the heat raised %(shift)s ahead of more expensive ones")
 EXPENSIVE_LOWERED = mark("expensive hour: the heat lowered %(shift)s, made up in cheaper ones")

@@ -15,7 +15,7 @@ now: the plan doesn't plan that charge, it only follows it. For price, the tank 
 storage: its own charges are blocked while the plan charges it no sooner than an hour on,
 and the block is released once the plan charges it within the slot after, where the charge
 sensor is below the current mode's start, so the pump charges then (only with a
-cost/comfort balance and prices: otherwise the pump's built-in thermostat applies). Behind
+shifting by price on and prices: otherwise the pump's built-in thermostat applies). Behind
 a gateway with no fail-safe timeout, as the rules: held only while the top is
 `HOLD_MARGIN` above its minimum temperature, released when the plan charges whatever the
 charge sensor reads, and a block lasts three hours at most, and then not again until the
@@ -95,7 +95,7 @@ class Now:
     """Per climate system, a room below its comfort range now, by name."""
     rooms_above: dict[str, str] = field(default_factory=dict)
     shifting: bool = False
-    """A cost/comfort balance and prices: price may move things."""
+    """Shifting by price on, and prices: price may move things."""
     budget: tuple[int, int] | None = None
     """Writes in the last day, and the soft budget."""
     boosts: dict[str, int] = field(default_factory=dict)
@@ -112,6 +112,11 @@ class Now:
     """comfort_low and comfort_high's places in the priority order."""
     recent: dict[str, int] = field(default_factory=dict)
     """Per controlled setting, the changes made since midnight."""
+
+
+def _price(now: Now) -> int:
+    """Price's place in the priority order in force: the rank of what is decided by price."""
+    return now.ranks.get("price", RANK_SLIDER)
 
 
 def _number(value: object, default: float = 0.0) -> float:
@@ -223,11 +228,11 @@ def _heating(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
             rank = now.ranks.get("comfort_high", 5)
             why = part(R.ROOM_ABOVE, room=now.rooms_above[system.scope])
         elif value > current:
-            rank = RANK_SLIDER
+            rank = _price(now)
             cheaper = now.shifting and price is not None and ahead is not None and price < ahead
             why = part(R.STORING if cheaper else R.MORE_HEAT, temp=room)
         else:
-            rank = RANK_SLIDER
+            rank = _price(now)
             more_expensive = (
                 now.shifting and price is not None and ahead is not None and price > ahead
             )
@@ -274,7 +279,7 @@ def _tanks(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
         share = planned.share
         upcoming = [d for d in tank.deadlines if d.slot >= 0]
         first = min(upcoming, key=lambda d: d.slot) if upcoming else None
-        rank = first.rank if first is not None else RANK_SLIDER
+        rank = first.rank if first is not None else _price(now)
         charge = bool(share) and share[0] >= CHARGE_SHARE
         fired = False
         # A charge is started only for a deadline: for price, the pump's own charges are
@@ -325,12 +330,12 @@ def _tanks(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
                 if later is not None and later < len(problem.slots)
                 else part(R.BLOCK_PLANNED_NONE)
             )
-            out.append(Decision(block.ref, "engage", rank=RANK_SLIDER, **said(why)))
+            out.append(Decision(block.ref, "engage", rank=_price(now), **said(why)))
         elif not want and block.held:
             why = part(R.RELEASE_LONG if state.spent else R.RELEASE_PLANNED)
             # Blocked the longest, it is a limit respected, not price: ranked to survive a spent
             # budget.
-            released = 1 if state.spent else min(rank, RANK_SLIDER)
+            released = 1 if state.spent else min(rank, _price(now))
             out.append(Decision(block.ref, "release", rank=released, **said(why)))
     return out
 
@@ -354,7 +359,7 @@ def _pools(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
             for lever in (start, stop):
                 if lever is not None and _changed(lever):
                     why = said(part(R.POOL_NO_SHIFTING))
-                    out.append(Decision(lever.ref, "restore", rank=RANK_SLIDER, **why))
+                    out.append(Decision(lever.ref, "restore", rank=_price(now), **why))
             continue
         heat = bool(planned.share) and planned.share[0] >= CHARGE_SHARE
         if start is not None:
@@ -365,12 +370,12 @@ def _pools(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
                 value = start.fit(band.low)
                 why = said(part(R.POOL_WAITS))
             if value != _number(start.current, value + 1):
-                out.append(Decision(start.ref, "set", {"value": value}, RANK_SLIDER, **why))
+                out.append(Decision(start.ref, "set", {"value": value}, _price(now), **why))
         if stop is not None:
             value = stop.fit(band.high)
             if value != _number(stop.current, value + 1):
                 top = said(part(R.POOL_TOP))
-                out.append(Decision(stop.ref, "set", {"value": value}, RANK_SLIDER, **top))
+                out.append(Decision(stop.ref, "set", {"value": value}, _price(now), **top))
     return out
 
 
@@ -397,10 +402,10 @@ def _addition(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
         if policy == "limit" and problem.addition.limit_kw is not None:
             value = power.fit(problem.addition.limit_kw)
             limited = said(part(R.AUX_LIMITED, kw=value))
-            out.append(Decision(power.ref, "set", {"value": value}, RANK_SLIDER, **limited))
+            out.append(Decision(power.ref, "set", {"value": value}, _price(now), **limited))
         elif _changed(power):
             as_pump = said(part(R.AUX_POWER_AS_PUMP))
-            out.append(Decision(power.ref, "restore", rank=RANK_SLIDER, **as_pump))
+            out.append(Decision(power.ref, "restore", rank=_price(now), **as_pump))
     if stop is None:
         return out
     used = sum(max(p.addition_kw[:1] or [0.0]) for p in plan.systems.values())
@@ -409,8 +414,8 @@ def _addition(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
         kept_off = said(part(R.AUX_OFF_PLANNED))
         off = stop.fit(max(stop.low, ADDITION_OFF_C))
         if _number(stop.current, off + 1) != off:
-            out.append(Decision(stop.ref, "set", {"value": off}, RANK_SLIDER, **kept_off))
+            out.append(Decision(stop.ref, "set", {"value": off}, _price(now), **kept_off))
     elif _changed(stop):
         why = said(part(R.AUX_MAY_HELP if cold else R.AUX_PLANNED))
-        out.append(Decision(stop.ref, "restore", rank=2 if cold else RANK_SLIDER, **why))
+        out.append(Decision(stop.ref, "restore", rank=2 if cold else _price(now), **why))
     return out

@@ -459,7 +459,10 @@ RANKS = {
     "should_deadlines": mark("Hot water that should be ready"),
     "comfort_high": mark("Rooms not above their comfort range"),
     "power_peak": mark("The power limit"),
+    "pools": mark("The pools' temperature ranges"),
+    "price": mark("Price: heat and hot water in the cheaper hours"),
 }
+"""The rows of the priority order, the household's to place; price below `must` hot water."""
 POLICIES = {
     "pump": mark("As the pump does it"),
     "when_needed": mark("Only when the compressor can't keep up"),

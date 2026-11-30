@@ -122,7 +122,7 @@ async def test_the_household_asks_for_a_while_but_doesnt_set_the_stance(tmp_path
         )
         assert warmer.status_code == 201
         stance = await client.post(
-            "/api/v1/intents", json={"kind": "cost_stance", "slider": 1}, headers=headers
+            "/api/v1/intents", json={"kind": "cost_stance", "price": True}, headers=headers
         )
         assert stance.status_code == 403
         assert "intent." in stance.json()["error"]
@@ -525,7 +525,8 @@ async def test_asking_from_the_intents_page(tmp_path: Path) -> None:
 
 
 async def test_what_was_asked_for_folds_out(tmp_path: Path) -> None:
-    async with site(tmp_path) as (_, _, client):
+    async with site(tmp_path) as (_, services, client):
+        assert services.intents is not None
         await login(client, "admin")
         await form(
             client, "/intents", "/levels/new", name="Day time", scope=CS, low="20,5", high="22"
@@ -544,7 +545,7 @@ async def test_what_was_asked_for_folds_out(tmp_path: Path) -> None:
             "/intents",
             "/intents",
             kind="cost_stance",
-            slider="40",
+            price="on",
             **{f"rank{n}": key for n, key in enumerate(ranks, 1)},
         )
         page = (await client.get("/intents")).text
@@ -552,8 +553,12 @@ async def test_what_was_asked_for_folds_out(tmp_path: Path) -> None:
         band = "<li>Day time: rooms 20.5\N{EN DASH}22.0 °C: Monday, 6:00"  # the clock's own
         assert band in page
         assert "<li>Should be met; may yield.</li>" in page
-        assert "<li>Savings: 40 %</li>" in page
+        assert "<li>Shift by price: on</li>" in page
         assert "<li>Rooms not below their comfort range</li>" in page
+        # The five rows given, then the pools and price, which an order lacking them puts last.
+        assert "price comes last: it decides only what everything else leaves open" in page
+        stance = next(i for i in await services.intents.all() if i.kind == "cost_stance")
+        assert stance.parameters["ranking"] == [*ranks, "pools", "price"]
 
 
 async def test_changing_what_was_asked_for(tmp_path: Path) -> None:
@@ -615,7 +620,7 @@ async def test_every_kind_can_be_changed_on_the_page(tmp_path: Path) -> None:
             kinds.comfort_band(CS, [("day", ((0,), time(6), time(22)))], **who),
             kinds.hot_water_by(CS, [("more", (5,), time(7)), (52.0, (), time(19))], **who),
             kinds.hot_water_floor(CS, 40.0, **who),
-            kinds.cost_stance(ranking=RANKS, slider=0.4, **who),
+            kinds.cost_stance(ranking=RANKS, price=True, **who),
             kinds.addition_policy("limit", kw=3.0, **who),
             kinds.quiet_hours([((), time(22), time(7))], **who),
             kinds.warmer(CS, 1.0, until=soon, **who),
@@ -672,7 +677,7 @@ async def test_now_says_how_far_price_may_move_the_target(tmp_path: Path) -> Non
         await form(
             client, "/intents", "/intents", kind="comfort_band", scope=CS, **{"p0.level": "narrow"}
         )
-        await form(client, "/intents", "/intents", kind="cost_stance", slider="100")
+        await form(client, "/intents", "/intents", kind="cost_stance", price="on")
         page = (await client.get("/intents")).text
         assert "the band is too narrow for price to move the target" in page
         await form(

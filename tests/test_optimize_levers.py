@@ -55,7 +55,7 @@ def tank(**kw: object) -> Tank:
 
 def problem(t: Tank) -> Problem:
     slots = tuple(Slot(T0.timestamp() + 900 * j, price=0.5) for j in range(16))
-    return Problem(slots, tanks=(t,), slider=0.5)
+    return Problem(slots, tanks=(t,), price=True)
 
 
 def planned(share: list[float]) -> Plan:
@@ -191,7 +191,7 @@ def test_the_addition_is_kept_off_where_the_plan_needs_none() -> None:
         "pump:hp1/addition/stop_temp", "setting", low=-30, high=10, step=1, current=5, baseline=5
     )
     p = Problem(
-        (Slot(T0.timestamp()),) * 4, addition=Addition(kw=6.0, policy="when_needed"), slider=0.5
+        (Slot(T0.timestamp()),) * 4, addition=Addition(kw=6.0, policy="when_needed"), price=True
     )
     plan = Plan(True, systems={"pump:hp1/cs1": SystemPlan("pump:hp1/cs1", addition_kw=[0.0])})
     [d] = decide(plan, p, now(levers={stop.ref: stop}))

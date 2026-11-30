@@ -173,16 +173,17 @@ def hot_water_floor(
 
 
 def cost_stance(
-    *, ranking: Sequence[str], slider: float, principal: str, created: datetime
+    *, ranking: Sequence[str], price: bool, principal: str, created: datetime
 ) -> Intent:
-    """The priority order, and how much of the comfort range price shifting may use (0 to 1)."""
+    """The priority order, price and the pools among its rows, and whether to shift by
+    price at all: the switch on price's row."""
     return _intent(
         "cost_stance",
         "house",
         principal,
         created,
         tier="standing",
-        parameters={"ranking": list(ranking), "slider": slider},
+        parameters={"ranking": list(ranking), "price": price},
     )
 
 

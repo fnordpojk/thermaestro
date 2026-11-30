@@ -27,7 +27,7 @@ from thermaestro.intents import (
 )
 from thermaestro.intents.model import Validity
 from thermaestro.intents.requests import build, request_of
-from thermaestro.intents.resolve import RANKS
+from thermaestro.intents.resolve import RANKS, ordered
 from thermaestro.store import Database, Home, Location
 
 ZONE = "Europe/Stockholm"
@@ -228,7 +228,7 @@ def test_floors_and_the_ranking() -> None:
     floor = kinds.hot_water_floor(TANK, 40.0, principal="u", created=T0)
     stance = kinds.cost_stance(
         ranking=["must_deadlines", "comfort_low", "should_deadlines", "comfort_high", "power_peak"],
-        slider=0.3,
+        price=True,
         principal="u",
         created=T0,
     )
@@ -239,7 +239,23 @@ def test_floors_and_the_ranking() -> None:
     room = found.bound("room_temp", CS)
     assert room is not None
     assert room.low_rank == 3  # comfort's low edge moved below must deadlines
-    assert found.slider == 0.3
+    assert found.price is True
+    # An order stored before price and the pools had rows: both last, as they were.
+    assert found.ranking[-2:] == ("pools", "price")
+    assert found.rank("price") == 8
+
+
+def test_price_may_go_anywhere_below_must_hot_water() -> None:
+    rest = ("comfort_low", "should_deadlines", "comfort_high", "power_peak", "pools")
+    order = ordered(("must_deadlines", "price", *rest))
+    assert order.index("price") == 1  # above the comfort ranges and the power limit too
+    with pytest.raises(ValueError, match="price can't come before hot water that must be ready"):
+        ordered(("price", "must_deadlines", *rest))
+    with pytest.raises(ValueError, match="each once"):
+        ordered(("comfort_low", "comfort_low"))
+    # A stance off: nothing is moved by price.
+    off = kinds.cost_stance(ranking=RANKS, price=False, principal="u", created=T0)
+    assert resolver(band(), off).in_force(local(21, 12)).price is False
 
 
 def test_hands_off_fireplace_and_boost() -> None:
@@ -420,7 +436,19 @@ def every_kind() -> list[Intent]:
             TANK, [("tank", (5, 6), time(7)), (52.0, (), time(19))], strength="must", **who
         ),
         kinds.hot_water_floor(TANK, 40.0, **who),
-        kinds.cost_stance(ranking=tuple(reversed(RANKS)), slider=0.4, **who),
+        kinds.cost_stance(
+            ranking=(
+                "must_deadlines",
+                "price",
+                "comfort_low",
+                "pools",
+                "should_deadlines",
+                "comfort_high",
+                "power_peak",
+            ),
+            price=True,
+            **who,
+        ),
         kinds.addition_policy("limit", kw=3.0, **who),
         kinds.addition_policy("pump", **who),
         kinds.pool("pump:hp1/pool1", "day", pattern=[((5, 6), time(10), time(18))], **who),

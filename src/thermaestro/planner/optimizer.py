@@ -324,7 +324,7 @@ class Optimizer:
             last.problem.slots,
             tanks=last.problem.tanks,
             ranking=last.problem.ranking,
-            slider=last.problem.slider,
+            price=last.problem.price,
         )
         decisions = levers.decide(last.plan, tanks_only, await self.now(sit, tanks_only))
         return [replace_planner(d) for d in decisions if d.lever in last.covered]
@@ -375,7 +375,6 @@ class Optimizer:
         else:
             addition = None
         published = [p for p in sit.prices if not p.estimated]
-        slider = sit.force.slider if published else None
         problem = Problem(
             tuple(slots),
             tuple(systems),
@@ -383,7 +382,7 @@ class Optimizer:
             tuple(pools),
             addition,
             tuple(sit.force.ranking),
-            slider,
+            sit.force.price and bool(published),
         )
         return problem, frozenset(c for c in covered if c in sit.levers), notes
 
@@ -920,7 +919,7 @@ class Optimizer:
             pools=dict(sit.pools),
             rooms_below=below,
             rooms_above=above,
-            shifting=sit.force.slider is not None and any(not p.estimated for p in sit.prices),
+            shifting=sit.force.price and any(not p.estimated for p in sit.prices),
             budget=sit.budget,
             compressor_on=on,
             stopped_s=stopped,
@@ -931,6 +930,7 @@ class Optimizer:
             ranks={
                 "comfort_low": sit.force.rank("comfort_low"),
                 "comfort_high": sit.force.rank("comfort_high"),
+                "price": sit.force.rank("price"),
             },
             recent=recent,
         )

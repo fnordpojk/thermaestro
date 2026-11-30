@@ -390,6 +390,53 @@ async def test_a_proof_an_earlier_version_kept_is_judged_again(tmp_path: Path) -
     assert (tau["state"], tau["why"]) == ("proved", "proved")
 
 
+async def test_the_cost_comfort_balance_becomes_prices_switch(tmp_path: Path) -> None:
+    """Above 0 is on, 0 off; the order stays as stored; the right's new name wherever it was
+    granted, and a second run changes nothing."""
+    path = tmp_path / "thermaestro.db"
+    ranking = ["comfort_low", "must_deadlines", "should_deadlines", "comfort_high", "power_peak"]
+
+    def stance(slider: float) -> str:
+        parameters = {"ranking": ranking, "slider": slider}
+        return json.dumps({"kind": "cost_stance", "parameters": parameters})
+
+    def fill(t: Transaction) -> None:
+        t.executemany(
+            "INSERT INTO intents (id, body, state, created) VALUES (?, ?, 'active', 1)",
+            [("on", stance(0.4)), ("off", stance(0.0))],
+        )
+        t.execute("INSERT INTO group_permissions VALUES ('Household', 'intent.slider.write')")
+        t.execute("INSERT INTO users (id, name, password, created) VALUES (7, 'a', 'x', 1)")
+        t.execute("INSERT INTO user_permissions VALUES (7, 'intent.slider.write')")
+        t.execute(
+            "INSERT INTO tokens (hash, user_id, name, permissions, created, expires)"
+            " VALUES ('h', 7, 't', '[\"plan.read\", \"intent.slider.write\"]', 1, 2)"
+        )
+
+    async with await Database.open(path) as db:
+        await db.run(fill)
+    for _ in range(2):
+        with closing(sqlite3.connect(path, autocommit=True)) as raw:
+            raw.execute("PRAGMA user_version = 35")
+        async with await Database.open(path) as db:
+            bodies = await db.run(
+                lambda t: {i: json.loads(b) for i, b in t.execute("SELECT id, body FROM intents")}
+            )
+            rights = await db.run(
+                lambda t: t.execute(
+                    "SELECT permission FROM group_permissions WHERE group_name = 'Household'"
+                    " UNION ALL SELECT permission FROM user_permissions"
+                ).fetchall()
+            )
+            token = await db.run(lambda t: t.execute("SELECT permissions FROM tokens").fetchone())
+        assert bodies["on"]["parameters"] == {"ranking": ranking, "price": True}
+        assert bodies["off"]["parameters"] == {"ranking": ranking, "price": False}
+        granted = [r for (r,) in rights]
+        assert "intent.slider.write" not in granted
+        assert granted.count("intent.price.write") == 2
+        assert json.loads(token[0]) == ["plan.read", "intent.price.write"]
+
+
 async def test_messages_stored_in_their_earlier_wording_are_reworded(tmp_path: Path) -> None:
     """What compares a stored message with the current one still finds it: a learned value
     kept proved, an open event that hasn't changed."""

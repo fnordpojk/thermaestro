@@ -528,6 +528,46 @@ MIGRATIONS: tuple[str, ...] = (
         said TEXT NOT NULL CHECK (json_valid(said))
     ) STRICT;
     """,
+    # 36: the cost/comfort balance became a switch on price's row in the priority order:
+    # above 0 is on. Its right is renamed wherever it is granted.
+    """
+    UPDATE intents
+    SET body = json_remove(
+        json_set(
+            body,
+            '$.parameters.price',
+            json(CASE WHEN json_extract(body, '$.parameters.slider') > 0
+                THEN 'true' ELSE 'false' END)
+        ),
+        '$.parameters.slider'
+    )
+    WHERE json_extract(body, '$.kind') = 'cost_stance'
+      AND json_type(body, '$.parameters.slider') IS NOT NULL;
+    INSERT OR IGNORE INTO group_permissions (group_name, permission)
+        SELECT group_name, 'intent.price.write' FROM group_permissions
+        WHERE permission = 'intent.slider.write';
+    DELETE FROM group_permissions WHERE permission = 'intent.slider.write';
+    INSERT OR IGNORE INTO user_permissions (user_id, permission)
+        SELECT user_id, 'intent.price.write' FROM user_permissions
+        WHERE permission = 'intent.slider.write';
+    DELETE FROM user_permissions WHERE permission = 'intent.slider.write';
+    UPDATE tokens SET permissions = (
+        SELECT json_group_array(
+            CASE item.value WHEN 'intent.slider.write' THEN 'intent.price.write'
+            ELSE item.value END
+        ) FROM json_each(tokens.permissions) AS item
+    ) WHERE EXISTS (
+        SELECT 1 FROM json_each(tokens.permissions) WHERE value = 'intent.slider.write'
+    );
+    UPDATE displays SET permissions = (
+        SELECT json_group_array(
+            CASE item.value WHEN 'intent.slider.write' THEN 'intent.price.write'
+            ELSE item.value END
+        ) FROM json_each(displays.permissions) AS item
+    ) WHERE EXISTS (
+        SELECT 1 FROM json_each(displays.permissions) WHERE value = 'intent.slider.write'
+    );
+    """,
 )
 VERSION = len(MIGRATIONS)
 

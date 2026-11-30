@@ -11,7 +11,7 @@ or changes it; a part of the house that already has an intent of the kind isn't 
 - A pool: a preset between its start and stop temperatures, or its usual low and high.
 - The auxiliary heater: the pump's built-in logic.
 
-Nothing here sets a cost/comfort balance or a power limit: those are the household's to set.
+Nothing here shifts by price or sets a power limit: those are the household's to set.
 """
 
 import re

@@ -26,7 +26,7 @@ PERMISSIONS: dict[str, str] = {
     "intent.standing.write": mark("set the permanent intents: comfort ranges, hot water, limits"),
     "intent.levels.write": mark("add, change and remove presets"),
     "intent.ranking.write": mark("change the priority order"),
-    "intent.slider.write": mark("change the cost/comfort balance"),
+    "intent.price.write": mark("turn shifting by price on or off"),
     "intent.any.end": mark("end what someone else asked for"),
     "plan.read": mark("see the plan and why"),
     "levers.control": mark("switch controlled settings Off, to Shadow or to Active"),
