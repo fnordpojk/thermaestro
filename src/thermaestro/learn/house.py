@@ -76,6 +76,12 @@ REFINED = 2
 """The lags searched on so: those that followed best at the first search."""
 TAU_H = (3.0, 500.0)
 """A house's time constant lies within these, hours."""
+INPUTS_MOVED = 1.0
+"""How far the heating water or the outdoor temperature must change over the six hours, °C,
+for an hour to be compared in the proof. Where neither did, the room staying where it was
+is right by construction, and the steadier the control, the higher the bar. The hours are
+chosen by what the model is given, never by what the room did: chosen so, the guess would
+miss by construction instead."""
 
 FEW = unjudged(mark("%(hours)s usable hours of %(least)s."))
 NARROW = mark("The outdoor temperature has hardly changed: a spread of %(spread)s °C.")
@@ -458,6 +464,16 @@ def fit(hours: Sequence[Hour], household: bool = False) -> Found:
 Judged = tuple[Fit | None, Verdict | None, str | None, dict[str, float | int | str]]
 
 
+def inputs_moved(window: Sequence[Hour]) -> bool:
+    """Whether the heating water or the outdoor temperature changed by `INPUTS_MOVED` or more
+    over `window`: an hour worth comparing in the proof."""
+    for found in ([h.water for h in window], [h.outdoor for h in window]):
+        known = [v for v in found if v is not None]
+        if known and max(known) - min(known) >= INPUTS_MOVED:
+            return True
+    return False
+
+
 def judge(hours: Sequence[Hour], test_from: float) -> Judged:
     """Fit on the hours before `test_from`, and test on those after; then fit on all."""
     return _judged(hours, test_from)[0]
@@ -472,6 +488,8 @@ def _judged(hours: Sequence[Hour], test_from: float) -> tuple[Judged, Fit | None
         predicted, baseline, actual = [], [], []
         for k, h in enumerate(hours):
             if h.t < test_from or k + AHEAD >= len(hours):
+                continue
+            if not inputs_moved(hours[k : k + AHEAD + 1]):
                 continue
             then = hours[k + AHEAD]
             p = simulate(hours, k, trained)
@@ -517,6 +535,8 @@ def _versus(
     room did, and whether there was time away in it."""
     for k, h in enumerate(known):
         if h.t < test_from or k + AHEAD >= len(known):
+            continue
+        if not inputs_moved(known[k : k + AHEAD + 1]):
             continue
         then = known[k + AHEAD]
         p = simulate(known, k, challenger)

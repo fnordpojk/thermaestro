@@ -23,6 +23,7 @@ from thermaestro.learn import Learned, Learnings, pump, records
 from thermaestro.learn import house as h
 from thermaestro.learn.forecast import BIAS
 from thermaestro.learn.heating import MODEL, PUMP, RESPONSE, TAU, Heating
+from thermaestro.learn.validate import FEW as FEW_COMPARISONS
 from thermaestro.planner import Planner
 from thermaestro.planner.rules import _response_h
 from thermaestro.store import Database, Room, Sensor
@@ -67,6 +68,28 @@ def test_a_known_house_proves_itself() -> None:
     assert fit is not None
     assert verdict is not None
     assert verdict.proved, verdict
+
+
+def test_only_hours_whose_inputs_moved_are_compared() -> None:
+    still = [h.Hour(START + k * 3600, 21.0, 0.0, 30.0) for k in range(h.AHEAD + 1)]
+    assert not h.inputs_moved(still)
+    warmer = [replace(x, water=30.0 + 0.2 * k) for k, x in enumerate(still)]
+    colder = [replace(x, outdoor=-0.2 * k) for k, x in enumerate(still)]
+    assert h.inputs_moved(warmer)
+    assert h.inputs_moved(colder)
+    assert not h.inputs_moved([replace(x, water=None, outdoor=None) for x in still])
+    # A held-out stretch where nothing the model is given moved isn't compared at all: it
+    # can't be judged there, rather than judged against a guess that is right by design.
+    hours = known()
+    steady = [
+        replace(x, outdoor=hours[-60].outdoor, water=hours[-60].water)
+        if i >= len(hours) - 60
+        else x
+        for i, x in enumerate(hours)
+    ]
+    _, verdict, _, _ = h.judge(steady, steady[-48].t)
+    assert verdict is not None
+    assert (verdict.n, verdict.why) == (0, FEW_COMPARISONS)
 
 
 def test_heating_that_only_follows_the_weather_cant_be_told_apart() -> None:
