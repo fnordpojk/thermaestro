@@ -18,7 +18,7 @@ from test_spot_sources import Clock, fast, got, linked
 from thermaestro.cap import pair, serve
 from thermaestro.cap.conformance import run
 from thermaestro.energidataservice.plugin import EnergiDataServicePlugin, companies
-from thermaestro.store.settings import DanishGrid
+from thermaestro.store.config import DanishGrid
 
 COPENHAGEN = ZoneInfo("Europe/Copenhagen")
 RADIUS = "5790000705689"

@@ -33,7 +33,7 @@
 {% endif %}
 {% endif %}
 {% if can("levers.control") %}
-<form method="post" action="/settings/planner" class="inline">
+<form method="post" action="/config/planner" class="inline">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <label>{{ _("Planner") }}
     <select name="planner">

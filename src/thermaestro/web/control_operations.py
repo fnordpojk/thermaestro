@@ -283,13 +283,13 @@ class ControlOperations:
     # --- setup's answers about the house ---------------------------------------------------
 
     async def home_settings(self, caller: "Caller") -> Home:
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         return await self.db.get(Home) or Home()
 
     async def set_home(self, caller: "Caller", body: dict[str, Any]) -> Home:
         """Setup's answers: each climate system's emitter, the house, the water, the
         public holidays, and what to do past a missed deadline."""
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         from .operations import _validated
 
         home = _validated(Home, body, "the house")
@@ -303,13 +303,13 @@ class ControlOperations:
         return home
 
     async def rated_settings(self, caller: "Caller") -> Rated:
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         return await self.db.get(Rated) or Rated()
 
     async def set_rated(self, caller: "Caller", body: dict[str, Any]) -> Rated:
         """What the household read in its devices' documentation: each tank's volume and
         each compressor's COP, where their plugin doesn't give them."""
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         from .operations import _validated
 
         rated = _validated(Rated, body, "the documented figures")
@@ -324,7 +324,7 @@ class ControlOperations:
 
     def rated_parts(self, caller: "Caller") -> list[dict[str, Any]]:
         """Each hot-water tank and compressor, with what its plugin documents about it."""
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         out = []
         for instance_id, instance in sorted((self.host.instances if self.host else {}).items()):
             described = instance.described
@@ -347,7 +347,7 @@ class ControlOperations:
         what Thermaestro last set, any change made elsewhere, its competing features and
         whether each is confirmed off, whether a fail-safe timeout in its route restores it,
         and the day's writes against the budget."""
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         control = await self.db.get(Control) or Control()
         executor = self.executor
         out = []
@@ -500,7 +500,7 @@ class ControlOperations:
 
     async def planner_choice(self, caller: "Caller") -> dict[str, Any]:
         """Which planner drives, and how the optimizer is doing."""
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         control = await self.db.get(Control) or Control()
         return {"planner": control.planner, "optimizer": self._optimizer_state()}
 

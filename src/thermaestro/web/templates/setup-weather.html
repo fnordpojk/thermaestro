@@ -91,7 +91,7 @@
     {% endfor %}
     </tbody>
   </table>
-  {% if can("settings.write") %}<button type="submit">{{ _("Save") }}</button>{% endif %}
+  {% if can("config.write") %}<button type="submit">{{ _("Save") }}</button>{% endif %}
 </form>
 </section>
 {% endif %}

@@ -5,13 +5,10 @@
 - the secrets file, apart from both.
 """
 
-from .database import VERSION, Database, Transaction
-from .errors import StoreError
-from .paths import Layout
-from .secrets import SecretStore
-from .settings import (
-    SETTINGS,
+from .config import (
+    CONFIGS,
     Climate,
+    Config,
     Control,
     Discovery,
     Display,
@@ -36,19 +33,23 @@ from .settings import (
     RatedCop,
     Room,
     Sensor,
-    Setting,
     SpotZone,
     Tibber,
     Vat,
     WeatherChoice,
     WeatherPoint,
 )
+from .database import VERSION, Database, Transaction
+from .errors import StoreError
+from .paths import Layout
+from .secrets import SecretStore
 from .startup import Startup, load_startup
 
 __all__ = [
-    "SETTINGS",
+    "CONFIGS",
     "VERSION",
     "Climate",
+    "Config",
     "Control",
     "Database",
     "Discovery",
@@ -76,7 +77,6 @@ __all__ = [
     "Room",
     "SecretStore",
     "Sensor",
-    "Setting",
     "SpotZone",
     "Startup",
     "StoreError",

@@ -127,7 +127,7 @@
 </section>
 {% endif %}
 
-{% if can("settings.write") %}
+{% if can("config.write") %}
 <section id="profile">
 <h2>{{ _("NibePi's hot-water profile") }}</h2>
 <p>{{ _("NibePi's hot-water learning stored a week of use in vv_ai_profile.json, next to config.json. It can be where the hot-water tank's week starts: what Thermaestro learns itself replaces it within a few weeks. Nothing changes but that week.") }}</p>
@@ -173,7 +173,7 @@
 <p class="hint">{{ _("Not offered: %(why)s.", why=review.why) }}</p>
 {% elif not review.stopped %}
 <p>{{ _("NibePi changed some of the pump's settings and left them so. Once NibePi is stopped for good, they are read here, each alongside its factory default and, where NibePi stored it, its value before NibePi, to keep or set back one at a time. While NibePi runs it keeps writing, so stop it first.") }}</p>
-{% if can("settings.write") %}
+{% if can("config.write") %}
 <form method="post" action="/setup/nibepi/stopped" class="inline">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <button type="submit">{{ _("NibePi is stopped") }}</button>
@@ -183,7 +183,7 @@
 <p class="hint">{{ _("NibePi stopped: said %(when)s. Keeping a setting is the default: change only what you want changed. Each change is read back and recorded.", when=review.stopped.isoformat() | when) }}</p>
 {% if review.reading and not review.reading.finished %}
 <p data-reading>{{ _("Reading the pump: %(done)s of %(total)s.", done=review.reading.done, total=review.reading.total) }}</p>
-{% elif can("settings.write") %}
+{% elif can("config.write") %}
 <form method="post" action="/setup/nibepi/read" class="inline">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <button type="submit">{% if review.reading %}{{ _("Read them again") }}{% else %}{{ _("Read the pump's settings") }}{% endif %}</button>
@@ -195,7 +195,7 @@
 <p>{{ _("Changes NibePi made that aren't on the list, such as values sent by hand, show up only here. Every setting the pump lets be changed is read, about a second each, and those that differ from the factory default are listed: an installer's or your own choice differs too.") }}</p>
 {% if review.compared and not review.compared.finished %}
 <p data-reading>{{ _("Reading the pump: %(done)s of %(total)s.", done=review.compared.done, total=review.compared.total) }}</p>
-{% elif can("settings.write") %}
+{% elif can("config.write") %}
 <form method="post" action="/setup/nibepi/read" class="inline">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="everything" value="1">

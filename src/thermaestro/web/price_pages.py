@@ -122,7 +122,7 @@ async def set_fallbacks(
     )
 
 
-@router.post("/settings/energidataservice")
+@router.post("/config/energidataservice")
 @action("danish_grid.write")
 async def choose_danish_grid(request: Request, who: Logged, choice: Text = "") -> Response:
     """A grid company and tariff from the list, as `<gln>:<tariff>`."""
@@ -232,7 +232,7 @@ async def delete_grid_rule(request: Request, who: Logged, id: str) -> Response:
     return await attempt(request, who, work, "prices", "/setup/prices#grid")
 
 
-@router.post("/settings/tibber")
+@router.post("/config/tibber")
 @action("price_source.write")
 async def set_tibber(
     request: Request, who: Logged, id: Text = "tibber", token: Text = ""
@@ -252,7 +252,7 @@ async def set_tibber(
     return await attempt(request, who, work(), "prices", "/setup/prices#sources")
 
 
-@router.post("/settings/entsoe")
+@router.post("/config/entsoe")
 @action("price_source.write")
 async def set_entsoe(
     request: Request,
@@ -285,7 +285,7 @@ async def set_entsoe(
     return await attempt(request, who, work(), "prices", "/setup/prices#sources")
 
 
-@router.post("/settings/spot")
+@router.post("/config/spot")
 @action("price_source.write")
 async def set_spot(
     request: Request,
@@ -299,7 +299,7 @@ async def set_spot(
     return await attempt(request, who, work, "prices", "/setup/prices#spot")
 
 
-@router.post("/settings/octopus_agile")
+@router.post("/config/octopus_agile")
 @action("price_source.write")
 async def set_octopus_agile(
     request: Request, who: Logged, region: Text, id: Text = "octopus_agile"

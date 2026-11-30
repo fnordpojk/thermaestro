@@ -15,7 +15,7 @@ from thermaestro.core.prices import assemble
 from thermaestro.core.values import Key, Values
 from thermaestro.intents.calendar import Calendar
 from thermaestro.store import Database, GridRule, Home, PriceLayer, Vat
-from thermaestro.store.settings import Rate, When
+from thermaestro.store.config import Rate, When
 
 SWEDISH = Calendar(STOCKHOLM, "SE").holiday
 WINTER = (1, 2, 3, 11, 12)

@@ -36,7 +36,7 @@ from ..cap.model import (
 )
 from ..core.plugins import PluginContext
 from ..dayahead import DayAheadPlugin, SourceError
-from ..store.settings import DanishGrid
+from ..store.config import DanishGrid
 
 URL = "https://api.energidataservice.dk/dataset/DatahubPricelist"
 COPENHAGEN = ZoneInfo("Europe/Copenhagen")

@@ -12,7 +12,7 @@ from ..core.gridrules import household
 from ..core.prices import Stack, assemble
 from ..spotsources import choices
 from ..store import EntsoE, GridRule, OctopusAgile, Plugin, PriceLayer, SpotZone, Tibber, Vat
-from ..store.settings import DanishGrid
+from ..store.config import DanishGrid
 from ..zones import ZONES
 from .sensor_operations import ID, slug
 
@@ -79,13 +79,13 @@ class PriceOperations:
         def _require(self, caller: Caller, permission: str, *, step_up: bool = False) -> None: ...
 
     async def price_layers(self, caller: "Caller") -> dict[str, PriceLayer]:
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         return await self.db.all(PriceLayer)
 
     async def set_price_layer(
         self, caller: "Caller", id: str | None, body: dict[str, Any]
     ) -> tuple[str, PriceLayer]:
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         from .operations import _validated
 
         layer = _validated(PriceLayer, body, "the price layer")
@@ -104,7 +104,7 @@ class PriceOperations:
         return id, layer
 
     async def delete_price_layer(self, caller: "Caller", id: str) -> None:
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         if not await self.db.delete(PriceLayer, id):
             raise AccountError(f"no price layer {id!r}")
         vat = await self.db.get(Vat)
@@ -124,7 +124,7 @@ class PriceOperations:
     async def danish_grid_companies(self, caller: "Caller") -> list[dict[str, Any]]:
         """The Danish grid companies with a household tariff today, from Energi Data
         Service: each with its GLN number, name, tariff and the codes asked for."""
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         import aiohttp
 
         from ..energidataservice.plugin import EnergiDataServicePlugin, companies
@@ -177,7 +177,7 @@ class PriceOperations:
     # --- grid rules -----------------------------------------------------------------------
 
     async def grid_rules(self, caller: "Caller") -> dict[str, GridRule]:
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         return await self.db.all(GridRule)
 
     async def set_grid_rule(
@@ -185,7 +185,7 @@ class PriceOperations:
     ) -> tuple[str, GridRule]:
         """Keep a grid rule. A time-of-use rule is a layer of the stack too, made with it:
         its role `grid.tou`, its unit and VAT the rule's."""
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         from .operations import _validated
 
         rule = _validated(GridRule, body, "the grid rule")
@@ -216,7 +216,7 @@ class PriceOperations:
 
     async def delete_grid_rule(self, caller: "Caller", id: str) -> None:
         """Remove a grid rule, and the layer that holds its prices."""
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         if not await self.db.delete(GridRule, id):
             raise AccountError(f"no grid rule {id!r}")
         for lid, layer in (await self.db.all(PriceLayer)).items():
@@ -238,11 +238,11 @@ class PriceOperations:
             )
 
     async def vat(self, caller: "Caller") -> Vat | None:
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         return await self.db.get(Vat)
 
     async def set_vat(self, caller: "Caller", body: dict[str, Any]) -> Vat:
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         from .operations import _validated
 
         vat = _validated(Vat, body, "VAT")
@@ -288,7 +288,7 @@ class PriceOperations:
 
     async def price_sources(self, caller: "Caller") -> dict[str, dict[str, Any]]:
         """The price plugins' instances, with their settings and how they are doing."""
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         out = {}
         followed = (
             sorted(self.series.followed.items(), key=lambda kv: (kv[0].instance, kv[0].series))
@@ -443,7 +443,7 @@ class PriceOperations:
         """Where the stack's spot layer takes its price from, as plugin names, and the
         bidding zone they are set up for. With no spot layer, the zone the sources are
         set up for, if any."""
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         sources = await self.price_sources(caller)
         layers = await self.db.all(PriceLayer)
         layer = next(
@@ -477,7 +477,7 @@ class PriceOperations:
 
     async def set_fallbacks(self, caller: "Caller", id: str, fallbacks: list[str]) -> PriceLayer:
         """The series that stand in for a layer's own, in order."""
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         from .operations import _validated
 
         layer = await self.db.get(PriceLayer, id)

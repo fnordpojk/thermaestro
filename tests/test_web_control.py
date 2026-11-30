@@ -198,9 +198,7 @@ async def test_what_the_documentation_says(tmp_path: Path) -> None:
         assert 'name="liters:dev:hp1/dhw"' in page  # its plugin gives no volume: asked
         assert 'name="cop:dev:hp1/compressor"' not in page  # documented: shown
         assert "From its manual" in page
-        done = await form(
-            client, "/setup/house", "/settings/rated", **{"liters:dev:hp1/dhw": "178"}
-        )
+        done = await form(client, "/setup/house", "/config/rated", **{"liters:dev:hp1/dhw": "178"})
         assert done.status_code == 303, done.text
         rated = await r.db.get(Rated)
         assert rated is not None
@@ -325,8 +323,8 @@ async def test_choosing_which_planner_drives(tmp_path: Path) -> None:
         bad = await client.put("/api/v1/control/planner", json={"planner": "dice"}, headers=headers)
         assert (bad.status_code, bad.json()["error"]) == (400, "a planner is rules or optimizer")
         page = (await client.get("/setup/control")).text
-        assert 'action="/settings/planner"' in page
-        back = await form(client, "/setup/control", "/settings/planner", planner="rules")
+        assert 'action="/config/planner"' in page
+        back = await form(client, "/setup/control", "/config/planner", planner="rules")
         assert back.status_code == 303
         assert (await r.db.get(Control) or Control()).planner == "rules"
         assert (await client.get("/api/v1/plan/ahead")).json() == {"at": None}
@@ -338,7 +336,7 @@ async def test_choosing_which_planner_drives(tmp_path: Path) -> None:
             "/api/v1/control/planner", json={"planner": "optimizer"}, headers=household
         )
         assert refused.status_code == 403
-        assert 'action="/settings/planner"' not in (await client.get("/setup/control")).text
+        assert 'action="/config/planner"' not in (await client.get("/setup/control")).text
 
 
 class _NotPlannedYet:
@@ -463,7 +461,7 @@ async def test_the_house_questions(tmp_path: Path) -> None:
         done = await form(
             client,
             "/setup/house",
-            "/settings/home",
+            "/config/home",
             house="well_insulated",
             water="well",
             holidays="se",

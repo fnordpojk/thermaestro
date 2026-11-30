@@ -48,7 +48,7 @@ from ..intents import Intents
 from ..learn import Learning, occupied
 from ..occupancy import PRESENCE, TICK_S, Occupancy
 from ..store import Database, Location, Transaction
-from ..store.settings import SETTINGS
+from ..store.config import CONFIGS
 from ..store.startup import History
 from .conditions import Conditions
 from .export import FORMAT
@@ -300,10 +300,11 @@ async def _load(db: Database, found: Export) -> None:
     header = found.header
 
     def write(t: Transaction) -> None:
-        for item in found.records.get("setting", []):
-            if item["kind"] in SETTINGS:
+        # "setting" in exports made before the configuration was named `config`.
+        for item in [*found.records.get("config", []), *found.records.get("setting", [])]:
+            if item["kind"] in CONFIGS:
                 t.execute(
-                    "INSERT OR REPLACE INTO settings (kind, id, body, updated) VALUES (?, ?, ?, ?)",
+                    "INSERT OR REPLACE INTO config (kind, id, body, updated) VALUES (?, ?, ?, ?)",
                     (item["kind"], item["id"], json.dumps(item["body"]), "replay"),
                 )
         location = Location(
@@ -312,7 +313,7 @@ async def _load(db: Database, found: Export) -> None:
             timezone=header.get("timezone", "UTC"),
         )
         t.execute(
-            "INSERT OR REPLACE INTO settings (kind, id, body, updated) VALUES (?, ?, ?, ?)",
+            "INSERT OR REPLACE INTO config (kind, id, body, updated) VALUES (?, ?, ?, ?)",
             ("location", "", location.model_dump_json(), "replay"),
         )
         t.executemany(

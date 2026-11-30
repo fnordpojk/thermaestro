@@ -67,7 +67,7 @@ async def _house(request: Request, who: Caller) -> dict[str, Any]:
                 )
     rooms = await s.room_settings(who)
     areas: dict[str, list[str]] = {}
-    for id, p in plugins.items() if who.principal.allows("settings.write") else ():
+    for id, p in plugins.items() if who.principal.allows("config.write") else ():
         if p.plugin != HA_PLUGIN:
             continue
         try:
@@ -266,7 +266,7 @@ async def _control(request: Request, who: Caller) -> dict[str, Any]:
         for id, p in plugins.items()
         if p.plugin == "nibe" and p.settings.get("protocol", "nibegw") == "nibegw"
     ]
-    choice = await s.planner_choice(who) if who.principal.allows("settings.read") else None
+    choice = await s.planner_choice(who) if who.principal.allows("config.read") else None
     if choice is not None and choice["optimizer"].get("notes"):
         choice["optimizer"]["notes"] = [
             (s.node_label(who, *split(scope)), why) for scope, why in choice["optimizer"]["notes"]
@@ -286,7 +286,7 @@ async def _nibepi(request: Request, who: Caller) -> dict[str, Any]:
     review of the pump's settings."""
     s = services(request)
     empty: dict[str, Any] = {"result": None, "error": None, "zones": time_zones()}
-    empty["review"] = await s.nibepi_review(who) if who.principal.allows("settings.read") else None
+    empty["review"] = await s.nibepi_review(who) if who.principal.allows("config.read") else None
     empty |= _profile(request, who)
     token = request.query_params.get("draft")
     if not token:
@@ -300,7 +300,7 @@ async def _nibepi(request: Request, who: Caller) -> dict[str, Any]:
 
 async def _learned(request: Request, who: Caller) -> dict[str, Any]:
     s = services(request)
-    if s.learning is None or not who.principal.allows("settings.read"):
+    if s.learning is None or not who.principal.allows("config.read"):
         return {"learned": None}
     parts = Parts(request)
     return {
@@ -330,7 +330,7 @@ def _profile(request: Request, who: Caller) -> dict[str, Any]:
         "house_zone": getattr(s.zone, "key", "UTC"),
     }
     token = request.query_params.get("profile")
-    if not token or not who.principal.allows("settings.write"):
+    if not token or not who.principal.allows("config.write"):
         return found
     try:
         kept = s.profile_draft(who, token)
@@ -398,7 +398,7 @@ async def setup_topic(request: Request, who: Logged, topic: str) -> Response:
 # The pages these replaced, for bookmarks.
 
 
-@router.get("/settings")
+@router.get("/config")
 async def old_settings(_: Logged) -> Response:
     return back("/setup/house")
 

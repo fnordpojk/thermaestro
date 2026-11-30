@@ -130,7 +130,7 @@ class MigrateOperations:
 
     async def read_nibepi(self, caller: "Caller", text: str) -> tuple[str, Kept]:
         """Read NibePi's config.json into a draft, stored for this user for half an hour."""
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         try:
             draft = read(text)
         except NotNibePi as e:
@@ -159,7 +159,7 @@ class MigrateOperations:
     ) -> tuple[str, KeptProfile]:
         """Read NibePi's vv_ai_profile.json into the tank's week as it would start, stored
         for this user for half an hour."""
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         if self.learning is None:
             raise AccountError("learning isn't running here")
         try:
@@ -190,7 +190,7 @@ class MigrateOperations:
         return token, kept
 
     def profile_draft(self, caller: "Caller", token: str) -> KeptProfile:
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         kept = self._kept_profiles().get(token)
         if kept is None or kept.user != caller.principal.name:
             raise AccountError("that profile is gone: read the file again")
@@ -233,7 +233,7 @@ class MigrateOperations:
         )
 
     def nibepi_draft(self, caller: "Caller", token: str) -> Kept:
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         kept = self._kept().get(token)
         if kept is None or kept.user != caller.principal.name:
             raise AccountError("that draft is gone: read the file again")
@@ -386,7 +386,7 @@ class MigrateOperations:
     async def nibepi_review(self, caller: "Caller") -> dict[str, Any]:
         """The review of the pump's settings: whether NibePi is said to be stopped, the
         listed registers with what is known of each, and the full comparison so far."""
-        self._require(caller, "settings.read")
+        self._require(caller, "config.read")
         setting = await self.db.get(NibePiReview) or NibePiReview()
         id, model, why = await self._reviewed_pump()
         out: dict[str, Any] = {
@@ -432,7 +432,7 @@ class MigrateOperations:
 
     async def nibepi_stopped(self, caller: "Caller") -> None:
         """The household says NibePi is stopped: its values are final, and can be reviewed."""
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         setting = await self.db.get(NibePiReview) or NibePiReview(pump=self._nibe_instance())
         await self.db.put(setting.model_copy(update={"stopped": datetime.now(UTC)}))
         await self.audit.record(
@@ -442,7 +442,7 @@ class MigrateOperations:
     async def read_pump_settings(self, caller: "Caller", *, everything: bool = False) -> None:
         """Read the listed registers from the pump in the background; with `everything`,
         every register of the full comparison (about a second each)."""
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         setting = await self.db.get(NibePiReview)
         if setting is None or setting.stopped is None:
             raise AccountError("first say that NibePi is stopped: while it runs, it keeps writing")

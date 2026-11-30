@@ -2,7 +2,7 @@
 {% block title %}{{ _("Prices") }}{% endblock %}
 {% block refresh %}1{% endblock %}
 {% block main %}
-<h1>{{ _("Prices") }} {% if can("settings.read") %}<small><a href="/setup/prices">{{ _("Setup") }}</a></small>{% endif %}</h1>
+<h1>{{ _("Prices") }} {% if can("config.read") %}<small><a href="/setup/prices">{{ _("Setup") }}</a></small>{% endif %}</h1>
 
 {# What's wrong, and what was checked, shows in both views. #}
 {% for day, stack in days %}
@@ -54,7 +54,7 @@
 {% if offered %}
 {% include "series-offered.html" %}
 {% else %}
-<p class="hint">{{ _("No source offers prices yet.") }} {% if can("settings.read") %}<a href="/setup/prices#sources">{{ _("Setup") }}</a>{% endif %}</p>
+<p class="hint">{{ _("No source offers prices yet.") }} {% if can("config.read") %}<a href="/setup/prices#sources">{{ _("Setup") }}</a>{% endif %}</p>
 {% endif %}
 </section>
 {% endblock %}

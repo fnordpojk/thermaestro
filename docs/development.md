@@ -199,7 +199,7 @@ The state is one SQLite database (`store/database.py`). Its schema is versioned:
 To change the schema, append a script to `MIGRATIONS`, with a comment saying what it is for. Never change one that has shipped.
 
 - **Use `IF NOT EXISTS`** (`CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`) and `INSERT OR IGNORE`. The migration tests set an existing database's version back and open it again, so later migrations run a second time on tables that already exist.
-- **A removed or renamed settings field needs a migration.** Settings are stored as JSON documents, and every settings model forbids fields it doesn't know (`extra="forbid"` in `store/settings.py`). A field left behind in stored settings makes them fail to load. Remove or rename it with `json_remove` or `json_set` in a migration, as migration 7 does, and add a test in `tests/test_store_database.py`: store the old shape, set `user_version` back to the version before, open the database, and check the setting loads.
+- **A removed or renamed configuration field needs a migration.** The configuration is stored as JSON documents (the `config` table), and every configuration model forbids fields it doesn't know (`extra="forbid"` in `store/config.py`). A field left behind in the stored configuration makes it fail to load. Remove or rename it with `json_remove` or `json_set` in a migration, as migration 7 does, and add a test in `tests/test_store_database.py`: store the old shape, set `user_version` back to the version before (below 37, with the table renamed back to `settings`, as `back()` in that file does), open the database, and check the configuration loads.
 
 ## Conventions
 

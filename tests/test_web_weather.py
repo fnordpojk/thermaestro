@@ -182,7 +182,7 @@ async def test_providers_follow_the_location(site: Site) -> None:
         await form(
             client,
             "/setup/house",
-            "/settings/location",
+            "/config/location",
             latitude="57.7",
             longitude="11.97",
             timezone="Europe/Stockholm",
@@ -253,7 +253,7 @@ async def test_a_fetched_climate_follows_the_location(site: Site) -> None:
             site.services.archive_url = f"{url}/v1/archive"
             await call(client, "POST", "/api/v1/weather/climate/fetch")
             where = {"latitude": 57.7, "longitude": 11.97, "timezone": "Europe/Stockholm"}
-            moved = await call(client, "PUT", "/api/v1/settings/location", json=where)
+            moved = await call(client, "PUT", "/api/v1/config/location", json=where)
             assert moved.status_code == 200, moved.text
     asked = fake.requests[-1].query
     assert (asked["latitude"], asked["longitude"]) == ("57.7", "11.97")

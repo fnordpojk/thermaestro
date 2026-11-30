@@ -280,7 +280,7 @@ async def test_denmarks_grid_tariffs_picked_from_the_list(
         page = (await client.get("/setup/prices?denmark=1")).text
         assert 'value="5790000705689:DT_C_01"' in page
         saved = await form(
-            client, "/setup/prices?denmark=1", "/settings/energidataservice",
+            client, "/setup/prices?denmark=1", "/config/energidataservice",
             choice="5790000705689:DT_C_01",
         )  # fmt: skip
         assert saved.status_code == 303, saved.text
@@ -307,8 +307,8 @@ async def test_price_sources_in_the_settings(site: Site) -> None:
     async with logged_in(site) as client:
         page = (await client.get("/setup/prices")).text
         assert "SE3 \N{EN DASH} Sweden" in page
-        await form(client, "/setup/prices", "/settings/tibber", token="tibber-token-1")
-        await form(client, "/setup/prices", "/settings/entsoe", zone="SE3", token="entsoe-token-1")
+        await form(client, "/setup/prices", "/config/tibber", token="tibber-token-1")
+        await form(client, "/setup/prices", "/config/entsoe", zone="SE3", token="entsoe-token-1")
         sources = (await client.get("/api/v1/prices/sources")).json()
         assert sources["tibber"]["settings"] == {"token": "tibber.token", "home": None}
         assert sources["entsoe"]["settings"] == {
@@ -320,7 +320,7 @@ async def test_price_sources_in_the_settings(site: Site) -> None:
         assert secret is not None
         assert secret.get_secret_value() == "entsoe-token-1"
         # Saved again without a token: the one entered is kept.
-        await form(client, "/setup/prices", "/settings/entsoe", zone="SE4", currency="eur")
+        await form(client, "/setup/prices", "/config/entsoe", zone="SE4", currency="eur")
         sources = (await client.get("/api/v1/prices/sources")).json()
         assert (
             sources["entsoe"]["settings"]["zone"],
@@ -330,7 +330,7 @@ async def test_price_sources_in_the_settings(site: Site) -> None:
             "EUR",
         )
         refused = await client.post(
-            "/settings/entsoe",
+            "/config/entsoe",
             data={"csrf": csrf_of((await client.get("/setup/prices")).text), "zone": "XX9"},
         )
         assert refused.status_code == 400
@@ -348,7 +348,7 @@ async def test_the_spot_source_is_picked_by_the_zone(site: Site) -> None:
         saved = await form(
             client,
             "/setup/prices?zone=NO1",
-            "/settings/spot",
+            "/config/spot",
             zone="NO1",
             source="energy_charts",
             fallback="nordic_sites",
@@ -374,7 +374,7 @@ async def test_the_spot_source_is_picked_by_the_zone(site: Site) -> None:
         # with what is set up selected.
         page = (await client.get("/setup/prices")).text
         assert '<option value="NO1" selected>' in page
-        assert 'action="/settings/spot"' not in page
+        assert 'action="/config/spot"' not in page
         asked = (await client.get("/setup/prices", params={"zone": "NO1"})).text
         assert 'value="energy_charts" checked' in asked
         # Moved to Sweden through the API: one source, and the one no longer used goes.
@@ -400,9 +400,9 @@ async def test_the_spot_source_is_picked_by_the_zone(site: Site) -> None:
 
 async def test_entsoe_stands_in_last_and_follows_the_zone(site: Site) -> None:
     async with logged_in(site) as client:
-        await form(client, "/setup/prices", "/settings/entsoe", zone="SE3", token="entsoe-token-1")
+        await form(client, "/setup/prices", "/config/entsoe", zone="SE3", token="entsoe-token-1")
         await form(
-            client, "/setup/prices?zone=DK1", "/settings/spot", zone="DK1", source="energy_charts"
+            client, "/setup/prices?zone=DK1", "/config/spot", zone="DK1", source="energy_charts"
         )
         layer = (await client.get("/api/v1/prices/layers")).json()["energy-spot"]
         assert layer["fallbacks"] == ["entsoe:spot"]
@@ -419,10 +419,10 @@ async def test_every_spot_source_stands_in(site: Site) -> None:
     assert series is not None
     series.describe("entsoe", [OTHER_SPOT])
     async with logged_in(site) as client:
-        await form(client, "/setup/prices", "/settings/tibber", token="tibber-token-1")
-        await form(client, "/setup/prices", "/settings/entsoe", zone="SE3", token="entsoe-token-1")
+        await form(client, "/setup/prices", "/config/tibber", token="tibber-token-1")
+        await form(client, "/setup/prices", "/config/entsoe", zone="SE3", token="entsoe-token-1")
         await form(
-            client, "/setup/prices?zone=SE3", "/settings/spot", zone="SE3", source="nordic_sites"
+            client, "/setup/prices?zone=SE3", "/config/spot", zone="SE3", source="nordic_sites"
         )
         layer = (await client.get("/api/v1/prices/layers")).json()["energy-spot"]
         assert layer["plugin"] == "nordic_sites"
@@ -445,7 +445,7 @@ async def test_a_suppliers_total_beside_the_spot_layer_is_split(site: Site) -> N
         "tibber", quarters(TOTAL.id, midnight, n, round(1.25 * 0.59016 + 0.1248, 6), vat="incl")
     )
     async with logged_in(site) as client:
-        await form(client, "/setup/prices", "/settings/tibber", token="tibber-token-1")
+        await form(client, "/setup/prices", "/config/tibber", token="tibber-token-1")
         # A spot layer and Tibber's total, VAT set: no saving needed to have them work.
         await form(
             client, "/setup/prices", "/prices/layers", source="series", offered=f"tibber:{SPOT.id}"
@@ -468,7 +468,7 @@ async def test_a_suppliers_total_beside_the_spot_layer_is_split(site: Site) -> N
         assert f"less tibber · {SPOT.id}: what the supplier adds" in page
         # A spot source chosen: the split stays, the spot price from the source first.
         await form(
-            client, "/setup/prices?zone=SE3", "/settings/spot", zone="SE3", source="nordic_sites"
+            client, "/setup/prices?zone=SE3", "/config/spot", zone="SE3", source="nordic_sites"
         )
         layers = (await client.get("/api/v1/prices/layers")).json()
         assert (layers["energy-supplier"]["series"], layers["energy-supplier"]["vat"]) == (
@@ -486,10 +486,10 @@ async def test_octopus_agile_by_region(site: Site) -> None:
     async with logged_in(site) as client:
         page = (await client.get("/setup/prices")).text
         assert "C \N{EN DASH} London" in page
-        await form(client, "/setup/prices", "/settings/octopus_agile", region="c")
+        await form(client, "/setup/prices", "/config/octopus_agile", region="c")
         sources = (await client.get("/api/v1/prices/sources")).json()
         assert sources["octopus_agile"]["settings"] == {"region": "C"}
-        refused = await form(client, "/setup/prices", "/settings/octopus_agile", region="I")
+        refused = await form(client, "/setup/prices", "/config/octopus_agile", region="I")
         assert refused.status_code == 400
 
 

@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 
 from ..intents.calendar import Calendar
 from ..store import Database, GridRule, Home
-from ..store.settings import When
+from ..store.config import When
 from .values import SLOT_S, Key, Values
 
 Holiday = Callable[[date], bool]

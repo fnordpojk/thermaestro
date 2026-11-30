@@ -30,7 +30,7 @@ from ..store.database import VERSION
 
 FORMAT = "thermaestro-export"
 FORMAT_VERSION = 1
-SETTINGS = (
+CONFIGS = (
     "home",
     "room",
     "sensor",
@@ -91,13 +91,13 @@ async def export(db: Database, out: Path, start: float, end: float) -> dict[str,
                 t, "SELECT instance, body FROM described ORDER BY instance"
             ):
                 put(f, "described", instance=instance, body=_described(body))
-            marks = ",".join("?" * len(SETTINGS))
+            marks = ",".join("?" * len(CONFIGS))
             for kind, id, body in _rows(
                 t,
-                f"SELECT kind, id, body FROM settings WHERE kind IN ({marks}) ORDER BY kind, id",  # noqa: S608
-                SETTINGS,
+                f"SELECT kind, id, body FROM config WHERE kind IN ({marks}) ORDER BY kind, id",  # noqa: S608
+                CONFIGS,
             ):
-                put(f, "setting", kind=kind, id=id, body=json.loads(body))
+                put(f, "config", kind=kind, id=id, body=json.loads(body))
             for row in _rows(
                 t,
                 "SELECT instance, point, t, value, text, quality FROM history"

@@ -28,7 +28,7 @@
 {% else %}
 <p>{{ _("Not checked yet: the first check comes ten minutes after a start.") }}</p>
 {% endif %}
-{% if can("settings.write") %}
+{% if can("config.write") %}
 <form method="post" action="/setup/learned/check" class="inline">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <button type="submit">{{ _("Check now") }}</button>
@@ -49,7 +49,7 @@
       <button type="submit">{{ _("Ask for it") }}</button>
     </form>
     {% endif %}
-    {% if can("settings.write") %}
+    {% if can("config.write") %}
     <form method="post" action="/setup/learned/offers/dismiss" class="inline">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ o.id }}">
       <button type="submit" class="link">{{ _("Not now") }}</button>
@@ -89,7 +89,7 @@
       {% if v.pinned is not none %}<br><strong>{{ _("Pinned:") }}</strong> {{ (v.pinned / per) | num(2 if v.unit == "1/h" else 0) }} {{ typed }}{% endif %}</td>
     <td>{{ v.state_text }}</td>
     <td>
-      {% if can("settings.write") %}
+      {% if can("config.write") %}
       <form method="post" action="/setup/learned/start-over" class="inline">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="key" value="{{ v.key }}">

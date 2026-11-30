@@ -70,8 +70,8 @@ A user has the rights of its groups, plus its own. A new installation has three 
 | Right | Allows |
 |---|---|
 | `points.read` | see devices, values and their history |
-| `settings.read` | see the installation's settings |
-| `settings.write` | change the installation's settings |
+| `config.read` | see the installation's settings |
+| `config.write` | change the installation's settings |
 | `secrets.manage` | enter or replace secrets (never read them back) |
 | `plugins.manage` | add, change and remove plugin instances |
 | `users.manage` | add, change and remove users and their rights |
@@ -94,7 +94,7 @@ A user has the rights of its groups, plus its own. A new installation has three 
 Answers are JSON. Times are seconds since the epoch (`t`, `created`, `expires`), except where an ISO 8601 string is shown. Errors look like this:
 
 ```json
-{"error": "not allowed: needs settings.write"}
+{"error": "not allowed: needs config.write"}
 ```
 
 | Status | When |
@@ -138,32 +138,32 @@ The setup code is written to a file in the state directory, which only the servi
 
 | Method and path | Right | Body → answer |
 |---|---|---|
-| `GET /settings/location` | `settings.read` | `{latitude, longitude, timezone}`, or `null` |
-| `PUT /settings/location` | `settings.write` | `{latitude, longitude, timezone}` (an IANA zone, such as `Europe/Stockholm`) → the same. The weather providers move with it. |
-| `GET /plugins` | `settings.read` | `{id: {plugin, enabled, settings}}` for every plugin instance |
+| `GET /config/location` | `config.read` | `{latitude, longitude, timezone}`, or `null` |
+| `PUT /config/location` | `config.write` | `{latitude, longitude, timezone}` (an IANA zone, such as `Europe/Stockholm`) → the same. The weather providers move with it. |
+| `GET /plugins` | `config.read` | `{id: {plugin, enabled, settings}}` for every plugin instance |
 | `PUT /plugins/{id}/pump` | `plugins.manage` ⚿ | A Nibe pump's connection → the instance's setting; (re)starts it. Fields: `host`; `protocol` (`nibegw`, `thermaestro-gw` or `modbus-tcp`); `read_port` (9999), `write_port` (10000), `control_port` (10090), `modbus_port` (502), `local_port` (0: any free port); `psk` (a secret's name, needed for `thermaestro-gw`); `model` (needed for `modbus-tcp`); `brine_flow`, `brine_flow_at`, `brine_mix`. |
-| `GET /secrets` | `settings.read` | The names of the secrets entered; never their values |
+| `GET /secrets` | `config.read` | The names of the secrets entered; never their values |
 | `PUT /secrets/{name}` | `secrets.manage` ⚿ | `{value}` → `{status: "ok"}` |
-| `GET /nibe/logset?model=F1245` | `settings.read` | A `LOG.SET` file for a bus-family Nibe pump's USB logging; `404` for a model without a register map |
+| `GET /nibe/logset?model=F1245` | `config.read` | A `LOG.SET` file for a bus-family Nibe pump's USB logging; `404` for a model without a register map |
 | `GET /names` | `points.read` | `{"<instance>:<path>": name}`: the household's own names for points and nodes |
-| `PUT /names` | `settings.write` | `{ref, name}`; `ref` is `<instance>:<path>`; an empty or `null` name brings back the built-in one |
+| `PUT /names` | `config.write` | `{ref, name}`; `ref` is `<instance>:<path>`; an empty or `null` name brings back the built-in one |
 | `GET /display` | `points.read` | `{categories, pinned}`: points moved to another category, and those pinned to the overview |
-| `PUT /display` | `settings.write` | `{ref, category, pinned}`; `category` is `primary`, `config`, `diagnostic` or `null` (as the plugin says); `pinned` `null` leaves it unchanged |
+| `PUT /display` | `config.write` | `{ref, category, pinned}`; `category` is `primary`, `config`, `diagnostic` or `null` (as the plugin says); `pinned` `null` leaves it unchanged |
 
 ### Sensors and rooms
 
 | Method and path | Right | Body → answer |
 |---|---|---|
-| `GET /sensors` | `settings.read` and `points.read` | `{id: {...sensor, reading}}`; `reading` is `{value, digits, quality, why, t}` or `null` |
-| `POST /sensors` | `settings.write` | A sensor → `201`, `{id, ...}`; the id is made from its name |
-| `PUT /sensors/{id}` | `settings.write` | A sensor → `{id, ...}` |
-| `DELETE /sensors/{id}` | `settings.write` | → `{status: "ok"}`; also removed as an outdoor reference |
-| `GET /rooms` | `settings.read` | `{id: {name, climate_system, own_device}}` |
-| `POST /rooms` | `settings.write` | A room → `201`, `{id, ...}`; the id is made from its name |
-| `PUT /rooms/{id}` | `settings.write` | A room → `{id, ...}` |
-| `DELETE /rooms/{id}` | `settings.write` | → `{status: "ok"}`; its sensors stay, without a room |
-| `GET /outdoor` | `settings.read` | `{quantity: sensor_id}` |
-| `PUT /outdoor` | `settings.write` | `{"temperature": "north-wall"}` → the same. Without one for temperature, the pump's outdoor sensor is the reference. |
+| `GET /sensors` | `config.read` and `points.read` | `{id: {...sensor, reading}}`; `reading` is `{value, digits, quality, why, t}` or `null` |
+| `POST /sensors` | `config.write` | A sensor → `201`, `{id, ...}`; the id is made from its name |
+| `PUT /sensors/{id}` | `config.write` | A sensor → `{id, ...}` |
+| `DELETE /sensors/{id}` | `config.write` | → `{status: "ok"}`; also removed as an outdoor reference |
+| `GET /rooms` | `config.read` | `{id: {name, climate_system, own_device}}` |
+| `POST /rooms` | `config.write` | A room → `201`, `{id, ...}`; the id is made from its name |
+| `PUT /rooms/{id}` | `config.write` | A room → `{id, ...}` |
+| `DELETE /rooms/{id}` | `config.write` | → `{status: "ok"}`; its sensors stay, without a room |
+| `GET /outdoor` | `config.read` | `{quantity: sensor_id}` |
+| `PUT /outdoor` | `config.write` | `{"temperature": "north-wall"}` → the same. Without one for temperature, the pump's outdoor sensor is the reference. |
 
 A sensor:
 
@@ -187,36 +187,36 @@ A room: `name`, `climate_system` (the climate system's node, such as `pump:hp1/c
 
 | Method and path | Right | Body → answer |
 |---|---|---|
-| `GET /mqtt` | `settings.read` | `{settings, state, error}` |
-| `PUT /mqtt` | `settings.write` | `{host, port, username, password, tls, enabled}` → the settings. `password` is a secret's name; enter the secret first with `PUT /secrets/mqtt.password`. |
-| `GET /discovery` | `settings.read` | `{settings, state, devices}`: the setting, and what is published now |
-| `PUT /discovery` | `settings.write` | `enabled`, `prefix` (default `homeassistant`), `base` (default `thermaestro`), `sensors`, `language` (`en`, `sv`, `de`) → the settings. The installation's `id` is made when discovery is first switched on. |
+| `GET /mqtt` | `config.read` | `{settings, state, error}` |
+| `PUT /mqtt` | `config.write` | `{host, port, username, password, tls, enabled}` → the settings. `password` is a secret's name; enter the secret first with `PUT /secrets/mqtt.password`. |
+| `GET /discovery` | `config.read` | `{settings, state, devices}`: the setting, and what is published now |
+| `PUT /discovery` | `config.write` | `enabled`, `prefix` (default `homeassistant`), `base` (default `thermaestro`), `sensors`, `language` (`en`, `sv`, `de`) → the settings. The installation's `id` is made when discovery is first switched on. |
 | `PUT /homeassistant/{id}` | `plugins.manage` ⚿, and `secrets.manage` ⚿ with a token | `{url, token}` → the instance's setting. `token` is a new long-lived access token, stored as the secret `<id>.token`; `null` keeps the one entered. The entities chosen so far are kept. |
-| `GET /homeassistant/{id}/entities` | `settings.read` | The entities worth reading: `entity_id`, `name`, `domain`, `device_class`, `unit`, `area`, `quantity`, `points` |
-| `POST /homeassistant/{id}/sensors` | `settings.write` and `plugins.manage` ⚿ | `[{entity, point, quantity, name, room, new_room, placement}]` → `201`, `{sensors: [ids]}`. `new_room` instead of `room` names a room to make, or to use where one has that name. |
-| `GET /homeassistant/{id}/areas` | `settings.read` | The areas of Home Assistant's entities that aren't a room yet |
-| `POST /homeassistant/{id}/rooms` | `settings.write` | `{areas: [names]}` → `201`, `{rooms: [ids]}`: a room of each area. Once made, a room doesn't follow changes in Home Assistant. |
+| `GET /homeassistant/{id}/entities` | `config.read` | The entities worth reading: `entity_id`, `name`, `domain`, `device_class`, `unit`, `area`, `quantity`, `points` |
+| `POST /homeassistant/{id}/sensors` | `config.write` and `plugins.manage` ⚿ | `[{entity, point, quantity, name, room, new_room, placement}]` → `201`, `{sensors: [ids]}`. `new_room` instead of `room` names a room to make, or to use where one has that name. |
+| `GET /homeassistant/{id}/areas` | `config.read` | The areas of Home Assistant's entities that aren't a room yet |
+| `POST /homeassistant/{id}/rooms` | `config.write` | `{areas: [names]}` → `201`, `{rooms: [ids]}`: a room of each area. Once made, a room doesn't follow changes in Home Assistant. |
 
 ### Prices
 
 | Method and path | Right | Body → answer |
 |---|---|---|
 | `GET /prices?day=YYYY-MM-DD` | `points.read` | What one more kWh costs in each 15-minute slot of a day (default today): `{day, unit, problems, warnings, slots, checks}`. Each slot has `start`, `end`, `total`, `missing` and `parts` (`layer`, `role`, `value`, `vat_added`, `fallback`, `carried_from`). `checks` compares the total with a supplier's own, where one is offered. |
-| `GET /prices/sources` | `settings.read` | `{id: {plugin, settings, state, needs_user_action, error, area, currency}}` |
+| `GET /prices/sources` | `config.read` | `{id: {plugin, settings, state, needs_user_action, error, area, currency}}` |
 | `PUT /prices/sources/{id}` | `plugins.manage` ⚿ | `{plugin, settings}` → the instance's setting; (re)starts it. `plugin` is `tibber`, `entsoe`, `energy_charts`, `nordic_sites`, `omie`, `octopus_agile` or `energidataservice`. A token in the settings is a secret's name. |
-| `GET /prices/spot` | `settings.read` | `{zone, source, fallback}` |
+| `GET /prices/spot` | `config.read` | `{zone, source, fallback}` |
 | `PUT /prices/spot` | `plugins.manage` ⚿ | `{zone, source, fallback, currency}` → `{id, ...layer}`: take a bidding zone's spot price from one source, with another standing in. The sources a zone has are those Setup → Prices offers. Sources that need no account are set up for the zone, and removed once unused. |
-| `GET /prices/layers` | `settings.read` | `{id: layer}` |
-| `POST /prices/layers` | `settings.write` | A layer → `201`, `{id, ...}`; the id is made from its role |
-| `PUT /prices/layers/{id}` | `settings.write` | A layer → `{id, ...}` |
-| `DELETE /prices/layers/{id}` | `settings.write` | → `{status: "ok"}`; also removed from the VAT rule |
-| `GET /prices/vat` | `settings.read` | `{rate, applies_to}`, or `null` |
-| `PUT /prices/vat` | `settings.write` | `{rate, applies_to}`: the rate (`0.25` for 25 %) and the layers it is charged on, by id or role |
-| `GET /prices/grid-rules` | `settings.read` | `{id: rule}`: the grid company's rules entered |
-| `POST /prices/grid-rules` | `settings.write` | A rule → `201`, `{id, ...}`, the id made from the grid company's name. `type` is `tou` (a time-of-use price per kWh: `base`, and `rates`, each with `months`, `days`, `start`, `end` and `price`; the first that holds applies), `interval_peak` (a power charge: `window`, `interval_minutes`, `peaks`, `different_days`, `price_per_kw`) or `subscribed_power` (`kw`). Each has `owner`, `status` (`in_force`, `announced`, `paused`, `withdrawn`), `valid_from`, `valid_to`, `clock` (`civil`, or `normal` time all year), `unit`, `vat`, `note`, and `unknown`: the fields the grid company hasn't given. `days` is `all`, `working_days` (Monday to Friday except public holidays), `non_working_days`, `weekdays` or `weekends`. A time-of-use rule becomes a layer of the stack, role `grid.tou`. |
-| `PUT /prices/grid-rules/{id}` | `settings.write` | A rule → `{id, ...}` |
-| `DELETE /prices/grid-rules/{id}` | `settings.write` | → `{status: "ok"}`; its layer goes too |
-| `GET /prices/denmark/companies` | `settings.read` | Denmark's grid companies with a household tariff today, from Energi Data Service: `[{gln, company, tariff, note, codes}]`, `codes` being the tariff's and any rebate's |
+| `GET /prices/layers` | `config.read` | `{id: layer}` |
+| `POST /prices/layers` | `config.write` | A layer → `201`, `{id, ...}`; the id is made from its role |
+| `PUT /prices/layers/{id}` | `config.write` | A layer → `{id, ...}` |
+| `DELETE /prices/layers/{id}` | `config.write` | → `{status: "ok"}`; also removed from the VAT rule |
+| `GET /prices/vat` | `config.read` | `{rate, applies_to}`, or `null` |
+| `PUT /prices/vat` | `config.write` | `{rate, applies_to}`: the rate (`0.25` for 25 %) and the layers it is charged on, by id or role |
+| `GET /prices/grid-rules` | `config.read` | `{id: rule}`: the grid company's rules entered |
+| `POST /prices/grid-rules` | `config.write` | A rule → `201`, `{id, ...}`, the id made from the grid company's name. `type` is `tou` (a time-of-use price per kWh: `base`, and `rates`, each with `months`, `days`, `start`, `end` and `price`; the first that holds applies), `interval_peak` (a power charge: `window`, `interval_minutes`, `peaks`, `different_days`, `price_per_kw`) or `subscribed_power` (`kw`). Each has `owner`, `status` (`in_force`, `announced`, `paused`, `withdrawn`), `valid_from`, `valid_to`, `clock` (`civil`, or `normal` time all year), `unit`, `vat`, `note`, and `unknown`: the fields the grid company hasn't given. `days` is `all`, `working_days` (Monday to Friday except public holidays), `non_working_days`, `weekdays` or `weekends`. A time-of-use rule becomes a layer of the stack, role `grid.tou`. |
+| `PUT /prices/grid-rules/{id}` | `config.write` | A rule → `{id, ...}` |
+| `DELETE /prices/grid-rules/{id}` | `config.write` | → `{status: "ok"}`; its layer goes too |
+| `GET /prices/denmark/companies` | `config.read` | Denmark's grid companies with a household tariff today, from Energi Data Service: `[{gln, company, tariff, note, codes}]`, `codes` being the tariff's and any rebate's |
 | `PUT /prices/denmark` | `plugins.manage` ⚿ | `{gln, tariff}` from that list → `{added}`: an `energidataservice` source offering `grid` (`grid.tou`), `energinet` (`grid.transfer`) and `elafgift` (`tax.energy`), in DKK/kWh without VAT, each added as a layer where no layer has its role |
 
 A layer: `role` (such as `spot` or `grid.fee`), `source` (`series` or `fixed`), `unit`, `vat` (`incl` or `excl`). A `series` layer names its `plugin` instance and `series`, and may list `fallbacks` as `<instance>:<series>`. A `fixed` layer gives its `value`.
@@ -225,17 +225,17 @@ A layer: `role` (such as `spot` or `grid.fee`), `source` (`series` or `fixed`), 
 
 | Method and path | Right | Body → answer |
 |---|---|---|
-| `GET /weather` | `points.read` and `settings.read` | `{providers, choice}`: each provider with its terms, and for each quantity whether it gives it, derives it or lacks it |
-| `PUT /weather/choice` | `settings.write` | `{"main": "met", "quantities": {"irradiance.global": "open-meteo"}, "fallbacks": ["homeassistant:weather.forecast_home"]}` → the same |
+| `GET /weather` | `points.read` and `config.read` | `{providers, choice}`: each provider with its terms, and for each quantity whether it gives it, derives it or lacks it |
+| `PUT /weather/choice` | `config.write` | `{"main": "met", "quantities": {"irradiance.global": "open-meteo"}, "fallbacks": ["homeassistant:weather.forecast_home"]}` → the same |
 | `GET /weather/forecast?hours=48` | `points.read` | Per quantity: `quantity`, `unit`, `source`, `derived`, `fallback`, `stale`, and `values` (`start`, `end`, `value`) from this hour on; `hours` 1 to 240 |
 | `GET /weather/scores` | `points.read` | How each provider has done at this house over the last 30 days: `source`, `quantity`, `lead_h`, `n`, `bias`, `mae`, `enough` |
-| `GET /weather/sources` | `settings.read` | `{id: {plugin, settings, state, needs_user_action, error}}` |
+| `GET /weather/sources` | `config.read` | `{id: {plugin, settings, state, needs_user_action, error}}` |
 | `PUT /weather/sources/{id}` | `plugins.manage` ⚿ | `{"plugin": "met_norway"}`, `"smhi"`, or `{"plugin": "open_meteo", "model": "icon_seamless"}` → the instance's setting. It forecasts for the location. |
 | `DELETE /weather/sources/{id}` | `plugins.manage` ⚿ | → `{status: "ok"}` |
 | `PUT /weather/homeassistant/{id}` | `plugins.manage` ⚿ | `{"entity": "weather.forecast_home"}` → the Home Assistant instance's setting: read that weather entity's forecast |
-| `GET /weather/climate` | `settings.read` | `{annual_mean, monthly_spread, monthly_means, source, period}`, or `null` |
-| `PUT /weather/climate` | `settings.write` | `{"annual_mean": 7.5, "monthly_spread": 20.0}`, in °C and K → the climate |
-| `POST /weather/climate/fetch` | `settings.write` | → the climate from Open-Meteo's archive: the last ten whole years at the location |
+| `GET /weather/climate` | `config.read` | `{annual_mean, monthly_spread, monthly_means, source, period}`, or `null` |
+| `PUT /weather/climate` | `config.write` | `{"annual_mean": 7.5, "monthly_spread": 20.0}`, in °C and K → the climate |
+| `POST /weather/climate/fetch` | `config.write` | → the climate from Open-Meteo's archive: the last ten whole years at the location |
 
 ### Users, groups, tokens and sessions
 
@@ -279,9 +279,9 @@ Every change through the API is in the audit log, with who made it and from whic
 
 | Method and path | Right | Answer |
 |---|---|---|
-| `GET /events?days=7` | `plan.read` | What is open, and what was over the last 1 to 90 days, oldest first: `[{id, key, kind, scope, audience, principal, text, message, args, raised, changed, cleared}]`. `key` names the condition (`floor.broken:pump:hp1/dhw`); `text` is what it says in English, `message` the same marked for translation with its values in `args`; `raised`, `changed` (what it says, last) and `cleared` are seconds since the epoch, `cleared` `null` while it lasts and the same as `raised` for a moment. Events of `audience` `technical` (minimum temperatures, released settings, plugins, device warnings, failures) need `settings.read` as well; `household` ones (intents, rooms) don't. A failure (`kind` `failure`, `key` `failure:<part>`) has in `args` what was being done (`what_label`), the error (`error`), its `id`, and where there is one, what it was done for (`where`); it clears when the part next works, or by hand (below). |
-| `POST /events/{id}/clear` | `settings.write` | Clears an open failure by hand: one whose part may never run again to clear it, as a form sent once. Only failures; another event, or one already cleared, is refused. Should the fault happen again, it is raised anew. Recorded in the audit log as `event.clear`, with the event's key and text. The Events page has a button for it. |
-| `GET /summaries?days=7` | `plan.read` | The daily summaries of the last 1 to 90 days, newest first. Each is made from 07:00 for the day before, once the pump has been read and the day's prices are in (or at noon without them); days missed while Thermaestro wasn't running are made then too, up to a week back: `[{day, kwh, energy_from, cost, hot_water, currency, ended, temporary, rooms, floors, writes, starts}]`. `kwh` and `cost` are the pump's for the day (`cost` `null` without prices; both `null` where nothing tells its electricity); `hot_water` the share while the pump's demand was hot water, `{kwh, cost, paid, mean}`: `paid` the price per kWh, `mean` the day's mean price (both `null` without prices; `hot_water` `null` where the demand wasn't read); `energy_from` says how: `meter` (an electricity meter on the pump's supply), `draw` (the compressor's learned draw for the time it ran) or `maker` (the maker's figures for that time); `ended` the intents that ended that day, `{kind, name, state, why, why_message, why_args}`; `temporary` each temporary request that ran, `{kind, name, kwh, cost}`, what the pump used while it ran; `rooms` and `floors` the minutes below, `{name, minutes}`. `writes` (the changes the planner asked for) and `starts` (the compressor's) need `settings.read`. |
+| `GET /events?days=7` | `plan.read` | What is open, and what was over the last 1 to 90 days, oldest first: `[{id, key, kind, scope, audience, principal, text, message, args, raised, changed, cleared}]`. `key` names the condition (`floor.broken:pump:hp1/dhw`); `text` is what it says in English, `message` the same marked for translation with its values in `args`; `raised`, `changed` (what it says, last) and `cleared` are seconds since the epoch, `cleared` `null` while it lasts and the same as `raised` for a moment. Events of `audience` `technical` (minimum temperatures, released settings, plugins, device warnings, failures) need `config.read` as well; `household` ones (intents, rooms) don't. A failure (`kind` `failure`, `key` `failure:<part>`) has in `args` what was being done (`what_label`), the error (`error`), its `id`, and where there is one, what it was done for (`where`); it clears when the part next works, or by hand (below). |
+| `POST /events/{id}/clear` | `config.write` | Clears an open failure by hand: one whose part may never run again to clear it, as a form sent once. Only failures; another event, or one already cleared, is refused. Should the fault happen again, it is raised anew. Recorded in the audit log as `event.clear`, with the event's key and text. The Events page has a button for it. |
+| `GET /summaries?days=7` | `plan.read` | The daily summaries of the last 1 to 90 days, newest first. Each is made from 07:00 for the day before, once the pump has been read and the day's prices are in (or at noon without them); days missed while Thermaestro wasn't running are made then too, up to a week back: `[{day, kwh, energy_from, cost, hot_water, currency, ended, temporary, rooms, floors, writes, starts}]`. `kwh` and `cost` are the pump's for the day (`cost` `null` without prices; both `null` where nothing tells its electricity); `hot_water` the share while the pump's demand was hot water, `{kwh, cost, paid, mean}`: `paid` the price per kWh, `mean` the day's mean price (both `null` without prices; `hot_water` `null` where the demand wasn't read); `energy_from` says how: `meter` (an electricity meter on the pump's supply), `draw` (the compressor's learned draw for the time it ran) or `maker` (the maker's figures for that time); `ended` the intents that ended that day, `{kind, name, state, why, why_message, why_args}`; `temporary` each temporary request that ran, `{kind, name, kwh, cost}`, what the pump used while it ran; `rooms` and `floors` the minutes below, `{name, minutes}`. `writes` (the changes the planner asked for) and `starts` (the compressor's) need `config.read`. |
 
 ### Intents and presets
 
@@ -325,33 +325,33 @@ The requests, each with what it takes besides `kind` (times are ISO 8601 with an
 
 | Method and path | Right | Body → answer |
 |---|---|---|
-| `GET /rated` | `settings.read` | What the household entered from its devices' documentation |
-| `PUT /rated` | `settings.write` | `{"liters": {"pump:hp1/dhw": 178}, "cop": {"pump:hp1/compressor.ep14": {"cop": 4.47, "source_c": 0, "supply_c": 35}}}`: a tank's volume, and a compressor's COP heating at the brine (or outdoor air) and supply temperatures its documentation states it for (0 and 35 °C by default), where the pump's plugin doesn't give them. It replaces what was there. |
-| `GET /home` | `settings.read` | The answers |
-| `PUT /home` | `settings.write` | `{"emitters": {"pump:hp1/cs1": "slab"}, "house": "average", "water": "well", "holidays": "SE", "holidays_as": 6, "past_deadline": "keep_heating"}`. Emitters: `radiators`, `fan_coils`, `floor_light` (underfloor heating in boards or grooves), `slab` (in a concrete slab), `radiators_and_floor_light`, `radiators_and_slab`, `unknown`; house: `poorly_insulated`, `average`, `well_insulated`, `low_energy`, `unknown`; water: `municipal`, `well`, `unknown`. A field left out takes its default. `check_emitters` lists the climate systems whose answer was plain floor heating, taken as a slab, to be checked; answering again clears it. |
+| `GET /rated` | `config.read` | What the household entered from its devices' documentation |
+| `PUT /rated` | `config.write` | `{"liters": {"pump:hp1/dhw": 178}, "cop": {"pump:hp1/compressor.ep14": {"cop": 4.47, "source_c": 0, "supply_c": 35}}}`: a tank's volume, and a compressor's COP heating at the brine (or outdoor air) and supply temperatures its documentation states it for (0 and 35 °C by default), where the pump's plugin doesn't give them. It replaces what was there. |
+| `GET /home` | `config.read` | The answers |
+| `PUT /home` | `config.write` | `{"emitters": {"pump:hp1/cs1": "slab"}, "house": "average", "water": "well", "holidays": "SE", "holidays_as": 6, "past_deadline": "keep_heating"}`. Emitters: `radiators`, `fan_coils`, `floor_light` (underfloor heating in boards or grooves), `slab` (in a concrete slab), `radiators_and_floor_light`, `radiators_and_slab`, `unknown`; house: `poorly_insulated`, `average`, `well_insulated`, `low_energy`, `unknown`; water: `municipal`, `well`, `unknown`. A field left out takes its default. `check_emitters` lists the climate systems whose answer was plain floor heating, taken as a slab, to be checked; answering again clears it. |
 
 ### What has been learned
 
 | Method and path | Right | Body → answer |
 |---|---|---|
-| `GET /learned` | `settings.read` | `{inputs, values, tanks, offers}`. `offers`: hot-water times a tank's validated week suggests, `{id, scope, part, by, days, drawn, request, text}`, where `request` is the permanent intent asking for it would make. `tanks`: each hot-water tank's last week as read, `{scope, part, days, gaps, draws, drawn, charges}`, `drawn` in degrees of the tank; `days` the days read, `gaps` those passed over because the tank's readings had a gap. A tank's week (`tank.demand`) also has `week`, seven rows of `{day, seen, hours}`, each hour `{value, shade}`. `inputs`: each value learning would use, `{instance, point, label, part, verdict, verdict_text, why, args, why_text, checked}`, where `verdict` is `usable`, `not_usable` or `not_yet`, `why` the reason as a message with `%(name)s` for each of `args`, and `why_text` it in the caller's language. `values`: each learned value, `{key, name, label, scope, part, kind, value, unit, shown, starting, pinned, used, state, why, why_text, n, since, updated, pinnable}`, where `kind` is `observed` (used as observed) or `model` (used once `state` is `proved`), `state` one of `starting`, `learning`, `proved`, `frozen`, `rejected`, and `used` what decisions use |
-| `POST /learned/inputs/check` | `settings.write` | Evaluate the inputs over the last week now → the `inputs` |
-| `PUT /learned/pin` | `settings.write` | `{"key": "tank.charge_s@pump:hp1/dhw", "value": 2700}`: use this number, in the value's own unit, instead of what was learned; `"value": null` lifts the pin. Refused for a value that isn't one number |
-| `POST /learned/start-over` | `settings.write` | `{"key": "tank.charge_s@pump:hp1/dhw"}`: forget what was learned; a pin stays |
+| `GET /learned` | `config.read` | `{inputs, values, tanks, offers}`. `offers`: hot-water times a tank's validated week suggests, `{id, scope, part, by, days, drawn, request, text}`, where `request` is the permanent intent asking for it would make. `tanks`: each hot-water tank's last week as read, `{scope, part, days, gaps, draws, drawn, charges}`, `drawn` in degrees of the tank; `days` the days read, `gaps` those passed over because the tank's readings had a gap. A tank's week (`tank.demand`) also has `week`, seven rows of `{day, seen, hours}`, each hour `{value, shade}`. `inputs`: each value learning would use, `{instance, point, label, part, verdict, verdict_text, why, args, why_text, checked}`, where `verdict` is `usable`, `not_usable` or `not_yet`, `why` the reason as a message with `%(name)s` for each of `args`, and `why_text` it in the caller's language. `values`: each learned value, `{key, name, label, scope, part, kind, value, unit, shown, starting, pinned, used, state, why, why_text, n, since, updated, pinnable}`, where `kind` is `observed` (used as observed) or `model` (used once `state` is `proved`), `state` one of `starting`, `learning`, `proved`, `frozen`, `rejected`, and `used` what decisions use |
+| `POST /learned/inputs/check` | `config.write` | Evaluate the inputs over the last week now → the `inputs` |
+| `PUT /learned/pin` | `config.write` | `{"key": "tank.charge_s@pump:hp1/dhw", "value": 2700}`: use this number, in the value's own unit, instead of what was learned; `"value": null` lifts the pin. Refused for a value that isn't one number |
+| `POST /learned/start-over` | `config.write` | `{"key": "tank.charge_s@pump:hp1/dhw"}`: forget what was learned; a pin stays |
 | `POST /learned/offers/accept` | as asking for the intent | `{"id": "…"}`: ask for an offered hot-water time, as `POST /intents` with its `request` → that answer; refused (400) unless accepted |
-| `POST /learned/offers/dismiss` | `settings.write` | `{"id": "…"}`: not offered again for eight weeks |
+| `POST /learned/offers/dismiss` | `config.write` | `{"id": "…"}`: not offered again for eight weeks |
 
 ### Coming from NibePi
 
 | Method and path | Right | Body → answer |
 |---|---|---|
-| `POST /import/nibepi` | `settings.write` | `{config}`, the text of NibePi's `config.json` → a draft, stored for this user for half an hour: `{token, line, items, secrets, rows, notes, timezone, localhost_broker, broker_answers}`. `items` are what it would make, each `{key, kind, id, body, what, optional}`; `secrets` the secrets it would store, by name only; `rows` every key in the file with what became of it (`carried`, `translated`, `left_out`) and why. Nothing is made. |
-| `GET /import/nibepi/review` | `settings.read` | The review of the pump's settings after NibePi: `{pump, why, stopped, rows, reading, compared, levers}`. `why` says why there is none (no Nibe pump on the bus); `rows` are the registers NibePi is known to change, each `{register, point, title, unit, did, kind, now, default, default_text, before, usual, differs, writable, low, high, step, names, lever, recommended}`; `reading` and `compared` say how far the reads have come (`done`, `total`, `finished`; `compared` also `unread` and its `rows`, those differing from the default); `levers`, per controlled setting over a listed register, its `baseline` and `choices` |
-| `POST /import/nibepi/review/stopped` | `settings.write` | NibePi is stopped: the review can read the pump |
-| `POST /import/nibepi/review/read` | `settings.write` | `{everything}`: read the listed registers, or with `everything: true` every one the pump lets be changed, in the background |
+| `POST /import/nibepi` | `config.write` | `{config}`, the text of NibePi's `config.json` → a draft, stored for this user for half an hour: `{token, line, items, secrets, rows, notes, timezone, localhost_broker, broker_answers}`. `items` are what it would make, each `{key, kind, id, body, what, optional}`; `secrets` the secrets it would store, by name only; `rows` every key in the file with what became of it (`carried`, `translated`, `left_out`) and why. Nothing is made. |
+| `GET /import/nibepi/review` | `config.read` | The review of the pump's settings after NibePi: `{pump, why, stopped, rows, reading, compared, levers}`. `why` says why there is none (no Nibe pump on the bus); `rows` are the registers NibePi is known to change, each `{register, point, title, unit, did, kind, now, default, default_text, before, usual, differs, writable, low, high, step, names, lever, recommended}`; `reading` and `compared` say how far the reads have come (`done`, `total`, `finished`; `compared` also `unread` and its `rows`, those differing from the default); `levers`, per controlled setting over a listed register, its `baseline` and `choices` |
+| `POST /import/nibepi/review/stopped` | `config.write` | NibePi is stopped: the review can read the pump |
+| `POST /import/nibepi/review/read` | `config.write` | `{everything}`: read the listed registers, or with `everything: true` every one the pump lets be changed, in the background |
 | `POST /import/nibepi/review/write` | `device.write` ⚿ | `{register, value}`: change one of the pump's settings, as `POST /devices/{instance}/write` does, and read it again; refused (400) unless it took |
-| `POST /import/nibepi/profile/read` | `settings.write` | `{profile, timezone, tank}`: the text of NibePi's `vv_ai_profile.json`, the time zone NibePi ran in (the house's if left out) and the tank (`instance:path`, the first if left out) → `{token, tank, timezone, empty, week, rows}`: the tank's week as it would start, in degrees of the tank, stored for this user for half an hour. Nothing changes |
-| `POST /import/nibepi/profile/{token}` | `settings.write` | Start the tank's week from it; refused once the week has been learned from a day or more (start it over first) |
+| `POST /import/nibepi/profile/read` | `config.write` | `{profile, timezone, tank}`: the text of NibePi's `vv_ai_profile.json`, the time zone NibePi ran in (the house's if left out) and the tank (`instance:path`, the first if left out) → `{token, tank, timezone, empty, week, rows}`: the tank's week as it would start, in degrees of the tank, stored for this user for half an hour. Nothing changes |
+| `POST /import/nibepi/profile/{token}` | `config.write` | Start the tank's week from it; refused once the week has been learned from a day or more (start it over first) |
 | `POST /import/nibepi/{token}` | `plugins.manage` ⚿ | `{items, timezone, model}`: the `key`s of the items to make, the location's time zone, and an S-series pump's model when the draft has none → `{done, problems}`. Each is made as setup would make it; one refused doesn't stop the others. |
 
 ### Controlled settings and the plan
@@ -360,8 +360,8 @@ A controlled setting is a setting Thermaestro could change. Every controlled set
 
 | Method and path | Right | Body → answer |
 |---|---|---|
-| `GET /levers` | `settings.read` | `[{lever, kind, mode, unavailable, works, range, choices, competing, claimed, baseline, last, held, drift, deadman, writes_today, budget}]`: `choices` are an enum setting's values; `competing` lists the device's built-in features that change the same, each with whether it's confirmed off; `baseline` is the value it is restored to, at first the value it was found at; `drift` why it was released after a change made elsewhere; `deadman` whether the device's gateway restores it to its original value if Thermaestro stops responding |
-| `GET /control/planner` | `settings.read` | `{planner, optimizer}`: which planner drives (`rules` or `optimizer`), and how the optimizer did in the last slot: `running`, `ok` (null before its first plan), `why`, `covered` (the controlled settings it decided for), `notes` (`[scope, why]` for each intent left to the rules), `stages`, `cost`, `seconds`, `widened` |
+| `GET /levers` | `config.read` | `[{lever, kind, mode, unavailable, works, range, choices, competing, claimed, baseline, last, held, drift, deadman, writes_today, budget}]`: `choices` are an enum setting's values; `competing` lists the device's built-in features that change the same, each with whether it's confirmed off; `baseline` is the value it is restored to, at first the value it was found at; `drift` why it was released after a change made elsewhere; `deadman` whether the device's gateway restores it to its original value if Thermaestro stops responding |
+| `GET /control/planner` | `config.read` | `{planner, optimizer}`: which planner drives (`rules` or `optimizer`), and how the optimizer did in the last slot: `running`, `ok` (null before its first plan), `why`, `covered` (the controlled settings it decided for), `notes` (`[scope, why]` for each intent left to the rules), `stages`, `cost`, `seconds`, `widened` |
 | `PUT /control/planner` | `levers.control` ⚿ | `{"planner": "optimizer"}`: which planner drives. The optimizer drives only the intents whose learned models have been validated; the rules the rest, and everything when a plan fails |
 | `PUT /levers/{lever}/mode` | `levers.control` ⚿ | `{"mode": "shadow"}`: `off`, `shadow` or `control`. Leaving Active (`control`) restores the setting to its original value. |
 | `PUT /levers/{lever}/confirmed-off` | `levers.control` ⚿ | `{"features": ["Smart Price Adaption"]}`: these are switched off on the device |

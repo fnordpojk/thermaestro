@@ -11,8 +11,8 @@ def mark(text: str) -> str:
 
 PERMISSIONS: dict[str, str] = {
     "points.read": mark("see devices, values and their history"),
-    "settings.read": mark("see the installation's settings"),
-    "settings.write": mark("change the installation's settings"),
+    "config.read": mark("see the installation's settings"),
+    "config.write": mark("change the installation's settings"),
     "secrets.manage": mark("enter or replace secrets (never read them back)"),
     "plugins.manage": mark("add, change and remove plugin instances"),
     "users.manage": mark("add, change and remove users and their rights"),

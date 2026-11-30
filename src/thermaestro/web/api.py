@@ -170,14 +170,14 @@ async def daily(
 # --- settings ----------------------------------------------------------------------------
 
 
-@router.get("/settings/location")
+@router.get("/config/location")
 @action("location.read")
 async def location(request: Request, who: Logged) -> dict[str, Any] | None:
     found = await services(request).location(who)
     return None if found is None else found.model_dump(mode="json")
 
 
-@router.put("/settings/location")
+@router.put("/config/location")
 @action("location.write")
 async def set_location(body: dict[str, Any], request: Request, who: Logged) -> dict[str, Any]:
     return (await services(request).set_location(who, body)).model_dump(mode="json")

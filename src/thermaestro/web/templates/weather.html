@@ -3,7 +3,7 @@
 {% block refresh %}1{% endblock %}
 {% macro source_name(key) -%}{% for p in register if p.key == key %}{{ p.label }}{% else %}{{ key }}{% endfor %}{%- endmacro %}
 {% block main %}
-<h1>{{ _("Weather") }} {% if can("settings.read") %}<small><a href="/setup/weather">{{ _("Setup") }}</a></small>{% endif %}</h1>
+<h1>{{ _("Weather") }} {% if can("config.read") %}<small><a href="/setup/weather">{{ _("Setup") }}</a></small>{% endif %}</h1>
 {% if not location %}<p class="notice">{{ _("Set the location first: forecasts are for a place.") }} <a href="/setup/house#location">{{ _("Setup") }}</a></p>{% endif %}
 
 <section id="forecast">
@@ -31,7 +31,7 @@
 {% if any_derived %}<p class="hint">{{ _("* derived by Thermaestro from the provider's other values.") }}</p>{% endif %}
 </div>
 {% else %}
-<p class="hint">{{ _("No forecast yet: choose a main provider under Setup.") }} {% if can("settings.read") %}<a href="/setup/weather#choice">{{ _("Setup") }}</a>{% endif %}</p>
+<p class="hint">{{ _("No forecast yet: choose a main provider under Setup.") }} {% if can("config.read") %}<a href="/setup/weather#choice">{{ _("Setup") }}</a>{% endif %}</p>
 {% endif %}
 </section>
 

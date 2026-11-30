@@ -23,8 +23,8 @@ from pydantic import ValidationError
 from .. import clock
 from ..files import UnsafePath, check_private_file
 from ..reworded import REWORDED
+from .config import Config
 from .errors import StoreError, name_fields
-from .settings import Setting
 
 log = logging.getLogger(__name__)
 
@@ -53,6 +53,29 @@ REWORDING = f"""
 """Migration 34: messages stored in an older wording, in the wording they have now, so that
 what compares a stored message with the current one (a learned value's reason, whether an
 open event changed) still finds it."""
+
+
+def renamed_rights(names: dict[str, str]) -> str:
+    """SQL that renames rights wherever they are granted: to groups, to users, in API
+    tokens and in wall displays. Running it again changes nothing."""
+    out = []
+    for old, new in names.items():
+        o, n = _quoted(old), _quoted(new)
+        for table, who in (("group_permissions", "group_name"), ("user_permissions", "user_id")):
+            out.append(
+                f"INSERT OR IGNORE INTO {table} ({who}, permission)"  # noqa: S608 - names fixed here
+                f" SELECT {who}, {n} FROM {table} WHERE permission = {o};"
+                f" DELETE FROM {table} WHERE permission = {o};"
+            )
+        for table in ("tokens", "displays"):
+            out.append(
+                f"UPDATE {table} SET permissions = (SELECT json_group_array("  # noqa: S608
+                f"CASE item.value WHEN {o} THEN {n} ELSE item.value END)"
+                f" FROM json_each({table}.permissions) AS item)"
+                f" WHERE EXISTS (SELECT 1 FROM json_each({table}.permissions) WHERE value = {o});"
+            )
+    return "\n".join(out) + "\n"
+
 
 MIGRATIONS: tuple[str, ...] = (
     # 1: settings, one JSON document per kind and id
@@ -568,6 +591,11 @@ MIGRATIONS: tuple[str, ...] = (
         SELECT 1 FROM json_each(displays.permissions) WHERE value = 'intent.slider.write'
     );
     """,
+    # 37: the installation's configuration is `config`, since "settings" are the controlled
+    # settings of devices; its rights with it. (Below this version the table is `settings`,
+    # which the migrations before this one name.)
+    "ALTER TABLE settings RENAME TO config;\n"
+    + renamed_rights({"settings.read": "config.read", "settings.write": "config.write"}),
 )
 VERSION = len(MIGRATIONS)
 
@@ -578,34 +606,32 @@ class Transaction:
     def __init__(self, connection: sqlite3.Connection) -> None:
         self._db = connection
 
-    def get[S: Setting](self, model: type[S], id: str = "") -> S | None:
+    def get[S: Config](self, model: type[S], id: str = "") -> S | None:
         row = self._db.execute(
-            "SELECT body FROM settings WHERE kind = ? AND id = ?", (model.kind, id)
+            "SELECT body FROM config WHERE kind = ? AND id = ?", (model.kind, id)
         ).fetchone()
         return None if row is None else _load(model, id, row[0])
 
-    def all[S: Setting](self, model: type[S]) -> dict[str, S]:
+    def all[S: Config](self, model: type[S]) -> dict[str, S]:
         rows = self._db.execute(
-            "SELECT id, body FROM settings WHERE kind = ? ORDER BY id", (model.kind,)
+            "SELECT id, body FROM config WHERE kind = ? ORDER BY id", (model.kind,)
         )
         return {id: _load(model, id, body) for id, body in rows}
 
-    def put(self, setting: Setting, id: str = "") -> None:
+    def put(self, config: Config, id: str = "") -> None:
         self._db.execute(
-            "INSERT INTO settings (kind, id, body, updated) VALUES (?, ?, ?, ?)"
+            "INSERT INTO config (kind, id, body, updated) VALUES (?, ?, ?, ?)"
             " ON CONFLICT (kind, id)"
             " DO UPDATE SET body = excluded.body, updated = excluded.updated",
-            (setting.kind, id, setting.model_dump_json(), clock.now().isoformat()),
+            (config.kind, id, config.model_dump_json(), clock.now().isoformat()),
         )
 
-    def delete(self, model: type[Setting], id: str = "") -> bool:
-        cursor = self._db.execute(
-            "DELETE FROM settings WHERE kind = ? AND id = ?", (model.kind, id)
-        )
+    def delete(self, model: type[Config], id: str = "") -> bool:
+        cursor = self._db.execute("DELETE FROM config WHERE kind = ? AND id = ?", (model.kind, id))
         return cursor.rowcount > 0
 
     def execute(self, sql: str, params: Sequence[object] = ()) -> sqlite3.Cursor:
-        """Plain SQL, for the tables that aren't settings (history, and later state)."""
+        """Plain SQL, for the tables that aren't the configuration (history, and later state)."""
         return self._db.execute(sql, params)
 
     def executemany(self, sql: str, rows: Iterable[Sequence[object]]) -> sqlite3.Cursor:
@@ -644,16 +670,16 @@ class Database:
         nothing is."""
         return await self._call(_in_transaction, self._connection, work)
 
-    async def get[S: Setting](self, model: type[S], id: str = "") -> S | None:
+    async def get[S: Config](self, model: type[S], id: str = "") -> S | None:
         return await self.run(lambda t: t.get(model, id))
 
-    async def all[S: Setting](self, model: type[S]) -> dict[str, S]:
+    async def all[S: Config](self, model: type[S]) -> dict[str, S]:
         return await self.run(lambda t: t.all(model))
 
-    async def put(self, setting: Setting, id: str = "") -> None:
-        await self.run(lambda t: t.put(setting, id))
+    async def put(self, config: Config, id: str = "") -> None:
+        await self.run(lambda t: t.put(config, id))
 
-    async def delete(self, model: type[Setting], id: str = "") -> bool:
+    async def delete(self, model: type[Config], id: str = "") -> bool:
         return await self.run(lambda t: t.delete(model, id))
 
     async def version(self) -> int:
@@ -720,8 +746,8 @@ def _in_transaction[T](connection: sqlite3.Connection, work: Callable[[Transacti
     return result
 
 
-def _load[S: Setting](model: type[S], id: str, body: str) -> S:
+def _load[S: Config](model: type[S], id: str, body: str) -> S:
     try:
         return model.model_validate_json(body)
     except ValidationError as e:
-        raise name_fields(f"setting {model.kind}{f' {id!r}' if id else ''}", e) from e
+        raise name_fields(f"stored {model.kind}{f' {id!r}' if id else ''}", e) from e

@@ -1,8 +1,9 @@
-"""The installation's settings, as the web UI and an import set them.
+"""The installation's configuration, as the web UI and an import set it.
 
-Each kind of setting is a model; the database stores one document per kind and id. A
-setting never holds a secret, only the name of its entry in the secrets file, so no
-settings dump, export or log line can carry one.
+Each kind of configuration is a model (`Config`); the database stores one document per kind
+and id in its `config` table. None holds a secret, only the name of its entry in the secrets
+file, so no dump, export or log line of the configuration can carry one. ("Settings", in
+code, are the controlled settings of devices.)
 """
 
 from datetime import date, time
@@ -28,13 +29,13 @@ SecretName = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_.:-]*$"
 Id = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]*$", max_length=64)]
 
 
-class Setting(BaseModel):
+class Config(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     kind: ClassVar[str]
 
 
-class Location(Setting):
+class Location(Config):
     """For forecasts and the sun. One per installation."""
 
     kind = "location"
@@ -53,7 +54,7 @@ class Location(Setting):
         return self
 
 
-class Mqtt(Setting):
+class Mqtt(Config):
     """The MQTT broker. One per installation."""
 
     kind = "mqtt"
@@ -72,7 +73,7 @@ TopicPath = Annotated[
 """MQTT topic levels, without wildcards."""
 
 
-class Discovery(Setting):
+class Discovery(Config):
     """Home Assistant MQTT discovery: Thermaestro, and each device it reads, as devices in
     Home Assistant, over the MQTT broker. One per installation."""
 
@@ -245,7 +246,7 @@ PLUGIN_SETTINGS: dict[str, type[BaseModel]] = {
 """The settings model of each plugin that has one, checked whenever settings load."""
 
 
-class Plugin(Setting):
+class Plugin(Config):
     """A plugin instance: which plugin, and its settings. The id tells instances apart."""
 
     kind = "plugin"
@@ -282,7 +283,7 @@ PointRef = Annotated[
 `ha:sensor.bedroom_temperature`."""
 
 
-class Sensor(Setting):
+class Sensor(Config):
     """A sensor from outside the pump's built-in logic: an MQTT topic, or a point a plugin
     offers (a Home Assistant entity, or the pump's outdoor sensor used as a reference)."""
 
@@ -332,7 +333,7 @@ class Sensor(Setting):
         return self
 
 
-class Room(Setting):
+class Room(Config):
     """A room of a climate system, with its own sensors, and maybe a thermostat or valves
     of its own."""
 
@@ -353,7 +354,7 @@ class Room(Setting):
     a smart one or valves with an interface, a zoning controller, or nothing."""
 
 
-class Outdoor(Setting):
+class Outdoor(Config):
     """Which sensor is the outdoor reference for each quantity. One per installation;
     without one for temperature, the pump's built-in outdoor sensor is it."""
 
@@ -365,7 +366,7 @@ class Outdoor(Setting):
     """Quantity to sensor id."""
 
 
-class Names(Setting):
+class Names(Config):
     """The household's own names for points and nodes, in its own language, replacing the
     built-in ones for everyone. One per installation."""
 
@@ -374,7 +375,7 @@ class Names(Setting):
     names: dict[PointRef, Name] = Field(default_factory=dict)
 
 
-class Display(Setting):
+class Display(Config):
     """How the household wants points shown, for everyone. One per installation."""
 
     kind = "display"
@@ -391,7 +392,7 @@ SeriesRef = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]{1,64}:\S{
 """A series of a plugin instance, `<instance>:<series>`, such as `entsoe:spot`."""
 
 
-class PriceLayer(Setting):
+class PriceLayer(Config):
     """One layer of the import price: a series a plugin offers, a fixed amount, or a grid
     rule's time-of-use prices."""
 
@@ -424,7 +425,7 @@ class PriceLayer(Setting):
         return self
 
 
-class Vat(Setting):
+class Vat(Config):
     """VAT: a rate, and the layers it is charged on. One per installation."""
 
     kind = "price.vat"
@@ -461,7 +462,7 @@ class Rate(When):
 RuleField = Literal["base", "interval_minutes", "peaks", "different_days", "price_per_kw", "kw"]
 
 
-class GridRule(Setting):
+class GridRule(Config):
     """A grid company's rule, entered by the household: a time-of-use price per kWh, a
     charge on the power of the highest intervals, or a subscribed power that trips. A rule
     that isn't in force is stored, to show why nothing is charged."""
@@ -550,7 +551,7 @@ instance and one of its weather entities (`ha:weather.forecast_home`)."""
 Quantity = Annotated[str, StringConstraints(pattern=r"^[a-z_]+(\.[a-z0-9_]+)*$")]
 
 
-class WeatherChoice(Setting):
+class WeatherChoice(Config):
     """Which provider's forecast to use for each quantity. One per installation."""
 
     kind = "weather"
@@ -564,7 +565,7 @@ class WeatherChoice(Setting):
     stale: Home Assistant's weather, for one."""
 
 
-class Climate(Setting):
+class Climate(Config):
     """The location's climate, for the cold-water estimate: the annual mean temperature
     and the spread of the monthly means. One per installation."""
 
@@ -600,7 +601,7 @@ Emitter = Literal[
 in grooved insulation or boards; `slab`: loops cast in a concrete slab, far slower."""
 
 
-class Home(Setting):
+class Home(Config):
     """What setup asks about the house, and the household's choices that hold for every
     intent. One per installation."""
 
@@ -641,7 +642,7 @@ class RatedCop(BaseModel):
     supply_c: Annotated[float, Field(ge=20, le=70)] = 35.0
 
 
-class Rated(Setting):
+class Rated(Config):
     """What the household read in its devices' documentation, where their plugin doesn't
     give it. One per installation."""
 
@@ -656,7 +657,7 @@ class Rated(Setting):
 LeverMode = Literal["off", "shadow", "control"]
 
 
-class Control(Setting):
+class Control(Config):
     """What Thermaestro may change, and how much. One per installation. A controlled setting
     that isn't named is Off: Thermaestro reads and plans, and writes nothing to it."""
 
@@ -669,7 +670,8 @@ class Control(Setting):
     """Per controlled setting, the competing features the household says are switched off, by the
     names the plugin gives them."""
     soft_budget: Annotated[int, Field(ge=1, le=10_000)] = 50
-    """Setting writes a day per plugin instance that the planner aims to stay under."""
+    """Writes a day per plugin instance, of its controlled settings, that the planner aims to
+    stay under."""
     guard: Annotated[int, Field(ge=1, le=10_000)] = 200
     """Writes a day per controlled setting after which nothing more is sent: a stop for a writer
     caught in a loop."""
@@ -681,7 +683,7 @@ class Control(Setting):
     rules the rest, and everything when a solve fails."""
 
 
-class NibePiReview(Setting):
+class NibePiReview(Config):
     """What the review of the pump's settings after NibePi needs from NibePi's file, and
     whether the household has said NibePi is stopped. One per installation."""
 
@@ -697,7 +699,7 @@ class NibePiReview(Setting):
     """When the household said NibePi is stopped; None until then."""
 
 
-class PluginState(Setting):
+class PluginState(Config):
     """What an in-process plugin stores across restarts, as it chooses; one per instance,
     under the instance's id. Not a setting anyone changes: the plugin writes it."""
 
@@ -706,7 +708,7 @@ class PluginState(Setting):
     data: dict[str, Any] = Field(default_factory=dict)
 
 
-SETTINGS: dict[str, type[Setting]] = {
+CONFIGS: dict[str, type[Config]] = {
     m.kind: m
     for m in (
         Location,

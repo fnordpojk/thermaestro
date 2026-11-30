@@ -58,14 +58,14 @@ class SensorOperations:
     # --- sensors -------------------------------------------------------------------------
 
     async def sensor_settings(self, caller: "Caller") -> dict[str, Sensor]:
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         return await self.db.all(Sensor)
 
     async def set_sensor(
         self, caller: "Caller", id: str | None, body: dict[str, Any]
     ) -> tuple[str, Sensor]:
         """Add a sensor (no id: one is made from its name) or change one."""
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         from .operations import _validated
 
         sensor = _validated(Sensor, body, "the sensor")
@@ -87,7 +87,7 @@ class SensorOperations:
         return id, sensor
 
     async def delete_sensor(self, caller: "Caller", id: str) -> None:
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         if not await self.db.delete(Sensor, id):
             raise AccountError(f"no sensor {id!r}")
         outdoor = await self.db.get(Outdoor)
@@ -105,13 +105,13 @@ class SensorOperations:
     # --- rooms ---------------------------------------------------------------------------
 
     async def room_settings(self, caller: "Caller") -> dict[str, Room]:
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         return await self.db.all(Room)
 
     async def set_room(
         self, caller: "Caller", id: str | None, body: dict[str, Any]
     ) -> tuple[str, Room]:
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         from .operations import _validated
 
         room = _validated(Room, body, "the room")
@@ -132,7 +132,7 @@ class SensorOperations:
 
     async def delete_room(self, caller: "Caller", id: str) -> None:
         """Remove a room; its sensors stay, without a room."""
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
 
         def delete(t: Any) -> bool:
             if not t.delete(Room, id):
@@ -155,11 +155,11 @@ class SensorOperations:
     # --- the outdoor references ----------------------------------------------------------
 
     async def outdoor(self, caller: "Caller") -> Outdoor:
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         return await self.db.get(Outdoor) or Outdoor()
 
     async def set_outdoor(self, caller: "Caller", references: dict[str, str]) -> Outdoor:
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         from .operations import _validated
 
         chosen = {q: s for q, s in references.items() if s}
@@ -188,7 +188,7 @@ class SensorOperations:
 
     async def set_name(self, caller: "Caller", ref: str, name: str | None) -> None:
         """Name a point or node (`<instance>:<path>`) for everyone; empty: the built-in."""
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         from .operations import _validated
 
         current = await self.db.get(Names)
@@ -209,11 +209,11 @@ class SensorOperations:
     # --- the MQTT broker -----------------------------------------------------------------
 
     async def mqtt_settings(self, caller: "Caller") -> Mqtt | None:
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         return await self.db.get(Mqtt)
 
     async def set_mqtt(self, caller: "Caller", body: dict[str, Any]) -> Mqtt:
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         from .operations import _validated
 
         mqtt = _validated(Mqtt, body, "the MQTT broker")
@@ -226,7 +226,7 @@ class SensorOperations:
         return mqtt
 
     def mqtt_state(self, caller: "Caller") -> dict[str, str | None]:
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         if self.mqtt is None:
             return {"state": "off", "error": None}
         return {"state": self.mqtt.state, "error": self.mqtt.error}
@@ -251,7 +251,7 @@ class SensorOperations:
 
     async def home_assistant_entities(self, caller: "Caller", id: str) -> list[Any]:
         """What the Home Assistant offers to read, for choosing."""
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         from ..homeassistant.plugin import list_entities
 
         settings = await self._home_assistant(id)
@@ -270,7 +270,7 @@ class SensorOperations:
         `{"entity": ..., "point": ..., "quantity": ..., "name": ..., "room": ...}`. Instead
         of `room`, `new_room` names a room to make (from the entity's area), or to use where
         one of that name exists."""
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         settings = await self._home_assistant(id)
         entities = list(settings.entities)
         for pick in picks:
@@ -318,7 +318,7 @@ class SensorOperations:
 
     async def rooms_from_areas(self, caller: "Caller", id: str, areas: list[str]) -> list[str]:
         """Make a room of each area named, where it isn't one yet; the rooms' ids."""
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         offered = {a.lower() for a in await self.home_assistant_areas(caller, id)}
         unknown = [a for a in areas if a.lower() not in offered]
         if unknown:

@@ -22,7 +22,7 @@
 </form>
 {% if spot_asked %}
 {% if tibber_hint %}<p class="hint">{{ _("Tibber sells electricity here. If you are a Tibber customer, enter your Tibber token below: your own prices from Tibber then come first.") }}</p>{% endif %}
-<form method="post" action="/settings/spot" class="grid">
+<form method="post" action="/config/spot" class="grid">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="zone" value="{{ spot_zone }}">
   <fieldset><legend>{{ _("Source") }}</legend>
@@ -45,7 +45,7 @@
 <h3>Tibber</h3>
 <p>{{ _("Your home's prices per 15 minutes: the spot price, and what Tibber charges with VAT. Make a personal access token at developer.tibber.com. Thermaestro asks Tibber for prices only, never for your name, address or consumption.") }}</p>
 {% set current = (tibber.values() | first) if tibber else none %}
-<form method="post" action="/settings/tibber" class="grid">
+<form method="post" action="/config/tibber" class="grid">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="id" value="{{ (tibber.keys() | first) if tibber else 'tibber' }}">
   <label>{{ _("Personal access token") }} <small>{% if current %}{{ _("entered; leave empty to keep it") }}{% endif %}</small>
@@ -56,7 +56,7 @@
 <h3>ENTSO-E</h3>
 <p>{{ _("Day-ahead spot prices for every European bidding zone, from the ENTSO-E Transparency Platform. You need a security token of your own: register on the platform, then ask its helpdesk for access to the API. Prices in euros are converted at the ECB's reference rates.") }}</p>
 {% set current = (entsoe.values() | first) if entsoe else none %}
-<form method="post" action="/settings/entsoe" class="grid">
+<form method="post" action="/config/entsoe" class="grid">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="id" value="{{ (entsoe.keys() | first) if entsoe else 'entsoe' }}">
   {% set chosen = current.settings.zone if current else "" %}
@@ -75,7 +75,7 @@
 <h3>Octopus Agile</h3>
 <p>{{ _("Great Britain left the European day-ahead market, and no source gives its auction's price without an account. For a household on Octopus Energy's Agile tariff, its half-hourly unit rate is the price to plan with; add it as a layer once it is here.") }}</p>
 {% set current = (octopus.values() | first) if octopus else none %}
-<form method="post" action="/settings/octopus_agile" class="grid">
+<form method="post" action="/config/octopus_agile" class="grid">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="id" value="{{ (octopus.keys() | first) if octopus else 'octopus_agile' }}">
   {% set chosen = current.settings.region if current else "" %}
@@ -95,7 +95,7 @@
 <form method="get" action="/setup/prices" class="inline"><input type="hidden" name="denmark" value="1"><button type="submit">{{ _("Show the grid companies") }}</button></form>
 {% if dk_error %}<p class="error">{{ dk_error }}</p>{% endif %}
 {% else %}
-<form method="post" action="/settings/energidataservice" class="grid">
+<form method="post" action="/config/energidataservice" class="grid">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <label>{{ _("Grid company and tariff") }}
     <select name="choice" required>{% for c in dk_companies %}<option value="{{ c.gln }}:{{ c.tariff }}"{% if current and current.settings.gln == c.gln and c.tariff in current.settings.codes %} selected{% endif %}>{{ c.company }} · {{ c.note }} ({{ c.tariff }})</option>{% endfor %}</select></label>

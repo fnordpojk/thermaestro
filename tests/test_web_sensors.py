@@ -325,7 +325,7 @@ async def test_choosing_from_home_assistant(site: Site) -> None:
         connected = await form(
             client,
             "/setup/external",
-            "/settings/homeassistant",
+            "/config/homeassistant",
             id="homeassistant",
             url=url,
             token=TOKEN,
@@ -387,7 +387,7 @@ async def test_an_alarm_picked_into_a_room_then_saved_from_its_form(site: Site) 
         await form(
             client,
             "/setup/external",
-            "/settings/homeassistant",
+            "/config/homeassistant",
             id="homeassistant",
             url=url,
             token=TOKEN,
@@ -489,7 +489,7 @@ async def test_rooms_from_home_assistants_areas(site: Site) -> None:
         await form(
             client,
             "/setup/external",
-            "/settings/homeassistant",
+            "/config/homeassistant",
             id="homeassistant",
             url=url,
             token=TOKEN,
@@ -545,7 +545,7 @@ async def test_a_home_assistant_sensor_placed_outdoors_is_an_outdoor_reference(
         await form(
             client,
             "/setup/external",
-            "/settings/homeassistant",
+            "/config/homeassistant",
             id="homeassistant",
             url=url,
             token=TOKEN,
@@ -591,7 +591,7 @@ async def test_a_large_home_assistant_can_be_picked_from(site: Site) -> None:
         await form(
             client,
             "/setup/external",
-            "/settings/homeassistant",
+            "/config/homeassistant",
             id="homeassistant",
             url=url,
             token=TOKEN,
@@ -615,7 +615,7 @@ async def test_the_mqtt_broker_settings(site: Site) -> None:
         saved = await form(
             client,
             "/setup/external",
-            "/settings/mqtt",
+            "/config/mqtt",
             host="192.0.2.30",
             port="1883",
             username="thermaestro",
@@ -627,10 +627,10 @@ async def test_the_mqtt_broker_settings(site: Site) -> None:
         assert api["state"] == "off"
         external = (await client.get("/setup/external")).text
         assert "broker secret" not in external
-        assert 'action="/settings/mqtt"' in external
-        assert 'action="/settings/mqtt"' not in (await client.get("/setup/sensors")).text
+        assert 'action="/config/mqtt"' in external
+        assert 'action="/config/mqtt"' not in (await client.get("/setup/sensors")).text
         # Saved again without a password: the one entered stays.
-        await form(client, "/setup/external", "/settings/mqtt", host="192.0.2.31", port="1883")
+        await form(client, "/setup/external", "/config/mqtt", host="192.0.2.31", port="1883")
         api = (await client.get("/api/v1/mqtt")).json()
         assert (api["settings"]["host"], api["settings"]["password"]) == (
             "192.0.2.31",
@@ -641,7 +641,7 @@ async def test_the_mqtt_broker_settings(site: Site) -> None:
 async def test_home_assistant_discovery_settings(site: Site) -> None:
     async with logged_in(site) as client:
         page = (await client.get("/setup/external")).text
-        assert 'action="/settings/discovery"' in page
+        assert 'action="/config/discovery"' in page
         assert "Set the MQTT broker above first." in page
         off = (await client.get("/api/v1/discovery")).json()
         assert (off["settings"]["enabled"], off["settings"]["id"], off["state"]) == (
@@ -652,7 +652,7 @@ async def test_home_assistant_discovery_settings(site: Site) -> None:
         saved = await form(
             client,
             "/setup/external",
-            "/settings/discovery",
+            "/config/discovery",
             enabled="1",
             language="sv",
             prefix="ha",
@@ -668,7 +668,7 @@ async def test_home_assistant_discovery_settings(site: Site) -> None:
             False,
         )
         # Off again: the id stays, so what was published can be found and cleared.
-        await form(client, "/setup/external", "/settings/discovery", prefix="ha")
+        await form(client, "/setup/external", "/config/discovery", prefix="ha")
         again = (await client.get("/api/v1/discovery")).json()["settings"]
         assert (again["enabled"], again["id"]) == (False, on["id"])
         token = csrf_of((await client.get("/setup/external")).text)
@@ -744,7 +744,7 @@ async def test_page_order_and_a_broker_first(site: Site) -> None:
         sensors = (await client.get("/setup/sensors")).text
         assert 'action="/sensors" class="grid"' not in sensors  # no broker: no MQTT sensor form
         assert "Set up the MQTT broker under External" in sensors
-        await form(client, "/setup/external", "/settings/mqtt", host="192.0.2.30", port="1883")
+        await form(client, "/setup/external", "/config/mqtt", host="192.0.2.30", port="1883")
         assert 'action="/sensors" class="grid"' in (await client.get("/setup/sensors")).text
         users = (await client.get("/users")).text
         assert users.index("New group") < users.index("What the rights allow")

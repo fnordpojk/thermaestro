@@ -345,7 +345,7 @@ async def _occupancy(request: Request, who: Caller) -> dict[str, Any] | None:
 
 async def _glance(request: Request, who: Caller) -> dict[str, Any]:
     """The price and weather at a glance, drawn again with each refresh of the page."""
-    if not who.principal.allows("settings.read"):
+    if not who.principal.allows("config.read"):
         return {}
     from .price_pages import chart_config
     from .weather_pages import meteogram_config
@@ -447,7 +447,7 @@ def time_zones() -> dict[str, list[tuple[str, str]]]:
     return {r: sorted(z, key=lambda zone: zone[1]) for r, z in grouped.items() if z}
 
 
-@router.post("/settings/location")
+@router.post("/config/location")
 @action("location.write")
 async def set_location(
     request: Request, who: Logged, latitude: Text, longitude: Text, timezone: Text
@@ -458,7 +458,7 @@ async def set_location(
     return await attempt(request, who, services(request).set_location(who, body), "house")
 
 
-@router.post("/settings/pump")
+@router.post("/config/pump")
 @action("pump.write")
 async def set_pump(
     request: Request,
@@ -779,7 +779,7 @@ async def end_session(request: Request, who: Logged, session_id: str) -> Respons
 async def system_page(who: Logged) -> Response:
     """System's first page this user may see."""
     for right, page in (
-        ("settings.read", "/system/health"),
+        ("config.read", "/system/health"),
         ("users.manage", "/users"),
         ("audit.read", "/audit"),
     ):
@@ -791,7 +791,7 @@ async def system_page(who: Logged) -> Response:
 @router.get("/system/health")
 async def health_page(request: Request, who: Logged) -> Response:
     s = services(request)
-    who.principal.require("settings.read")
+    who.principal.require("config.read")
     parts = Parts(request)
     instances = await parts.get("plugins", PLUGINS, _now(lambda: s.status(who)), [])
     devices = {d["instance"] for d in s.devices(who)} if instances else set()

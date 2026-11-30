@@ -66,7 +66,7 @@ class WeatherOperations:
 
     async def weather_sources(self, caller: "Caller") -> dict[str, dict[str, Any]]:
         """The weather plugins' instances, with their settings and how they are doing."""
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         out = {}
         for id, plugin in (await self.db.all(Plugin)).items():
             if plugin.plugin not in WEATHER_PLUGINS:
@@ -223,13 +223,13 @@ class WeatherOperations:
     # --- the choice ----------------------------------------------------------------------
 
     async def weather_choice(self, caller: "Caller") -> WeatherChoice:
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         return await self.db.get(WeatherChoice) or WeatherChoice()
 
     async def set_weather_choice(self, caller: "Caller", body: dict[str, Any]) -> WeatherChoice:
         """The main provider, one per quantity where another is wanted, and the
         fallbacks, in order."""
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         from .operations import _validated
 
         cleaned = {
@@ -305,12 +305,12 @@ class WeatherOperations:
     # --- the climate ---------------------------------------------------------------------
 
     async def climate(self, caller: "Caller") -> Climate | None:
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         return await self.db.get(Climate)
 
     async def set_climate(self, caller: "Caller", body: dict[str, Any]) -> Climate:
         """The annual mean and the monthly spread, as the user knows them."""
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         from .operations import _validated
 
         climate = _validated(
@@ -328,7 +328,7 @@ class WeatherOperations:
     async def fetch_climate(self, caller: "Caller") -> Climate:
         """The climate from Open-Meteo's archive: the last ten whole years at the
         location. Asked only by an installation that uses Open-Meteo."""
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         if not any(p.plugin == "open_meteo" for p in (await self.db.all(Plugin)).values()):
             raise AccountError("add Open-Meteo as a provider first, or enter the climate yourself")
         location = await self.db.get(Location)

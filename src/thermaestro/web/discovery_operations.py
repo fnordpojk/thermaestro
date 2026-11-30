@@ -24,13 +24,13 @@ class DiscoveryOperations:
         def _require(self, caller: Caller, permission: str, *, step_up: bool = False) -> None: ...
 
     async def discovery_settings(self, caller: "Caller") -> Discovery:
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         return await self.db.get(Discovery) or Discovery()
 
     async def set_discovery(self, caller: "Caller", body: dict[str, Any]) -> Discovery:
         """Switch discovery on or off, or change its topics. The installation's id is made
         the first time it's switched on, and stored."""
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         from .operations import _validated
 
         before = await self.db.get(Discovery)
@@ -52,7 +52,7 @@ class DiscoveryOperations:
 
     def discovery_state(self, caller: "Caller") -> dict[str, Any]:
         """What is published now: off, clearing, or each device with its entities."""
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         publisher = self.discovery
         if publisher is None:
             return {"state": "off", "devices": []}

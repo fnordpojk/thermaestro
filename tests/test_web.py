@@ -285,31 +285,29 @@ async def test_unsafe_requests_need_the_token_and_the_origin(site: Site) -> None
     async with admin(site) as client:
         token = csrf_of((await client.get("/setup/house")).text)
         fields = {"latitude": "52.52", "longitude": "13.40", "timezone": "Europe/Berlin"}
-        no_token = await client.post("/settings/location", data=fields)
+        no_token = await client.post("/config/location", data=fields)
         assert no_token.status_code == 403
-        wrong = await client.post("/settings/location", data={**fields, "csrf": "0" * 64})
+        wrong = await client.post("/config/location", data={**fields, "csrf": "0" * 64})
         assert wrong.status_code == 403
         other_site = await client.post(
-            "/settings/location",
+            "/config/location",
             data={**fields, "csrf": token},
             headers={"origin": "http://evil.example"},
         )
         assert other_site.status_code == 403
-        no_origin = client.build_request(
-            "POST", "/settings/location", data={**fields, "csrf": token}
-        )
+        no_origin = client.build_request("POST", "/config/location", data={**fields, "csrf": token})
         del no_origin.headers["origin"]
         assert (await client.send(no_origin)).status_code == 403
         by_referer = client.build_request(
-            "POST", "/settings/location", data={**fields, "csrf": token}
+            "POST", "/config/location", data={**fields, "csrf": token}
         )
         del by_referer.headers["origin"]
         by_referer.headers["referer"] = f"{ORIGIN}/settings"
         assert (await client.send(by_referer)).status_code == 303
-        ok = await client.post("/settings/location", data={**fields, "csrf": token})
+        ok = await client.post("/config/location", data={**fields, "csrf": token})
         assert ok.status_code == 303
         header = await client.put(
-            "/api/v1/settings/location",
+            "/api/v1/config/location",
             json={"latitude": 52.5, "longitude": 13.4, "timezone": "Europe/Berlin"},
             headers={"x-csrf-token": token},
         )
@@ -347,18 +345,18 @@ async def test_a_token_works_without_cookies_and_within_its_rights(site: Site) -
         assert (await api.get("/api/v1/status")).status_code == 200
         assert (await api.get("/api/v1/users")).status_code == 403
         refused = await api.put(
-            "/api/v1/settings/location",
+            "/api/v1/config/location",
             json={"latitude": 1, "longitude": 1, "timezone": "UTC"},
             headers={"origin": "http://evil.example"},  # no cookies: no CSRF either
         )
         assert refused.status_code == 403
-        assert refused.json()["error"] == "not allowed: needs settings.write"
+        assert refused.json()["error"] == "not allowed: needs config.write"
     async with site.client(authorization="Bearer thm_nonsense") as api:
         assert (await api.get("/api/v1/status")).status_code == 401
 
 
 VIEWER_REFUSED = [
-    ("GET", "/api/v1/settings/location"),
+    ("GET", "/api/v1/config/location"),
     ("GET", "/api/v1/plugins"),
     ("GET", "/api/v1/secrets"),
     ("GET", "/api/v1/users"),
@@ -366,7 +364,7 @@ VIEWER_REFUSED = [
     ("GET", "/api/v1/tokens"),
     ("GET", "/api/v1/audit"),
     ("GET", "/api/v1/nibe/logset?model=F1245"),
-    ("PUT", "/api/v1/settings/location"),
+    ("PUT", "/api/v1/config/location"),
     ("PUT", "/api/v1/plugins/pump/pump"),
     ("PUT", "/api/v1/secrets/pump.psk"),
     ("POST", "/api/v1/users"),
@@ -380,7 +378,7 @@ VIEWER_REFUSED = [
     ("DELETE", "/api/v1/sessions/admin/0123456789abcdef"),
 ]
 BODIES: dict[str, Any] = {
-    "/api/v1/settings/location": {"latitude": 1, "longitude": 1, "timezone": "UTC"},
+    "/api/v1/config/location": {"latitude": 1, "longitude": 1, "timezone": "UTC"},
     "/api/v1/plugins/pump/pump": {"host": "192.0.2.20"},
     "/api/v1/secrets/pump.psk": {"value": "x"},
     "/api/v1/users": {"name": "x", "password": ADMIN_PASSWORD},
@@ -577,7 +575,7 @@ async def test_the_colors_are_chosen_per_browser(site: Site) -> None:
 async def test_old_pages_lead_to_their_new_places(site: Site) -> None:
     async with admin(site) as client:
         for old, new in (
-            ("/settings", "/setup/house"),
+            ("/config", "/setup/house"),
             ("/sensors", "/setup/sensors"),
             ("/rooms", "/setup/house#rooms"),
             ("/diagnostics", "/system/health"),
@@ -652,7 +650,7 @@ async def test_the_pump_connection_and_its_key(site: Site) -> None:
         answer = await form(
             client,
             "/setup/pump",
-            "/settings/pump",
+            "/config/pump",
             id="pump",
             host="192.0.2.20",
             protocol="thermaestro-gw",
@@ -663,7 +661,7 @@ async def test_the_pump_connection_and_its_key(site: Site) -> None:
         missing = await form(
             client,
             "/setup/pump",
-            "/settings/pump",
+            "/config/pump",
             id="pump2",
             host="192.0.2.21",
             protocol="nonsense",
@@ -692,7 +690,7 @@ async def test_an_s_series_pump_over_modbus(site: Site) -> None:
         no_model = await form(
             client,
             "/setup/pump",
-            "/settings/pump",
+            "/config/pump",
             id="s",
             host="192.0.2.30",
             protocol="modbus-tcp",
@@ -702,7 +700,7 @@ async def test_an_s_series_pump_over_modbus(site: Site) -> None:
         answer = await form(
             client,
             "/setup/pump",
-            "/settings/pump",
+            "/config/pump",
             id="s",
             host="192.0.2.30",
             protocol="modbus-tcp",
@@ -861,7 +859,7 @@ async def test_the_time_zone_is_picked_from_a_list(site: Site) -> None:
         saved = await form(
             client,
             "/setup/house",
-            "/settings/location",
+            "/config/location",
             latitude="52.52",
             longitude="13.40",
             timezone="Europe/Berlin",
@@ -873,7 +871,7 @@ async def test_the_time_zone_is_picked_from_a_list(site: Site) -> None:
         refused = await form(
             client,
             "/setup/house",
-            "/settings/location",
+            "/config/location",
             latitude="52.52",
             longitude="13.40",
             timezone="Mars/Olympus_Mons",
@@ -887,7 +885,7 @@ async def test_each_user_keeps_their_language_and_formats(site: Site) -> None:
         await form(
             client,
             "/setup/house",
-            "/settings/location",
+            "/config/location",
             latitude="59.33",
             longitude="18.07",
             timezone="Europe/Stockholm",
@@ -1024,7 +1022,7 @@ async def test_each_days_range_and_the_brine_settings(site: Site) -> None:
         saved = await form(
             client,
             "/setup/pump",
-            "/settings/pump",
+            "/config/pump",
             id="pump",
             host="192.0.2.20",
             protocol="nibegw",

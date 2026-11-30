@@ -175,7 +175,7 @@ async def test_days_missed_while_it_was_off_are_made(tmp_path: Path) -> None:
 async def test_unmeasured_energy_is_unknown_not_none_used(tmp_path: Path) -> None:
     async with await Database.open(tmp_path / "t.db") as db:
         events = await house(db)
-        await db.run(lambda t: t.execute("DELETE FROM settings WHERE kind = 'sensor'"))
+        await db.run(lambda t: t.execute("DELETE FROM config WHERE kind = 'sensor'"))
         [made] = await summaries(db, events).due(MORNING, UTC)
         assert (made["kwh"], made["cost"]) == (None, None)
         assert [t["kwh"] for t in made["temporary"]] == [None]
@@ -184,7 +184,7 @@ async def test_unmeasured_energy_is_unknown_not_none_used(tmp_path: Path) -> Non
 async def test_without_a_meter_or_a_learned_draw_the_makers_figures(tmp_path: Path) -> None:
     async with await Database.open(tmp_path / "t.db") as db:
         events = await house(db)
-        await db.run(lambda t: t.execute("DELETE FROM settings WHERE kind = 'sensor'"))
+        await db.run(lambda t: t.execute("DELETE FROM config WHERE kind = 'sensor'"))
         rated = [Pump("pump:hp1", COMPRESSOR, {"heating": 1.5, "dhw": 2.0})]
         [made] = await summaries(db, events, rated).due(MORNING, UTC)
         assert made["energy_from"] == "maker"
@@ -224,7 +224,7 @@ async def test_the_hot_water_estimated_without_a_meter(tmp_path: Path) -> None:
     async with await Database.open(tmp_path / "t.db") as db:
         events = await house(db)
         await demanded(db)
-        await db.run(lambda t: t.execute("DELETE FROM settings WHERE kind = 'sensor'"))
+        await db.run(lambda t: t.execute("DELETE FROM config WHERE kind = 'sensor'"))
         rated = [Pump("pump:hp1", COMPRESSOR, {"heating": 1.5, "dhw": 2.0})]
         [made] = await summaries(db, events, rated).due(MORNING, UTC)
         assert made["kwh"] == pytest.approx(3.5, abs=0.05)

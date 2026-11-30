@@ -26,7 +26,7 @@
 {% else %}
 <p class="hint">{{ _("Each value is a band over the time it held, with its total time in the period below. Striped: times the value wasn't valid.") }}</p>
 {% endif %}
-{% if can("settings.write") and instance != "site" and display is not none %}
+{% if can("config.write") and instance != "site" and display is not none %}
 {% set ref = instance ~ ":" ~ point %}
 <section>
 <h2>{{ _("Where it's shown") }}</h2>
@@ -47,7 +47,7 @@
 </form>
 </section>
 {% endif %}
-{% if can("settings.write") and instance != "site" %}
+{% if can("config.write") and instance != "site" %}
 <section>
 <h2>{{ _("Names") }}</h2>
 <p class="hint">{{ _("Your own names replace the built-in ones for everyone; leave a field empty for the built-in name.") }}</p>

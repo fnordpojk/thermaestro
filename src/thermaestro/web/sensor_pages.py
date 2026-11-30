@@ -30,7 +30,7 @@ MQTT_PASSWORD = "mqtt.password"  # noqa: S105 - the name of the secret, not the 
 # --- External: the MQTT broker, Home Assistant, publishing --------------------------------
 
 
-@router.post("/settings/mqtt")
+@router.post("/config/mqtt")
 @action("mqtt.write")
 async def set_mqtt(
     request: Request,
@@ -61,7 +61,7 @@ async def set_mqtt(
     return await attempt(request, who, work(), "external", "/setup/external#mqtt")
 
 
-@router.post("/settings/discovery")
+@router.post("/config/discovery")
 @action("discovery.write")
 async def set_discovery(
     request: Request,
@@ -88,7 +88,7 @@ async def set_discovery(
     )
 
 
-@router.post("/settings/homeassistant")
+@router.post("/config/homeassistant")
 @action("homeassistant.write")
 async def set_home_assistant(
     request: Request, who: Logged, url: Text, id: Text = "homeassistant", token: Text = ""

@@ -60,7 +60,7 @@ async def set_baseline(request: Request, who: Logged, ref: str, value: Text) -> 
     return await attempt(request, who, services(request).set_baseline(who, ref, value), "control")
 
 
-@router.post("/settings/planner")
+@router.post("/config/planner")
 @action("planner.choose")
 async def set_planner(request: Request, who: Logged, planner: Text) -> Response:
     from .setup_pages import attempt
@@ -68,7 +68,7 @@ async def set_planner(request: Request, who: Logged, planner: Text) -> Response:
     return await attempt(request, who, services(request).set_planner(who, planner), "control")
 
 
-@router.post("/settings/home")
+@router.post("/config/home")
 @action("home.write")
 async def set_home(request: Request, who: Logged) -> Response:
     """Setup's answers about the house. A climate system's emitter comes as
@@ -99,7 +99,7 @@ async def set_home(request: Request, who: Logged) -> Response:
     )
 
 
-@router.post("/settings/rated")
+@router.post("/config/rated")
 @action("rated.write")
 async def set_rated(request: Request, who: Logged) -> Response:
     """What the household read in its devices' documentation: a tank's volume as
@@ -283,7 +283,7 @@ async def plan_page(request: Request, who: Logged) -> Response:
 
     s = services(request)
     plan = s.plan(who)
-    technical = who.principal.allows("settings.read")
+    technical = who.principal.allows("config.read")
     not_blocked = await s.not_blocked(who) if technical else {}
     return render(
         request,

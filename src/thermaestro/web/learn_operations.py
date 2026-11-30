@@ -1,6 +1,6 @@
 """What Thermaestro has learned, and which inputs work here: the operations behind the
-page and the API. Seeing them needs `settings.read`; checking the inputs again, starting a
-value over or pinning one needs `settings.write`."""
+page and the API. Seeing them needs `config.read`; checking the inputs again, starting a
+value over or pinning one needs `config.write`."""
 
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -141,17 +141,17 @@ class LearnOperations:
         }
 
     async def learned_inputs(self, caller: "Caller") -> list[dict[str, Any]]:
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         checks = sorted(self._learning().checks.values(), key=lambda c: (c.instance, c.point))
         return [self._input(caller, c) for c in checks]
 
     async def learned_values(self, caller: "Caller") -> list[dict[str, Any]]:
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         return [self._value(caller, x) for x in self._learning().learnings.all()]
 
     async def learned_tanks(self, caller: "Caller") -> list[dict[str, Any]]:
         """Each tank's last week as read: a day its readings had a gap in counts apart."""
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         learning = self._learning()
         since = clock.time() - RECENT_DAYS * 86_400
         tanks = []
@@ -196,7 +196,7 @@ class LearnOperations:
 
     async def offers(self, caller: "Caller") -> list[Offer]:
         """What the tanks' validated weeks suggest, where no deadline covers it yet."""
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         learning = self._learning()
         found: list[Offer] = []
         if self.intents is None:
@@ -239,7 +239,7 @@ class LearnOperations:
 
     async def dismiss_offer(self, caller: "Caller", id: str) -> None:
         """Not now: the suggestion isn't made again for eight weeks."""
-        caller.principal.require("settings.write")
+        caller.principal.require("config.write")
         offer = next((o for o in await self.offers(caller) if o.id == id), None)
         if offer is None:
             raise AccountError("that suggestion isn't offered now")
@@ -249,14 +249,14 @@ class LearnOperations:
         )
 
     async def check_inputs(self, caller: "Caller") -> list[dict[str, Any]]:
-        caller.principal.require("settings.write")
+        caller.principal.require("config.write")
         learning = self._learning()
         found = await learning.check_inputs()
         await learning.learn()
         return [self._input(caller, c) for c in found]
 
     async def start_over(self, caller: "Caller", key: str) -> dict[str, Any]:
-        caller.principal.require("settings.write")
+        caller.principal.require("config.write")
         try:
             kept = await self._learning().learnings.start_over(key, _who(caller))
         except NotLearned:
@@ -264,7 +264,7 @@ class LearnOperations:
         return self._value(caller, kept)
 
     async def pin_learned(self, caller: "Caller", key: str, value: float | None) -> dict[str, Any]:
-        caller.principal.require("settings.write")
+        caller.principal.require("config.write")
         try:
             kept = await self._learning().learnings.pin(key, value, _who(caller))
         except NotLearned:

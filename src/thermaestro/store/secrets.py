@@ -17,8 +17,8 @@ from pathlib import Path
 from pydantic import SecretStr, TypeAdapter, ValidationError
 
 from ..files import UnsafePath, check_private_file, write_private
+from .config import SecretName
 from .errors import StoreError
-from .settings import SecretName
 
 log = logging.getLogger(__name__)
 

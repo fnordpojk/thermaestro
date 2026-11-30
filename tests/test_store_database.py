@@ -27,6 +27,19 @@ def mode(path: Path) -> int:
     return stat.S_IMODE(path.stat().st_mode)
 
 
+RENAMED = 37
+"""The migration that named the configuration's table `config`: below it, it is `settings`."""
+
+
+def back(raw: sqlite3.Connection, version: int) -> None:
+    """The database as at `version`, so that the migrations after it run again: below the
+    rename, with its configuration's table under its old name."""
+    renamed = raw.execute("SELECT 1 FROM sqlite_schema WHERE name = 'config'").fetchone()
+    if version < RENAMED and renamed:
+        raw.execute("ALTER TABLE config RENAME TO settings")
+    raw.execute(f"PRAGMA user_version = {version}")
+
+
 async def test_a_new_database_is_migrated_from_empty(tmp_path: Path) -> None:
     path = tmp_path / "thermaestro.db"
     async with await Database.open(path) as db:
@@ -34,7 +47,7 @@ async def test_a_new_database_is_migrated_from_empty(tmp_path: Path) -> None:
         assert await db.all(Sensor) == {}
     with closing(sqlite3.connect(path)) as raw:
         tables = raw.execute("SELECT name FROM sqlite_schema").fetchall()
-    assert ("settings",) in tables
+    assert ("config",) in tables
 
 
 async def test_migrations_run_once(tmp_path: Path) -> None:
@@ -52,10 +65,10 @@ async def test_the_brokers_old_discovery_switch_is_dropped(tmp_path: Path) -> No
         await db.put(Mqtt(host="192.0.2.30"))
     with closing(sqlite3.connect(path, autocommit=True)) as raw:
         raw.execute(
-            "UPDATE settings SET body = json_set(body, '$.discovery', json('true'))"
+            "UPDATE config SET body = json_set(body, '$.discovery', json('true'))"
             " WHERE kind = 'mqtt'"
         )
-        raw.execute("PRAGMA user_version = 6")
+        back(raw, 6)
     async with await Database.open(path) as db:
         assert await db.get(Mqtt) == Mqtt(host="192.0.2.30")
 
@@ -65,7 +78,7 @@ async def test_emitters_taken_from_the_pump_are_forgotten(tmp_path: Path) -> Non
     async with await Database.open(path) as db:
         await db.put(Home(emitters={"pump:hp1/cs1": "radiators"}, water="well"))
     with closing(sqlite3.connect(path, autocommit=True)) as raw:
-        raw.execute("PRAGMA user_version = 11")
+        back(raw, 11)
     async with await Database.open(path) as db:
         assert await db.get(Home) == Home(water="well")
 
@@ -84,10 +97,10 @@ async def test_underfloor_heating_answered_before_the_split_is_a_slab(tmp_path: 
     }
     with closing(sqlite3.connect(path, autocommit=True)) as raw:
         raw.execute(
-            "INSERT INTO settings (kind, id, body, updated) VALUES ('home', '', ?, '2026-10-10')",
+            "INSERT INTO config (kind, id, body, updated) VALUES ('home', '', ?, '2026-10-10')",
             (json.dumps(old),),
         )
-        raw.execute("PRAGMA user_version = 15")
+        back(raw, 15)
     async with await Database.open(path) as db:
         home = await db.get(Home)
     assert home is not None
@@ -99,7 +112,7 @@ async def test_underfloor_heating_answered_before_the_split_is_a_slab(tmp_path: 
     assert set(home.check_emitters) == {"pump:hp1/cs1", "pump:hp1/cs2"}
     # Run again (as after a restore): nothing more changes.
     with closing(sqlite3.connect(path, autocommit=True)) as raw:
-        raw.execute("PRAGMA user_version = 15")
+        back(raw, 15)
     async with await Database.open(path) as db:
         assert await db.get(Home) == home
 
@@ -122,15 +135,15 @@ async def test_a_stored_remainder_is_a_suppliers_total_again(tmp_path: Path) -> 
         # As the release that stored them wrote them: every layer with `minus`, the
         # supplier's as a remainder.
         raw.execute(
-            "UPDATE settings SET body = json_set(body, '$.minus', json('null'))"
+            "UPDATE config SET body = json_set(body, '$.minus', json('null'))"
             " WHERE kind = 'price.layer'"
         )
         raw.execute(
-            "UPDATE settings SET body = json_set(body, '$.source', 'remainder',"
+            "UPDATE config SET body = json_set(body, '$.source', 'remainder',"
             " '$.plugin', 'tibber', '$.minus', 'tibber:energy', '$.role', 'energy.supplier')"
             " WHERE kind = 'price.layer' AND id = 'energy-supplier'"
         )
-        raw.execute("PRAGMA user_version = 7")
+        back(raw, 7)
     async with await Database.open(path) as db:
         layers = await db.all(PriceLayer)
         assert layers["energy-spot"] == spot
@@ -158,14 +171,14 @@ async def test_vats_list_stored_as_a_string_is_a_list_again(
     with closing(sqlite3.connect(path, autocommit=True)) as raw:
         # A bound parameter is plain text to json_set, as the subquery's result was.
         raw.execute(
-            "INSERT INTO settings (kind, id, body, updated)"
+            "INSERT INTO config (kind, id, body, updated)"
             " VALUES ('price.vat', '', json_set('{\"rate\": 0.25}', '$.applies_to', ?), '')",
             (json.dumps(applies_to),),
         )
-        assert raw.execute("SELECT json_type(body, '$.applies_to') FROM settings").fetchone() == (
+        assert raw.execute("SELECT json_type(body, '$.applies_to') FROM config").fetchone() == (
             "text",
         )
-        raw.execute("PRAGMA user_version = 32")
+        back(raw, 32)
     async with await Database.open(path) as db:
         assert await db.get(Vat) == Vat(rate=0.25, applies_to=tuple(applies_to))
 
@@ -177,16 +190,53 @@ async def test_a_vat_string_that_isnt_a_list_is_left_as_it_is(tmp_path: Path) ->
     body = '{"rate": 0.25, "applies_to": "energy-spot"}'
     with closing(sqlite3.connect(path, autocommit=True)) as raw:
         raw.execute(
-            "INSERT INTO settings (kind, id, body, updated) VALUES ('price.vat', '', ?, '')",
+            "INSERT INTO config (kind, id, body, updated) VALUES ('price.vat', '', ?, '')",
             (body,),
         )
-        raw.execute("PRAGMA user_version = 32")
+        back(raw, 32)
     async with await Database.open(path) as db:
         assert await db.version() == VERSION
     with closing(sqlite3.connect(path)) as raw:
-        assert raw.execute("SELECT body FROM settings WHERE kind = 'price.vat'").fetchone() == (
-            body,
-        )
+        assert raw.execute("SELECT body FROM config WHERE kind = 'price.vat'").fetchone() == (body,)
+
+
+async def test_the_configuration_is_config_and_its_rights_with_it(tmp_path: Path) -> None:
+    """Migration 37: the table renamed, what it holds kept; `settings.read` and
+    `settings.write` renamed wherever granted; a second run changes nothing."""
+    path = tmp_path / "thermaestro.db"
+    async with await Database.open(path) as db:
+        await db.put(HOME)
+    for _ in range(2):
+        with closing(sqlite3.connect(path, autocommit=True)) as raw:
+            back(raw, RENAMED - 1)
+            raw.execute(
+                "INSERT OR IGNORE INTO group_permissions VALUES ('Household', 'settings.read')"
+            )
+            raw.execute(
+                "INSERT OR IGNORE INTO users (id, name, password, created) VALUES (7, 'a', 'x', 1)"
+            )
+            raw.execute(
+                "INSERT OR REPLACE INTO tokens (id, hash, user_id, name, permissions, created,"
+                " expires) VALUES (1, 'h', 7, 't', '[\"plan.read\", \"settings.write\"]', 1, 2)"
+            )
+        async with await Database.open(path) as db:
+            assert await db.get(Location) == HOME
+            granted = await db.run(
+                lambda t: [
+                    p
+                    for (p,) in t.execute(
+                        "SELECT permission FROM group_permissions WHERE group_name = 'Household'"
+                    )
+                ]
+            )
+            token = await db.run(lambda t: t.execute("SELECT permissions FROM tokens").fetchone())
+        assert "config.read" in granted
+        assert "settings.read" not in granted
+        assert json.loads(token[0]) == ["plan.read", "config.write"]
+    with closing(sqlite3.connect(path)) as raw:
+        names = {n for (n,) in raw.execute("SELECT name FROM sqlite_schema WHERE type = 'table'")}
+    assert "config" in names
+    assert "settings" not in names
 
 
 async def test_a_newer_database_is_refused(tmp_path: Path) -> None:
@@ -215,7 +265,7 @@ async def test_a_database_open_to_others_is_refused(tmp_path: Path) -> None:
         await Database.open(path)
 
 
-async def test_settings_round_trip(tmp_path: Path) -> None:
+async def test_the_configuration_round_trip(tmp_path: Path) -> None:
     async with await Database.open(tmp_path / "t.db") as db:
         living = Sensor(name="Living room", source="mqtt", topic="home/living/t")
         await db.put(living, "living")
@@ -239,14 +289,14 @@ async def test_a_transaction_is_all_or_nothing(tmp_path: Path) -> None:
         assert await db.get(Location) is None
 
 
-async def test_a_bad_stored_setting_names_the_field(tmp_path: Path) -> None:
+async def test_a_bad_stored_configuration_names_the_field(tmp_path: Path) -> None:
     path = tmp_path / "t.db"
     async with await Database.open(path) as db:
         await db.put(HOME)
     with closing(sqlite3.connect(path, autocommit=True)) as raw:
-        raw.execute("UPDATE settings SET body = json_set(body, '$.latitude', 123)")
+        raw.execute("UPDATE config SET body = json_set(body, '$.latitude', 123)")
     async with await Database.open(path) as db:
-        with pytest.raises(StoreError, match=r"setting location: latitude: "):
+        with pytest.raises(StoreError, match=r"stored location: latitude: "):
             await db.get(Location)
 
 
@@ -266,7 +316,7 @@ async def test_the_cops_runs_are_read_again(tmp_path: Path) -> None:
             )
         )
     with closing(sqlite3.connect(path, autocommit=True)) as raw:
-        raw.execute("PRAGMA user_version = 25")
+        back(raw, 25)
     async with await Database.open(path) as db:
         kinds = await db.run(
             lambda t: sorted(k for (k,) in t.execute("SELECT kind FROM learn_events"))
@@ -293,7 +343,7 @@ async def test_the_houses_recent_days_are_read_again(tmp_path: Path) -> None:
             )
         )
     with closing(sqlite3.connect(path, autocommit=True)) as raw:
-        raw.execute("PRAGMA user_version = 26")
+        back(raw, 26)
     async with await Database.open(path) as db:
         left = await db.run(
             lambda t: sorted(
@@ -309,7 +359,7 @@ async def test_the_device_a_lever_was_taken_over_on_is_kept(tmp_path: Path) -> N
     async with await Database.open(path):
         pass
     with closing(sqlite3.connect(path, autocommit=True)) as raw:
-        raw.execute("PRAGMA user_version = 28")
+        back(raw, 28)
     async with await Database.open(path) as db:
         tables = await db.run(
             lambda t: [
@@ -334,7 +384,7 @@ async def test_periodic_increases_seen_from_the_modes_stop_are_forgotten(tmp_pat
             )
         )
     with closing(sqlite3.connect(path, autocommit=True)) as raw:
-        raw.execute("PRAGMA user_version = 29")
+        back(raw, 29)
     async with await Database.open(path) as db:
         left = await db.run(lambda t: [k for (k,) in t.execute("SELECT key FROM learned")])
     assert left == ["tank.ceiling@pump:hp1/dhw"]
@@ -379,7 +429,7 @@ async def test_a_proof_an_earlier_version_kept_is_judged_again(tmp_path: Path) -
             )
         )
     with closing(sqlite3.connect(path, autocommit=True)) as raw:
-        raw.execute("PRAGMA user_version = 30")
+        back(raw, 30)
     async with await Database.open(path) as db:
         found = await db.run(
             lambda t: {k: json.loads(b) for k, b in t.execute("SELECT key, body FROM learned")}
@@ -417,7 +467,7 @@ async def test_the_cost_comfort_balance_becomes_prices_switch(tmp_path: Path) ->
         await db.run(fill)
     for _ in range(2):
         with closing(sqlite3.connect(path, autocommit=True)) as raw:
-            raw.execute("PRAGMA user_version = 35")
+            back(raw, 35)
         async with await Database.open(path) as db:
             bodies = await db.run(
                 lambda t: {i: json.loads(b) for i, b in t.execute("SELECT id, body FROM intents")}
@@ -470,7 +520,7 @@ async def test_messages_stored_in_their_earlier_wording_are_reworded(tmp_path: P
     async with await Database.open(path) as db:
         await db.run(fill)
     with closing(sqlite3.connect(path, autocommit=True)) as raw:
-        raw.execute("PRAGMA user_version = 33")
+        back(raw, 33)
     async with await Database.open(path) as db:
         body = await db.run(lambda t: t.execute("SELECT body FROM learned").fetchone()[0])
         message = await db.run(lambda t: t.execute("SELECT message FROM events").fetchone()[0])

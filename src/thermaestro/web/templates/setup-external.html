@@ -10,7 +10,7 @@
   <a href="/sensors/homeassistant/{{ id | urlencode }}">{{ _("Choose entities from %(url)s", url=p.settings.url) }}</a> · {{ p.settings.entities | length }} {{ _("read now") }}</p>
 {% endfor %}
 {% set current = (connections.values() | first).settings if connections else {} %}
-<form method="post" action="/settings/homeassistant" class="grid">
+<form method="post" action="/config/homeassistant" class="grid">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="id" value="{{ (connections.keys() | first) if connections else 'homeassistant' }}">
   <label>{{ _("Address") }}
@@ -24,7 +24,7 @@
 <section id="mqtt">
 <h2>{{ _("MQTT broker") }}</h2>
 <p>{{ _("State:") }} <strong>{{ _(mqtt_state.state) }}</strong>{% if mqtt_state.error %} – {{ mqtt_state.error }}{% endif %}</p>
-<form method="post" action="/settings/mqtt" class="grid">
+<form method="post" action="/config/mqtt" class="grid">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <label>{{ _("Address") }} <input name="host" required placeholder="192.0.2.30" value="{{ mqtt.host if mqtt else '' }}"></label>
   <label>{{ _("Port") }} <input name="port" inputmode="numeric" value="{{ mqtt.port if mqtt else 1883 }}"></label>
@@ -46,7 +46,7 @@
   {% for d in discovery_state.devices %}<li>{{ d.name }}: {{ _("%(n)s entities, %(enabled)s enabled", n=d.entities, enabled=d.enabled) }}</li>{% endfor %}
 </ul>
 {% endif %}
-<form method="post" action="/settings/discovery" class="grid">
+<form method="post" action="/config/discovery" class="grid">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <label class="check"><input type="checkbox" name="enabled" value="1"{% if discovery.enabled %} checked{% endif %}> {{ _("Publish to Home Assistant") }}</label>
   <label>{{ _("Language of the names") }}

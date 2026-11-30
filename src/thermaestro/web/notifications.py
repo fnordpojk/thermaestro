@@ -49,7 +49,7 @@ NEEDS: dict[Condition, tuple[str, ...]] = {
     "everyone": ("plan.read", "intent.any.end"),
     "rooms": ("plan.read",),
     "summary": ("plan.read",),
-    "house": ("settings.read",),
+    "house": ("config.read",),
 }
 """The rights each condition needs: what the Events page shows to whom."""
 LABELS: dict[Condition, str] = {
@@ -303,7 +303,7 @@ class Notifier:
         if row is None:
             return None
         found: dict[str, Any] = json.loads(row[0])
-        if not _has(user, "settings.read"):
+        if not _has(user, "config.read"):
             found = {k: v for k, v in found.items() if k not in ("writes", "starts")}
         return found
 

@@ -426,7 +426,7 @@ class Services(
     ) -> None:
         """Move a point to a category (None: the plugin's) and pin it to the overview or
         not (None: leave as it is)."""
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         from ..store import Display
 
         current = await self.db.get(Display) or Display()
@@ -556,11 +556,11 @@ class Services(
     # --- settings ------------------------------------------------------------------------
 
     async def location(self, caller: Caller) -> Location | None:
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         return await self.db.get(Location)
 
     async def set_location(self, caller: Caller, body: dict[str, Any]) -> Location:
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         location = _validated(Location, body, "location")
         before = await self.db.get(Location)
         await self.db.put(location)
@@ -580,7 +580,7 @@ class Services(
         return location
 
     async def plugins(self, caller: Caller) -> dict[str, Plugin]:
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         return await self.db.all(Plugin)
 
     async def set_pump(self, caller: Caller, id: str, body: dict[str, Any]) -> Plugin:
@@ -617,12 +617,12 @@ class Services(
         )
 
     async def secret_names(self, caller: Caller) -> list[str]:
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         return await self.secrets.names()
 
     def logset(self, caller: Caller, model_name: str) -> bytes:
         """A LOG.SET for a bus-family Nibe pump, to copy to a USB stick."""
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         from ..nibe import logset, profile
         from ..nibe.maps import load
 
@@ -807,7 +807,7 @@ class Services(
         found = self.planner.events if self.planner is not None else None
         if found is None:
             return []
-        technical = caller.principal.allows("settings.read")
+        technical = caller.principal.allows("config.read")
         since = clock.time() - max(1, min(days, 90)) * 86_400
         return [
             {
@@ -832,7 +832,7 @@ class Services(
         """Per hot-water block that may not be activated at all, because of how the pump's
         periodic increase is set, why: its open event's message and values. The Plan page
         shows it where no decision is asked."""
-        caller.principal.require("settings.read")
+        caller.principal.require("config.read")
         found = self.planner.events if self.planner is not None else None
         if found is None:
             return {}
@@ -844,7 +844,7 @@ class Services(
     async def clear_event(self, caller: Caller, id: int) -> None:
         """Clear an open failure by hand: it leaves the page, and is raised anew should the
         fault happen again. Recorded, with who cleared which."""
-        self._require(caller, "settings.write")
+        self._require(caller, "config.write")
         found = self.planner.events if self.planner is not None else None
         cleared = await found.dismiss(id) if found is not None else None
         if cleared is None:
@@ -863,7 +863,7 @@ class Services(
         if self.planner is None:
             return []
         found = await self.planner.summaries.recent(max(1, min(days, 90)))
-        if caller.principal.allows("settings.read"):
+        if caller.principal.allows("config.read"):
             return found
         return [{k: v for k, v in s.items() if k not in ("writes", "starts")} for s in found]
 
