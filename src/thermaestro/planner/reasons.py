@@ -32,7 +32,7 @@ NO_BALANCE = mark("no cost/comfort balance: the pump's built-in offset")
 """As stored before price got its switch: kept, so earlier decisions are still said."""
 NO_SHIFTING = mark("shifting by price is off: the pump's built-in offset")
 ROOM_CONTROL_ON = mark(
-    "the pump's own room control is on and corrects the offset itself: no shifting by price,"
+    "the pump's built-in room control is on and corrects the offset itself: no shifting by price,"
     " the offset as the household set it"
 )
 PRICE_BEFORE_LOW = mark(

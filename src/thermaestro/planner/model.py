@@ -84,7 +84,7 @@ class LeverState:
     deadman: bool = False
     """Whether the gateway's fail-safe timeout restores it should Thermaestro go offline."""
     unmet: tuple[str, ...] = ()
-    """Its preconditions the device shows don't hold, such as the pump's own room control
+    """Its preconditions the device shows don't hold, such as the pump's built-in room control
     on for the heating offset: a change would be refused."""
 
     def fit(self, value: float) -> float:

@@ -512,7 +512,7 @@ def test_with_the_pumps_room_control_on_nothing_is_shifted_by_price() -> None:
     }
     found = rules.plan(situation([band(), stance()], temp=20.0, levers=on))
     assert [(d.lever, d.op) for d in found] == [(OFFSET, "restore")]
-    assert found[0].reason.startswith("the pump's own room control is on")
+    assert found[0].reason.startswith("the pump's built-in room control is on")
 
 
 def test_a_should_time_below_price_is_met_only_where_the_price_allows() -> None:
