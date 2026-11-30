@@ -289,7 +289,7 @@ class Persistence(Model):
     @model_validator(mode="after")
     def _leased_has_period(self) -> Self:
         if (self.kind == "leased") != (self.period_s is not None):
-            raise ValueError("a leased lever gives its period, and only it")
+            raise ValueError("a leased controlled setting gives its period, and only it")
         return self
 
 
@@ -379,7 +379,7 @@ class Lever(Model):
     @model_validator(mode="after")
     def _lists_what_it_touches(self) -> Self:
         if not self.touches and self.unavailable is None:
-            raise ValueError("a lever lists the datapoints it touches")
+            raise ValueError("a controlled setting lists the datapoints it touches")
         return self
 
     @property

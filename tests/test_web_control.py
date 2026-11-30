@@ -427,7 +427,7 @@ async def test_the_control_page_switches_a_lever(tmp_path: Path) -> None:
         assert (await r.db.get(Control) or Control()).confirmed_off == {MODE: ("the schedule",)}
         refused = await form(client, "/setup/control", f"/levers/{OFFSET}/mode", mode="on")
         assert refused.status_code == 400
-        assert "a lever is off, shadow, control" in refused.text
+        assert "a controlled setting is off, shadow, control" in refused.text
 
 
 async def test_the_control_page_says_which_settings_the_gateway_puts_back(tmp_path: Path) -> None:

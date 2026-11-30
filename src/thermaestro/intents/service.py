@@ -293,7 +293,7 @@ class Intents:
         _require(granted, "intent.levels.write")
         using = [i.id for i in await self.all() if _names(i, id)]
         if using:
-            raise ValueError(f"level {id!r} is used by {', '.join(using)}")
+            raise ValueError(f"preset {id!r} is used by {', '.join(using)}")
         await self._db.run(lambda t: t.execute("DELETE FROM levels WHERE id = ?", (id,)))
         await self._audit.record(who, "intent.level.delete", details={"id": id})
 

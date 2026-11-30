@@ -103,7 +103,7 @@ def audited(r: Rig) -> list[dict[str, object]]:
 async def test_a_lever_is_off_until_the_household_turns_it_on(tmp_path: Path) -> None:
     async with rig(tmp_path) as r:
         result = await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
-        assert (result.outcome, result.detail) == ("refused", "this lever is off")
+        assert (result.outcome, result.detail) == ("refused", "this controlled setting is off")
         assert r.device.acts == []
         assert r.executor.claims == {}
 
@@ -192,7 +192,7 @@ async def test_what_isnt_known_well_enough_isnt_used(tmp_path: Path) -> None:
     async with rig(tmp_path, modes) as r:
         untested = await r.executor.act("dev:hp1/untested", "set", {"value": 3}, who="planner")
         assert untested.detail == (
-            "whether this lever works isn't known well enough to use it unattended"
+            "whether this setting works isn't known well enough to use it unattended"
         )
         competing = await r.executor.act("dev:hp1/mode", "set", {"value": "eco"}, who="planner")
         assert competing.detail == "the schedule may be on: confirm it's switched off"
@@ -220,7 +220,9 @@ async def test_two_levers_that_change_the_same_thing(tmp_path: Path) -> None:
             "verified"
         )
         twin = await r.executor.act("dev:hp1/twin", "set", {"value": 3}, who="planner")
-        assert twin.detail == "it changes the same as hp1/offset, which is taken over"
+        assert (
+            twin.detail == "it changes the same as hp1/offset, which Thermaestro already controls"
+        )
 
 
 async def test_accepted_but_not_kept(tmp_path: Path) -> None:
@@ -382,7 +384,7 @@ async def test_a_hold_left_under_the_dead_man_no_planner_takes_over_is_put_back(
     async with rig(tmp_path, {BLOCK: "control"}, device) as r:
         await until(lambda: device.held == set() and restored(r))
         [restore] = [e for e in audited(r) if e["what"] == "lever.restore"]
-        assert restore["why"] == "the planner didn't take over a hold left engaged"
+        assert restore["why"] == "the planner didn't take control of a block left active"
         assert not r.executor.claims[BLOCK].held
 
 
@@ -401,7 +403,7 @@ async def test_a_hold_left_under_the_dead_man_the_planner_doesnt_manage_is_put_b
         r.executor.heartbeat()
         await until(lambda: device.held == set() and restored(r))
         [restore] = [e for e in audited(r) if e["what"] == "lever.restore"]
-        assert restore["why"] == "the planner doesn't manage a hold left engaged"
+        assert restore["why"] == "the planner doesn't manage a block left active"
         assert not r.executor.claims[BLOCK].held
 
 
@@ -429,7 +431,7 @@ async def test_a_check_in_from_before_the_plugin_came_up_doesnt_put_a_hold_back(
         else:
             await until(lambda: device.held == set() and restored(r))
             [restore] = [e for e in audited(r) if e["what"] == "lever.restore"]
-            assert restore["why"] == "the planner doesn't manage a hold left engaged"
+            assert restore["why"] == "the planner doesn't manage a block left active"
 
 
 async def test_a_look_taken_once_the_plugin_is_up_counts_before_the_hold_is_looked_at(
@@ -448,7 +450,7 @@ async def test_a_look_taken_once_the_plugin_is_up_counts_before_the_hold_is_look
         r.executor.heartbeat()
         await until(lambda: device.held == set() and restored(r))
         [restore] = [e for e in audited(r) if e["what"] == "lever.restore"]
-        assert restore["why"] == "the planner doesn't manage a hold left engaged"
+        assert restore["why"] == "the planner doesn't manage a block left active"
 
 
 async def test_a_release_whose_fate_isnt_known_leaves_the_hold_to_put_back(
@@ -493,7 +495,7 @@ async def test_a_change_someone_else_made_lets_go_of_the_lever(tmp_path: Path) -
         refused = await r.executor.act(OFFSET, "set", {"value": 1}, who="planner")
         assert (
             refused.detail
-            == "let go after a change Thermaestro didn't make: it reads 0, not 2 as set"
+            == "released after a change Thermaestro didn't make: it reads 0, not 2 as set"
         )
         assert await r.executor.restore("Thermaestro is stopping") == {}
         assert r.device.registers["x.fake.offset"] == 0  # never written over
@@ -579,8 +581,8 @@ async def test_a_refused_baseline_the_gateway_put_back_is_set_back_to_the_baseli
         # Kept in the audit log once the restore is over: after the lever is let go.
         await until(lambda: any(e["what"] == "lever.restore" for e in audited(r)))
         restore = [e for e in audited(r) if e["what"] == "lever.restore"]
-        assert (
-            restore[-1]["why"] == "the gateway's dead-man put back a value that isn't its baseline"
+        assert restore[-1]["why"] == (
+            "the gateway's fail-safe timeout restored a value that isn't its baseline"
         )
 
 
@@ -753,7 +755,7 @@ async def test_a_value_the_gateway_found_and_left_lets_go(tmp_path: Path) -> Non
         r.executor._on_event("dev", fired("skipped", 0))
         await until(lambda: r.executor.claims[OFFSET].drift is not None)
         assert (
-            r.executor.claims[OFFSET].drift == "while Thermaestro was silent, it was changed to 0"
+            r.executor.claims[OFFSET].drift == "while Thermaestro was offline, it was changed to 0"
         )
 
 
@@ -801,7 +803,7 @@ async def test_a_baseline_chosen_anew_reaches_the_dead_man(tmp_path: Path) -> No
         assert device.registers["x.fake.offset"] == 2
         device.refused.add("hp1/offset")
         refused = await r.executor.set_baseline(OFFSET, 3, who="anna")
-        assert refused == "the dead-man in its route couldn't be told: it wasn't taken"
+        assert refused == "the fail-safe timeout in its route couldn't be notified: it wasn't taken"
         assert r.executor.claims[OFFSET].baseline == 1
 
 
@@ -844,7 +846,7 @@ async def test_a_lever_kept_for_people(tmp_path: Path) -> None:
             result = await r.executor.act(reset, "fire", who=who)
             assert (result.outcome, result.detail) == (
                 "refused",
-                "only a person may use this lever",
+                "only a person may use this controlled setting",
             )
         assert (await r.executor.act(reset, "fire", who="anna")).outcome == "unverifiable"
         assert [a.lever for a in r.device.acts] == ["hp1/alarm.reset"]
@@ -963,7 +965,7 @@ async def test_a_lever_in_control_keeps_its_setting(tmp_path: Path) -> None:
         result = await r.executor.write("dev", "hp1/x.fake.curve", 5, who="admin")
         assert (result.outcome, result.detail) == (
             "refused",
-            "hp1/curve is in control: change its baseline instead",
+            "hp1/curve is Active: change its restore value instead",
         )
         assert r.device.writes == []
 
@@ -988,7 +990,7 @@ async def test_a_baseline_a_person_sets_is_what_is_put_back(tmp_path: Path) -> N
         assert r.executor.claims[CURVE].baseline == 8
         assert await r.executor.set_baseline(CURVE, 20, who="admin") == "20 is above 15"
         assert await r.executor.set_baseline(BLOCK, 1, who="admin") == (
-            "only a setting has a baseline"
+            "only a setting has a restore value"
         )
         assert (await r.executor.act(CURVE, "set", {"value": 10}, who="planner")).outcome == (
             "verified"
@@ -1068,7 +1070,7 @@ async def test_a_lever_taken_out_of_control_while_its_plugin_is_down(tmp_path: P
         await r.executor.set_mode(CURVE, "shadow", who="anna")
         assert await left_changed(r.db) == [CURVE, OFFSET]
         refused = await r.executor.act(CURVE, "set", {"value": 10}, who="planner")
-        assert (refused.outcome, refused.detail) == ("refused", "it isn't put back yet")
+        assert (refused.outcome, refused.detail) == ("refused", "it isn't restored yet")
         await r.host.start()
         async with asyncio.timeout(5):  # kept once read back, after the device has it
             while await left_changed(r.db):
@@ -1288,7 +1290,7 @@ async def test_a_lever_on_another_device_by_now_is_let_go_not_put_back(tmp_path:
         await r.host.start()
         await until(lambda: r.executor.claims[OFFSET].drift is not None)
         assert r.executor.claims[OFFSET].drift == (
-            "the device isn't the one it was taken over on: serial A1 is now B2"
+            "the device isn't the one Thermaestro took control of it on: serial A1 is now B2"
         )
         await asyncio.sleep(0.3)
         assert r.device.registers["x.fake.offset"] == 2

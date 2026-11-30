@@ -156,7 +156,7 @@ def build(request: Request, *, principal: str, now: datetime) -> Intent:
             due: list[tuple[str | float, tuple[int, ...], time]] = []
             for d in r.deadlines:
                 if (d.level is None) == (d.temp is None):
-                    raise ValueError("a deadline names a level or a temperature")
+                    raise ValueError("a deadline names a preset or a temperature")
                 due.append((d.level if d.level is not None else float(d.temp or 0), d.days, d.by))
             return kinds.hot_water_by(r.scope, due, strength=r.strength or "should", **who)
         case "hot_water_floor":

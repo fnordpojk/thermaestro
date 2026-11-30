@@ -94,9 +94,9 @@ class Target(Model):
         if self.level is not None:
             return self
         if self.condition == "within" and (self.low is None or self.high is None):
-            raise ValueError("a range has a low and a high end, or names a level")
+            raise ValueError("a range has a low and a high end, or names a preset")
         if self.condition != "within" and self.value is None:
-            raise ValueError(f"{self.condition} needs a value, or a level")
+            raise ValueError(f"{self.condition} needs a value, or a preset")
         if self.low is not None and self.high is not None and self.low > self.high:
             raise ValueError(f"the low end {self.low:g} is above the high end {self.high:g}")
         return self
@@ -191,9 +191,9 @@ class Intent(Model):
         if temporary and self.tier not in ("temporary", "hands_off"):
             raise ValueError(f"{self.kind} is a temporary intent")
         if self.kind == "hands_off" and self.tier != "hands_off":
-            raise ValueError("hands off has its own tier")
+            raise ValueError("a pause in control has its own tier")
         if not temporary and self.tier in ("temporary", "hands_off"):
-            raise ValueError(f"{self.kind} is a standing intent")
+            raise ValueError(f"{self.kind} is a permanent intent")
         if temporary and self.validity.ends == "never":
             raise ValueError("a temporary intent always has an end")
         return self
@@ -220,7 +220,9 @@ class Level(Model):
     def _band_or_top(self) -> Self:
         band = self.low is not None and self.high is not None
         if band == (self.top is not None):
-            raise ValueError("a level is a band (low and high) or a tank's top temperature")
+            raise ValueError(
+                "a preset is a comfort range (low and high) or a tank's top temperature"
+            )
         if band and self.low > self.high:  # type: ignore[operator]
             raise ValueError(f"the low end {self.low:g} is above the high end {self.high:g}")
         return self

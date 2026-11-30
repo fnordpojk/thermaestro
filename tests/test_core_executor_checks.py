@@ -45,19 +45,24 @@ UNKNOWN_VALUES = {
         (offset(), {"value": "2"}, None, "value is a number"),
         (offset(), {"value": True}, None, "value is a number"),
         (offset(), {"value": -11}, None, "-11 is below -10"),
-        (offset(), {"value": 2, "speed": 1}, None, "speed isn't a parameter of this lever"),
+        (
+            offset(),
+            {"value": 2, "speed": 1},
+            None,
+            "speed isn't a parameter of this controlled setting",
+        ),
         (
             offset(params=UNKNOWN_RANGE),
             {"value": 3},
             None,
-            "3 hasn't been seen on this device, and its range isn't known",
+            "3 hasn't been observed on this device, and its range isn't known",
         ),
         (offset(params=UNKNOWN_RANGE), {"value": 3}, 3, None),
         (
             offset(params=UNKNOWN_VALUES),
             {"value": "eco"},
             None,
-            "'eco' hasn't been seen on this device, and its values aren't known",
+            "'eco' hasn't been observed on this device, and its values aren't known",
         ),
         (offset(params=UNKNOWN_VALUES), {"value": "eco"}, "eco", None),
     ],
@@ -116,7 +121,10 @@ async def test_a_lever_that_may_not_be_used(tmp_path: Path, lever: Lever, why: s
 async def test_a_lever_is_asked_only_what_its_kind_takes(tmp_path: Path) -> None:
     async with rig(tmp_path, {BLOCK: "control"}) as r:
         result = await r.executor.act(BLOCK, "set", {"value": 1}, who="planner")
-        assert (result.outcome, result.detail) == ("refused", "a hold lever doesn't take set")
+        assert (result.outcome, result.detail) == (
+            "refused",
+            "a controlled setting of the hold kind doesn't take set",
+        )
         assert r.device.acts == []
 
 
@@ -135,7 +143,7 @@ async def test_a_lever_no_plugin_describes(tmp_path: Path) -> None:
         result = await r.executor.act(gone, "set", {"value": 1}, who="planner")
         assert (result.outcome, result.detail) == (
             "dropped",
-            "no such lever, or its plugin isn't running",
+            "no such controlled setting, or its plugin isn't running",
         )
 
 
@@ -152,14 +160,13 @@ async def test_a_change_whose_read_back_never_comes_fresh(tmp_path: Path) -> Non
 async def test_a_baseline_that_cant_be_set(tmp_path: Path) -> None:
     async with rig(tmp_path, {OFFSET: "control"}) as r:
         missing = await r.executor.set_baseline("dev:hp1/nothing", 1, who="anna")
-        assert missing == "no such lever, or its plugin isn't running"
+        assert missing == "no such controlled setting, or its plugin isn't running"
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         await r.device.someone_writes("x.fake.offset", 5, tell=True)
         await until(lambda: r.executor.claims[OFFSET].drift is not None)
         refused = await r.executor.set_baseline(OFFSET, 1, who="anna")
-        assert (
-            refused
-            == "let go after a change Thermaestro didn't make: another client wrote x.fake.offset"
+        assert refused == (
+            "released after a change Thermaestro didn't make: another client wrote x.fake.offset"
         )
 
 

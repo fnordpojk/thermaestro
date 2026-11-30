@@ -157,7 +157,7 @@ GONE = "the plugin's connection ended before it could be read back"
 LOST = "the plugin's connection ended before it said what became of it"
 UNKNOWN = "the plugin doesn't know what became of it"
 UNSETTLED = "what became of its last change isn't known yet"
-ELSEWHERE = "the gateway's dead-man put back a value that isn't its baseline"
+ELSEWHERE = "the gateway's fail-safe timeout restored a value that isn't its baseline"
 
 AUTOMATIC = frozenset({"planner", "core", "mqtt"})
 """Principals that aren't a person acting: a controlled setting reserved for people is
@@ -391,7 +391,7 @@ class Executor:
         try:
             async with self._lock(ref):
                 if self._generation[ref] != generation:
-                    return Result("replaced", "a newer request for this lever came")
+                    return Result("replaced", "a newer request for this setting came")
                 return await self._act(ref, op, dict(params or {}), who, why)
         finally:
             _SAID.reset(token)
@@ -412,20 +412,20 @@ class Executor:
         baseline as it was. Why not, or None."""
         lever = self.lever(ref)
         if lever is None:
-            return "no such lever, or its plugin isn't running"
+            return "no such controlled setting, or its plugin isn't running"
         if lever.kind != "setting":
-            return "only a setting has a baseline"
+            return "only a setting has a restore value"
         async with self._lock(ref):
             claim = self.claims.get(ref)
             if claim is not None and claim.drift is not None:
-                return f"let go after a change Thermaestro didn't make: {claim.drift}"
+                return f"released after a change Thermaestro didn't make: {claim.drift}"
             refusal = self._fits(lever, {"value": value}, claim)
             if refusal is not None:
                 return refusal
             if claim is not None and _owing(claim) and self.guarded(ref):
                 untold = await self._rebase(ref, value)
                 if untold is not None:
-                    return f"the dead-man in its route couldn't be told: {untold}"
+                    return f"the fail-safe timeout in its route couldn't be notified: {untold}"
             before = claim.baseline if claim is not None else None
             if claim is None:
                 mode = (await self._control()).levers.get(ref, "off")
@@ -496,7 +496,7 @@ class Executor:
             who, "lever.mode", details={"lever": ref, "from": before, "to": mode}
         )
         if before == "control" and mode != "control":
-            await self.restore(f"{who} took the lever out of control", [ref])
+            await self.restore(f"{who} took the controlled setting out of Active", [ref])
         claim = self.claims.get(ref)
         if claim is not None and claim.mode != mode:
             if _owing(claim):
@@ -593,7 +593,7 @@ class Executor:
                 except Exception as e:  # noqa: BLE001 - logged and raised as an event
                     # One controlled setting failing never keeps the others from being restored.
                     failures.failed("restore", PUTTING_BACK, e, where=ref, logger=log, moment=True)
-                    result = Result("dropped", f"putting it back failed: {e}")
+                    result = Result("dropped", f"restoring it failed: {e}")
                 if result.outcome == "unchanged":  # already as found
                     claim.held, claim.last, claim.last_t, claim.pending = False, None, None, None
                     await self._save(claim)
@@ -658,7 +658,7 @@ class Executor:
         mode: LeverMode = "control" if restoring else control.levers.get(ref, "off")
         lever = self.lever(ref)
         if mode == "off":
-            return Result("refused", "this lever is off")
+            return Result("refused", "this controlled setting is off")
         if lever is None:
             return await self._record(
                 ref,
@@ -667,7 +667,7 @@ class Executor:
                 who,
                 why,
                 mode,
-                Result("dropped", "no such lever, or its plugin isn't running"),
+                Result("dropped", "no such controlled setting, or its plugin isn't running"),
             )
         refusal = self._check(ref, lever, op, params, control, restoring, who)
         claim = self.claims.get(ref)
@@ -677,7 +677,7 @@ class Executor:
             return await self._record(ref, op, params, who, why, mode, Result("refused", refusal))
         if claim.mode != mode:
             if _owing(claim):  # what it was found at is still to be restored
-                refused = Result("refused", "it isn't put back yet")
+                refused = Result("refused", "it isn't restored yet")
                 return await self._record(ref, op, params, who, why, mode, refused)
             claim.mode = mode
             claim.held, claim.last, claim.last_t = False, None, None
@@ -774,7 +774,7 @@ class Executor:
                 return await done(
                     Result(
                         "refused",
-                        f"{split(other)[1]} is in control: change its baseline instead",
+                        f"{split(other)[1]} is Active: change its restore value instead",
                     )
                 )
             under.append(other)
@@ -882,17 +882,17 @@ class Executor:
         if lever.unavailable is not None:
             return lever.unavailable
         if op not in OPS[lever.kind]:
-            return f"a {lever.kind} lever doesn't take {op}"
+            return f"a controlled setting of the {lever.kind} kind doesn't take {op}"
         if who in AUTOMATIC and self._for_people(ref, lever):
-            return "only a person may use this lever"
+            return "only a person may use this controlled setting"
         claim = self.claims.get(ref)
         if claim is not None and claim.drift is not None:
-            return f"let go after a change Thermaestro didn't make: {claim.drift}"
+            return f"released after a change Thermaestro didn't make: {claim.drift}"
         if restoring:
             return None
         assumed = assume(lever)
         if not assumed.works:
-            return "whether this lever works isn't known well enough to use it unattended"
+            return "whether this setting works isn't known well enough to use it unattended"
         for feature in lever.competing_features:
             if feature.can_disable.trusted and feature.can_disable.value is False:
                 return f"{feature.name} can't be switched off"
@@ -904,7 +904,9 @@ class Executor:
                 continue
             other_lever = self.lever(other)
             if other_lever is not None and set(other_lever.touches) & set(lever.touches):
-                return f"it changes the same as {split(other)[1]}, which is taken over"
+                return (
+                    f"it changes the same as {split(other)[1]}, which Thermaestro already controls"
+                )
         if lever.preconditions.value:
             if not lever.preconditions.trusted:
                 return "its preconditions aren't known well enough"
@@ -943,14 +945,17 @@ class Executor:
                     if str(value) not in param.enum.value:
                         return f"{value!r} isn't one of {', '.join(param.enum.value)}"
                 elif not any(same(value, s) for s in seen):
-                    return f"{value!r} hasn't been seen on this device, and its values aren't known"
+                    return (
+                        f"{value!r} hasn't been observed on this device,"
+                        " and its values aren't known"
+                    )
                 continue
             if isinstance(value, bool) or not isinstance(value, int | float):
                 return f"{name} is a number"
             limits = assume(lever).ranges.get(name)
             if limits is None:
                 if not any(same(value, s) for s in seen):
-                    return f"{value} hasn't been seen on this device, and its range isn't known"
+                    return f"{value} hasn't been observed on this device, and its range isn't known"
                 continue
             if limits.min is not None and value < limits.min:
                 return f"{value:g} is below {limits.min:g}"
@@ -967,7 +972,7 @@ class Executor:
                 return f"{value:g} isn't in steps of {limits.step:g}"
         unknown = set(params) - set(lever.params)
         if unknown:
-            return f"{', '.join(sorted(unknown))} isn't a parameter of this lever"
+            return f"{', '.join(sorted(unknown))} isn't a parameter of this controlled setting"
         return None
 
     async def _claim(
@@ -1059,7 +1064,7 @@ class Executor:
     ) -> Result:
         check = lever.verify
         if check.kind == "none":
-            return Result("unverifiable", "this lever can't be checked")
+            return Result("unverifiable", "this controlled setting can't be checked")
         if check.kind == "effect":
             # The expectation is what activating does; a release only ends it.
             return Result("awaiting_effect", None if op == "release" else check.expectation)
@@ -1325,7 +1330,10 @@ class Executor:
             claim = self.claims.get(ref)
             fired = (message.fired or message.t).timestamp()
             if claim is not None and self._changed_since(ref, claim) > fired:
-                log.info("%s: a dead-man report from before its latest change: it stands", ref)
+                log.info(
+                    "%s: a fail-safe timeout report from before its latest change: ignored",
+                    ref,
+                )
                 claim = None
             if claim is not None and message.outcome == "put_back":
                 lever = self.lever(ref)
@@ -1335,7 +1343,10 @@ class Executor:
                     and lever is not None
                     and self._as_found(ref, lever, put)
                 ):
-                    log.info("%s: let go on a reading the gateway's put-back made: taken back", ref)
+                    log.info(
+                        "%s: released on a reading the gateway's restore made: release withdrawn",
+                        ref,
+                    )
                     claim.drift = None
                 if claim.drift is None:
                     claim.held = False
@@ -1351,7 +1362,7 @@ class Executor:
                         self._spawn(self._after_put_back(ref, claim, token))
                     await self._save(claim)
             elif claim is not None and message.outcome == "skipped" and claim.drift is None:
-                claim.drift = f"while Thermaestro was silent, it was changed to {message.found}"
+                claim.drift = f"while Thermaestro was offline, it was changed to {message.found}"
                 await self._told_let_go(ref, claim)
         args = {"lever": ref, "found": message.found}
         await self._audit.record(
@@ -1454,13 +1465,13 @@ class Executor:
     async def _told_let_go(self, ref: str, claim: Claim) -> None:
         """Store, log and record a released controlled setting (`claim.drift` set)."""
         await self._save(claim)
-        log.warning("%s was changed by something else (%s): let go", ref, claim.drift)
+        log.warning("%s was changed by something else (%s): released", ref, claim.drift)
         await self._audit.record("core", "lever.drift", why=claim.drift, details={"lever": ref})
 
     async def _move(self, ref: str) -> None:
         """An active block its plugin describes anew acts on something else now: release it
         and activate it again, in Shadow as in Active."""
-        why = "what it holds moved: released and engaged again"
+        why = "what it blocks moved: released and activated again"
         async with self._lock(ref):
             claim = self.claims.get(ref)
             if claim is None or not claim.held or claim.drift is not None:
@@ -1522,18 +1533,18 @@ class Executor:
             elif pending is not None:
                 claim.pending = None
                 self._assume(claim, pending["op"], pending["params"])
-            why = "Thermaestro restarted without putting this back"
+            why = "Thermaestro restarted without restoring this"
             if lever.kind == "hold" and claim.held and self.guarded(ref):
                 # Left active under the fail-safe timeout: the planner takes control of it once
                 # its heartbeat says it manages it, and releases it if it doesn't want it.
                 if ref in self._managed:
                     return
                 if self._managed_seen is not None and self._managed_seen >= up:
-                    why = "the planner doesn't manage a hold left engaged"
+                    why = "the planner doesn't manage a block left active"
                 elif self._clock() - up < self._watchdog_s:
                     continue
                 else:
-                    why = "the planner didn't take over a hold left engaged"
+                    why = "the planner didn't take control of a block left active"
             await self.restore(why, [ref], still=unsent)
             return
 
@@ -1573,7 +1584,9 @@ class Executor:
             beat = self._beat
             if beat is not None and self._clock() - beat > self._watchdog_s:
                 self._beat = None
-                log.error("the planner hasn't checked in: putting every lever back")
+                log.error(
+                    "the planner hasn't sent its heartbeat: restoring every controlled setting"
+                )
                 try:
                     # What can't be restored now remains pending, and is tried again (`_retry`).
                     results = await self.restore("the planner stopped answering")
@@ -1614,7 +1627,9 @@ class Executor:
         owed.tries += 1
         doublings = min(owed.tries - 1, RETRY_DOUBLINGS)
         owed.due = self._clock() + min(self._watchdog_s, RETRY_S * 2**doublings)
-        log.warning("%s couldn't be put back (%s): it is tried again", ref, detail)
+        log.warning(
+            "%s couldn't be restored to its original value (%s): it is tried again", ref, detail
+        )
         if self.events is not None:
             args = {"lever": ref, "why": detail}
             what = Raise("lever.not_back", ref, NOT_BACK, args)
@@ -1694,7 +1709,7 @@ class Executor:
         ]
         if not changed:
             return None
-        return "the device isn't the one it was taken over on: " + ", ".join(changed)
+        return "the device isn't the one Thermaestro took control of it on: " + ", ".join(changed)
 
     def _holds(self, instance: str, condition: str) -> bool:
         """`<point> == <value>` or `!=`, on the point's latest good value."""

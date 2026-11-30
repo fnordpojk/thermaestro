@@ -68,7 +68,7 @@ async def _no_charge_running(bench: Bench, o: Options) -> bool:
     took = await bench.watch(lambda: not _charging(bench), minutes=o.minutes, show=HOT_WATER)
     if took is None:
         span = durations.text(o.minutes * 60)
-        bench.step(f"a charge was still running after {span}", "not seen")
+        bench.step(f"a charge was still running after {span}", "not observed")
         return False
     return True
 
@@ -93,7 +93,7 @@ async def offset(bench: Bench, o: Options) -> None:
         ],
         [path],
     )
-    result = await bench.act(path, "set", {"value": target}, why="the rig: a new offset")
+    result = await bench.act(path, "set", {"value": target}, why="the pump test tool: a new offset")
     if result.outcome in FINE:
         await bench.put_back([path])
 
@@ -116,13 +116,13 @@ async def mode(bench: Bench, o: Options) -> None:
         ],
         [path],
     )
-    result = await bench.act(path, "set", {"value": target}, why="the rig: another mode")
+    result = await bench.act(path, "set", {"value": target}, why="the pump test tool: another mode")
     if result.outcome not in FINE:
         return
     if bench.write:
         start = bench.value("dhw/temp.start")
         shown = "-" if start is None else f"{start:g} °C"
-        bench.step(f"the start temperature now: {shown}, {target}'s", "seen")
+        bench.step(f"the start temperature now: {shown}, {target}'s", "observed")
     await bench.put_back([path])
 
 
@@ -146,7 +146,7 @@ async def block(bench: Bench, o: Options) -> None:
     )
     if not await _no_charge_running(bench, o):
         return
-    engaged = await bench.act(path, "engage", why="the rig: hold off the pump's charges")
+    engaged = await bench.act(path, "engage", why="the pump test tool: block the pump's charges")
     if engaged.outcome not in FINE:
         return
     if not bench.write:
@@ -155,7 +155,7 @@ async def block(bench: Bench, o: Options) -> None:
     lowered = await bench.fresh(f"dhw/x.nibe.{register}")
     bench.step(
         f"the start temperature ({register}) reads {profile.BLOCK_START:.1f} °C",
-        "seen",
+        "observed",
         f"it reads {lowered}",
         same(lowered, profile.BLOCK_START),
     )
@@ -167,14 +167,14 @@ async def block(bench: Bench, o: Options) -> None:
     span = durations.text(o.minutes * 60)
     bench.say(
         f"Watching for up to {span}: the charge sensor falling below {start:g} °C, where the"
-        " pump would start a charge. Ctrl-C ends the check and puts everything back."
+        " pump would start a charge. Ctrl-C ends the check and restores everything."
     )
     held = False
     took = await bench.watch(lambda: below() or _charging(bench), minutes=o.minutes, show=HOT_WATER)
     if took is None:
         bench.step(
-            f"the charge sensor stayed at or above {start:g} °C for {span}: nothing to hold off",
-            "not seen",
+            f"the charge sensor stayed at or above {start:g} °C for {span}: nothing to block",
+            "not observed",
         )
     elif _charging(bench):
         _started_anyway(bench)
@@ -188,9 +188,9 @@ async def block(bench: Bench, o: Options) -> None:
         else:
             charge = bench.value("dhw/temp.charge")
             bench.step(
-                f"held off: the charge sensor at {charge} °C, below the start {start:g} °C,"
+                f"blocked: the charge sensor at {charge} °C, below the start {start:g} °C,"
                 f" for {durations.text(HELD_S)} with no charge",
-                "seen",
+                "observed",
                 passed=True,
             )
             held = True
@@ -198,7 +198,7 @@ async def block(bench: Bench, o: Options) -> None:
     back = await bench.fresh(f"dhw/x.nibe.{register}")
     bench.step(
         f"the start temperature ({register}) is back at {start:g} °C",
-        "seen",
+        "observed",
         f"it reads {back}",
         same(back, start),
     )
@@ -206,11 +206,13 @@ async def block(bench: Bench, o: Options) -> None:
     if held:
         after = await bench.watch(lambda: _charging(bench), minutes=EFFECT_S / 60, show=HOT_WATER)
         if after is None:
-            bench.step(f"no charge within {durations.text(EFFECT_S)} of the release", "not seen")
+            bench.step(
+                f"no charge within {durations.text(EFFECT_S)} of the release", "not observed"
+            )
         else:
-            bench.step(f"a charge started {durations.text(after)} after the release", "seen")
-        summary = "The pump held its charge off while the start was lowered" + (
-            ", and charged once it was put back." if after is not None else "."
+            bench.step(f"a charge started {durations.text(after)} after the release", "observed")
+        summary = "The pump didn't charge while the start was lowered" + (
+            ", and charged once it was restored." if after is not None else "."
         )
     await bench.judge(summary)
 
@@ -218,8 +220,8 @@ async def block(bench: Bench, o: Options) -> None:
 def _started_anyway(bench: Bench) -> None:
     charge = bench.value("dhw/temp.charge")
     bench.step(
-        f"a charge started while the block held, the charge sensor at {charge} °C",
-        "seen",
+        f"a charge started while the block was active, the charge sensor at {charge} °C",
+        "observed",
         "the periodic increase or the pump's own schedule may start one",
         False,
     )
@@ -237,31 +239,31 @@ async def boost(bench: Bench, o: Options) -> None:
     if not await _no_charge_running(bench, o):
         return
     top = bench.value("dhw/temp.top")
-    fired = await bench.act(path, "fire", why="the rig: one extra charge")
+    fired = await bench.act(path, "fire", why="the pump test tool: one extra charge")
     if fired.outcome not in FINE or not bench.write:
         return
     took = await bench.watch(lambda: _charging(bench), minutes=EFFECT_S / 60, show=HOT_WATER)
     if took is None:
-        bench.step(f"no charge within {durations.text(EFFECT_S)}", "not seen", passed=False)
-        await bench.act(path, "cancel", why="the rig: no charge came")
+        bench.step(f"no charge within {durations.text(EFFECT_S)}", "not observed", passed=False)
+        await bench.act(path, "cancel", why="the pump test tool: no charge came")
         await bench.judge("No charge started.")
         return
-    bench.step(f"a charge started {durations.text(took)} after", "seen", passed=True)
+    bench.step(f"a charge started {durations.text(took)} after", "observed", passed=True)
     ended = await bench.watch(lambda: not _charging(bench), minutes=o.minutes, show=HOT_WATER)
     after = bench.value("dhw/temp.top")
     if ended is None:
         span = durations.text(o.minutes * 60)
-        bench.step(f"the charge was still running after {span}", "seen")
-        await bench.act(path, "cancel", why="the rig: the check's time is up")
+        bench.step(f"the charge was still running after {span}", "observed")
+        await bench.act(path, "cancel", why="the pump test tool: the check's time is up")
     else:
         bench.step(
             f"the charge ended after {durations.text(ended)}; the top went from {top} to"
             f" {after} °C",
-            "seen",
+            "observed",
             passed=True,
         )
     flag = await bench.fresh(f"dhw/x.nibe.{profile.BOOST}")
-    bench.step(f"{profile.BOOST} reads {flag} afterward", "seen")
+    bench.step(f"{profile.BOOST} reads {flag} afterward", "observed")
     await bench.judge(f"One extra charge: the top from {top} to {after} °C.")
 
 
@@ -282,25 +284,27 @@ async def addition(bench: Bench, o: Options) -> None:
         raise RigError(f"{path} can't be read now")
     target = limits.min
     what = {
-        "stop_temp": "the addition's stop temperature",
-        "max_power": "the addition's most power",
+        "stop_temp": "the auxiliary heater's stop temperature",
+        "max_power": "the auxiliary heater's most power",
     }[o.setting]
     await bench.consent(
         [
             f"{what} ({_register(path, bench)}): from {found:g} to {target:g}, which keeps the"
-            f" addition off, then back to {found:g}"
+            f" auxiliary heater off, then back to {found:g}"
         ],
         [path],
     )
     if bench.write and not _addition_running(bench):
         span = durations.text(o.minutes * 60)
-        bench.say(f"The addition isn't running. Waiting up to {span} for it to start.")
+        bench.say(f"The auxiliary heater isn't running. Waiting up to {span} for it to start.")
         ran = await bench.watch(lambda: _addition_running(bench), minutes=o.minutes, show=ADDITION)
         if ran is None:
-            bench.step(f"the addition didn't run in {span}: nothing to see", "not seen")
+            bench.step(f"the auxiliary heater didn't run in {span}: nothing to see", "not observed")
             return
     demand = bench.value("demand")
-    result = await bench.act(path, "set", {"value": target}, why="the rig: keep the addition off")
+    result = await bench.act(
+        path, "set", {"value": target}, why="the pump test tool: keep the auxiliary heater off"
+    )
     if result.outcome not in FINE:
         return
     if not bench.write:
@@ -311,15 +315,15 @@ async def addition(bench: Bench, o: Options) -> None:
     )
     if took is None:
         bench.step(
-            f"the addition still ran after {durations.text(EFFECT_S)}",
-            "seen",
+            f"the auxiliary heater still ran after {durations.text(EFFECT_S)}",
+            "observed",
             f"demand: {demand}",
             False,
         )
     else:
         bench.step(
-            f"the addition stopped {durations.text(took)} after",
-            "seen",
+            f"the auxiliary heater stopped {durations.text(took)} after",
+            "observed",
             f"demand: {demand}",
             True,
         )
@@ -328,10 +332,15 @@ async def addition(bench: Bench, o: Options) -> None:
         lambda: _addition_running(bench), minutes=EFFECT_S / 60, show=ADDITION
     )
     if again is None:
-        bench.step(f"the addition didn't run again within {durations.text(EFFECT_S)}", "not seen")
+        bench.step(
+            f"the auxiliary heater didn't run again within {durations.text(EFFECT_S)}",
+            "not observed",
+        )
     else:
-        bench.step(f"the addition ran again {durations.text(again)} after the put-back", "seen")
-    await bench.judge(f"The addition with {what} at {target:g}, then at {found:g} again.")
+        bench.step(
+            f"the auxiliary heater ran again {durations.text(again)} after the restore", "observed"
+        )
+    await bench.judge(f"The auxiliary heater with {what} at {target:g}, then at {found:g} again.")
 
 
 # --- pool -----------------------------------------------------------------------------------
@@ -357,11 +366,13 @@ async def pool(bench: Bench, o: Options) -> None:
         [start_path, stop_path],
     )
     for path, value in ((start_path, new_start), (stop_path, new_stop)):
-        result = await bench.act(path, "set", {"value": value}, why="the rig: a new pool setting")
+        result = await bench.act(
+            path, "set", {"value": value}, why="the pump test tool: a new pool setting"
+        )
         if result.outcome not in FINE:
             return
         await bench.put_back([path])
-    await bench.judge(f"{node}'s start and stop, each changed and put back.")
+    await bench.judge(f"{node}'s start and stop, each changed and restored.")
 
 
 # --- periodic -------------------------------------------------------------------------------
@@ -420,7 +431,7 @@ async def periodic(bench: Bench, o: Options) -> None:
     await bench.consent(
         [
             f"{lever.implementation.how} at {start:%Y-%m-%d %H:%M %Z}, until the periodic"
-            f" increase due at {due:%H:%M} is seen or {until:%H:%M} has passed, then put back"
+            f" increase due at {due:%H:%M} is observed or {until:%H:%M} has passed, then restored"
         ],
         [path],
     )
@@ -430,7 +441,9 @@ async def periodic(bench: Bench, o: Options) -> None:
         await bench.watch(lambda: clock.now() >= engage_at, minutes=wait / 60 + 1, show=HOT_WATER)
     if not await _no_charge_running(bench, o):
         return
-    engaged = await bench.act(path, "engage", why="the rig: the periodic increase under a block")
+    engaged = await bench.act(
+        path, "engage", why="the pump test tool: the periodic increase under a block"
+    )
     if engaged.outcome not in FINE:
         return
     if not bench.write:
@@ -450,59 +463,65 @@ async def periodic(bench: Bench, o: Options) -> None:
     if took is not None:
         charge = bench.value("dhw/temp.charge")
         bench.step(
-            f"the periodic increase ran while the block held: the charge sensor at {charge} °C",
-            "seen",
+            f"the periodic increase ran while the block was active: the charge sensor at"
+            f" {charge} °C",
+            "observed",
             passed=True,
         )
     elif increase.under:
         bench.step(
-            f"a charge began while the block held, but hadn't taken the charge sensor to"
+            f"a charge began while the block was active, but hadn't taken the charge sensor to"
             f" {threshold:g} °C by {until:%H:%M}",
             "not finished",
         )
     else:
         bench.step(
-            f"no periodic increase while the block held, up to {PERIODIC_WAIT_S / 60:g} minutes"
-            " after it was due",
-            "not seen",
+            f"no periodic increase while the block was active, up to"
+            f" {PERIODIC_WAIT_S / 60:g} minutes after it was due",
+            "not observed",
         )
     await bench.put_back([path])
-    summary = "The periodic increase ran while the block held its charges off."
+    summary = "The periodic increase ran while the block was active."
     if took is None:
         increase.released()
         after = await bench.watch(increase, minutes=PERIODIC_WAIT_S / 60, show=HOT_WATER)
         if after is None:
-            bench.step(f"nor within {durations.text(PERIODIC_WAIT_S)} of the release", "not seen")
+            bench.step(
+                f"nor within {durations.text(PERIODIC_WAIT_S)} of the release", "not observed"
+            )
             summary = (
-                "A charge began while the block held, but no periodic increase was seen to"
-                " finish, held or after."
+                "A charge began while the block was active, but no periodic increase was"
+                " observed to finish, during the block or after."
                 if increase.under
-                else "No periodic increase was seen, held or after."
+                else "No periodic increase was observed, during the block or after."
             )
         elif increase.began_held:
             bench.step(
-                f"the charge that began while the block held reached {threshold:g} °C"
+                f"the charge that began while the block was active reached {threshold:g} °C"
                 f" {durations.text(after)} after the release",
-                "seen",
+                "observed",
             )
             summary = (
-                "The periodic increase began while the block held and finished after the"
+                "The periodic increase began while the block was active and finished after the"
                 " release: the block didn't keep it from starting."
             )
         elif increase.under:
             bench.step(
                 f"a charge begun after the release reached {threshold:g} °C"
                 f" {durations.text(after)} after it",
-                "seen",
+                "observed",
             )
             summary = (
-                "A charge began while the block held without finishing the periodic increase;"
-                " one begun after the release did. Whether the block held the increase off"
-                " can't be told from this run."
+                "A charge began while the block was active without finishing the periodic"
+                " increase; one begun after the release did. Whether the block blocked the"
+                " increase can't be told from this run."
             )
         else:
-            bench.step(f"it ran {durations.text(after)} after the release", "seen")
-            summary = "The block held the periodic increase off; it ran once the block was let go."
+            bench.step(f"it ran {durations.text(after)} after the release", "observed")
+            summary = (
+                "The block kept the periodic increase from running; it ran once the block was"
+                " released."
+            )
     await bench.judge(summary)
 
 
@@ -540,19 +559,19 @@ class _Increase:
 
 CHECKS: dict[str, Check] = {
     "offset": Check(
-        "the heating offset: +1 (or -1 at the top), read back, put back",
+        "the heating offset: +1 (or -1 at the top), read back, restored",
         lambda o: (f"cs{o.system}/heating.offset",),
         lambda o: (),
         offset,
     ),
     "mode": Check(
-        "the hot-water mode: another mode, read back, put back",
+        "the hot-water mode: another mode, read back, restored",
         lambda o: ("dhw/mode",),
         lambda o: ("dhw/temp.start",),
         mode,
     ),
     "block": Check(
-        "the hot-water block: engaged until the pump would have charged, then released",
+        "the hot-water block: activated until the pump would have charged, then released",
         lambda o: ("dhw/block",),
         lambda o: (
             *HOT_WATER.values(),
@@ -568,21 +587,21 @@ CHECKS: dict[str, Check] = {
         boost,
     ),
     "addition": Check(
-        "the addition's stop temperature (or --setting max_power) set to keep it off while it"
-        " runs, then put back",
+        "the auxiliary heater's stop temperature (or --setting max_power) set to keep it off"
+        " while it runs, then restored",
         lambda o: (f"addition/{o.setting}",),
         lambda o: tuple(ADDITION.values()),
         addition,
     ),
     "pool": Check(
-        "a pool's start and stop, each changed and put back",
+        "a pool's start and stop, each changed and restored",
         lambda o: tuple(f"pool{o.pool}/{n}" for n in ("start_temp", "stop_temp")),
         lambda o: (f"pool{o.pool}/temp",),
         pool,
     ),
     "periodic": Check(
-        "whether the periodic increase runs while the block holds: the block engaged before it"
-        " is due (--due), until it is seen or an hour after, then released",
+        "whether the periodic increase runs while the block is active: the block activated"
+        " before it is due (--due), until it is observed or an hour after, then released",
         lambda o: ("dhw/block",),
         lambda o: (
             *HOT_WATER.values(),
@@ -641,7 +660,7 @@ async def run(
         else:
             if left:
                 raise RigError(
-                    f"an earlier run left {', '.join(left)} changed: put it back first with"
+                    f"an earlier run left {', '.join(left)} changed: restore it first with"
                     " `thermaestro rig restore --write`"
                 )
             for path in levers:
@@ -673,7 +692,7 @@ async def _until_interrupted(
     task.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await task
-    bench.step("stopped", "stopped by the person", "what was changed is put back")
+    bench.step("stopped", "stopped by the person", "what was changed is restored")
 
 
 async def _restore(bench: Bench, left: list[str]) -> None:
@@ -683,10 +702,12 @@ async def _restore(bench: Bench, left: list[str]) -> None:
         return
     if not bench.write:
         for ref in left:
-            bench.step(f"would put back {ref}", "shadowed", "run with --write to put it back")
+            bench.step(f"would restore {ref}", "shadowed", "run with --write to restore it")
         return
     await bench.start_executor()
-    results = await bench.executor.restore("an earlier run of the rig left it changed", left)
+    results = await bench.executor.restore(
+        "an earlier run of the pump test tool left it changed", left
+    )
     for ref in left:
         result = results.get(ref)
         if result is not None:

@@ -709,7 +709,7 @@ class NibePlugin:
             ):
                 self.armed[str(path)] = [{f: int(e[f]) for f in fields} for e in entries]
             else:
-                log.error("the dead-man kept for %s can't be read: %r", path, kept)
+                log.error("the fail-safe timeout stored for %s can't be read: %r", path, kept)
         reported = data.get("deadman_reported", {})
         for entry, kept in reported.items() if isinstance(reported, dict) else ():
             if (
@@ -724,12 +724,16 @@ class NibePlugin:
                 self.disarming.update(o for o in others if isinstance(o, int))
                 self.reported[int(entry)] = kept
             else:
-                log.error("the dead-man report kept for entry %s can't be read: %r", entry, kept)
+                log.error(
+                    "the fail-safe timeout report stored for entry %s can't be read: %r",
+                    entry,
+                    kept,
+                )
         disarming = data.get("deadman_disarming", [])
         if isinstance(disarming, list) and all(isinstance(e, int) for e in disarming):
             self.disarming.update(disarming)
         else:
-            log.error("the dead-man entries kept to disarm can't be read: %r", disarming)
+            log.error("the fail-safe entries stored to disarm can't be read: %r", disarming)
         may_hold = data.get("deadman_may_hold", {})
         for entry, values in may_hold.items() if isinstance(may_hold, dict) else ():
             if (
@@ -740,7 +744,11 @@ class NibePlugin:
             ):
                 self.may_hold[int(entry)] = list(values)
                 continue
-            log.error("what the dead-man may hold for entry %s can't be read: %r", entry, values)
+            log.error(
+                "what the fail-safe timeout may leave for entry %s can't be read: %r",
+                entry,
+                values,
+            )
 
     def _save_meters(self, now: float) -> None:
         """Store the heat meters' counts and the heat taken from the ground for a restart,
@@ -1220,7 +1228,7 @@ class NibePlugin:
         spec = self._specs().get(request.lever)
         try:
             if spec is None:
-                raise Refused("no such lever")
+                raise Refused("no such controlled setting")
             if spec.lever.unavailable is not None:
                 raise Refused(spec.lever.unavailable)
             await send(Fate(id=request.id, stage="queued", t=_now()))
@@ -1258,7 +1266,7 @@ class NibePlugin:
             raise Refused("the word order other clients decode by is never written")
         for path, kept in self.holds.items():
             if int(kept["register"]) == register:
-                raise Refused(f"{path} holds it now")
+                raise Refused(f"{path} has it now")
         return register
 
     async def _report(self, id: int, what: str, outcome: WriteOutcome, send: Send) -> None:
@@ -1287,7 +1295,7 @@ class NibePlugin:
         if kind == "trigger" and op == "cancel" and spec.cancel is not None:
             return await self._write(spec, spec.register, spec.cancel)
         if kind == "hold" and op == "engage" and spec.retired:
-            raise Refused("no longer engaged; offered only to release what was engaged before")
+            raise Refused("no longer activated; offered only to release what was activated before")
         if kind == "hold" and op == "engage":
             return await self._engage(spec)
         if kind == "hold" and op == "release":
@@ -1310,7 +1318,7 @@ class NibePlugin:
         else:
             register, engaged = spec.register, spec.held
         if register is None or engaged is None:
-            raise Refused(f"{spec.path} has nothing to engage")
+            raise Refused(f"{spec.path} has nothing to activate")
         kept = self.holds.get(spec.path)
         if kept is not None and kept["register"] != register:
             # Still activated on another mode's start (its release went astray): that one is
@@ -1327,7 +1335,7 @@ class NibePlugin:
             put_back = kept["value"]  # activated before, and still: what was found then
         elif spec.starts is not None and now <= engaged:
             raise Refused(
-                f"the start temperature already reads {now:g} °C, so what to put back isn't known"
+                f"the start temperature already reads {now:g} °C, so what to restore isn't known"
             )
         else:
             put_back = now
@@ -1360,12 +1368,12 @@ class NibePlugin:
                 int(ended["register"]),
                 int(ended["value"]),
                 WriteResult.ACCEPTED,
-                "put back by the gateway's dead-man: nothing written",
+                "restored by the gateway's fail-safe timeout: nothing written",
                 clock.monotonic(),
                 (),
             )
         if kept is None:
-            raise Refused("nothing engaged by this plugin is held here")
+            raise Refused("no block activated by this plugin is active here")
         if spec.retired and _same(await self._fresh(int(kept["register"])), kept["value"]):
             # Someone restored it meanwhile: nothing left to write, nor to write over.
             self.holds.pop(spec.path, None)
@@ -1421,7 +1429,7 @@ class NibePlugin:
         register = spec.register
         back = self._encoded(register, _setting_value(spec, baseline))
         if register is None or back is None:
-            raise Refused(f"{spec.path} can't be put back to {baseline!r}")
+            raise Refused(f"{spec.path} can't be restored to {baseline!r}")
         client = self._deadman_client()
         async with self._deadman_lock:
             entries = self.armed.get(spec.path, [])
@@ -1484,7 +1492,10 @@ class NibePlugin:
         granted = self._deadman_client() is not None
         if granted != self._granted:
             self._granted = granted
-            log.info("the gateway's dead-man is %s", "granted" if granted else "no longer granted")
+            log.info(
+                "the gateway's fail-safe timeout is %s",
+                "granted" if granted else "no longer granted",
+            )
             self._describe_units()
         for entry, armed_as in self._confirmed.items():
             held = self.may_hold.get(entry, [])
@@ -1526,13 +1537,13 @@ class NibePlugin:
                 if self._confirmed.get(kept["entry"]) != _armed_as(kept):
                     why = await self._send_arm(client, path, kept)
                     if why is not None:
-                        raise Refused(f"the gateway didn't arm its dead-man for it: {why}")
+                        raise Refused(f"the gateway didn't arm its fail-safe timeout for it: {why}")
                 return kept["entry"], False  # armed for this value already
             if kept is not None:
                 return await self._rebased(client, path, kept, back), False
             entry = self._free_entry(client)
             if entry is None:
-                raise Refused("the gateway has no dead-man entry left for it")
+                raise Refused("the gateway has no fail-safe entry left for it")
             record = {
                 "entry": entry,
                 "register": register,
@@ -1546,7 +1557,7 @@ class NibePlugin:
             if why is not None:
                 self._drop(path, [record])
                 await self._retire(client, [entry])  # its answer may be what was lost
-                raise Refused(f"the gateway didn't arm its dead-man for it: {why}")
+                raise Refused(f"the gateway didn't arm its fail-safe timeout for it: {why}")
             return entry, True
 
     async def _rebased(self, client: TgwClient, path: str, kept: dict[str, int], back: int) -> int:
@@ -1558,7 +1569,7 @@ class NibePlugin:
             kept["back"] = before
             await self._save()
             await self._send_arm(client, path, kept)
-            raise Refused(f"the gateway didn't arm its dead-man anew: {why}")
+            raise Refused(f"the gateway didn't arm its fail-safe timeout anew: {why}")
         return kept["entry"]
 
     async def _rebased_all(
@@ -1581,7 +1592,7 @@ class NibePlugin:
                 why = await self._send_disarm(client, kept["entry"])
                 if why is not None:
                     await self._send_arm(client, path, kept)  # it may have been dropped
-                    raise Refused(f"the gateway didn't disarm its dead-man: {why}")
+                    raise Refused(f"the gateway didn't disarm its fail-safe timeout: {why}")
                 self._drop(path, [kept])
                 await self._save()
         except Refused:
@@ -1718,7 +1729,7 @@ class NibePlugin:
                 self.may_hold.pop(entry, None)
             await self._save()
         self._mend_soon()
-        log.warning("%s: the gateway didn't arm its dead-man (%s)", path, why)
+        log.warning("%s: the gateway didn't arm its fail-safe timeout (%s)", path, why)
         return why
 
     async def _unsure(self, entry: int, *values: int) -> None:
@@ -1734,7 +1745,7 @@ class NibePlugin:
         self._confirmed.pop(entry, None)
         why = _unless(await client.disarm(entry), ArmResult.DISARMED)
         if why is not None:
-            log.warning("dead-man entry %d: the gateway didn't disarm it (%s)", entry, why)
+            log.warning("fail-safe entry %d: the gateway didn't disarm it (%s)", entry, why)
         return why
 
     async def _rearm(self) -> None:
@@ -1794,7 +1805,10 @@ class NibePlugin:
         self._confirmed.pop(report.entry, None)  # triggered: no longer armed there
         outcome = OUTCOMES.get(report.outcome)
         if found is None or outcome is None:
-            log.info("a dead-man report for entry %d, not one this plugin armed", report.entry)
+            log.info(
+                "a fail-safe timeout report for entry %d, not one this plugin armed",
+                report.entry,
+            )
             return
         path, record = found
         others = [k for k in self.armed[path] if k is not record]

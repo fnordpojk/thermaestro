@@ -261,7 +261,7 @@ class ControlOperations:
     async def put_level(self, caller: "Caller", id: str, body: dict[str, Any]) -> Level:
         from .operations import _validated
 
-        level = _validated(Level, {**body, "id": id}, "the level")
+        level = _validated(Level, {**body, "id": id}, "the preset")
         try:
             await self._intents().put_level(
                 level, who=self._asker(caller), granted=self._granted(caller)
@@ -403,7 +403,7 @@ class ControlOperations:
         from .operations import NotFound
 
         if self.executor is None or self.executor.lever(ref) is None:
-            raise NotFound(f"no lever {ref}")
+            raise NotFound(f"no controlled setting {ref}")
 
     def _executor(self) -> "Executor":
         if self.executor is None:
@@ -415,7 +415,7 @@ class ControlOperations:
         original value."""
         self._require(caller, "levers.control", step_up=True)
         if mode not in MODES:
-            raise AccountError(f"a lever is {', '.join(MODES)}")
+            raise AccountError(f"a controlled setting is {', '.join(MODES)}")
         self._lever(ref)
         await self._executor().set_mode(ref, mode, who=caller.principal.name)  # type: ignore[arg-type]
 

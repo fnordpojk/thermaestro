@@ -17,7 +17,7 @@ def generate() -> dict[str, Any]:
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "Thermaestro intent",
-        "description": "What a household wants, and the levels it names.",
+        "description": "What a household wants, and the presets it names.",
         "$defs": top["$defs"],
         "oneOf": [{"$ref": "#/$defs/Intent"}, {"$ref": "#/$defs/Level"}],
     }

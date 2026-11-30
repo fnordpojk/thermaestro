@@ -523,7 +523,7 @@
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "What a household wants, and the levels it names.",
+  "description": "What a household wants, and the presets it names.",
   "oneOf": [
     {
       "$ref": "#/$defs/Intent"

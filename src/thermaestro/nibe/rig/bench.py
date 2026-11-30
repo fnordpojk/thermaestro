@@ -314,9 +314,9 @@ class Bench:
             for line in writes:
                 self.say(f"  - {line}")
             self.say(
-                "Each is put back as it was found when the check ends, or if it stops early."
-                " If Thermaestro itself runs against this pump, keep these levers off or in"
-                " shadow there meanwhile."
+                "Each is restored to its original value when the check ends, or if it stops"
+                " early. If Thermaestro itself runs against this pump, keep these controlled"
+                " settings Off or in Shadow there meanwhile."
             )
             if not await self.ask("Go ahead?"):
                 raise Declined
@@ -352,7 +352,7 @@ class Bench:
         and the next run would otherwise refuse it for good."""
         try:
             if self._running:
-                results = await self.executor.restore("the rig is stopping")
+                results = await self.executor.restore("the pump test tool is stopping")
                 for ref, result in results.items():
                     self.put_back_step(ref, result)
             if self._executor is not None:
@@ -467,8 +467,8 @@ class Bench:
             for path in paths:
                 claim = self.executor.claims.get(self.ref(path))
                 if claim is not None and claim.changed:
-                    self.step(f"put back {path}", "shadowed", "nothing was changed", True)
-        results = await self.executor.restore("the rig's check is done", refs)
+                    self.step(f"restore {path}", "shadowed", "nothing was changed", True)
+        results = await self.executor.restore("the pump test tool's check is done", refs)
         for ref, result in results.items():
             self.put_back_step(ref, result)
         self._let_go(refs)
@@ -482,13 +482,13 @@ class Bench:
                 continue
             self._reported.add(ref)
             path = ref.removeprefix(f"{PUMP}:{profile.UNIT}/")
-            self.step(f"{path} was changed by something else", "let go", claim.drift, False)
+            self.step(f"{path} was changed by something else", "released", claim.drift, False)
 
     def put_back_step(self, ref: str, result: Result) -> None:
         path = ref.removeprefix(f"{PUMP}:{profile.UNIT}/")
         # A block's release awaits no effect of its own: the expectation is `engage`'s.
         detail = None if result.outcome == "awaiting_effect" else result.detail
-        self.step(f"put back {path}", result.outcome, detail, self.executor.put_back([ref]))
+        self.step(f"restore {path}", result.outcome, detail, self.executor.put_back([ref]))
 
     async def watch(
         self, until: Callable[[], bool], *, minutes: float, show: Mapping[str, str]

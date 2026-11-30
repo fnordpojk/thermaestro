@@ -196,7 +196,7 @@ class _Suite:
     async def act(self, link: Link, t: Try) -> None:
         _require(
             any(lever.path == t.lever for lever in self.described.levers),
-            "the lever isn't described",
+            "the controlled setting isn't described",
         )
         _check_fates([f async for f in link.act(t.lever, t.op, t.params, timeout=self.timeout_s)])
 
@@ -349,7 +349,7 @@ def _tree_problems(d: Described, plugin: str) -> Iterable[str]:
         kind, name = where
         standard = vocabulary.lever(kind, name)
         if standard is None:
-            problems.append(f"{name} isn't a standard lever; use x.{plugin}.{name}")
+            problems.append(f"{name} isn't a standard controlled setting; use x.{plugin}.{name}")
         elif lv.kind not in standard.kinds:
             problems.append(f"{lv.path} is a {lv.kind}, not a {'/'.join(sorted(standard.kinds))}")
     yield from problems
@@ -402,7 +402,7 @@ def main() -> int:
     parser.add_argument(
         "--tries",
         default="[]",
-        help='levers to act on, as JSON: [["hp1/dhw/block", "engage", {}], ...]',
+        help='controlled settings to act on, as JSON: [["hp1/dhw/block", "engage", {}], ...]',
     )
     return asyncio.run(_main(parser.parse_args()))
 

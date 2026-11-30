@@ -276,7 +276,7 @@ class PlainClient:
                         )
                     return outcome(
                         WriteResult.UNKNOWN,
-                        f"not seen on the bus within {durations.text(timeout)};"
+                        f"not observed on the bus within {durations.text(timeout)};"
                         " the gateway may still send it",
                     )
                 if not pending.taken:

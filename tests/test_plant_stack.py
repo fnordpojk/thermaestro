@@ -160,7 +160,7 @@ def test_a_restart_mid_hold_puts_it_back(tmp_path: Path) -> None:
 
     run(s, body)
     restores = [e for e in audited(tmp_path) if e["what"] == "lever.restore"]
-    assert restores[0]["why"] == "Thermaestro restarted without putting this back"
+    assert restores[0]["why"] == "Thermaestro restarted without restoring this"
 
 
 def test_a_change_made_elsewhere_is_let_go(tmp_path: Path) -> None:

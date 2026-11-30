@@ -773,7 +773,7 @@ TANK_SETTINGS = (
         "dhw/temp.start",
         MODE_STARTS,
         "the current mode's start temperature, at the charge sensor; while the hot-water"
-        " block holds it, the one its release puts back",
+        " block is active, the one its release restores",
         HOT_WATER_MODE,
     ),
     setting_derived(
@@ -887,8 +887,8 @@ def _documented(basis: str | tuple[str, ...]) -> Knowledge[bool]:
 
 
 TRIED: Mapping[str, Mapping[str, tuple[str, str]]] = {
-    "cs1/heating.offset": {"F1245": ("9721R4", "set, read back and put back")},
-    "dhw/mode": {"F1245": ("9721R4", "set, read back and put back")},
+    "cs1/heating.offset": {"F1245": ("9721R4", "set, read back and restored")},
+    "dhw/mode": {"F1245": ("9721R4", "set, read back and restored")},
     "dhw/block": {"F1245": ("9721R4", "no charge while the start was lowered")},
     "dhw/boost_once": {"F1245": ("9721R4", "a charge started, and ended by itself")},
 }
@@ -1023,7 +1023,7 @@ def levers(
                         kind="emulated",
                         how=block_how(values.get(HOT_WATER_MODE)),
                         side_effects=(
-                            "a setting write each to engage and release",
+                            "a setting write each to activate and release",
                             f"a floor: the pump charges when the charge sensor reaches"
                             f" {BLOCK_START:.1f} °C",
                             "it follows the mode: when the mode changes, it is moved",
@@ -1033,9 +1033,7 @@ def levers(
                         "dhw/block",
                         model,
                         firmware,
-                        _documented(
-                            (DATABASE, "a low start holds charges off, as tried on an F1245")
-                        ),
+                        _documented((DATABASE, "a low start blocks charges, as tried on an F1245")),
                     ),
                     persistence=Knowledge(value=Persistence(kind="stored"), known="verified"),
                     wear=FLASH,
@@ -1085,7 +1083,7 @@ def levers(
     auto = Knowledge[tuple[str, ...]](
         value=(f"{UNIT}/x.nibe.47137 == 0",),
         known="documented",
-        basis="user manual, menu 4.9.2: the addition's stop applies in auto mode",
+        basis="user manual, menu 4.9.2: the auxiliary heater's stop applies in auto mode",
     )
     if f"addition/x.nibe.{ADDITION_STOP}" in points and "x.nibe.47137" in points:
         out.append(
@@ -1096,7 +1094,7 @@ def levers(
                 _number(-25, 40, 0.1, "degC", DATABASE),
                 _documented(
                     "user manual, menu 4.9.2: above this mean outdoor temperature the"
-                    " addition isn't used"
+                    " auxiliary heater isn't used"
                 ),
                 preconditions=auto,
             )

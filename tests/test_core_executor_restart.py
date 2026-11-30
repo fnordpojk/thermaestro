@@ -78,7 +78,7 @@ async def test_a_device_replaced_while_down_isnt_written_after_a_restart(tmp_pat
     async with rig(tmp_path, {OFFSET: "control"}, device) as r:
         await until(lambda: r.executor.claims[OFFSET].drift is not None)
         assert r.executor.claims[OFFSET].drift == (
-            "the device isn't the one it was taken over on: serial A1 is now B2"
+            "the device isn't the one Thermaestro took control of it on: serial A1 is now B2"
         )
         await asyncio.sleep(0.3)
     assert device.registers["x.fake.offset"] == 2
@@ -129,7 +129,7 @@ async def test_a_baseline_the_dead_man_cant_be_told_of_isnt_taken(tmp_path: Path
     async with rig(tmp_path, {OFFSET: "control"}, covered(), act_timeout_s=0.3) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         r.device.unanswered.add("hp1/offset")
-        untold = "the dead-man in its route couldn't be told"
+        untold = "the fail-safe timeout in its route couldn't be notified"
         assert await r.executor.set_baseline(OFFSET, 1, who="anna") == (
             f"{untold}: the plugin didn't say what became of it"
         )

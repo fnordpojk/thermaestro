@@ -91,7 +91,7 @@ def test_what_an_intent_must_say() -> None:
             kind="warmer",
             tier="temporary",
         )
-    with pytest.raises(ValidationError, match="standing intent"):
+    with pytest.raises(ValidationError, match="permanent intent"):
         Intent(
             id="in-2", principal="u", created=T0, scope=CS, kind="comfort_band", tier="temporary"
         )

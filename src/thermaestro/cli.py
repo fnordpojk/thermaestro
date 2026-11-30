@@ -270,11 +270,11 @@ def _rig_arguments(commands: Any) -> None:
 
     rig = commands.add_parser(
         "rig",
-        help="try a lever on a Nibe pump through Thermaestro's own write path, and put it back;"
-        " read-only unless --write",
+        help="try a controlled setting on a Nibe pump through Thermaestro's own write path,"
+        " and restore it; read-only unless --write",
         epilog="checks: "
         + "; ".join(f"{name}: {check.about}" for name, check in CHECKS.items())
-        + "; restore: put back what a stopped run left changed",
+        + "; restore: restore what a stopped run left changed",
     )
     rig.add_argument("check", choices=[*CHECKS, "restore"])
     _pump_arguments(rig)
@@ -290,8 +290,8 @@ def _rig_arguments(commands: Any) -> None:
     rig.add_argument(
         "--out",
         type=Path,
-        help="where the log goes, and the state directory (rig-state) a stopped run is put"
-        " back from; by default rig/ in Thermaestro's state directory (/data/rig in Docker)",
+        help="where the log goes, and the state directory (rig-state) a stopped run is restored"
+        " from; by default rig/ in Thermaestro's state directory (/data/rig in Docker)",
     )
     rig.add_argument("--system", type=int, default=1, help="offset: the climate system")
     rig.add_argument("--mode", choices=["eco", "normal", "lux"], help="mode: the mode to try")
@@ -451,7 +451,8 @@ def _probe(args: argparse.Namespace) -> int:
     say(
         f"{good} of {len(points)} points read with a good value;"
         f" {len(report['missing'])} of Thermaestro's points aren't in this model's map;"
-        f" {len(report['levers'])} levers offered, {len(report['levers_missing'])} not."
+        f" {len(report['levers'])} controlled settings offered,"
+        f" {len(report['levers_missing'])} not."
     )
     say(f"Wrote {report_path} and {capture_path}.")
     if args.protocol != "modbus-tcp":

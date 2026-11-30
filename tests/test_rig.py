@@ -124,7 +124,7 @@ def test_offset(tmp_path: Path) -> None:
     r = rig(tmp_path, s, "offset")
     assert r.outcomes()[-2:] == [
         (f"set cs1/heating.offset to {found + 1}", "verified"),
-        ("put back cs1/heating.offset", "verified"),
+        ("restore cs1/heating.offset", "verified"),
     ]
     sent = [(register, signed(value & 0xFF, 8)) for register, value in written(r.bus)]
     assert sent == [(47011, found + 1), (47011, found)]
@@ -170,7 +170,7 @@ def test_mode(tmp_path: Path) -> None:
     assert written(r.bus) == [(47041, 0), (47041, 1)]  # normal to eco and back
     assert r.step("set dhw/mode to eco").outcome == "verified"
     assert r.step("the start temperature now").what.startswith("the start temperature now: 42 °C")
-    assert r.step("put back dhw/mode").outcome == "verified"
+    assert r.step("restore dhw/mode").outcome == "verified"
     assert not r.report.failed
 
 
@@ -179,7 +179,7 @@ def test_block(tmp_path: Path) -> None:
     off, puts the start back, and the pump charges then."""
     s = scenario(draws=(Draw(hour=1.0, liters=30.0, minutes=4.0),)).set({47050: 0})
     r = rig(tmp_path, s, "block", options=Options(minutes=6 * 60))
-    held = r.step("held off")
+    held = r.step("blocked:")
     assert held.passed is True
     assert r.step("the start temperature (47044) reads 35.0").passed is True
     assert r.step("the start temperature (47044) is back at 45").passed is True
@@ -202,14 +202,14 @@ def test_a_block_is_a_floor_too(tmp_path: Path) -> None:
     s = scenario(draws=(Draw(hour=1.0, liters=120.0, minutes=10.0),)).set({47050: 0})
     r = rig(tmp_path, s, "block", options=Options(minutes=6 * 60))
     # The periodic increase is off: only the block's own start can have started it.
-    assert r.step("a charge started while the block held").passed is False
+    assert r.step("a charge started while the block was active").passed is False
     assert r.plant.registers[47044] == s16(45.0)
 
 
 def test_block_with_nothing_to_hold_off(tmp_path: Path) -> None:
     s = scenario().set({47050: 0})
     r = rig(tmp_path, s, "block", options=Options(minutes=30))
-    assert r.step("the charge sensor stayed at or above").outcome == "not seen"
+    assert r.step("the charge sensor stayed at or above").outcome == "not observed"
     assert r.plant.registers[47044] == s16(45.0)
     assert not r.report.failed
     assert r.report.evidence is not None  # the write and the put-back went as they should
@@ -236,8 +236,8 @@ def test_addition(tmp_path: Path) -> None:
 
     r = rig(tmp_path, cold(scenario()).set({47050: 0}), "addition", prepare=deep)
     assert r.step("set addition/stop_temp to -25").outcome == "verified"
-    assert r.step("the addition stopped").passed is True
-    assert r.step("put back addition/stop_temp").outcome == "verified"
+    assert r.step("the auxiliary heater stopped").passed is True
+    assert r.step("restore addition/stop_temp").outcome == "verified"
     assert r.plant.registers[47376] == s16(5.0)
     assert not r.report.failed
 
@@ -249,14 +249,14 @@ def test_addition_max_power(tmp_path: Path) -> None:
     options = Options(setting="max_power")
     r = rig(tmp_path, cold(scenario()).set({47050: 0}), "addition", options=options, prepare=deep)
     assert r.step("set addition/max_power to 0").outcome == "verified"
-    assert r.step("the addition stopped").passed is True
+    assert r.step("the auxiliary heater stopped").passed is True
     assert r.plant.registers[47212] == 650
 
 
 def test_addition_that_doesnt_run(tmp_path: Path) -> None:
     s = scenario(weather=replace(scenario().weather, mean_c=10.0)).set({47050: 0})
     r = rig(tmp_path, s, "addition", options=Options(minutes=20))
-    assert r.step("the addition didn't run").outcome == "not seen"
+    assert r.step("the auxiliary heater didn't run").outcome == "not observed"
     assert r.bus.writes == []
 
 
@@ -286,7 +286,7 @@ def test_stopped_by_the_person_puts_back(tmp_path: Path) -> None:
 
     r = rig(tmp_path, s, "block", during=stop)
     assert ("stopped", "stopped by the person") in r.outcomes()
-    assert r.step("put back dhw/block").passed is True
+    assert r.step("restore dhw/block").passed is True
     assert r.plant.registers[47044] == s16(45.0)
 
 
@@ -303,7 +303,7 @@ def test_another_clients_change_is_let_go_not_written_over(tmp_path: Path) -> No
 
     r = rig(tmp_path, s, "block", options=Options(minutes=60), during=nibepi)
     let_go = r.step("dhw/block was changed by something else")
-    assert let_go.outcome == "let go"
+    assert let_go.outcome == "released"
     assert "47044" in let_go.detail
     assert r.report.failed
     assert r.plant.registers[47044] == s16(40.0)
@@ -348,13 +348,13 @@ def test_a_killed_run_is_put_back_by_restore(tmp_path: Path) -> None:
             tmp_path, s, check, write=write, prepare=lambda p: p.registers.update(plant.registers)
         )
 
-    with pytest.raises(RigError, match="put it back first"):
+    with pytest.raises(RigError, match="restore it first"):
         again("block", True)
     shown = again("restore", False)
-    assert shown.outcomes()[-1] == ("would put back pump:hp1/dhw/block", "shadowed")
+    assert shown.outcomes()[-1] == ("would restore pump:hp1/dhw/block", "shadowed")
     assert shown.bus.writes == []
     restored = again("restore", True)
-    assert restored.step("put back dhw/block").passed is True
+    assert restored.step("restore dhw/block").passed is True
     assert restored.plant.registers[47044] == s16(45.0)
     assert again("restore", True).outcomes()[-1] == (
         "anything left changed by an earlier run",
@@ -404,7 +404,7 @@ def test_a_lever_let_go_by_a_run_that_died_is_forgotten_by_restore(tmp_path: Pat
 
     restored = again("restore")
     assert ("anything left changed by an earlier run", "nothing") in restored.outcomes()
-    assert ("dhw/block was changed by something else", "let go") in restored.outcomes()
+    assert ("dhw/block was changed by something else", "released") in restored.outcomes()
     assert restored.bus.writes == []
     blocked = again("block")
     assert blocked.step("engage dhw/block").outcome != "refused"
@@ -435,7 +435,7 @@ def test_periodic(tmp_path: Path) -> None:
     options = Options(due=f"{due:%Y-%m-%d %H:%M}")
     r = rig(tmp_path, s, "periodic", options=options, prepare=due_in_an_hour)
     assert r.step("engage dhw/block").outcome == "awaiting_effect"
-    ran = r.step("the periodic increase ran while the block held")
+    ran = r.step("the periodic increase ran while the block was active")
     assert ran.passed is True
     assert r.report.judged is True
     assert r.plant.registers[47044] == s16(45.0)
@@ -454,7 +454,7 @@ def test_a_tank_already_hot_is_no_periodic_increase(tmp_path: Path) -> None:
     due = datetime.fromtimestamp(s.start_time.timestamp() + 600, UTC).astimezone()
     options = Options(due=f"{due:%Y-%m-%d %H:%M}")
     r = rig(tmp_path, s, "periodic", options=options, prepare=hot_and_not_due)
-    assert r.step("no periodic increase while the block held").passed is None
+    assert r.step("no periodic increase while the block was active").passed is None
     assert all(not step.what.startswith("the periodic increase ran") for step in r.report.steps)
     assert r.plant.registers[47044] == s16(45.0)
 
@@ -480,11 +480,11 @@ def test_an_increase_begun_under_the_block_is_not_put_down_to_the_release(
     options = Options(due=f"{told:%Y-%m-%d %H:%M}")
     # The watch under the block ends at 7200 s; the increase starts ten minutes before.
     r = rig(tmp_path, s, "periodic", options=options, prepare=due_late(6600))
-    assert r.step("a charge began while the block held").outcome == "not finished"
-    after = r.step("the charge that began while the block held reached")
-    assert after.outcome == "seen"
+    assert r.step("a charge began while the block was active").outcome == "not finished"
+    after = r.step("the charge that began while the block was active reached")
+    assert after.outcome == "observed"
     assert after.passed is None
-    assert not any("ran once the block was let go" in line for line in r.said)
+    assert not any("ran once the block was released" in line for line in r.said)
     assert any("didn't keep it from starting" in line for line in r.said)
     assert r.plant.registers[47044] == s16(45.0)
 
@@ -495,9 +495,9 @@ def test_an_increase_begun_after_the_release_was_held_off(tmp_path: Path) -> Non
     told = datetime.fromtimestamp(s.start_time.timestamp() + 3600, UTC).astimezone()
     options = Options(due=f"{told:%Y-%m-%d %H:%M}")
     r = rig(tmp_path, s, "periodic", options=options, prepare=due_late(7800))
-    assert r.step("no periodic increase while the block held").outcome == "not seen"
-    assert r.step("it ran").outcome == "seen"
-    assert any("ran once the block was let go" in line for line in r.said)
+    assert r.step("no periodic increase while the block was active").outcome == "not observed"
+    assert r.step("it ran").outcome == "observed"
+    assert any("ran once the block was released" in line for line in r.said)
 
 
 def test_periodic_refuses_a_mode_whose_stop_reaches_the_periodic_one(tmp_path: Path) -> None:
@@ -528,7 +528,7 @@ def test_each_check_read_only_writes_nothing(tmp_path: Path, check: str) -> None
     r = rig(tmp_path, s, check, write=False, options=options, prepare=prepare)
     assert r.bus.writes == []
     assert "shadowed" in [o for _, o in r.outcomes()]
-    assert not [w for w, o in r.outcomes() if o in ("seen", "not seen", "not finished")]
+    assert not [w for w, o in r.outcomes() if o in ("observed", "not observed", "not finished")]
     assert not r.report.wrote
 
 
@@ -542,14 +542,14 @@ def test_a_check_doesnt_start_while_a_charge_runs(tmp_path: Path, check: str) ->
 
     s = scenario().set({47050: 0})
     r = rig(tmp_path, s, check, options=Options(minutes=5), prepare=charging)
-    assert r.step("a charge was still running after").outcome == "not seen"
+    assert r.step("a charge was still running after").outcome == "not observed"
     assert r.bus.writes == []
 
 
 def test_a_boost_still_charging_when_its_time_is_up_is_canceled(tmp_path: Path) -> None:
     r = rig(tmp_path, scenario().set({47050: 0}), "boost", options=Options(minutes=10))
     assert r.step("a charge started").passed is True
-    assert r.step("the charge was still running after").outcome == "seen"
+    assert r.step("the charge was still running after").outcome == "observed"
     assert written(r.bus) == [(48132, 4), (48132, 0)]
 
 
@@ -570,7 +570,7 @@ def test_a_block_refused_writes_nothing(tmp_path: Path) -> None:
     assert r.step("engage dhw/block").outcome == "refused"
     assert r.bus.writes == []
     assert r.report.failed
-    assert not [w for w, o in r.outcomes() if o in ("seen", "not seen")]  # nothing to watch
+    assert not [w for w, o in r.outcomes() if o in ("observed", "not observed")]  # nothing to watch
 
 
 def test_mode_from_smart_control_is_put_back_to_it(tmp_path: Path) -> None:

@@ -499,14 +499,14 @@ class Planner:
         if not optimized.ok or optimized.problem is None or optimized.plan is None:
             return  # no plan says anything new: every intent stays as it stands
         if self._judging is not None and not self._judging.done():
-            log.info("the intents weren't judged in this plan: the judging before still runs")
+            log.info("the intents weren't evaluated in this plan: the evaluation before still runs")
             return
         deadline = clock.monotonic() + EXPLAIN_BUDGET_S
 
         def again(problem: Problem) -> Any:
             left = deadline - clock.monotonic()
             if left <= 0:
-                raise TimeoutError("judging the intents took too long")
+                raise TimeoutError("evaluating the intents took too long")
             return solve(problem, min(TIME_LIMIT_S, max(1.0, left)))
 
         watched = optimized.watched

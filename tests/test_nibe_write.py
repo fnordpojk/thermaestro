@@ -642,7 +642,7 @@ async def test_a_change_the_dead_man_isnt_armed_for_isnt_made(
             monkeypatch.setattr(client, "arm", arm)
         fate = await act_from(link, "cs1/heating.offset", "set", {"value": 3}, -4)
         assert fate.stage == "dropped"
-        assert "dead-man" in str(fate.detail)
+        assert "fail-safe" in str(fate.detail)
         assert 47011 not in [r for r, _ in stocked.taken_writes]
         assert all(register != 47011 for register, _, _ in armed(gateway_with_psk))
     assert signed(stocked.registers[47011]) == -4
@@ -858,7 +858,7 @@ async def test_an_entry_kept_but_not_armed_in_this_session_is_armed_before_a_cha
         async with served(again) as link:
             fate = await act_from(link, "cs1/heating.offset", "set", {"value": 5}, -4)
             assert fate.stage == "dropped"
-            assert "dead-man" in str(fate.detail)
+            assert "fail-safe" in str(fate.detail)
             assert signed(stocked.registers[47011]) == 3
             monkeypatch.setattr(held, "arm", arm)
             both = [(47011, 3, 0xFFFF_FFFC), (47011, 5, 0xFFFF_FFFC)]
@@ -896,7 +896,7 @@ async def test_a_value_held_taken_as_the_baseline_waits_for_the_gateway_to_disar
         monkeypatch.setattr(client, "disarm", disarm)
         fate = await act(link, "cs1/heating.offset", "baseline", {"value": 3})
         assert fate.stage == "dropped"
-        assert "dead-man" in str(fate.detail)
+        assert "fail-safe" in str(fate.detail)
         assert armed(gateway_with_psk) == [(47011, 3, 0xFFFF_FFFC), (47011, 5, 0xFFFF_FFFC)]
         assert [k["expected"] for k in p.armed["hp1/cs1/heating.offset"]] == [3, 5]
 
@@ -1210,8 +1210,8 @@ async def test_what_isnt_sent(stocked: SimPump, gateway: Gateway) -> None:
             ("dhw/mode", "set", {"value": 3}, "isn't one of"),
             ("dhw/boost_once", "set", {"value": 1}, "doesn't take set"),
             ("alarm.reset", "cancel", {}, "doesn't take cancel"),
-            ("dhw/block", "release", {}, "nothing engaged by this plugin"),
-            ("cs9/heating.offset", "set", {"value": 1}, "no such lever"),
+            ("dhw/block", "release", {}, "no block activated by this plugin"),
+            ("cs9/heating.offset", "set", {"value": 1}, "no such controlled setting"),
         ]
         for lever, op, params, why in cases:
             fate = await act(link, lever, op, params)
@@ -1385,7 +1385,7 @@ async def test_a_block_the_dead_man_isnt_armed_for_keeps_nothing(
         monkeypatch.setattr(client, "arm", arm)
         fate = await act(link, "dhw/block", "engage")
         assert fate.stage == "dropped"
-        assert "dead-man" in str(fate.detail)
+        assert "fail-safe" in str(fate.detail)
         assert p.holds == {}
     assert 47044 not in [r for r, _ in stocked.taken_writes]
     assert stocked.registers[47044] == 450
@@ -1410,7 +1410,7 @@ async def test_a_block_engaged_again_the_dead_man_wont_arm_stays_as_it_was(
         p._confirmed.clear()
         fate = await act(link, "dhw/block", "engage")
         assert fate.stage == "dropped"
-        assert "dead-man" in str(fate.detail)
+        assert "fail-safe" in str(fate.detail)
         assert p.holds == {"hp1/dhw/block": {"register": 47044, "value": 45.0, "mode": 1}}
     assert [r for r, _ in stocked.taken_writes] == [47044]
     assert stocked.registers[47044] == 350
@@ -1572,7 +1572,7 @@ async def test_a_persons_write_of_the_pumps_own_settings(
         assert (await act(link, "dhw/block", "engage")).stage == "device_accepted"
         cases = [
             ("x.nibe.48852", 1, "the word order other clients decode by is never written"),
-            ("x.nibe.47044", 30, "hp1/dhw/block holds it now"),
+            ("x.nibe.47044", 30, "hp1/dhw/block has it now"),
             ("x.nibe.47011", 11, "outside the register's range"),
             ("x.nibe.40004", 1, "read-only"),
             ("x.nibe.1", 1, "not one of the pump's registers"),
@@ -1714,7 +1714,7 @@ async def test_the_executor_in_control_and_putting_back(
     assert outcomes["block"].startswith("awaiting_effect")
     assert outcomes["smart"] == "refused: 'smart' isn't one of eco, normal, lux"
     assert outcomes["eco"] == "verified: None"
-    assert outcomes["reset"] == "refused: only a person may use this lever"
+    assert outcomes["reset"] == "refused: only a person may use this controlled setting"
     # Stopping put everything back as it was found.
     assert signed(stocked.registers[47011]) == -4
     assert stocked.registers[47041] == 1
@@ -1803,7 +1803,7 @@ async def test_a_pool_block_left_by_an_earlier_version_is_released(
                 refused = await act(link, "pool1/block", "engage")
                 assert (refused.stage, refused.detail) == (
                     "dropped",
-                    "no longer engaged; offered only to release what was engaged before",
+                    "no longer activated; offered only to release what was activated before",
                 )
                 assert (await act(link, "pool1/block", "release")).stage == "device_accepted"
                 after = {lv.path for lv in (await link.describe(timeout=5)).levers}
