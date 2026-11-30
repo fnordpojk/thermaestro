@@ -658,6 +658,9 @@ class Executor:
         """`moving`: the core moving a block the device described anew, which keeps what is
         in place rather than changing it, so it doesn't wait for the shortest time between
         two changes."""
+        # When it was asked: the shortest time between two changes counts from here, in
+        # Shadow and Active alike, not from however long the device took to answer.
+        asked = self._clock()
         control = await self._control()
         mode: LeverMode = "control" if restoring else control.levers.get(ref, "off")
         lever = self.lever(ref)
@@ -713,7 +716,7 @@ class Executor:
         if mode == "control" and claim.unit is None:
             claim.unit = self._unit(ref)
         if mode == "shadow":
-            self._took(claim, op, params)
+            self._took(claim, op, params, asked)
             await self._save(claim)
             return await self._record(
                 ref, op, params, who, why, mode, Result("shadowed", "nothing was changed"), found
@@ -738,7 +741,7 @@ class Executor:
             if unknown:
                 self._assume(claim, op, params)
             elif result.outcome in TAKEN:
-                self._took(claim, op, params)
+                self._took(claim, op, params, asked)
         await self._save(claim)
         settled = claim.pending is None and result.outcome in TAKEN
         if settled and not restoring and ref in self._owed:
@@ -1107,7 +1110,10 @@ class Executor:
             return Result("timeout", "no fresh value came back")
         return Result("not_kept", f"accepted, but it reads {seen}")
 
-    def _took(self, claim: Claim, op: Op, params: dict[str, Value]) -> None:
+    def _took(
+        self, claim: Claim, op: Op, params: dict[str, Value], at: float | None = None
+    ) -> None:
+        """A change taken: its state, and when (`at`, when it was asked; else now)."""
         if op == "engage":
             claim.held = True
         elif op == "release":
@@ -1115,7 +1121,7 @@ class Executor:
         elif op in ("set", "feed"):
             value = params.get("value")
             claim.last = None if same(value, claim.baseline) else value
-        claim.last_t = self._clock()
+        claim.last_t = at if at is not None else self._clock()
         self._renewed[claim.lever] = claim.last_t
 
     def _assume(self, claim: Claim, op: Op, params: dict[str, Value]) -> None:

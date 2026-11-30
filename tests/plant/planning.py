@@ -25,6 +25,11 @@ from .model import begin
 from .vloop import every
 
 EVERYTHING = frozenset({ALL})
+CHECK_S = 60.0
+"""How often the planner checks, as the daemon runs it. A reading replayed for Shadow can
+come a check before the pump's own bus showed it in the run being replayed, so a round
+between slots may come a check earlier: a decision within a check of the next slot counts
+as that slot's."""
 CS = "pump:hp1/cs1"
 TANK = "pump:hp1/dhw"
 
@@ -111,7 +116,7 @@ async def planning(
         await tick()
         await planner.check()
 
-    task = asyncio.create_task(every(60.0, check))
+    task = asyncio.create_task(every(CHECK_S, check))
     try:
         yield Planned(sim, planner, service, house, hub)
     finally:
@@ -120,14 +125,20 @@ async def planning(
 
 
 async def intended(sim: Sim) -> list[tuple[float, str, str, str]]:
-    """The planner's intended writes, by slot: what was sent or, in shadow, would have been."""
+    """The planner's intended writes, by slot: what was sent or, in shadow, would have been.
+    One asked within a check of the next slot counts as that slot's (`CHECK_S`)."""
     rows = await sim.db.run(
         lambda t: t.execute(
             "SELECT t, lever, op, params, outcome FROM acts WHERE who = 'planner' ORDER BY t, rowid"
         ).fetchall()
     )
     return [
-        (t // SLOT_S * SLOT_S, lever, op, json.dumps(json.loads(params), sort_keys=True))
+        (
+            (t + CHECK_S) // SLOT_S * SLOT_S,
+            lever,
+            op,
+            json.dumps(json.loads(params), sort_keys=True),
+        )
         for t, lever, op, params, outcome in rows
         if outcome in COUNTED
     ]
