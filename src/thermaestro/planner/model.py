@@ -1,4 +1,4 @@
-"""What the planner sees in one round, what it decides, and what it keeps between rounds.
+"""What the planner observes in one round, what it decides, and what it stores between rounds.
 
 The rules (`rules.py`) are pure: a `Situation` in, decisions out, so each can be tested
 without a pump. The planner (`service.py`) gathers the situation from the running core,
@@ -18,13 +18,14 @@ from ..intents import Capabilities, Deadline, InForce
 SLOT = timedelta(minutes=15)
 
 RANK_SLIDER = 7
-"""What price shifting serves: the last stage, after every ranked goal."""
+"""What price shifting serves: the last stage, after every ranked intent."""
 OFFSET_REACH = 3.0
-"""How far from the household's own heating offset (what Thermaestro puts back to) either
+"""How far from the household's own heating offset (what Thermaestro restores it to) either
 planner moves it: left there by a Thermaestro that stopped, it is a few degrees of water."""
 ADDITION_OFF_C = -15.0
-"""The addition's stop temperature the planners set to keep it off, and no lower: left
-there by a Thermaestro that stopped, it still lets the addition help in real cold."""
+"""The auxiliary heater's stop temperature the planners set to keep it off, and no lower:
+left there by a Thermaestro that stopped, it still lets the auxiliary heater help in real
+cold."""
 
 
 @dataclass(frozen=True)
@@ -42,7 +43,7 @@ class RoomReading:
     system: str
     """Its climate system's node: `pump:hp1/cs1`."""
     temp: float | None
-    """None where the room has no good value: every sensor in it stale or silent."""
+    """None where the room has no good value: every sensor in it stale or offline."""
     age_s: float
     limit_s: float
     """How long its sensors may stay quiet before they are stale."""
@@ -68,22 +69,22 @@ class LeverState:
     ref: str
     """`<instance>:<path>`."""
     kind: str
-    """setting, hold or trigger."""
+    """`setting`, `hold` or `trigger`."""
     low: float | None = None
     high: float | None = None
     step: float | None = None
     current: Value | None = None
-    """What it reads now: what Thermaestro set, or the device's own value."""
+    """What it reads now: what Thermaestro set, or the value set on the device."""
     baseline: Value | None = None
-    """What it was found at; the device's own value before it is taken over."""
+    """What it was found at; the device's value before Thermaestro takes control of it."""
     held: bool = False
     hold_until: datetime | None = None
     """Until when a new value would be refused: the least time between two changes."""
     deadman: bool = False
-    """Whether the gateway's dead-man puts it back should Thermaestro go silent."""
+    """Whether the gateway's fail-safe timeout restores it should Thermaestro go offline."""
 
     def fit(self, value: float) -> float:
-        """A value the lever takes: within its range, on its steps."""
+        """A value the controlled setting takes: within its range, on its steps."""
         if self.step:
             base = self.low or 0.0
             value = base + round((value - base) / self.step) * self.step
@@ -100,12 +101,12 @@ class Tank:
     top: float | None
     """The top's temperature (BT7)."""
     start: float | None
-    """The pump's own start temperature, as the household has it."""
+    """The pump's built-in start temperature, as the household has it."""
     stop: float | None = None
     """Its stop temperature."""
     loss_per_h: float | None = None
     """The learned standing loss, per hour, times how far the tank is above its room; None
-    until it and the demand have proved themselves."""
+    until it and the demand are validated."""
     draws: tuple[float, ...] = ()
     """What the household is expected to draw in each hour from now's, in degrees of the
     tank: with `loss_per_h`, from the learned week."""
@@ -120,7 +121,7 @@ class Tank:
 @dataclass
 class Effect:
     """A change whose effect is waited for: the pump starting a charge (a boost), or no
-    charge starting while it holds (a block)."""
+    charge starting while it is active (a block)."""
 
     lever: str
     reason: str
@@ -131,43 +132,45 @@ class Effect:
 
 @dataclass
 class Memory:
-    """What the planner keeps between rounds. Kept in the database too, so a restart
+    """What the planner stores between rounds. Stored in the database too, so a restart
     carries on from it: all of it within `FRESH_S`; after a longer stop, what still holds
-    (the loop's integral, the optimizer's drift, the periodic increase last seen, how long
-    charges take, how long a block has been held, the boosts asked for, when the compressor
-    stopped, rooms aired, changes not kept), not the price holds, a charge under way or
-    effects waited for, which a stop has ended."""
+    (the loop's integral, the optimizer's drift, the periodic increase last observed, how
+    long charges take, how long a block has been active, the boosts asked for, when the
+    compressor stopped, rooms aired, changes not kept), not the price blocks, a charge under
+    way or effects waited for, which a stop has ended."""
 
     integral: dict[str, float] = field(default_factory=dict)
     """Per climate system: the PI loop's integral, in offset steps."""
     last_round: datetime | None = None
     periodic: dict[str, datetime] = field(default_factory=dict)
-    """Per tank: when the pump's periodic increase was last seen."""
+    """Per tank: when the pump's periodic increase was last observed."""
     charge_s: dict[str, float] = field(default_factory=dict)
     """Per tank: how long a charge has taken, as observed."""
     blocked: dict[str, bool] = field(default_factory=dict)
-    """Per tank: whether price holds its charges off, for the hysteresis."""
+    """Per tank: whether price blocks its charges, for the hysteresis."""
     blocked_since: dict[str, datetime] = field(default_factory=dict)
-    """Per tank: since when price has held its charges off, for the longest hold."""
+    """Per tank: since when price has blocked its charges, for the longest block."""
     held_since: dict[str, datetime] = field(default_factory=dict)
-    """Per tank: since when its block has been seen held, whichever planner holds it. Kept
-    through a stop of any length: a block a stopped Thermaestro left held is let go once
-    it has held the longest, not held that long again."""
+    """Per tank: since when its block has been observed active, whichever planner activated
+    it. Stored through a stop of any length: a block a stopped Thermaestro left active is
+    released once it has been active the longest, not activated that long again."""
     spent: dict[str, datetime] = field(default_factory=dict)
-    """Per tank: when its block had held the longest. No new hold until a charge is seen."""
+    """Per tank: when its block had been active the longest. No new block until a charge is
+    observed."""
     fired: dict[str, datetime] = field(default_factory=dict)
     """Boost-now intents whose charge was asked for, by id: so a restart doesn't ask again."""
     charging_since: dict[str, datetime] = field(default_factory=dict)
-    """Per tank: since when the pump has been charging it, as seen."""
+    """Per tank: since when the pump has been charging it, as observed."""
     drift: dict[str, float] = field(default_factory=dict)
     """Per climate system: the optimizer's learned correction of the house model, °C an
     hour."""
     watch: dict[str, dict[str, float | None]] = field(default_factory=dict)
-    """The watch's timers: when each condition began, each room's band and when it rose."""
+    """The watch's timers: when each condition began, each room's comfort range and when it
+    rose."""
     stopped: float | None = None
     """When the compressor last stopped, for the optimizer's guard against short cycles."""
     aired: dict[str, float] = field(default_factory=dict)
-    """Rooms seen aired, by point: when."""
+    """Rooms observed aired, by point: when."""
     not_kept: dict[str, float] = field(default_factory=dict)
     """Changes the device accepted but didn't keep, by what was asked: until when they
     aren't asked again."""
@@ -205,7 +208,7 @@ class Memory:
 
     @classmethod
     def from_body(cls, body: Mapping[str, Any], *, fresh: bool) -> "Memory":
-        """As kept; the price holds and the last round only if it was kept `fresh`."""
+        """As stored; the price blocks and the last round only if it was stored `fresh`."""
         last = body.get("last_round")
         return cls(
             integral={k: float(v) for k, v in (body.get("integral") or {}).items()},
@@ -251,7 +254,7 @@ class Memory:
 
 
 FRESH_S = 3600.0
-"""How recently the planner's memory must have been kept to be taken up whole."""
+"""How recently the planner's memory must have been stored to be taken up whole."""
 
 
 @dataclass(frozen=True)
@@ -261,7 +264,7 @@ class Situation:
     force: InForce
     """What the intents ask now."""
     ahead: dict[str, tuple[float | None, float | None]]
-    """Per room: its band one response time from now, for pre-heating."""
+    """Per room: its comfort range one response time from now, for pre-heating."""
     deadlines: list[Deadline]
     caps: Capabilities
     prices: list[Price]
@@ -269,12 +272,12 @@ class Situation:
     rooms: list[RoomReading]
     tanks: dict[str, Tank]
     levers: dict[str, LeverState]
-    """The levers the planner may ask for, by reference."""
+    """The controlled settings the planner may ask for, by reference."""
     heating: bool = True
     """Whether the pump's heating stop has heating on."""
     house_kw: float | None = None
     charge_kw: float | None = None
-    """What a hot-water charge draws, where learned and proved; else the rules' guess."""
+    """What a hot-water charge draws, where learned and validated; else the rules' guess."""
     grid_limit: GridLimit | None = None
     """By a subscribed power, or a power charge in its window."""
     demand: str | None = None
@@ -288,14 +291,14 @@ class Situation:
     """An "away" holds now: nobody home to use what a cheap hour would charge."""
     slot: bool = True
     """A round at the start of a slot. Between slots only hot water is planned: the
-    heating, the addition and the pool change at most once a slot."""
+    heating, the auxiliary heater and the pool change at most once a slot."""
     memory: Memory = field(default_factory=Memory)
     response_h: dict[str, float] = field(default_factory=dict)
-    """Per climate system, how long its heat takes to show, where learned and proved."""
+    """Per climate system, how long its heat takes to show, where learned and validated."""
     lead: dict[str, tuple[int, float, float]] = field(default_factory=dict)
     """Per climate system without a room sensor: offset steps that heat now for the
     weather one response ahead, the outdoor temperature expected then, and the hours
-    ahead; where the pump's curve is learned and proved."""
+    ahead; where the pump's curve is learned and validated."""
     price_left_out: tuple[str, ...] = ()
     """The parts of a kWh's price no layer gives (an energy tax, a grid fee): the prices
     planned with are too low by them."""
@@ -305,10 +308,11 @@ class Situation:
 class Decision:
     lever: str
     op: Op | str
-    """An operation, or `restore`: put it back as it was found."""
+    """An operation, or `restore`: restore it to its original value."""
     params: dict[str, Value] = field(default_factory=dict)
     rank: int = RANK_SLIDER
-    """What it serves: 1 a protection floor, then the ranking's place (2 to 6), 7 price."""
+    """What it serves: 1 a protection minimum, then the place in the priority order (2 to 6),
+    7 price."""
     reason: str = ""
     planner: str = "rules"
     """Which planner made it: the rules or the optimizer."""

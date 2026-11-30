@@ -19,7 +19,7 @@ GROUP = "thermaestro.plugins"
 
 
 class PluginStore:
-    """What one plugin instance keeps across restarts: a JSON object of its own, in the
+    """What one plugin instance stores across restarts: a JSON object of its own, in the
     database. The plugin decides what goes in it, and how often it's written."""
 
     def __init__(self, db: Database, instance: str) -> None:

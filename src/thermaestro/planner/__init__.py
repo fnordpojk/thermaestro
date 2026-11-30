@@ -1,4 +1,4 @@
-"""The rule-based planner: what to ask of each lever, slot by slot, and why."""
+"""The rule-based planner: what to ask of each controlled setting, slot by slot, and why."""
 
 from ..core.gridrules import GridLimit
 from .model import (

@@ -1,7 +1,7 @@
-"""Hot-water times learned from the week's use, offered as standing intents. Never applied
+"""Hot-water times learned from the week's use, offered as permanent intents. Never applied
 without the household asking for one: an offer is only a suggestion until then.
 
-An hour is offered when, on a weekday seen at least twice, it is where the day's use
+An hour is offered when, on a weekday observed at least twice, it is where the day's use
 peaks: at least `PEAK_LEAST` degrees of the tank drawn in it, a good share of the day's,
 and no less than the hours either side. The same hour on several days is one offer; a
 day whose hour a hot-water deadline already covers (within an hour) is left out, and an
@@ -40,7 +40,7 @@ class Offer:
         return hashlib.sha256(text.encode()).hexdigest()[:12]
 
     def request(self) -> dict[str, Any]:
-        """As asked for over the API: a standing hot-water deadline."""
+        """As asked for over the API: a permanent hot-water deadline."""
         deadline: dict[str, Any] = {"days": list(self.days), "by": f"{self.by:%H:%M}"}
         if self.level is not None:
             deadline["level"] = self.level
@@ -55,7 +55,7 @@ class Offer:
 
 
 def peaks(demand: Demand) -> dict[int, list[int]]:
-    """Each weekday's peak hours, where it has been seen often enough."""
+    """Each weekday's peak hours, where it has been observed often enough."""
     out: dict[int, list[int]] = {}
     for d in range(7):
         if demand.seen[d] < SEEN_LEAST:

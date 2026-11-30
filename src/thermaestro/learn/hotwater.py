@@ -1,10 +1,10 @@
 """The tank's learning, day by day, from what is recorded.
 
-Once a day is over (and an hour more, so a charge or draw across midnight is seen), it is
-read: its charges and draws are kept as events, the week's demand is judged against it
-and then learns from it, and the standing loss, the ceiling and the proofs are worked out
-again. Beside the week, what is drawn by kind of day (home, away, a departure, a return) is
-judged (`learn.drawn`), and planned with instead once it has beaten it. Days still in the
+Once a day is over (and an hour more, so a charge or draw across midnight is observed), it is
+read: its charges and draws are stored as events, the week's demand is evaluated against it
+and then learns from it, and the standing loss, the ceiling and the validations are worked out
+again. Alongside the week, what is drawn by kind of day (home, away, a departure, a return) is
+evaluated (`learn.drawn`), and planned with instead once it has beaten it. Days still in the
 raw history (two weeks) that were never read are read in order, so a new install learns
 from what it has recorded so far.
 
@@ -57,10 +57,10 @@ DRAWS = "tank.draws"
 it has beaten it."""
 CEILING = "tank.ceiling"
 JUDGED_DAYS = 14
-"""The days the demand's proof looks back over."""
+"""The days the demand's validation looks back over."""
 LOSS_DAYS = 13
 LOSS_TEST_S = 2 * 86_400.0
-"""The standing loss is judged on the last two days, fitted on the days before."""
+"""The standing loss is evaluated on the last two days, fitted on the days before."""
 
 NOT_USABLE = mark("Not learned: %(what)s isn't usable on this pump yet.")
 LEARNING = unjudged(
@@ -163,8 +163,8 @@ class HotWater:
         await self._by_kind(keys, calendar, now)
 
     async def _by_kind(self, keys: TankKeys, calendar: Calendar, now: float) -> None:
-        """Each day's kind as known now, kept for the planner; and the line by kind of day
-        judged as at each midnight of the days before (`learn.drawn`)."""
+        """Each day's kind as known now, stored for the planner; and the line by kind of day
+        evaluated as at each midnight of the days before (`learn.drawn`)."""
         zone = calendar.zone
         since = now - (drawn.POOL_DAYS + drawn.JUDGED_DAYS + 2) * 86_400
         found = [d for _, d in await self.days(keys.scope, since) if isinstance(d, TankDay)]
@@ -248,7 +248,7 @@ class HotWater:
         demand_now.learn(weekday, read.hourly)
         n = (learned.n if learned else 0) + 1
         await self._learnings.put(
-            # Not judged yet: a week proved before stays in use until the judge proves this.
+            # Not evaluated yet: a week validated before stays in use until this one is validated.
             Learned(
                 name=DEMAND,
                 scope=keys.scope,
@@ -289,8 +289,8 @@ class HotWater:
         await self._db.run(lambda t: records.keep(t, keys.scope, rows))
 
     async def _judge(self, keys: TankKeys, now: float) -> None:
-        """The demand's proof from the days kept; the standing loss fitted and judged; the
-        ceiling."""
+        """The demand's validation from the days stored; the standing loss fitted and
+        evaluated; the ceiling."""
         days = await self.days(keys.scope, now - JUDGED_DAYS * 86_400)
         judged = [
             (d.predicted, d.baseline, d.hourly)
@@ -347,7 +347,7 @@ class HotWater:
         )
 
     async def _ceiling(self, keys: TankKeys, now: float) -> None:
-        # The periodic increase is told by its own stop, where the pump has one: the mode's
+        # The periodic increase is recognized by its own stop, where the pump has one: the mode's
         # stop changes with the mode, so a charge in a warmer mode would look like one.
         periodic_c = await self._stop(keys.periodic) if keys.periodic is not None else None
         bar = periodic_c if periodic_c is not None else await self._stop(keys.stop)
@@ -376,7 +376,7 @@ class HotWater:
 
     async def _stop(self, key: Key) -> float | None:
         """The tank's stop temperature: as read now, or, just after a restart before it is
-        read again, the last one kept."""
+        read again, the last one stored."""
         stop = self._values.latest.get(key)
         if stop is not None and isinstance(stop.value, int | float):
             return float(stop.value)
@@ -438,7 +438,7 @@ def expected(
     hours: int = 48,
 ) -> tuple[float, tuple[float, ...]] | None:
     """A tank's standing loss and the draws expected hour by hour from `start`, where both
-    are to be used: proved, or the loss pinned."""
+    are to be used: validated, or the loss pinned."""
     loss = learnings.used(LOSS, scope)
     demand = learnings.used(DEMAND, scope)
     if not isinstance(loss, int | float) or not isinstance(demand, dict):
@@ -457,12 +457,12 @@ def judged_at(
     zone: tzinfo,
     free: Callable[[date], bool],
 ) -> drawn.Moment:
-    """`day`'s midnight judged: each guess's line then for it and the day after, from what
+    """`day`'s midnight evaluated: each guess's line then for it and the day after, from what
     was known by then. A day is read only once it is over, so the day just ended isn't: the
     line by kind of day is from the days read before it, labeled as whether anyone was home
-    was concluded by midnight; the week's two days and its flat day as kept with the day just
+    was concluded by midnight; the week's two days and its flat day as stored with the day just
     ended (`issued`: the week as it stood before learning from it). What was drawn in the two
-    days is only what each is judged against; `kind`, the day's own as known now, is for the
+    days is only what each is evaluated against; `kind`, the day's own as known now, is for the
     report."""
     after = day + timedelta(days=1)
     known = day - timedelta(days=1)
@@ -520,7 +520,7 @@ async def line_at(
     recent: bool = False,
 ) -> tuple[float, ...] | None:
     """The draws by kind of day hour by hour from `start` (`learn.drawn`), from the days
-    kept with their kinds as last labeled, the last two weeks' only with `recent`; None
+    stored with their kinds as last labeled, the last two weeks' only with `recent`; None
     where there are none to take."""
     zone = calendar.zone
     hours = drawn.local_hours(start.timestamp(), zone)

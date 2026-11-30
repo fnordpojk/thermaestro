@@ -108,7 +108,7 @@ class Program:
             h.run()
             tries = 0
             while h.getModelStatus() != highspy.HighsModelStatus.kOptimal and tries < TRIES:
-                # The stages before were held too tightly for this one: let them go a little.
+                # The stages before were bound too tightly for this one: loosen them a little.
                 tries += 1
                 for bound in bounds:
                     bound[2] *= WIDEN

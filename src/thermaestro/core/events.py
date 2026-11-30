@@ -3,10 +3,10 @@
 An event is about a condition, named by its key (`floor.broken:pump:hp1/dhw`): raised
 while the condition holds, cleared when it ends. Raised again while open, it changes
 nothing, unless what it says changed; raised after it cleared, it is a new event. A moment,
-such as a setting put back, is raised and cleared at once.
+such as a setting restored, is raised and cleared at once.
 
-What an event says is kept as its text, marked for translation, and the values put in it,
-so each page shows it in its reader's language. Who it concerns is kept too: `technical`
+What an event says is stored as its text, marked for translation, and the values put in it,
+so each page shows it in its reader's language. Who it concerns is stored too: `technical`
 events are for those who may see the house's workings, `household` ones also for the
 person whose request it is about (`principal`). Notifications are sent from here, to the
 people who turned them on.
@@ -33,7 +33,7 @@ PUT_BACK = mark(
     " original value"
 )
 KEEP_S = 90 * 86_400.0
-"""How long an event is kept after it cleared."""
+"""How long an event is stored after it cleared."""
 FAILURE = "failure:"
 """The keys of the events `core.failures` raises: a part that failed."""
 

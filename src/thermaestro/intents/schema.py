@@ -1,4 +1,4 @@
-"""The JSON Schema of an intent and of a level, generated from the types, for anything that
+"""The JSON Schema of an intent and of a preset, generated from the types, for anything that
 writes intents from outside Python. The checked-in copy is `data/intent.schema.json`."""
 
 import json

@@ -1,6 +1,6 @@
 """Learning in the running core: what has been learned, and which inputs work here.
 
-The inputs are checked once an hour, and when the household asks. What is found is kept
+The inputs are checked once an hour, and when the household asks. What is found is stored
 in the database, so the page and the learners see it after a restart."""
 
 import asyncio
@@ -54,7 +54,7 @@ CHECK_S = 3600.0
 KEPT = mark("Behaved as it should when last observed, %(seen)s; not observed since.")
 FIRST_S = 600.0
 """The first check waits this long after a start: until then the devices may not have
-said what they have, and what was kept from before stands."""
+said what they have, and what was stored from before remains valid."""
 
 EXPECT: dict[tuple[str, str], Expect] = {
     ("unit", "demand"): Expect(),
@@ -175,7 +175,7 @@ class Learning:
             raise ExceptionGroup("learning failed", failed)
 
     def responses(self, systems: frozenset[str]) -> dict[str, float]:
-        """How long each climate system's heat takes to show, where learned and proved
+        """How long each climate system's heat takes to show, where learned and validated
         (or pinned)."""
         found = {s: self.learnings.used(RESPONSE, s) for s in systems}
         return {s: float(v) for s, v in found.items() if isinstance(v, int | float)}
@@ -185,7 +185,7 @@ class Learning:
         return found is not None and found.verdict == "usable"
 
     async def check_inputs(self) -> list[Check]:
-        """Judge every input over the last week, and keep what is found."""
+        """Evaluate every input over the last week, and store what is found."""
         async with self._lock:
             now = clock.time()
             recorded = Recorded(self._values, now - WINDOW_S, now)
@@ -195,7 +195,7 @@ class Learning:
                 judged = await judge(key, expect, recorded, context, now)
                 found.append(_kept_proof(judged, self.checks.get(key)))
             # A plugin not described yet (starting, or its device unreachable) can't be
-            # judged now: what was found of it stands until it can.
+            # evaluated now: what was found of it remains valid until it can.
             unseen = {
                 id for id, instance in self._host.instances.items() if instance.described is None
             }
@@ -252,9 +252,9 @@ class Learning:
 
 
 def _kept_proof(now: Check, before: Check | None) -> Check:
-    """A week that shows nothing doesn't undo what an earlier one proved: the addition may
-    run only for the periodic increase, every week or two, and in the coldest days. Only a
-    week that shows something wrong does."""
+    """A week that shows nothing doesn't undo what an earlier one validated: the auxiliary
+    heater may run only for the periodic increase, every week or two, and in the coldest
+    days. Only a week that shows something wrong does."""
     if now.verdict != "not_yet" or before is None or before.verdict != "usable":
         return now
     seen = before.args.get("seen", before.checked)

@@ -1,14 +1,14 @@
 """How each intent the optimizer plans stands in its plan.
 
-- **At risk:** the plan expects a miss beyond what is tolerated: a room below its band for
-  an hour or more, once its heat has had time to show (a band can't be met sooner than the
-  house answers), or the hot water short at a deadline.
-- **Giving way:** the miss is a higher goal's doing. Told apart by solving once more with
-  the short goal's stage ranked first: if the plan then meets it, it was giving way, to the
+- **At risk:** the plan expects a miss beyond what is tolerated: a room below its comfort
+  range for an hour or more, once its heat has had time to show (a comfort range can't be
+  met sooner than the house answers), or the hot water short at a deadline.
+- **Yielding:** the miss is a higher intent's doing. Told apart by solving once more with
+  the short intent's stage ranked first: if the plan then meets it, it was yielding, to the
   stages above it that came out worse.
 - Otherwise it is planned to be met, and stays (or goes back to) active.
 
-Only the next day is judged: further ahead, the forecast and the prices are guesses. Each
+Only the next day is evaluated: further ahead, the forecast and the prices are guesses. Each
 finding is a message marked for translation, with its values.
 """
 
@@ -24,13 +24,13 @@ from . import rules
 from .optimizer import Watched
 
 AHEAD_H = 24
-"""How far ahead the plan is judged."""
+"""How far ahead the plan is evaluated."""
 COMFORT_TOLERANCE = 0.1
-"""°C a room may be planned below its band before it counts."""
+"""°C a room may be planned below its comfort range before it counts."""
 DEADLINE_TOLERANCE = 0.3
 """°C the hot water may be planned short of a deadline before it counts."""
 STAGE_TOLERANCE = 0.01
-"""How much worse, in its own unit, a stage must come out to have been given way to."""
+"""How much worse, in its own unit, a stage must come out to have been yielded to."""
 STAGE = {"must": "must_deadlines", "should": "should_deadlines"}
 
 AT_RISK_ROOM = mark("The plan has %(room)s at %(temp)s °C at %(time)s, below its %(low)s °C")
@@ -127,7 +127,7 @@ def judge(
     zone: tzinfo,
     solve: Callable[[Problem], Plan],
 ) -> dict[str, Finding]:
-    """How each intent with a miss in the plan stands: at risk, or giving way. An intent
+    """How each intent with a miss in the plan stands: at risk, or yielding. An intent
     not in the result is planned to be met. Runs off the event loop: it may solve again."""
     found = shorts(watched, problem, plan)
     if not found:

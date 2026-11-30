@@ -54,7 +54,7 @@ class Paths(_Model):
 
 
 class History(_Model):
-    """How long values are kept. Samples as they came for `raw_days`, then 15-minute
+    """How long values are stored. Samples as they came for `raw_days`, then 15-minute
     aggregates (min, mean, max, last) for `aggregate_days`."""
 
     raw_days: Annotated[int, Field(ge=1)] = 14

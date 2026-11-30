@@ -25,7 +25,7 @@ class Closed(Exception):
 
 
 class BadLine(Exception):
-    """A line that isn't a message. The connection goes on."""
+    """A line that isn't a message. The connection continues."""
 
     def __init__(
         self, code: Literal["unsupported", "invalid"], detail: str, id: int | None

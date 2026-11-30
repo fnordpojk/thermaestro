@@ -2,16 +2,16 @@
 what the pump alone gives. Each is a default (not confirmed) until the household confirms
 or changes it; a part of the house that already has an intent of the kind isn't seeded.
 
-- Each climate system: a level from its rooms' mean temperature over the last week,
-  ±0.5 °C, and a comfort band at that level all the time; without a room sensor, normal
+- Each climate system: a preset from its rooms' mean temperature over the last week,
+  ±0.5 °C, and a comfort range at that preset all the time; without a room sensor, normal
   heat that price may shift a little.
-- The tank: a level at the device's stop temperature and a floor at its start
-  temperature, both at the top; where the device doesn't say them, the top's usual daily
-  high and low.
-- A pool: a level between its start and stop temperatures, or its usual low and high.
-- The addition: the pump's own logic.
+- The tank: a preset at the device's stop temperature and a minimum temperature at its
+  start temperature, both at the top; where the device doesn't say them, the top's usual
+  daily high and low.
+- A pool: a preset between its start and stop temperatures, or its usual low and high.
+- The auxiliary heater: the pump's built-in logic.
 
-Nothing here sets a cost stance or a power limit: those are the household's to set.
+Nothing here sets a cost/comfort balance or a power limit: those are the household's to set.
 """
 
 import re
@@ -50,7 +50,7 @@ def level_id(scope: str) -> str:
 def seed(
     found: Found, existing: list[Intent], now: datetime, name: str = "Current"
 ) -> tuple[list[Level], list[Intent]]:
-    """The levels and default intents to add; none for what is already there."""
+    """The presets and default intents to add; none for what is already there."""
     has = {(i.kind, i.scope) for i in existing if i.open}
     levels: list[Level] = []
     intents: list[Intent] = []

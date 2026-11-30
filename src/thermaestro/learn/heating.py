@@ -1,17 +1,17 @@
 """The house's learning, per climate system, day by day.
 
-Once a day is over, its hours are read and kept as events: the rooms' mean temperature
+Once a day is over, its hours are read and stored as events: the rooms' mean temperature
 (the rooms with a sensor in the climate system), the outdoor temperature (the outdoor
-reference, else, hour by hour, the pump's own sensor), the water (the mean of the
+reference, else, hour by hour, the pump's built-in sensor), the water (the mean of the
 system's supply and return), the sun and the wind as forecast for the house, and why an
 hour is left out: a fireplace on, a room aired (a window open, or a fall of a degree
-within ten minutes), or the pump's heating stop holding heating off. Kept as hours, they
+within ten minutes), or the pump's heating stop holding heating off. Stored as hours, they
 outlive the raw history and the forecasts (a week).
 
-Then the house is fitted again over the last four weeks of hours, and judged on its last
-week (`learn.house`). Beside it, the house with the household's heat, from who was home
-in each hour as concluded by then (`learn.occupied`), judged on the same hours against it.
-While heating is stopped, nothing new can be learned: what was learned is kept, frozen.
+Then the house is fitted again over the last four weeks of hours, and evaluated on its last
+week (`learn.house`). Alongside it, the house with internal heat gains, from who was home
+in each hour as concluded by then (`learn.occupied`), evaluated on the same hours against it.
+While heating is stopped, nothing new can be learned: what was learned stays as it is, frozen.
 
 A climate system is learned only once its supply, an outdoor temperature and at least one
 of its rooms are usable (the input checks).
@@ -54,7 +54,7 @@ LEARNING_HOUSE = mark("Learning a climate system's house")
 
 MODEL = "house.model"
 HOUSEHOLD = "house.household"
-"""The house with the household's heat as a term: used instead of `MODEL` once proved, which
+"""The house with internal heat gains as a term: used instead of `MODEL` once validated, which
 it is only by beating it (`house.contest`)."""
 TAU = "house.tau_h"
 RESPONSE = "house.response_h"
@@ -63,7 +63,7 @@ WATER = "pump.water"
 DAYS = 28
 """The days of hours fitted over."""
 POSTPONE_S = 2 * 86_400.0
-"""How long a day whose weather couldn't be read waits to be read again before it is kept
+"""How long a day whose weather couldn't be read waits to be read again before it is stored
 without it."""
 FIREPLACE_S = 6 * 3600.0
 AIRED_DROP = 1.0
@@ -78,7 +78,7 @@ HOLD = {
 """How long a reading holds with nothing after it: a room sensor may report only on a
 change, the pump's values come often."""
 WATER_COVERED = 0.5
-"""A hot-water charge takes the water from the climate system for a while: half the hour
+"""A hot-water charge takes the water from the climate system for a time: half the hour
 is enough to know it."""
 FROZEN_SHARE = 0.5
 TAU_START = {"poorly_insulated": 20.0, "average": 40.0, "well_insulated": 70.0, "low_energy": 120.0}
@@ -138,7 +138,7 @@ class Heating:
         self._usable = usable
         self._weather = weather
         self._tanks = tanks
-        """The tanks' scopes, whose kept draws say who was home before occupancy did."""
+        """The tanks' scopes, whose stored draws say who was home before occupancy did."""
         self._intents = intents
 
     async def systems(self) -> list[SystemKeys]:
@@ -242,7 +242,7 @@ class Heating:
             hours, weather = await self._day(keys, outdoor, rooms, day, calendar)
             if not weather and now - bounds(day, zone)[1] < POSTPONE_S:
                 break  # the weather couldn't be read: read again later, not as no sun
-            # Kept even with nothing in it, so it isn't read again.
+            # Stored even with nothing in it, so it isn't read again.
             kept = HouseDay(day=day, hours=[_hour_body(h) for h in hours])
             start = bounds(day, zone)[0]
             rows = [records.row(records.HOUSE_DAY, start, kept)]
@@ -273,12 +273,12 @@ class Heating:
 
         room_means = [await hourly(k, HOLD["room"]) for k in rooms]
         room = [_mean([r[i] for r in room_means]) for i in range(count)]
-        # The first that has the hour: the outdoor reference, else the pump's own sensor.
+        # The first that has the hour: the outdoor reference, else the pump's built-in sensor.
         outdoors = [await hourly(k, HOLD["outdoor"]) for k in outdoor]
         out = [next((o[i] for o in outdoors if o[i] is not None), None) for i in range(count)]
         supply = await hourly(keys.supply, HOLD["water"], WATER_COVERED)
         # The return as read, usable yet or not: which water the house is learned from is
-        # decided when it is judged, the same for every day.
+        # decided when it is evaluated, the same for every day.
         back = await hourly(keys.back, HOLD["water"], WATER_COVERED)
         water = [
             (s + b) / 2 if s is not None and b is not None else s
@@ -409,7 +409,7 @@ class Heating:
         hours = [_hour(h, back) for _, day in days for h in day.hours]
         hours.sort(key=lambda h: h.t)
         if hours:
-            # Who was home, as concluded by now: kept beside the hours, never in them, as a
+            # Who was home, as concluded by now: stored alongside the hours, never in them, as a
             # later conclusion can put an hour right.
             seen = await occupied.timeline(
                 self._db, now, hours[0].t, self._tanks(), zone, self._intents
@@ -430,7 +430,7 @@ class Heating:
         if recent and off >= FROZEN_SHARE * len(recent) and before is not None:
             for name in (MODEL, TAU, RESPONSE, HOUSEHOLD):
                 found = self._learnings.get(name, keys.scope)
-                # Only what had proved itself is kept in use; anything else waits as it is.
+                # Only what was validated stays in use; anything else waits as it is.
                 if found is not None and found.value is not None and found.state == "proved":
                     update = {"state": "frozen", "why": FROZEN, "args": {}}
                     await self._learnings.put(found.model_copy(update=update))
@@ -450,8 +450,8 @@ class Heating:
             for name in (MODEL, TAU, RESPONSE):
                 found = self._learnings.get(name, keys.scope)
                 if found is not None and found.state in ("proved", "frozen"):
-                    # Too few hours yet since heating came back: what proved itself stays in
-                    # use until there are enough to judge it again.
+                    # Too few hours yet since heating came back: what was validated stays in
+                    # use until there are enough to evaluate it again.
                     continue
                 await self._learnings.put(
                     Learned(
@@ -495,13 +495,13 @@ class Heating:
             )
 
     async def _household(self, scope: str, judged: house.Judged, hours: list[house.Hour]) -> None:
-        """The house with the household's heat, kept beside the model as it is."""
+        """The house with internal heat gains, stored alongside the model as it is."""
         whole, verdict, why, args = judged
         found = self._learnings.get(HOUSEHOLD, scope)
         away = house.away_hours(house.labeled(hours))
         if whole is None:
             if found is not None and found.state in ("proved", "frozen"):
-                return  # as the model as it is: what proved itself stays until judged again
+                return  # as the model as it is: what was validated stays until evaluated again
             await self._learnings.put(
                 Learned(
                     name=HOUSEHOLD,
@@ -540,7 +540,7 @@ class Heating:
         before = self._learnings.get(PUMP, scope)
         if found is None:
             if before is not None and before.value is not None:
-                return  # kept as it was learned
+                return  # stays as it was learned
             await self._learnings.put(
                 Learned(name=PUMP, scope=scope, kind="model", state="learning", why=why, args=args)
             )
@@ -661,7 +661,7 @@ def _hour_body(h: house.Hour) -> HouseHour:
 
 
 def _hour(kept: HouseHour, back: bool = True) -> house.Hour:
-    """An hour as kept. Where its return was kept too, its water is the mean of supply and
+    """An hour as stored. Where its return was stored too, its water is the mean of supply and
     return while the return is usable (an hour without a return isn't used then), and the
     supply alone while it isn't: every day the same."""
     water = kept.water

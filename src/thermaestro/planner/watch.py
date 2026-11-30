@@ -1,16 +1,16 @@
-"""What the house shows that a person may want to know, looked at every round and kept as
+"""What the house shows that a person may want to know, looked at every round and stored as
 events (`core.events`):
-- a protection floor broken: a tank's top below its floor;
+- a protection minimum broken: a tank's top below its minimum temperature;
 - a climate system none of whose rooms has a fresh temperature, so its offset is the
-  pump's own meanwhile;
-- a setting let go after a change Thermaestro didn't make;
+  pump's built-in one meanwhile;
+- a setting released after a change Thermaestro didn't make;
 - a plugin, a device or a feed of prices or weather, missing for over an hour;
 - a device's own warnings, as long as the device says they are on;
-- a room below its band for over half an hour (the tolerated shortfall), once its heat has
-  had time to show since the band last rose.
+- a room below its comfort range for over half an hour (the tolerated shortfall), once its
+  heat has had time to show since the comfort range last rose.
 
-What an event says holds still while its condition lasts (the floor, not the temperature
-of the minute), so it is told once, and again only when it really changes.
+What an event says holds still while its condition lasts (the minimum temperature, not the
+temperature of the minute), so it is sent once, and again only when it really changes.
 """
 
 import math
@@ -28,9 +28,9 @@ JUMP_S = 60.0
 MISSING_S = 3600.0
 """How long a plugin may be down, or a series late, before it is an event."""
 MISSED_S = 1800.0
-"""How long a room may be below its band before it is missed."""
+"""How long a room may be below its comfort range before it is missed."""
 BELOW = 0.1
-"""°C below its band's low edge a room must be to count as below it."""
+"""°C below its comfort range's low edge a room must be to count as below it."""
 
 FLOOR_BROKEN = mark("The hot water fell below its minimum temperature of %(floor)s °C")
 NO_FRESH_ROOM = mark(
@@ -51,18 +51,18 @@ class Watch:
         self._executor = executor
         self._host = host
         self._since: dict[str, float] = {}
-        """When each condition of a plugin was first seen, by its key."""
+        """When each condition of a plugin was first observed, by its key."""
         self._low: dict[str, float | None] = {}
-        """Each room's band's low edge as the last round saw it."""
+        """Each room's comfort range's low edge as the last round observed it."""
         self._rose: dict[str, float] = {}
-        """When each room's band last rose, or was first seen."""
+        """When each room's comfort range last rose, or was first observed."""
         self._below: dict[str, float] = {}
-        """Since when each room has been below its band."""
+        """Since when each room has been below its comfort range."""
         self._last: tuple[float, float] | None = None
         """The wall clock and the steady one at the last look."""
 
     def state(self) -> dict[str, dict[str, float | None]]:
-        """The timers, to keep with the planner's memory."""
+        """The timers, to store with the planner's memory."""
         return {
             "since": dict(self._since),
             "low": dict(self._low),
@@ -71,8 +71,8 @@ class Watch:
         }
 
     def load(self, state: Mapping[str, Mapping[str, float | None]], *, fresh: bool) -> None:
-        """The timers as kept: when bands rose always; how long a condition has held only
-        if they were kept `fresh`, since a stop leaves it unknown."""
+        """The timers as stored: when comfort ranges rose always; how long a condition has
+        held only if they were stored `fresh`, since a stop leaves it unknown."""
         self._low = dict(state.get("low", {}))
         self._rose = {k: float(v) for k, v in state.get("rose", {}).items() if v is not None}
         if fresh:
@@ -80,13 +80,14 @@ class Watch:
             self._below = {k: float(v) for k, v in state.get("below", {}).items() if v is not None}
 
     async def resume(self) -> None:
-        """Conditions told before a restart and still open stay open while they still
-        hold: their timers go on from when they were raised."""
+        """Conditions notified before a restart and still open stay open while they still
+        hold: their timers continue from when they were raised."""
         for event in await self._events.open("plugin.missing:"):
             self._since.setdefault(event.key, event.raised - MISSING_S)
         for event in await self._events.open("comfort.missed:"):
             self._below.setdefault(event.scope, event.raised - MISSED_S)
-            # Told, so its heat had had time to show: its band isn't taken as risen now.
+            # Notified, so its heat had had time to show: its comfort range isn't taken as
+            # risen now.
             self._rose.setdefault(event.scope, 0.0)
             self._low.setdefault(event.scope, math.inf)
 

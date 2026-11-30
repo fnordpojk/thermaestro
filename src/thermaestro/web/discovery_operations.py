@@ -29,7 +29,7 @@ class DiscoveryOperations:
 
     async def set_discovery(self, caller: "Caller", body: dict[str, Any]) -> Discovery:
         """Switch discovery on or off, or change its topics. The installation's id is made
-        the first time it's switched on, and kept."""
+        the first time it's switched on, and stored."""
         self._require(caller, "settings.write")
         from .operations import _validated
 

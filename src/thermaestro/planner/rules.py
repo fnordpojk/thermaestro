@@ -1,33 +1,34 @@
-"""The rules: what to ask of each lever now, and why, from what is in force.
+"""The rules: what to ask of each controlled setting now, and why, from what is in force.
 
 - **Heating with room sensors:** a PI loop on the curve offset per climate system, steering
-  the room furthest below its target. The target sits mid-band; with a cost stance it
-  moves toward the band's top in cheap hours and its bottom in expensive ones, as far as the
-  slider allows. A band that rises later is aimed for one response time early; one that
-  falls is kept until it does. An old reading counts less, a stale one not at all. Never
-  more than three steps from the household's own offset (the lever's range says so).
+  the room furthest below its target. The target sits mid-range; with a cost/comfort
+  balance it moves toward the comfort range's top in cheap hours and its bottom in expensive
+  ones, as far as the cost/comfort balance allows. A comfort range that rises later is aimed
+  for one response time early; one that falls is kept until it does. An old reading counts
+  less, a stale one not at all. Never more than three steps from the household's own offset
+  (the controlled setting's range says so).
 - **Heating without:** the offset raised in the cheapest hours and cut in the most expensive, at
   most the household's bound, ranked so it nets out over the window.
-- **Hot water, the tank as a battery:** the floor first (a hold released, a charge
+- **Hot water, thermal storage:** the minimum temperature first (a block released, a charge
   started below it); a charge in the cheapest window before a deadline the tank won't make
-  by itself, or at once when late. Otherwise, with a cost stance and prices, the pump's own
-  charges are held off by the block while the tank is well above its floor, and let go in
-  a cheap hour where the charge sensor is below the current mode's start, so the pump
-  charges then. Behind a gateway with no dead-man, as before: held off only in expensive
-  hours while the tank is well above its floor and no deadline is near, three hours at
-  most, then not again until it has charged. The pump's periodic increase isn't the
-  block's concern: the pump starts it on its own schedule, not by the start temperature
-  the block lowers.
-- **The addition, the pool:** as the household's policy says. The addition is kept off by
-  its stop temperature at -15 °C, no lower; a pool is held by its start temperature,
-  never switched off.
+  by itself, or at once when late. Otherwise, with a cost/comfort balance and prices, the
+  pump's own charges are blocked while the tank is well above its minimum temperature, and
+  released in a cheap hour where the charge sensor is below the current mode's start, so
+  the pump charges then. Behind a gateway with no fail-safe timeout, as before: blocked
+  only in expensive hours while the tank is well above its minimum temperature and no
+  deadline is near, three hours at most, then not again until it has charged. The pump's
+  periodic increase isn't the block's concern: the pump starts it on its own schedule, not
+  by the start temperature the block lowers.
+- **The auxiliary heater, the pool:** as the household's policy says. The auxiliary heater
+  is kept off by its stop temperature at -15 °C, no lower; a pool is steered by its start
+  temperature, never switched off.
 - Between slots, only hot water: the rest changes at most once a slot.
 - Quiet hours, a fireplace and a power limit keep the heat from being raised, unless a
-  room is below its band or the floor needs it; hands off asks for nothing; without a cost
-  stance or prices nothing moves by price; with the write budget spent only ranks 1 to 3
-  still change a lever.
+  room is below its comfort range or the minimum temperature needs it; control paused asks
+  for nothing; without a cost/comfort balance or prices nothing moves by price; with the
+  write budget spent only ranks 1 to 3 still change a controlled setting.
 
-The rules keep their loop state in `Situation.memory`; otherwise they only read.
+The rules store their loop state in `Situation.memory`; otherwise they only read.
 """
 
 import math
@@ -55,20 +56,21 @@ WINDOW = timedelta(hours=12)
 """How far back and ahead prices are compared, at least."""
 EXPENSIVE, STILL_EXPENSIVE = -0.3, -0.1
 """The price signal below which an hour is expensive, and the one it must rise above again
-before a hold for price is released (behind a gateway with no dead-man)."""
+before a block for price is released (behind a gateway with no fail-safe timeout)."""
 FLOOR_MARGIN = 2.0
-"""How close to its floor the tank's top may come before every hold on it is released."""
+"""How close to its minimum temperature the tank's top may come before every block on it
+is released."""
 HOLD_MARGIN = 5.0
-"""How far above its floor the tank's top must be for price to hold its charges off: a
-shower can take several degrees off the top in minutes, and when the household draws
-water isn't learned yet."""
+"""How far above its minimum temperature the tank's top must be for price to block its
+charges: a shower can take several degrees off the top in minutes, and when the household
+draws water isn't learned yet."""
 DEADLINE_MARGIN = 1.0
 TANK_LOSS_C_H = 0.5
 """How fast the tank's top is assumed to cool, until it is learned."""
 TANK_ROOM_C = 20.0
 """Where a tank stands, about, as the learned standing loss is reckoned."""
 CHARGE_S = 3600.0
-"""How long a charge is assumed to take until one has been seen."""
+"""How long a charge is assumed to take until one has been observed."""
 PERIODIC_MARGIN = 1.0
 """How close below the periodic increase's own stop the charge sensor must come for it to
 count as running."""
@@ -83,21 +85,22 @@ KP = {
 }
 """Offset steps per °C a room is off its target, by emitter: a slow slab gets less."""
 EDGE_MARGIN = 0.25
-"""How far inside the band price may move a room's target: never to the edge itself, but
-near it, so that a band of 2 °C leaves price ±0.75 °C."""
+"""How far inside the comfort range price may move a room's target: never to the edge
+itself, but near it, so that a comfort range of 2 °C leaves price ±0.75 °C."""
 DEADBAND = 0.75
 """How far, in steps, the loop must want the offset from where it is before it changes it
-within the band: less would flip it back and forth."""
+within the comfort range: less would flip it back and forth."""
 WEAR_RANK = 3
 """With the day's write budget spent, only decisions up to this rank are sent."""
 BOOST_KW = 2.0
 """What a charge adds to the house's power, until it is learned."""
 BLOCK_MOST = timedelta(hours=3)
-"""Behind a gateway with no dead-man, the longest either planner holds the hot water's
-charges off: nothing there puts the block back while Thermaestro is away, the charge that
-follows takes the heat from the rooms for a while, a long hold makes it longer, and the
-tank stands cooler. Once a block has held this long, it is let go, and no new hold begins
-until the pump has charged. Where the dead-man covers the block, the floor is the limit."""
+"""Behind a gateway with no fail-safe timeout, the longest either planner blocks the hot
+water's charges: nothing there releases the block while Thermaestro is away, the charge that
+follows takes the heat from the rooms for a time, a long block makes it longer, and the
+tank stays cooler. Once a block has been active this long, it is released, and no new block
+begins until the pump has charged. Where the fail-safe timeout covers the block, the minimum
+temperature is the limit."""
 TROUGH_SHARE = 0.25
 """A cheap hour: among this cheapest share of the known prices from `WINDOW` back to
 `WINDOW` ahead."""
@@ -105,7 +108,7 @@ TROUGH_SHARE = 0.25
 
 def plan(sit: Situation) -> list[Decision]:
     """Everything the planner asks for now, most important first. Prices not published
-    yet aren't used: the rules weigh only what is known."""
+    yet aren't used: the rules consider only what is known."""
     if sit.force.hands_off_until is not None and sit.now < sit.force.hands_off_until:
         return []
     if any(p.estimated for p in sit.prices):
@@ -257,7 +260,7 @@ def heating(sit: Situation) -> list[Decision]:
 
 
 def _band(sit: Situation, room: RoomReading) -> tuple[float, float] | None:
-    """A room's band in force: its own, or its climate system's."""
+    """A room's comfort range in force: its own, or its climate system's."""
     bound = sit.force.bound("room_temp", room.scope) or sit.force.bound("room_temp", room.system)
     if bound is None or bound.low is None or bound.high is None:
         return None
@@ -265,7 +268,7 @@ def _band(sit: Situation, room: RoomReading) -> tuple[float, float] | None:
 
 
 def _response_h(sit: Situation, system: str) -> float:
-    """How long the system's heat takes to show: learned, once proved; else from its
+    """How long the system's heat takes to show: learned, once validated; else from its
     emitter, as setup answered."""
     learned = sit.response_h.get(system)
     if learned is not None:
@@ -314,7 +317,7 @@ def _steer(
     base = _number(lever.baseline, _number(lever.current))
     step = kp * error * dt / (2 * response * 3600) * room.weight
     integral = memory.integral.get(system, 0.0)
-    # Outside the band the integral stops pushing the wrong way, so it doesn't hold the
+    # Outside the comfort range the integral stops pushing the wrong way, so it doesn't hold the
     # room there.
     if temp < low:
         integral = max(integral, 0.0)
@@ -422,8 +425,8 @@ def periodic_seen(tank: Tank) -> bool:
 
 
 def next_periodic(memory: Memory, scope: str, days: float | None = None) -> datetime | None:
-    """When the pump's periodic increase is due: the last seen and the pump's own interval;
-    without the interval, from the last two seen."""
+    """When the pump's periodic increase is due: the last observed and the pump's built-in
+    interval; without the interval, from the last two observed."""
     seen = memory.periodic.get(scope)
     if seen is None:
         return None
@@ -437,8 +440,8 @@ def next_periodic(memory: Memory, scope: str, days: float | None = None) -> date
 
 def expected_top(tank: Tank, now: datetime, until: datetime) -> float | None:
     """How warm the tank's top is expected to be at `until`, with no charge between: with
-    the learned standing loss and what the household is expected to draw, once both have
-    proved themselves (a draw counted as if it all came off the top, to be on the safe
+    the learned standing loss and what the household is expected to draw, once both are
+    validated (a draw counted as if it all came off the top, to be on the safe
     side); else at a guessed fall per hour."""
     if tank.top is None:
         return None
@@ -527,8 +530,8 @@ def _hold_capped(
     boosting: int | None,
     charge_s: float,
 ) -> list[Decision]:
-    """Behind a gateway with no dead-man, where nothing puts the block back while
-    Thermaestro is away: the pump's own charges held off in expensive hours only, three
+    """Behind a gateway with no fail-safe timeout, where nothing releases the block while
+    Thermaestro is away: the pump's own charges blocked in expensive hours only, three
     hours at most, then not again until the pump has charged."""
     top = tank.top
     s = signal(sit.prices, sit.now)
@@ -547,7 +550,7 @@ def _hold_capped(
     if want and since is None:
         sit.memory.blocked_since[scope] = sit.now
     elif not want and not expensive:
-        sit.memory.blocked_since.pop(scope, None)  # a new hold may begin
+        sit.memory.blocked_since.pop(scope, None)  # a new block may begin
     if want and not block.held:
         reason = "expensive hours: the hot water's charges held off"
         return [Decision(block.ref, "engage", rank=RANK_SLIDER, reason=reason)]
@@ -560,8 +563,8 @@ def _hold_capped(
         if long
         else "cheaper now"
     )
-    # Released before a charge asked for it is fired: ranked with it. Held the longest, it
-    # is a limit kept, not price: ranked to survive a spent budget.
+    # Released before a charge asked for it is triggered: ranked with it. Blocked the
+    # longest, it is a limit respected, not price: ranked to survive a spent budget.
     rank = boosting if boosting is not None else 1 if long else RANK_SLIDER
     return [Decision(block.ref, "release", rank=rank, reason=f"{why}: the pump may charge again")]
 
@@ -576,9 +579,9 @@ def _hold(
     boosting: int | None,
     charge_s: float,
 ) -> list[Decision]:
-    """The tank as a battery: the pump's own charges held off by the block, and a charge
-    let happen in a cheap hour where the tank has room. A release puts the current mode's
-    start back, and the pump charges if the charge sensor is below it: so a charge needs no
+    """Thermal storage: the pump's own charges blocked, and a charge let happen in a cheap
+    hour where the tank has room. A release restores the current mode's start, and the
+    pump charges if the charge sensor is below it: so a charge needs no
     boost, and the mode the household picked says how full a charge makes the tank."""
     shifting = sit.force.slider is not None and price_at(sit.prices, sit.now) is not None
     top = tank.top
@@ -600,7 +603,7 @@ def _hold(
     if want and since is None:
         sit.memory.blocked_since[scope] = sit.now
     elif not want:
-        sit.memory.blocked_since.pop(scope, None)  # a new hold may begin
+        sit.memory.blocked_since.pop(scope, None)  # a new block may begin
     if want and not block.held and sit.demand != "dhw":  # a charge under way is let finish
         reason = "the hot water's own charges held off until a cheap hour"
         return [Decision(block.ref, "engage", rank=RANK_SLIDER, reason=reason)]
@@ -626,7 +629,7 @@ def _hold(
     return [Decision(block.ref, "release", rank=rank, reason=f"{why}: the pump may charge again")]
 
 
-# --- the addition and the pools -----------------------------------------------------------
+# --- the auxiliary heater and the pools ---------------------------------------------------
 
 
 def _find(sit: Situation, suffix: str) -> LeverState | None:

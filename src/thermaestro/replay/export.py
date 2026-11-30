@@ -7,11 +7,11 @@ its `record` kind. It holds what the learners need and what was decided:
   references, names, control, the documented figures, the climate and the weather choice;
   the location's time zone and hemisphere, not its coordinates;
 - the history in the period, raw and as 15-minute aggregates;
-- the forecasts' and prices' intervals, and the forecasts kept at lead times with what was
+- the forecasts' and prices' intervals, and the forecasts stored at lead times with what was
   measured then; where a provider gives cloud cover but no sunlight, the sunlight worked
   out from it here, as the coordinates stay out;
-- what was decided (and in shadow, would have been), with what the device showed;
-- intents, levels, and what had been learned and how the inputs were judged when exported.
+- what was decided (and in Shadow, would have been), with what the device showed;
+- intents, presets, and what had been learned and how the inputs were evaluated when exported.
 
 Accounts, sessions, tokens, the audit log, secrets and plugins' connection settings
 (hosts, ports, keys) aren't in it.

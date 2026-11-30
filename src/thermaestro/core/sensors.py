@@ -1,7 +1,7 @@
 """Sensors from outside the pump, and what the core makes of them: rooms and the outdoors.
 
 A sensor is an MQTT topic or a point some plugin offers (a Home Assistant entity, or the
-pump's own outdoor sensor). Each one's values are kept under the instance `sensors`, as
+pump's built-in outdoor sensor). Each one's values are stored under the instance `sensors`, as
 `<sensor>/<quantity>`, with its calibration offset applied and its staleness checked.
 
 From them the core derives, under the instance `site`:
@@ -9,7 +9,7 @@ From them the core derives, under the instance `site`:
   quantity if it has one and it's good, else the mean of its good sensors (any open, for
   windows and zones);
 - the outdoor values, `outdoor/<quantity>`, from the reference chosen per quantity; for
-  temperature, the pump's own outdoor sensor where none is chosen;
+  temperature, the pump's built-in outdoor sensor where none is chosen;
 - dew point and absolute humidity wherever temperature and relative humidity meet.
 
 A derived value is never better than its inputs: with none good, it is `unknown`, and
@@ -55,9 +55,9 @@ within those bounds, unless its setting says otherwise."""
 
 ROOM_UNITS = {"heat_demand": "%", "setpoint": "degC"}
 COUNTER_EVERY_S = 10.0
-"""An energy counter that reports at every pulse is kept at most this often: what it
+"""An energy counter that reports at every pulse is stored at most this often: what it
 counted in between is in the next reading, and a Pi's SD card isn't written several
-times a second. A counter that falls (it started over) is always kept."""
+times a second. A counter that falls (it started over) is always stored."""
 ANY_OPEN = {"zone.open", "window.open", *STATES}
 """On/off quantities: a room's is on when any of its sensors is."""
 ON_CHANGE = {*ANY_OPEN, ALARM_PANEL}
@@ -78,7 +78,7 @@ class Reading:
     received: float
     live: bool = True
     """Heard while running: not the last value remembered from before a restart, nor
-    one the broker kept."""
+    one the broker stored."""
 
 
 def dew_point(t: float, rh: float) -> float:
@@ -170,7 +170,7 @@ class SensorHub:
     async def load(self) -> None:
         """Read the sensor, room, outdoor and name settings again, after a change. A
         sensor without a reading yet starts from its last one in the history, as old as
-        it is: rooms are known at a restart, and a value the broker kept can be told
+        it is: rooms are known at a restart, and a value the broker stored can be told
         apart from a new one."""
 
         def read(t: Any) -> tuple[Any, ...]:
@@ -223,7 +223,7 @@ class SensorHub:
         self._up[source] = self._clock()
 
     def receive_mqtt(self, topic: str, payload: bytes, retained: bool = False) -> None:
-        """A message on sensors' topic. A retained one is what the broker kept, of unknown
+        """A message on sensors' topic. A retained one is what the broker stored, of unknown
         age: the value already held is nothing new, and another is taken as stale until
         the sensor next reports."""
         now = self._clock()
@@ -258,7 +258,7 @@ class SensorHub:
                 and envelope.unit == "Wh"
                 and isinstance(value, int | float)
             ):
-                value = float(value) / 1000  # kept in kWh, as the quantity is
+                value = float(value) / 1000  # stored in kWh, as the quantity is
             reading = Reading(value, envelope.quality, envelope.why, t, now)
             self._guarded(id, lambda: self._accept(id, reading))  # noqa: B023 - called at once
         if not ids and envelope.point.endswith("/outdoor.temp"):
@@ -297,7 +297,7 @@ class SensorHub:
         return up is None or previous.received >= up
 
     def _silence(self, id: str, seconds: float, ended: float) -> None:
-        """A silence between two reports, kept where it is the day's longest."""
+        """A silence between two reports, stored where it is the day's longest."""
         day = int(ended // DAY_S)
         days = self._silences.setdefault(id, {})
         if seconds > days.get(day, 0.0):
@@ -575,8 +575,8 @@ def _calibrated(sensor: Sensor, value: Value) -> Value:
 
 
 def remembered(quantity: str, value: float | None, text: str | None) -> Value:
-    """A sensor's value as the history keeps it, back as the sensor gave it: on and off are
-    kept as 1 and 0. Whatever reads a sensor's history back (a restart, a replay) reads it
+    """A sensor's value as the history stores it, back as the sensor gave it: on and off are
+    stored as 1 and 0. Whatever reads a sensor's history back (a restart, a replay) reads it
     through this."""
     if text is not None:
         return text
@@ -593,7 +593,7 @@ def _source(sensor: Sensor) -> str | None:
 
 
 def _too_soon(sensor: Sensor, previous: Reading | None, reading: Reading) -> bool:
-    """An energy counter's reading too soon after the last kept one, and not a fall."""
+    """An energy counter's reading too soon after the last stored one, and not a fall."""
     if sensor.quantity != "energy" or previous is None or previous.quality != reading.quality:
         return False
     before, now = previous.value, reading.value

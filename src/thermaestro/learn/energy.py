@@ -1,12 +1,12 @@
 """The compressor's electricity, learned day by day from what is recorded.
 
 Once a day is over (and an hour more), the house's power steps at the compressor's starts
-and stops are read and kept as events, with the day's starts and how long the compressor
+and stops are read and stored as events, with the day's starts and how long the compressor
 ran for each purpose. Where the pump has a meter of its own on its supply, the draw over
 each stretch it ran on one purpose is read from that too, with the day's energy and how
-much of it was used while the addition ran. Days still in the raw history (two weeks)
+much of it was used while the auxiliary heater ran. Days still in the raw history (two weeks)
 are read in order. The draw is the median of the last four weeks' stretches from the
-pump's meter, where there are enough, else of the house's steps; judged on the last two
+pump's meter, where there are enough, else of the house's steps; evaluated on the last two
 days.
 
 It is learned only once the compressor's state, the pump's demand and a power reading
@@ -177,7 +177,7 @@ class Energy:
         if watched is not None and not tank.covers(
             await self._values.history(watched, since, until), start, end
         ):
-            # Not seen whole: its starts and energy aren't known, not nought.
+            # Not observed whole: its starts and energy aren't known, not nought.
             gap = [records.row(records.COMPRESSOR_DAY, start, Gap(day=day, skipped="gap"))]
             await self._db.run(lambda t: records.keep(t, keys.scope, gap))
             return
@@ -358,7 +358,7 @@ def _serves(purpose: str, s: Any) -> bool:
 
 
 def charge_kw(learnings: Learnings) -> float | None:
-    """What a hot-water charge draws, where it is learned and proved (or pinned) for a
+    """What a hot-water charge draws, where it is learned and validated (or pinned) for a
     pump: the most of them, to be on the safe side under a power limit."""
     found = [
         used["dhw"]

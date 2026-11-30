@@ -14,9 +14,9 @@ the dew point from temperature and humidity and back (Magnus, as for the sensors
 global sunlight from cloud cover and the sun's height (`sun`).
 
 **Scoring at the house:** every few minutes, each provider's temperature and dew point
-for the whole hours 1, 6, 24 and 48 hours ahead are kept as forecast then; once that hour
-has come, the outdoor reference measured then (`site:outdoor/<quantity>`) is kept beside
-them. Bias and mean absolute error follow by lead time, over the last 30 days. Every
+for the whole hours 1, 6, 24 and 48 hours ahead are stored as forecast then; once that hour
+has come, the outdoor reference measured then (`site:outdoor/<quantity>`) is stored
+alongside them. Bias and mean absolute error follow by lead time, over the last 30 days. Every
 provider is scored, chosen or not, so several can run side by side.
 """
 
@@ -55,7 +55,7 @@ OBSERVED_WITHIN_S = 3600.0
 a change may be quiet for that long and still be right."""
 KEEP_LEADS_DAYS = 90
 KEEP_FORECASTS_DAYS = 7
-"""Forecast intervals are dropped this long after they end; the kept leads stay."""
+"""Forecast intervals are dropped this long after they end; the stored leads stay."""
 INSTANT = frozenset(
     {
         "temperature",
@@ -315,7 +315,7 @@ class Weather:
         return len(rows)
 
     async def observe(self) -> int:
-        """Keep what the outdoor reference measured at each hour a kept forecast was for,
+        """Store what the outdoor reference measured at each hour a stored forecast was for,
         once the hour has come. Returns how many were found."""
         now = self._clock()
 
@@ -333,8 +333,8 @@ class Weather:
             samples = await self._values.history(
                 PointKey(SITE, f"outdoor/{quantity}"), valid - OBSERVED_WITHIN_S, valid + 1
             )
-            # The value at the hour is the last one kept before it, if that was good: the
-            # history keeps a value when it changes, and a sensor gone quiet turns stale.
+            # The value at the hour is the last one stored before it, if that was good: the
+            # history stores a value when it changes, and a sensor gone quiet turns stale.
             if samples and samples[-1].quality == "good" and samples[-1].value is not None:
                 found.append((samples[-1].value, quantity, valid))
         if found:

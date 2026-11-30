@@ -1,8 +1,8 @@
-"""The check every new or changed intent gets before it is kept.
+"""The check every new or changed intent gets before it is stored.
 
 - Its end is made definite: a request over MQTT is temporary and ends at the next change
-  if nothing else; "hands off" lasts at most 48 hours; an end already past is refused.
-- What it names must exist: its levels, for its kind of scope.
+  if nothing else; "control paused" lasts at most 48 hours; an end already past is refused.
+- What it names must exist: its presets, for its kind of scope.
 - A contradiction (a floor above a ceiling, from intents of one tier) is refused here; it
   never reaches the planner.
 - What the house can't do is said, with what happens instead: no room sensor, no
@@ -131,7 +131,7 @@ class Capabilities:
     """Climate systems whose heating offset can be changed."""
     tanks: frozenset[str] = frozenset()
     block: frozenset[str] = frozenset()
-    """Tanks whose charges can be held off."""
+    """Tanks whose charges can be blocked."""
     pools: frozenset[str] = frozenset()
     addition: bool = False
     power: bool = False
@@ -139,7 +139,7 @@ class Capabilities:
     prices: bool = False
     emitters: Mapping[str, Emitter] = field(default_factory=dict)
     response_h: Mapping[str, float] = field(default_factory=dict)
-    """How long each climate system's heat takes to show, where learned and proved."""
+    """How long each climate system's heat takes to show, where learned and validated."""
 
 
 @dataclass(frozen=True)

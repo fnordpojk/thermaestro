@@ -1,4 +1,4 @@
-"""Thermaestro: plans heating and hot water around prices, weather and the household's goals."""
+"""Thermaestro: plans heating and hot water around prices, weather and the household's intents."""
 
 from importlib import metadata
 

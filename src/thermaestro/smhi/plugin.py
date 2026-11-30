@@ -1,6 +1,6 @@
 """The SMHI plugin: the snow1g point forecast (version 1) for the location.
 
-What the answer holds, as seen in it:
+What the answer holds, as observed in it:
 - a time series with hourly steps to about 2.5 days ahead, then 2, 3, 6 and 12 hours, to
   about ten days;
 - at each time, values for that instant (temperature, humidity, cloud cover in oktas,

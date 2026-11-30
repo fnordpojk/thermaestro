@@ -21,7 +21,7 @@ its interval holding the slot's start; a coarser interval applies to every slot 
 and a finer one isn't averaged. Where the layer's series has no price, its fallbacks are
 tried in order.
 
-A supplier's total beside a spot layer is split, where the supplier gives its own spot
+A supplier's total alongside a spot layer is split, where the supplier gives its own spot
 price too (Tibber's total and its energy price): the total less the supplier's own spot
 price, with VAT where the total has it, is what the supplier adds, and the spot price
 comes from the spot layer, from any source and with its fallbacks. On a day the supplier

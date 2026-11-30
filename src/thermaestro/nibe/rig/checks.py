@@ -1,8 +1,10 @@
-"""The rig's checks: one lever each (the pool's three together), tried on the pump.
+"""The pump test tool's checks: one controlled setting each (the pool's two together),
+tried on the pump.
 
-Each says what it will write, takes the lever over through the executor, watches what the
-pump does where there is something to see, puts the lever back, and, where a person must
-judge, asks. In a read-only run each goes as far as the executor's shadow goes.
+Each says what it will write, takes control of the controlled setting through the executor,
+watches what the pump does where there is something to see, restores the setting, and, where
+a person must evaluate, asks. In a read-only run each goes as far as the executor's Shadow
+goes.
 """
 
 import asyncio
@@ -23,10 +25,10 @@ from ..transport.base import Transport
 from .bench import FINE, READY_S, Ask, Bench, Declined, Options, Report, RigError, Say
 
 EFFECT_S = 900.0
-"""How long the pump may take to answer a change: a charge starting, the addition
+"""How long the pump may take to answer a change: a charge starting, the auxiliary heater
 stopping."""
 HELD_S = 900.0
-"""How long the block must hold a charge off, once the charge sensor is below the start,
+"""How long the block must keep a charge off, once the charge sensor is below the start,
 to count."""
 
 HOT_WATER = {
@@ -50,7 +52,7 @@ class Check:
     levers: Callable[[Options], tuple[str, ...]]
     """Below the unit."""
     points: Callable[[Options], tuple[str, ...]]
-    """The values it watches, besides what its levers read back and rest on."""
+    """The values it watches, besides what its controlled settings read back and rest on."""
     run: Callable[[Bench, Options], Awaitable[None]]
 
 
@@ -102,7 +104,7 @@ async def offset(bench: Bench, o: Options) -> None:
 async def mode(bench: Bench, o: Options) -> None:
     path = "dhw/mode"
     found = bench.setting(path)
-    if isinstance(found, int | float):  # one the lever doesn't offer: Smart Control
+    if isinstance(found, int | float):  # one the controlled setting doesn't offer: Smart Control
         found = {v: k for k, v in profile.MODES.items()}.get(int(found), found)
     target = o.mode or NEIGHBOR.get(str(found), "normal")
     if target == found:
@@ -366,10 +368,10 @@ async def pool(bench: Bench, o: Options) -> None:
 
 
 LEAD_S = 1800.0
-"""How long before the periodic increase is due the block is engaged."""
+"""How long before the periodic increase is due the block is activated."""
 PERIODIC_WAIT_S = 3600.0
 """How long after it is due the check waits for the periodic increase, and after the
-release, for one that was held off."""
+release, for one that was blocked."""
 PERIODIC_MARGIN = 1.0
 """How close below its stop the charge sensor must come for the periodic increase to count."""
 
@@ -377,7 +379,7 @@ PERIODIC_MARGIN = 1.0
 def due_at(text: str, now: datetime) -> datetime:
     """When the periodic increase is due, by the real clock in the time zone of `now`:
     `YYYY-MM-DD HH:MM`, or `HH:MM` for the next time the clock shows it. Menu 2.9.1 shows
-    it by the pump's own clock, which may be wrong."""
+    it by the pump's built-in clock, which may be wrong."""
     try:
         if " " in text.strip():
             found = datetime.strptime(text.strip(), "%Y-%m-%d %H:%M")
@@ -390,7 +392,7 @@ def due_at(text: str, now: datetime) -> datetime:
 
 
 async def periodic(bench: Bench, o: Options) -> None:
-    """Whether the pump runs its periodic increase while the block holds its charges off."""
+    """Whether the pump runs its periodic increase while the block is activated."""
     if o.due is None:
         raise RigError("--due is needed: when the periodic increase is due, by the real clock")
     if not bench.value(f"dhw/x.nibe.{profile.PERIODIC_ON}"):
@@ -507,8 +509,8 @@ async def periodic(bench: Bench, o: Options) -> None:
 class _Increase:
     """Whether a periodic increase has run since this began watching: a charge that
     started since then, and took the charge sensor to `threshold`. A tank that was already
-    that warm, with no charge since, shows none. Watching the block held, then released:
-    whether a charge was seen while it held, and whether the latest began then."""
+    that warm, with no charge since, shows none. Watching the block activated, then released:
+    whether a charge was observed while it was activated, and whether the latest began then."""
 
     def __init__(self, bench: Bench, threshold: float) -> None:
         self.bench = bench
@@ -516,9 +518,9 @@ class _Increase:
         self.charged = False
         self.held = True
         self.under = False
-        """A charge was seen while the block held."""
+        """A charge was observed while the block was activated."""
         self.began_held = False
-        """The charge running, or the last one, began while the block held."""
+        """The charge running, or the last one, began while the block was activated."""
         self._was = False
 
     def released(self) -> None:
@@ -614,7 +616,7 @@ async def run(
     interrupt: asyncio.Event | None = None,
 ) -> Report:
     """Run a check, or `restore`, and report what happened. `interrupt` ends a check early;
-    what it changed is put back either way."""
+    what it changed is restored either way."""
     bench = Bench(
         gateway,
         state=state,
@@ -675,7 +677,7 @@ async def _until_interrupted(
 
 
 async def _restore(bench: Bench, left: list[str]) -> None:
-    """Put back what an earlier run left changed: with `write`; else say what that is."""
+    """Restore what an earlier run left changed: with `write`; else say what that is."""
     if not left:
         bench.step("anything left changed by an earlier run", "nothing")
         return

@@ -9,19 +9,20 @@ one at a time.
 
 An S-series pump names neither its model nor its firmware in a documented register, so
 its model is set by the user. Modbus's own device identification is asked for and shown,
-not relied on. Every point is polled, one value per request. Its levers are described as
-unavailable: none has been tried on a real S-series pump.
+not relied on. Every point is polled, one value per request. Its controlled settings are
+described as unavailable: none has been tried on a real S-series pump.
 
-It writes only when the core asks: with an `act` on a lever, never a register outside
-that lever's own; or, on the bus, with a `write` of one of the pump's own settings, which
-the core sends only for a person. Any register of the model can be read as
-`x.nibe.<register>`, described or not. A hold's release (what the hot-water block puts back)
-is kept across restarts. Where the route shows other clients' writes, each is reported as a
+It writes only when the core asks: with an `act` on a controlled setting, never a register
+outside that setting's own; or, on the bus, with a `write` of one of the pump's built-in
+settings, which the core sends only for a person. Any register of the model can be read as
+`x.nibe.<register>`, described or not. What a block's release restores is stored across
+restarts. Where the route shows other clients' writes, each is reported as a
 `foreign_write`.
 
-Through the gateway protocol with a key, the gateway's dead-man is armed with each change
-of a lever's setting: should Thermaestro go silent, the gateway puts it back as found, if it
-still holds what Thermaestro wrote. What it did is passed on as `deadman.fired`.
+Through the gateway protocol with a key, the gateway's fail-safe timeout is armed with each
+change of a controlled setting: should Thermaestro stop responding, the gateway restores it
+to its original value, if it still holds what Thermaestro wrote. What it did is passed on as
+`deadman.fired`.
 """
 
 import asyncio
@@ -116,11 +117,11 @@ STALE_CHECK_S = 15.0
 """How often a subscription looks again when nothing arrives: so values the bus stopped
 bringing are sent as stale, not left as they last were."""
 METER_SAVE_S = 60.0
-"""How often the heat meters' counts are kept, at most, for a restart."""
+"""How often the heat meters' counts are stored, at most, for a restart."""
 DEADMAN_RETRY_S = 30.0
-"""How soon a dead-man entry the gateway didn't confirm disarmed, or armed, is sent again:
-well within the shortest silence (300 s), so an entry for a value let go of doesn't fire,
-and one for the value the pump holds is there if Thermaestro goes silent."""
+"""How soon a fail-safe timeout entry the gateway didn't confirm disarmed, or armed, is sent
+again: well within the shortest timeout (300 s), so an entry for a released value doesn't
+trigger, and one for the value the pump holds is there if Thermaestro stops responding."""
 COUNTERS = ("heat.produced", "elec.used")
 """Points that only count up, and start over from 0 at their register's size."""
 IDENTIFICATION = "x.nibe.identification"
@@ -141,7 +142,7 @@ OUTCOMES: dict[int, Literal["put_back", "refused", "skipped", "no_answer"]] = {
     FiredOutcome.SKIPPED: "skipped",
     FiredOutcome.NO_ANSWER: "no_answer",
 }
-"""A FIRED report's outcome, as the core is told it."""
+"""A FIRED report's outcome, as the core is sent it."""
 
 
 class Refused(Exception):
@@ -229,44 +230,46 @@ class NibePlugin:
         """Per heat meter: seconds of production for its purpose since it last changed."""
         self._last_store: float | None = None
         self._restored: dict[int, tuple[tuple[int, int], float]] = {}
-        """Per heat meter, as kept before a restart: its words then, and its count."""
+        """Per heat meter, as stored before a restart: its words then, and its count."""
         self._saved_at = 0.0
         self._last_saved: dict[str, Any] = {}
         self._saving: asyncio.Task[None] | None = None
         self._save_lock = asyncio.Lock()
         self.holds: dict[str, dict[str, Any]] = {}
-        """Per hold lever engaged: the register written and the value to put back (and for
-        the hot-water block, the mode it was engaged in). Kept across restarts."""
+        """Per block activated: the register written and the value to restore (and for the
+        hot-water block, the mode it was activated in). Stored across restarts."""
         self.put_back: dict[str, dict[str, Any]] = {}
-        """Per hold lever the gateway's dead-man put back in this run, the hold it ended: a
-        release asked before the core heard of it finds nothing left to do."""
+        """Per block the gateway's fail-safe timeout restored in this run, the block it
+        ended: a release asked before the core heard of it finds nothing left to do."""
         self.armed: dict[str, list[dict[str, int]]] = {}
-        """Per lever the gateway's dead-man is armed for, its entries: each its `entry`, the
-        `register`, the word the register holds as Thermaestro wrote it (`expected`), and
-        the raw value that puts it back (`back`). The last is for the value written last;
-        any before it, for earlier values the pump may still hold until that write is known
-        to have replaced them. Kept across restarts."""
+        """Per controlled setting the gateway's fail-safe timeout is armed for, its entries:
+        each its `entry`, the `register`, the word the register holds as Thermaestro wrote it
+        (`expected`), and the raw value that restores it (`back`). The last is for the value
+        written last; any before it, for earlier values the pump may still hold until that
+        write is known to have replaced them. Stored across restarts."""
         self.reported: dict[int, dict[str, Any]] = {}
-        """Per entry, a dead-man report taken in and not yet both told to the core and
-        acknowledged: the lever's `path`, the `register`, the `outcome`, the value `found`,
-        what it may have `put` back instead of the baseline, and when it `fired` and when
-        it came in (`t`). Kept across restarts."""
+        """Per entry, a fail-safe timeout report taken in and not yet both sent to the core
+        and acknowledged: the controlled setting's `path`, the `register`, the `outcome`, the
+        value `found`, what it may have restored (`put`) instead of the baseline, and when it
+        triggered (`fired`) and when it came in (`t`). Stored across restarts."""
         self.may_hold: dict[int, list[int]] = {}
-        """Per entry, values to put back that it was armed with and the gateway didn't
-        answer: until it confirms what it holds, it may put back any of them instead of the
-        entry's own. Kept across restarts."""
+        """Per entry, values to restore that it was armed with and the gateway didn't
+        answer: until it confirms what it holds, it may restore any of them instead of the
+        entry's own. Stored across restarts."""
         self.disarming: set[int] = set()
-        """Entries no lever has any more that the gateway hasn't confirmed dropped: none is
-        given to another value until it has, as it may still put back what it holds. Kept
-        across restarts."""
+        """Entries no controlled setting has any more that the gateway hasn't confirmed
+        dropped: none is given to another value until it has, as it may still restore what
+        it holds. Stored across restarts."""
         self._confirmed: dict[int, tuple[int, int, int]] = {}
         """Per entry, what the gateway confirmed armed in this session (`_armed_as`). A new
         session, or an answer not had, forgets it."""
         self._client_id = b""
-        """Who this instance is to the gateway's dead-man: made once, kept with the state."""
+        """Who this instance is to the gateway's fail-safe timeout: made once, stored with the
+        state."""
         self._mending = False
         self._granted = False
-        """Whether the gateway granted the dead-man when the units were last described."""
+        """Whether the gateway granted the fail-safe timeout when the units were last
+        described."""
         self._deadman_lock = asyncio.Lock()
         self._deadman_stops: list[Callable[[], None]] = []
         self._act_lock = asyncio.Lock()
@@ -460,7 +463,7 @@ class NibePlugin:
 
     async def _identify_modbus(self) -> None:
         """The user's model; a 32-bit value's words come back put in order by the transport.
-        The pump answers its Modbus TCP, so it's there; what it says of itself is kept."""
+        The pump answers its Modbus TCP, so it's there; what it says of itself is stored."""
         self.model = self.maps.model(self.gateway.model or "")
         self.high_word_first = True
         identify = getattr(self._transport, "identify", None)
@@ -521,11 +524,12 @@ class NibePlugin:
                 self._spawn(self._held_written(path, register, raw))
 
     async def _held_written(self, path: str, register: int, raw: int) -> None:
-        """Another client wrote a register a hold of this plugin's lowers. A value of its own
-        is someone else's: the hold is over, as the core lets the lever go on the same write,
-        and its dead-man entries are disarmed, so a silence of this plugin's never writes
-        over that value. The hold's own value, or the one its release puts back (a dead-man's
-        put-back, which its report tells), changes nothing here."""
+        """Another client wrote a register a block of this plugin's lowers. A value of its own
+        is someone else's: the block is over, as the core releases the controlled setting on
+        the same write, and its fail-safe timeout entries are disarmed, so a timeout of this
+        plugin's never writes over that value. The block's own value, or the one its release
+        restores (a fail-safe timeout's restore, which its report says), changes nothing
+        here."""
         spec = self._specs().get(path)
         kept = self.holds.get(path)
         if spec is None or kept is None or int(kept["register"]) != register:
@@ -647,7 +651,7 @@ class NibePlugin:
         if register in self.family.meters:
             previous = self._samples.get(register)
             if previous is None:
-                # The count kept before a restart holds if the meter still reads the same.
+                # The count stored before a restart holds if the meter still reads the same.
                 kept = self._restored.pop(register, None)
                 if kept is not None and kept[0] == words_:
                     self._meter_idle[register] = kept[1]
@@ -658,7 +662,7 @@ class NibePlugin:
 
     async def _restore(self) -> None:
         if self._state is None:
-            self._client_id = os.urandom(16)  # nothing kept: this run is a client of its own
+            self._client_id = os.urandom(16)  # nothing stored: this run is a client of its own
             return
         data = await self._state.load()
         kept_id = data.get("deadman_client")
@@ -669,7 +673,7 @@ class NibePlugin:
         if len(self._client_id) != 16:
             if kept_id is not None:
                 log.error("the gateway client id kept can't be read, so a new one is made")
-            # Made once and kept before the gateway hears it: a restart is the same client,
+            # Made once and stored before the gateway hears it: a restart is the same client,
             # whose entries the gateway still holds.
             self._client_id = os.urandom(16)
             await self._state.save({**data, "deadman_client": self._client_id.hex()})
@@ -694,7 +698,7 @@ class NibePlugin:
         armed = data.get("deadman", {})
         fields = ("entry", "register", "expected", "back")
         for path, kept in armed.items() if isinstance(armed, dict) else ():
-            entries = [kept] if isinstance(kept, dict) else kept  # an earlier version kept one
+            entries = [kept] if isinstance(kept, dict) else kept  # an earlier version stored one
             if (
                 isinstance(entries, list)
                 and entries
@@ -716,7 +720,7 @@ class NibePlugin:
                 and kept.get("outcome") in OUTCOMES.values()
             ):
                 kept = dict(kept)
-                others = kept.pop("others", ())  # an earlier version kept them with the report
+                others = kept.pop("others", ())  # an earlier version stored them with the report
                 self.disarming.update(o for o in others if isinstance(o, int))
                 self.reported[int(entry)] = kept
             else:
@@ -739,7 +743,7 @@ class NibePlugin:
             log.error("what the dead-man may hold for entry %s can't be read: %r", entry, values)
 
     def _save_meters(self, now: float) -> None:
-        """Keep the heat meters' counts and the heat taken from the ground for a restart,
+        """Store the heat meters' counts and the heat taken from the ground for a restart,
         at most once a minute."""
         if self._state is None or (self._saving is not None and not self._saving.done()):
             return
@@ -747,8 +751,8 @@ class NibePlugin:
         self._saving = asyncio.get_running_loop().create_task(self._save())
 
     async def _save(self) -> None:
-        """Keep what outlives a restart. What is saved is put together under the lock, so
-        a later save never carries older holds than an earlier one."""
+        """Store what outlives a restart. What is saved is put together under the lock, so
+        a later save never carries older blocks than an earlier one."""
         if self._state is None:
             return
         async with self._save_lock:
@@ -780,7 +784,7 @@ class NibePlugin:
             self._last_saved = data
 
     def _brine_warning(self) -> DeviceEvent | None:
-        """A warning when brine out comes within `BRINE_WARNING_K` of the pump's own low
+        """A warning when brine out comes within `BRINE_WARNING_K` of the pump's built-in low
         brine-out alarm limit while the compressor runs, before the pump's alarm; it ends
         a little above that, so it doesn't flicker. None when nothing changed."""
         if self.layout is None:
@@ -999,8 +1003,8 @@ class NibePlugin:
 
     def _setting_envelope(self, path: str, d: profile.Derived) -> Envelope:
         """A setting under its standard name: for one that follows the hot-water mode, the
-        current mode's; while a hold of this plugin's lowers it, what its release puts
-        back."""
+        current mode's; while a block of this plugin's lowers it, what its release
+        restores."""
         now = _now()
         values = self._snapshot().values
         register = d.inputs[0]
@@ -1206,7 +1210,8 @@ class NibePlugin:
         return {spec.path: spec for spec in [*specs, *self._retired(layout)]}
 
     def _retired(self, layout: profile.Layout) -> list[profile.Spec]:
-        """Levers no longer offered, for releasing what an earlier version left engaged."""
+        """Controlled settings no longer offered, for releasing what an earlier version left
+        activated."""
         if self.family.name != "bus":
             return []
         return profile.retired_pool_blocks(layout.points, self.holds)
@@ -1227,8 +1232,8 @@ class NibePlugin:
         await self._report(request.id, f"{request.lever} {request.op}", outcome, send)
 
     async def _write_setting(self, request: Write, send: Send) -> None:
-        """A person's change of one of the pump's own settings: any writable register but
-        the word order, and none a hold of this plugin's has engaged."""
+        """A person's change of one of the pump's built-in settings: any writable register
+        but the word order, and none a block of this plugin's has activated."""
         try:
             register = self._writable(request.point)
             await send(Fate(id=request.id, stage="queued", t=_now()))
@@ -1290,7 +1295,7 @@ class NibePlugin:
         raise Refused(f"{spec.path} doesn't take {op}")
 
     async def _engage(self, spec: profile.Spec) -> WriteOutcome:
-        """Engage a hold, keeping first what its release puts back. The hot-water block
+        """Activate a block, storing first what its release restores. The hot-water block
         lowers the current mode's start temperature."""
         extra: dict[str, Any] = {}
         if spec.starts is not None:
@@ -1308,8 +1313,8 @@ class NibePlugin:
             raise Refused(f"{spec.path} has nothing to engage")
         kept = self.holds.get(spec.path)
         if kept is not None and kept["register"] != register:
-            # Still engaged on another mode's start (its release went astray): that one is
-            # put back first, or it would stay lowered with nothing to undo it.
+            # Still activated on another mode's start (its release went astray): that one is
+            # restored first, or it would stay lowered with nothing to undo it.
             if _same(await self._fresh(int(kept["register"])), engaged):
                 outcome = await self._release(spec)
                 if outcome.result is not WriteResult.ACCEPTED:
@@ -1319,7 +1324,7 @@ class NibePlugin:
         now = await self._fresh(register)
         still = kept is not None and kept["register"] == register and _same(now, engaged)
         if kept is not None and still:
-            put_back = kept["value"]  # engaged before, and still: what was found then
+            put_back = kept["value"]  # activated before, and still: what was found then
         elif spec.starts is not None and now <= engaged:
             raise Refused(
                 f"the start temperature already reads {now:g} °C, so what to put back isn't known"
@@ -1362,7 +1367,7 @@ class NibePlugin:
         if kept is None:
             raise Refused("nothing engaged by this plugin is held here")
         if spec.retired and _same(await self._fresh(int(kept["register"])), kept["value"]):
-            # Someone put it back meanwhile: nothing left to write, nor to write over.
+            # Someone restored it meanwhile: nothing left to write, nor to write over.
             self.holds.pop(spec.path, None)
             await self._save()
             await self._disarm(spec.path)
@@ -1384,9 +1389,10 @@ class NibePlugin:
     async def _set(
         self, spec: profile.Spec, value: float | int, baseline: object | None
     ) -> WriteOutcome:
-        """A setting's change. With a dead-man in the route and the setting as found given,
-        armed before it is written, so a silence right after the write is covered, and not
-        written where it can't be armed; written back as found, disarmed."""
+        """A setting's change. With a fail-safe timeout in the route and the setting's
+        original value given, armed before it is written, so a timeout right after the write
+        is covered, and not written where it can't be armed; restored to its original value,
+        disarmed."""
         written = self._encoded(spec.register, value)
         back = None
         if baseline is not None:
@@ -1409,9 +1415,9 @@ class NibePlugin:
         return outcome
 
     async def _rebase(self, spec: profile.Spec, baseline: object) -> WriteOutcome:
-        """A setting's baseline chosen anew: what the dead-man puts back from now on. Nothing
-        is written; an entry for a value that is now the baseline is disarmed. Refused when
-        the gateway doesn't confirm it all, and the entries then left as they were."""
+        """A setting's baseline chosen anew: what the fail-safe timeout restores from now on.
+        Nothing is written; an entry for a value that is now the baseline is disarmed. Refused
+        when the gateway doesn't confirm it all, and the entries then left as they were."""
         register = spec.register
         back = self._encoded(register, _setting_value(spec, baseline))
         if register is None or back is None:
@@ -1441,10 +1447,11 @@ class NibePlugin:
         except EncodeError:
             return None
 
-    # --- the gateway's dead-man (docs/gateway-protocol.md §15) -----------------------------
+    # --- the gateway's fail-safe timeout (docs/gateway-protocol.md §15) --------------------
 
     def _deadman_client(self) -> TgwClient | None:
-        """The gateway protocol with a key, its dead-man granted: the route that has one."""
+        """The gateway protocol with a key, its fail-safe timeout granted: the route that has
+        one."""
         transport = self._transport
         if (
             isinstance(transport, TgwClient)
@@ -1455,9 +1462,9 @@ class NibePlugin:
         return None
 
     def _hook_deadman(self) -> None:
-        """Over the protocol with a key, the gateway's dead-man is used in each session that
-        grants it: also where it is granted only later (a gateway updated meanwhile, or
-        without one when the plugin started)."""
+        """Over the protocol with a key, the gateway's fail-safe timeout is used in each
+        session that grants it: also where it is granted only later (a gateway updated
+        meanwhile, or without one when the plugin started)."""
         transport = self._transport
         if not isinstance(transport, TgwClient) or transport.psk is None:
             return
@@ -1471,9 +1478,9 @@ class NibePlugin:
 
     def _new_session(self) -> None:
         """The gateway may have restarted without its state: nothing is taken as armed there
-        until it is armed again, and what it confirmed it may still put back until then.
-        A dead-man granted now and not before, or the other way round, is described anew,
-        so the core knows which settings it covers."""
+        until it is armed again, and what it confirmed it may still restore until then.
+        A fail-safe timeout granted now and not before, or the other way round, is described
+        anew, so the core knows which settings it covers."""
         granted = self._deadman_client() is not None
         if granted != self._granted:
             self._granted = granted
@@ -1490,15 +1497,16 @@ class NibePlugin:
     async def _arm(
         self, path: str, register: int, written: int, back: int
     ) -> tuple[int, bool] | None:
-        """Have the gateway write `back` to `register` should Thermaestro go silent, if it
-        still holds what is written now. Its own entry, beside any armed for the lever's
-        earlier values: the pump holds one of those until the write is known to have
-        replaced it (`_settled`). Kept before it is sent: a new session arms it again.
+        """Have the gateway write `back` to `register` should Thermaestro stop responding, if
+        it still holds what is written now. Its own entry, alongside any armed for the
+        controlled setting's earlier values: the pump holds one of those until the write is
+        known to have replaced it (`_settled`). Stored before it is sent: a new session arms
+        it again.
 
-        The entry, and whether it is new; None without a dead-man in the route. Refused
-        when the gateway doesn't confirm it: on a route that has one, nothing is changed
-        without it, also where an entry for the value is kept but not confirmed armed in
-        this session."""
+        The entry, and whether it is new; None without a fail-safe timeout in the route.
+        Refused when the gateway doesn't confirm it: on a route that has one, nothing is
+        changed without it, also where an entry for the value is stored but not confirmed
+        armed in this session."""
         client = self._deadman_client()
         if client is None:
             return None
@@ -1531,7 +1539,7 @@ class NibePlugin:
                 "expected": written & 0xFFFF,
                 "back": back,
             }
-            self.may_hold.pop(entry, None)  # a number the gateway confirmed it let go of
+            self.may_hold.pop(entry, None)  # a number the gateway confirmed it released
             self.armed[path] = [*entries, record]
             await self._save()
             why = await self._send_arm(client, path, record)
@@ -1542,7 +1550,7 @@ class NibePlugin:
             return entry, True
 
     async def _rebased(self, client: TgwClient, path: str, kept: dict[str, int], back: int) -> int:
-        """An entry armed again for the value it has, to put back another. Under the lock."""
+        """An entry armed again for the value it has, to restore another. Under the lock."""
         before, kept["back"] = kept["back"], back
         await self._save()
         why = await self._send_arm(client, path, kept)
@@ -1561,8 +1569,8 @@ class NibePlugin:
         adopted: list[dict[str, int]],
         back: int,
     ) -> None:
-        """A lever's entries armed again to put back `back`, and those for the value that
-        now is it disarmed, all or none. Under the lock."""
+        """A controlled setting's entries armed again to restore `back`, and those for the
+        value that now is it disarmed, all or none. Under the lock."""
         done: list[tuple[dict[str, int], int]] = []
         try:
             for kept in moved:
@@ -1584,8 +1592,8 @@ class NibePlugin:
             raise
 
     def _free_entry(self, client: TgwClient) -> int | None:
-        """An entry no lever has, nor a report not yet acknowledged, nor one the gateway
-        may still hold."""
+        """An entry no controlled setting has, nor a report not yet acknowledged, nor one the
+        gateway may still hold."""
         used = {k["entry"] for kept in self.armed.values() for k in kept}
         used |= set(client.fired) | set(self.reported) | self.disarming
         limit = client.deadman.entries if client.deadman is not None else 0
@@ -1601,9 +1609,9 @@ class NibePlugin:
     async def _settled(
         self, path: str, armed: tuple[int, bool] | None, result: WriteResult
     ) -> None:
-        """What a write's outcome says of the lever's entries. Taken, the pump holds the new
-        value: the entries for earlier ones go. Not taken, the new entry goes. Not known,
-        all stay, so the gateway puts back whichever value it finds."""
+        """What a write's outcome says of the controlled setting's entries. Taken, the pump
+        holds the new value: the entries for earlier ones go. Not taken, the new entry goes.
+        Not known, all stay, so the gateway restores the setting from whichever value it finds."""
         if armed is None:
             return
         entry, new = armed
@@ -1628,8 +1636,8 @@ class NibePlugin:
             await self._retire(self._deadman_client(), [k["entry"] for k in gone])
 
     async def _retire(self, client: TgwClient | None, entries: Iterable[int]) -> None:
-        """Entries no lever has any more: disarmed at the gateway, and given to no other
-        value until it confirms that. Under the lock."""
+        """Entries no controlled setting has any more: disarmed at the gateway, and given to
+        no other value until it confirms that. Under the lock."""
         self.disarming.update(entries)
         await self._save()
         await self._flush_disarming(client)
@@ -1652,8 +1660,8 @@ class NibePlugin:
             self._mend_soon()
 
     def _unarmed(self, client: TgwClient) -> list[tuple[str, dict[str, int]]]:
-        """The levers' entries not confirmed armed in this session, but for those fired and
-        not yet acknowledged, which the gateway refuses until they are."""
+        """The controlled settings' entries not confirmed armed in this session, but for
+        those triggered and not yet acknowledged, which the gateway refuses until they are."""
         return [
             (path, k)
             for path, entries in self.armed.items()
@@ -1669,7 +1677,7 @@ class NibePlugin:
             self._spawn(self._mend_later())
 
     async def _mend_later(self) -> None:
-        """Until the gateway holds what this plugin keeps: what is left to disarm is
+        """Until the gateway holds what this plugin stores: what is left to disarm is
         disarmed, and what isn't confirmed armed is armed, every `DEADMAN_RETRY_S`."""
         try:
             while True:
@@ -1688,8 +1696,8 @@ class NibePlugin:
 
     async def _send_arm(self, client: TgwClient, path: str, kept: dict[str, int]) -> str | None:
         """Arm an entry at the gateway: why it isn't armed (and it is tried again soon), or
-        None. Until the gateway confirms what it holds, it may put back what it held
-        before, or what it is sent (`may_hold`): kept before it is sent, so a stop while
+        None. Until the gateway confirms what it holds, it may restore what it held
+        before, or what it is sent (`may_hold`): stored before it is sent, so a stop while
         the answer is awaited still knows it. Refused, it holds what it held."""
         entry = kept["entry"]
         before = self._confirmed.pop(entry, None)
@@ -1714,7 +1722,7 @@ class NibePlugin:
         return why
 
     async def _unsure(self, entry: int, *values: int) -> None:
-        """Values the gateway may put back for an entry, kept until it confirms one."""
+        """Values the gateway may restore for an entry, stored until it confirms one."""
         held = self.may_hold.get(entry, [])
         added = [v for v in dict.fromkeys(values) if v not in held]
         if added:
@@ -1737,15 +1745,15 @@ class NibePlugin:
             return
         grant = client.deadman
         if grant.fired:
-            # Its reports first: an entry that fired isn't armed again before it is told.
+            # Its reports first: an entry that triggered isn't armed again before it is reported.
             await client.reports_in()
         async with self._deadman_lock:
             if grant.fired == 0 and self.reported:
-                # Nothing is waiting there: what was kept was told and acknowledged.
+                # Nothing is waiting there: what was stored was sent and acknowledged.
                 self.reported.clear()
                 await self._save()
             await self._flush_disarming(client)
-            reported = set(client.fired)  # fired: no longer armed there
+            reported = set(client.fired)  # triggered: no longer armed there
             for path, entries in list(self.armed.items()):
                 for kept in entries:
                     if kept["entry"] not in reported:
@@ -1756,12 +1764,12 @@ class NibePlugin:
                 await self._retire(client, stray)
 
     async def _take_fired(self, report: Fired, arrived: datetime | None = None) -> None:
-        """The gateway fired an entry while Thermaestro was silent, and its report
-        `arrived`. What it says is kept until the core is told and the gateway has been
-        told it was taken in, so a stop in between tells it again (`_tell`)."""
+        """The gateway triggered an entry while Thermaestro was offline, and its report
+        `arrived`. What it says is stored until the core is notified and the gateway has been
+        notified it was taken in, so a stop in between sends it again (`_tell`)."""
         arrived = arrived or _now()
         with contextlib.suppress(Exception):
-            await asyncio.shield(self._identified)  # the lever's register, and the core's
+            await asyncio.shield(self._identified)  # the setting's register, and the core's
         async with self._deadman_lock:
             if report.entry not in self.reported:
                 self._took_in(report, arrived)
@@ -1769,10 +1777,11 @@ class NibePlugin:
         await self._tell(report.entry)
 
     def _took_in(self, report: Fired, arrived: datetime) -> None:
-        """A report for one of the lever's entries. Put back, or someone else's value found,
-        all its entries go, and a hold is no longer engaged. Found one of the lever's own
-        values that another of its entries covers, it says nothing new. Refused or not
-        answered, the value is still Thermaestro's: the entry is armed again once told."""
+        """A report for one of the controlled setting's entries. Restored, or someone else's
+        value found, all its entries go, and a block is no longer activated. Found one of the
+        setting's own values that another of its entries covers, it says nothing new. Refused
+        or not answered, the value is still Thermaestro's: the entry is armed again once
+        reported."""
         found = next(
             (
                 (path, k)
@@ -1782,7 +1791,7 @@ class NibePlugin:
             ),
             None,
         )
-        self._confirmed.pop(report.entry, None)  # fired: no longer armed there
+        self._confirmed.pop(report.entry, None)  # triggered: no longer armed there
         outcome = OUTCOMES.get(report.outcome)
         if found is None or outcome is None:
             log.info("a dead-man report for entry %d, not one this plugin armed", report.entry)
@@ -1822,7 +1831,7 @@ class NibePlugin:
         }
 
     async def _tell(self, entry: int) -> None:
-        """Tell the core a report kept, then the gateway that it was taken in. A refused
+        """Send the core a stored report, then notify the gateway it was taken in. A refused
         or unanswered entry is armed again; what is left to disarm is disarmed."""
         kept = self.reported.get(entry)
         if kept is not None and self._send_event is not None:
@@ -1918,8 +1927,8 @@ class NibePlugin:
     async def _write(
         self, spec: profile.Spec, register: int | None, value: float | int
     ) -> WriteOutcome:
-        """Write one of the lever's own registers; never one outside it, nor one that is
-        never written."""
+        """Write one of the controlled setting's own registers; never one outside it, nor one
+        that is never written."""
         model, _ = self._pump()
         if register is None or f"x.nibe.{register}" not in spec.lever.touches:
             raise Refused(f"register {register} isn't one {spec.path} changes")
@@ -1937,7 +1946,7 @@ class NibePlugin:
         frame = nibe.write_request(register, raw)
         self.writes_sent += 1
         self._mine[frame] += 1
-        # Kept a while: a gateway may still send a request whose fate was unknown.
+        # Stored a while: a gateway may still send a request whose fate was unknown.
         asyncio.get_running_loop().call_later(2 * WRITE_TIMEOUT_S, self._forget, frame)
         return await self._transport.write(register, raw, timeout=WRITE_TIMEOUT_S)
 
@@ -2133,7 +2142,7 @@ def _category(
     definition: profile.PointDef, register: Register, word_swap: int | None
 ) -> Literal["config", "diagnostic"] | None:
     """A standard point is worth seeing every day; a pump setting read back is `config`;
-    any other register of the pump's own is `diagnostic`, and so is the word order."""
+    any other register of the pump is `diagnostic`, and so is the word order."""
     if definition.register == word_swap:
         return "diagnostic"
     if not definition.path.rpartition("/")[2].startswith("x."):
@@ -2166,7 +2175,7 @@ def is_switch(register: Register) -> bool:
 
 def _setting_value(spec: profile.Spec, value: object) -> float | int:
     """What a setting is set to: a number, or one of its values by name (or the pump's
-    own number for it, as a baseline may be kept)."""
+    own number for it, as a baseline may be stored)."""
     if spec.names is not None:
         if isinstance(value, str) and value in spec.names:
             return spec.names[value]
@@ -2187,7 +2196,7 @@ def _now() -> datetime:
 
 
 def _armed_as(kept: dict[str, int]) -> tuple[int, int, int]:
-    """What an entry is armed with: its register, the word expected and the value put back."""
+    """What an entry is armed with: its register, the word expected and the value restored."""
     return kept["register"], kept["expected"], kept["back"]
 
 

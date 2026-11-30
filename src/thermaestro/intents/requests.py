@@ -25,13 +25,13 @@ class Span(_Model):
 
 
 class Step(Span):
-    """One step of a weekly pattern: a level, on days and between times."""
+    """One step of a weekly pattern: a preset, on days and between times."""
 
     level: str
 
 
 class Due(_Model):
-    """Hot water by a time, on days of the week: a level's top, or a temperature."""
+    """Hot water by a time, on days of the week: a preset's top, or a temperature."""
 
     by: time
     days: tuple[Day, ...] = ()
@@ -44,7 +44,7 @@ class Request(_Model):
 
     - `warmer`: `scope`, `offset` (°C, negative for cooler), `until` (else the next change)
     - `bath`: `scope` (the tank), `at_least`, `by`, `strength`
-    - `guests`: `until`, `levels` (climate system to level), `hot_water` (a tank level)
+    - `guests`: `until`, `levels` (climate system to preset), `hot_water` (a tank preset)
     - `away`: `until`, `levels`
     - `hands_off`: `until`
     - `fireplace`, `boost_now`: `scope`

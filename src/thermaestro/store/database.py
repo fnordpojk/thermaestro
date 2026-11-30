@@ -65,7 +65,7 @@ MIGRATIONS: tuple[str, ...] = (
         PRIMARY KEY (kind, id)
     ) STRICT;
     """,
-    # 2: value history: samples as they came, and 15-minute aggregates kept longer
+    # 2: value history: samples as they came, and 15-minute aggregates stored longer
     """
     CREATE TABLE history (
         instance TEXT NOT NULL,
@@ -164,7 +164,7 @@ MIGRATIONS: tuple[str, ...] = (
         PRIMARY KEY (instance, series, start)
     ) STRICT, WITHOUT ROWID;
     """,
-    # 6: forecasts kept at fixed lead times, and what was measured then, for scoring
+    # 6: forecasts stored at fixed lead times, and what was measured then, for scoring
     """
     CREATE TABLE forecast_leads (
         source TEXT NOT NULL,
@@ -202,9 +202,9 @@ MIGRATIONS: tuple[str, ...] = (
     WHERE kind = 'price.layer' AND json_extract(body, '$.source') = 'remainder';
     UPDATE settings SET body = json_remove(body, '$.minus') WHERE kind = 'price.layer';
     """,
-    # 9: the write path: each lever taken over, with what it was found at, and every
-    # change made or, in shadow, decided. (IF NOT EXISTS: tests replay migrations on a
-    # newer database by setting its version back.)
+    # 9: the write path: each controlled setting Thermaestro takes control of, with what it
+    # was found at, and every change made or, in Shadow, decided. (IF NOT EXISTS: tests
+    # replay migrations on a newer database by setting its version back.)
     """
     CREATE TABLE IF NOT EXISTS claims (
         lever TEXT PRIMARY KEY,
@@ -230,8 +230,8 @@ MIGRATIONS: tuple[str, ...] = (
     ) STRICT;
     CREATE INDEX IF NOT EXISTS acts_by_lever ON acts (lever, t);
     """,
-    # 10: what the household wants: intents and the levels they name; and the household's
-    # right to ask for things for a while and to see the plan.
+    # 10: what the household wants: intents and the presets they name; and the household's
+    # right to make temporary requests and to see the plan.
     """
     CREATE TABLE IF NOT EXISTS intents (
         id TEXT PRIMARY KEY,
@@ -289,7 +289,7 @@ MIGRATIONS: tuple[str, ...] = (
         display INTEGER NOT NULL REFERENCES displays (id) ON DELETE CASCADE
     ) STRICT;
     """,
-    # 15: what the device showed when a change was asked (in shadow, would have been made),
+    # 15: what the device showed when a change was asked (in Shadow, would have been made),
     # to compare with what was asked: the point it is checked by and those it writes
     """
     CREATE TABLE IF NOT EXISTS act_found (
@@ -366,7 +366,7 @@ MIGRATIONS: tuple[str, ...] = (
         updated REAL NOT NULL
     ) STRICT;
     """,
-    # 20: what each planner decided in a round, the one driving and the one beside it; and
+    # 20: what each planner decided in a round, the one driving and the one alongside it; and
     # the optimizer's plans, to show ahead and to check against what came
     """
     CREATE TABLE IF NOT EXISTS planned (
@@ -444,19 +444,19 @@ MIGRATIONS: tuple[str, ...] = (
         body TEXT NOT NULL CHECK (json_valid(body))
     ) STRICT;
     """,
-    # 26: the COP's runs, kept with only the minutes the water's reading was good: a charge
+    # 26: the COP's runs, stored with only the minutes the water's reading was good: a charge
     # counted as half its length. Read again from the raw history.
     """
     DELETE FROM learn_events WHERE kind IN ('cop_day', 'cop_charge', 'cop_hour');
     """,
-    # 27: the house's days still in the raw history (14 days), kept with hours the outdoor
-    # reference missed though the pump's own sensor had them: read again
+    # 27: the house's days still in the raw history (14 days), stored with hours the outdoor
+    # reference missed though the pump's built-in sensor had them: read again
     """
     DELETE FROM learn_events
     WHERE kind = 'house_day' AND t >= CAST(strftime('%s', 'now') AS REAL) - 14 * 86400;
     """,
-    # 28: a change sent whose fate isn't known yet, kept with its lever's claim until it
-    # is: a process that stops meanwhile knows the device may have taken it
+    # 28: a change sent whose fate isn't known yet, stored with its controlled setting's
+    # claim until it is: a process that stops meanwhile knows the device may have taken it
     """
     CREATE TABLE IF NOT EXISTS claim_inflight (
         lever TEXT PRIMARY KEY,
@@ -464,21 +464,22 @@ MIGRATIONS: tuple[str, ...] = (
         params TEXT NOT NULL CHECK (json_valid(params))
     ) STRICT;
     """,
-    # 29: the identity of the device each lever was taken over on, so a lever isn't put
-    # back to a value found on another device
+    # 29: the identity of the device on which Thermaestro took control of each controlled
+    # setting, so a setting isn't restored to a value found on another device
     """
     CREATE TABLE IF NOT EXISTS claim_unit (
         lever TEXT PRIMARY KEY,
         identity TEXT NOT NULL CHECK (json_valid(identity))
     ) STRICT;
     """,
-    # 30: the periodic increase as seen by its top against the mode's stop, which ordinary
-    # charges reach once the mode changes: seen again from its own stop
+    # 30: the periodic increase as observed by its top against the mode's stop, which
+    # ordinary charges reach once the mode changes: observed again from its own stop
     """
     DELETE FROM learned WHERE key LIKE 'tank.periodic@%';
     """,
-    # 31: a proof kept for too little to judge by put the newest value in use, values added
-    # since it was proved among them; which those were isn't known: judged again
+    # 31: a validation that remained valid for lack of data put the newest value in use,
+    # values added since it was validated among them; which those were isn't known:
+    # evaluated again
     """
     UPDATE learned SET body = json_set(
         body,
@@ -491,7 +492,7 @@ MIGRATIONS: tuple[str, ...] = (
             || 'since to judge it again.'
       AND json_type(body, '$.proved') IS NULL;
     """,
-    # 32: whether anyone is home, as concluded from the evidence: each conclusion, kept
+    # 32: whether anyone is home, as concluded from the evidence: each conclusion, stored
     """
     CREATE TABLE IF NOT EXISTS occupancy (
         id INTEGER PRIMARY KEY,
@@ -587,7 +588,7 @@ class Database:
         await self.close()
 
     async def run[T](self, work: Callable[[Transaction], T]) -> T:
-        """Run `work` in one transaction: everything it changes is kept, or, if it raises,
+        """Run `work` in one transaction: everything it changes is stored, or, if it raises,
         nothing is."""
         return await self._call(_in_transaction, self._connection, work)
 

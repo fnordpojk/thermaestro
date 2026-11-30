@@ -1,6 +1,6 @@
-"""Intents kept: asked for, checked, stored, ended, confirmed, and moved along with time.
+"""Intents managed: asked for, checked, stored, ended, confirmed, and moved along with time.
 
-Rights decide who may ask for what (the kind, and for the cost stance, which part of it);
+Rights decide who may ask for what (the kind, and for `cost_stance`, which part of it);
 they don't decide what wins. Every change is in the audit log.
 """
 
@@ -77,7 +77,7 @@ def rights_for(intent: Intent, previous: Intent | None = None) -> set[str]:
 
 
 Answer = Callable[[Intent], Awaitable[list[Said]]]
-"""More of the answer to an intent just kept: what the plan says of it."""
+"""More of the answer to an intent just stored: what the plan says of it."""
 Final = Callable[[Intent, State], Awaitable[tuple[str, dict[str, JsonValue]] | None]]
 """An intent's final report as it ends, as it will be: a message marked for translation and
 its values; None for none."""
@@ -97,7 +97,7 @@ class Intents:
         self.final: Final | None = None
         """Gives an intent's final report as it ends: what came of it."""
         self.answer: Answer | None = None
-        """Gives more of the answer to an intent just kept: what the plan says of it."""
+        """Gives more of the answer to an intent just stored: what the plan says of it."""
 
     # --- reading ---------------------------------------------------------------------------
 
@@ -153,7 +153,7 @@ class Intents:
     async def create(
         self, intent: Intent, *, granted: frozenset[str], now: datetime | None = None
     ) -> Verdict:
-        """Check an intent and keep it if it passes. `granted`: the asker's rights; the
+        """Check an intent and store it if it passes. `granted`: the asker's rights; the
         asker is the intent's principal."""
         for right in rights_for(intent):
             _require(granted, right)
@@ -228,7 +228,7 @@ class Intents:
 
     async def _answered(self, verdict: Verdict) -> Verdict:
         """The verdict with what the plan says of the intent, where something can say it; a
-        failing answer leaves the verdict as it was, the intent kept."""
+        failing answer leaves the verdict as it was, the intent stored."""
         if self.answer is None:
             return verdict
         try:
@@ -273,7 +273,7 @@ class Intents:
         message: str | None = None,
         args: dict[str, JsonValue] | None = None,
     ) -> Intent:
-        """What the planner finds: at risk, giving way, met, missed; `why` from `message`
+        """What the planner finds: at risk, yielding, met, missed; `why` from `message`
         and its `args` where it was made from one."""
         found = await self.get(id)
         return await self._change(found, state, why, "planner", message=message, args=args)

@@ -243,7 +243,7 @@ def _import_nibepi(config: Path) -> int:
 
 
 def _pump_arguments(parser: argparse.ArgumentParser) -> None:
-    """How to reach a Nibe pump: the probe's and the rig's."""
+    """How to reach a Nibe pump: the probe's and the pump test tool's."""
     parser.add_argument("host", help="the gateway's address, or an S-series pump's")
     parser.add_argument(
         "--protocol", choices=["nibegw", "thermaestro-gw", "modbus-tcp"], default="nibegw"
@@ -361,7 +361,7 @@ def _rig(args: argparse.Namespace) -> int:
     if pump is None:
         return 2
     gateway, psk = pump
-    # Kept with Thermaestro's own state by default: in a container, the working directory
+    # Stored with Thermaestro's own state by default: in a container, the working directory
     # is gone at the next rebuild, and the log with it.
     out = args.out if args.out is not None else Layout.from_environment().state / "rig"
     try:
@@ -381,7 +381,7 @@ def _rig(args: argparse.Namespace) -> int:
     async def main() -> Any:
         interrupt = asyncio.Event()
         loop = asyncio.get_running_loop()
-        # Ctrl-C ends the check, and what it changed is put back (not where the command
+        # Ctrl-C ends the check, and what it changed is restored (not where the command
         # runs outside the main thread, as in the tests).
         with contextlib.suppress(RuntimeError):
             loop.add_signal_handler(signal.SIGINT, interrupt.set)

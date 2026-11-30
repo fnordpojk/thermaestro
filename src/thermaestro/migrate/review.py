@@ -1,6 +1,6 @@
-"""The review of a Nibe pump's own settings once NibePi has stopped: the registers NibePi is
-known to change, what it did with each, and what can be done about it. And the full
-comparison: every writable register the pump has, set beside its factory default.
+"""The review of a Nibe pump's built-in settings once NibePi has stopped: the registers NibePi
+is known to change, what it did with each, and what can be done about it. And the full
+comparison: every writable register the pump has, compared with its factory default.
 
 Pure: the values come from the pump through the plugin, the defaults from the register
 map. Nothing here writes; a change is a person's, through the executor.
@@ -26,13 +26,13 @@ class Entry:
     """What NibePi did with it, in words."""
     kind: Kind
     recommended: bool = False
-    """Putting back the value before NibePi is recommended."""
+    """Restoring the value from before NibePi is recommended."""
     only_if: Callable[[int | None], bool] | None = None
     """Listed only when the raw value read passes."""
 
 
 def mark(text: str) -> str:
-    """Marks a message for the web UI's catalog: shown translated, kept in English here."""
+    """Marks a message for the web UI's catalog: shown translated, left in English here."""
     return text
 
 
@@ -124,7 +124,7 @@ class Row:
     default: float | None
     default_text: str | None
     before: float | None
-    """The value before NibePi, where NibePi kept it."""
+    """The value before NibePi, where NibePi stored it."""
     usual: float | None
     """NibePi's own setting of it (its manual curve offset), where it had one."""
     differs: bool | None
@@ -136,7 +136,7 @@ class Row:
     names: dict[int, str] | None
     """What its values mean, where the register database says."""
     lever: str | None
-    """The lever over it, whose baseline it can become."""
+    """The controlled setting over it, whose baseline it can become."""
     recommended: bool
 
 
@@ -173,7 +173,7 @@ def review(
     levers: Mapping[int, str],
 ) -> list[Row]:
     """The listed registers this pump has. `usual`: per register, NibePi's own setting of
-    it; `levers`: per register, the lever over it."""
+    it; `levers`: per register, the controlled setting over it."""
     rows = []
     for entry in ENTRIES:
         for register in entry.registers:
@@ -263,7 +263,7 @@ def offsets_by_register(offsets: Mapping[int, float]) -> dict[int, float]:
 
 
 def touched(levers: Iterable[tuple[str, Iterable[str]]]) -> dict[int, str]:
-    """Per register, the lever whose `touches` name it: `(ref, touches)` pairs."""
+    """Per register, the controlled setting whose `touches` name it: `(ref, touches)` pairs."""
     out: dict[int, str] = {}
     for ref, touches in levers:
         for datapoint in touches:

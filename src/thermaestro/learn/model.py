@@ -1,14 +1,14 @@
-"""What Thermaestro has learned, as kept so a restart keeps it.
+"""What Thermaestro has learned, as stored so a restart keeps it.
 
 Two kinds:
-- **observed**: a figure taken as seen, such as how long the tank's charges take. It is
+- **observed**: a figure taken as observed, such as how long the tank's charges take. It is
   used from the first observation on, as the rules always have;
 - **model**: a learned model's value, which drives no decision until it has beaten a
   simple baseline on data it wasn't fitted on (`proved`). Until then the starting value
-  (a setup answer or a seed) stands.
+  (a setup answer or a seed) remains in use.
 
 The household can start a value over, or pin a number it knows better. A pinned number is
-used instead of what was learned, and learning goes on beside it.
+used instead of what was learned, and learning continues alongside it.
 """
 
 from typing import Literal
@@ -16,16 +16,16 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 State = Literal["starting", "learning", "proved", "frozen", "rejected"]
-"""- starting: nothing learned yet; the starting value stands.
-- learning: learned from too little, or not yet proved.
+"""- starting: nothing learned yet; the starting value remains in use.
+- learning: learned from too little, or not yet validated.
 - proved: beat its baseline on held-out data, so it is used.
-- frozen: can't be learned now (no heating in summer); kept as it was.
-- rejected: lost to its baseline, or its data said nothing; the starting value stands."""
+- frozen: can't be learned now (no heating in summer); left as it was.
+- rejected: lost to its baseline, or its data said nothing; the starting value remains in use."""
 
 Kind = Literal["observed", "model"]
 
 Number = float | dict[str, float]
-"""A value: one number, or a few named ones (when a pump's periodic increase was seen)."""
+"""A value: one number, or a few named ones (when a pump's periodic increase was observed)."""
 
 
 class Learned(BaseModel):
@@ -55,8 +55,8 @@ class Learned(BaseModel):
     fingerprint: str | None = None
     """What it was learned from (sensors, answers): a change there starts it over."""
     proved: Number | None = None
-    """The value last proved, in use while there has been too little since to judge the
-    newest (`value`) by. None where `value` is itself what was judged."""
+    """The value last validated, in use while there has been too little since to evaluate
+    the newest (`value`) by. None where `value` is itself what was evaluated."""
 
     @property
     def key(self) -> str:
@@ -65,9 +65,10 @@ class Learned(BaseModel):
     @property
     def used(self) -> Number | None:
         """What decisions use: the pinned number; else, for an observed value, what was
-        seen; for a model, its value once proved (and while frozen, which only a proved one
-        is), else its starting value. A proof kept for too little to judge by is the value
-        proved, not the newest: what was added since (a purpose, a weekday) hasn't been."""
+        observed; for a model, its value once validated (and while frozen, which only a
+        validated one is), else its starting value. A validation that remains valid for too
+        little data to evaluate by is the value validated, not the newest: what was added
+        since (a purpose, a weekday) hasn't been."""
         if self.pinned is not None:
             return self.pinned
         if self.kind == "observed" or self.state in ("proved", "frozen"):

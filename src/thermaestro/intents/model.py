@@ -62,7 +62,7 @@ State = Literal[
     "missed",
     "finished",
 ]
-"""Paused (shadowed by another intent, or hands off) isn't kept: it is worked out from
+"""Paused (shadowed by another intent, or by control paused) isn't stored: it is worked out from
 the others when they are resolved."""
 OPEN: frozenset[str] = frozenset({"received", "scheduled", "active", "at_risk", "giving_way"})
 
@@ -85,7 +85,7 @@ class Target(Model):
     high: float | None = None
     value: float | str | bool | None = None
     level: str | None = None
-    """A level's id, standing for its numbers: changing the level changes every target
+    """A preset's id, standing for its numbers: changing the preset changes every target
     that names it."""
     unit: str | None = None
 
@@ -173,8 +173,8 @@ class Intent(Model):
     validity: Validity = Validity()
     expectations: tuple[Expectation, ...] = ()
     parameters: dict[str, JsonValue] = Field(default_factory=dict)
-    """What the kind takes besides targets: the offset of "warmer", the ranking and the
-    slider of the cost stance, the levels "away" picks."""
+    """What the kind takes besides targets: the offset of "warmer", the priority order and
+    the cost/comfort balance of `cost_stance`, the presets "away" picks."""
     state: State = "received"
     why: str | None = None
     """What the state means here: why it was rejected, what it is short by."""
@@ -204,8 +204,9 @@ class Intent(Model):
 
 
 class Level(Model):
-    """A named band for a climate system or a room, or a named top temperature for the
-    tank or a pool's band: the household's own, used by name in patterns and intents."""
+    """A named comfort range for a climate system or a room, or a named top temperature for
+    the tank or a pool's temperature range: the household's own, used by name in patterns
+    and intents."""
 
     id: Annotated[str, StringConstraints(pattern=r"^[a-z0-9-]{1,64}$")]
     name: Annotated[str, StringConstraints(min_length=1, max_length=64)]

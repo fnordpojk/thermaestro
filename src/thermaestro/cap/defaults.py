@@ -1,8 +1,8 @@
-"""What the core assumes about a lever, given what is known.
+"""What the core assumes about a controlled setting, given what is known.
 
 Unknown is treated conservatively, field by field. Any knowledge may make the core more
 careful, but only documented, verified or user knowledge may make it less careful: a
-reported "this lever works" doesn't let the planner use it unattended.
+reported "this controlled setting works" doesn't let the planner use it unattended.
 """
 
 from dataclasses import dataclass
@@ -16,15 +16,16 @@ FLASH = Wear(kind="flash")
 @dataclass(frozen=True, slots=True)
 class Assumed:
     works: bool
-    """False: the lever is offered to the user as untested, never used unattended."""
+    """False: the controlled setting is offered to the user as untested, never used unattended."""
     persistence: Persistence
     wear: Wear
     can_disable: dict[str, bool]
-    """Per competing feature. False: the lever isn't taken over while it may be active."""
+    """Per competing feature. False: Thermaestro doesn't take control of the setting while
+    the feature may be active."""
     ranges: dict[str, Range | None]
     """Per parameter. None: only values already observed on this device."""
     effect_delay_s: float | None
-    """None: long, so follow-up waits before judging."""
+    """None: long, so follow-up waits before evaluating."""
 
 
 def assume(lever: Lever) -> Assumed:

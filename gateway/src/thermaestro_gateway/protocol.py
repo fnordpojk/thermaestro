@@ -408,8 +408,8 @@ class Cancel:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Arm:
-    """The dead-man: if Thermaestro goes silent, put `register` back with `frame`, provided
-    it still holds `expected` (its low `width` bytes)."""
+    """The fail-safe timeout: if Thermaestro stops responding, restore `register` with
+    `frame`, provided it still holds `expected` (its low `width` bytes)."""
 
     TYPE: ClassVar[MessageType] = MessageType.ARM
     entry: int
@@ -491,7 +491,7 @@ class Fired:
     read: int = 0
     """The value found, for a skipped entry."""
     fired_us: int
-    """The gateway's clock when it fired; 0 when that was before a reboot."""
+    """The gateway's clock when it triggered; 0 when that was before a reboot."""
     id: int = 0
     gw_time_us: int = 0
     options: tuple[Option, ...] = ()

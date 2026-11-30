@@ -1,5 +1,5 @@
-"""The API for control: intents and levels, setup's answers about the house, the levers
-and their modes, and the plan."""
+"""The API for control: intents and presets, setup's answers about the house, the
+controlled settings and their modes, and the plan."""
 
 import csv
 import dataclasses
@@ -43,7 +43,7 @@ async def ask(body: dict[str, Any], request: Request, who: Logged) -> dict[str, 
     """Ask for something in household terms, such as `{"kind": "warmer", "scope":
     "pump:hp1/cs1", "offset": 1}` or `{"kind": "bath", "scope": "pump:hp1/dhw",
     "at_least": 50, "by": "2026-10-10T19:30:00+02:00"}`. The answer says whether it was
-    accepted, with the intent as kept and what it means."""
+    accepted, with the intent as stored and what it means."""
     return await services(request).ask(who, body)
 
 
@@ -55,7 +55,7 @@ class Said(BaseModel):
 @action("intent.understand")
 async def understand(body: Said, request: Request, who: Logged) -> dict[str, Any]:
     """Read what was typed ("a bath at 19:30", "borta till söndag", "Gäste bis morgen") as a
-    request for a while, in English, Swedish or German. Nothing is asked: the answer is
+    temporary request, in English, Swedish or German. Nothing is asked: the answer is
     `{kind, request, missing}`, the request to check and send to `POST /intents` once
     `missing` (`until`, `by`, `levels`) is filled in. `kind` is null when it wasn't
     understood."""
@@ -143,7 +143,7 @@ async def set_rated(body: dict[str, Any], request: Request, who: Logged) -> dict
     return (await services(request).set_rated(who, body)).model_dump(mode="json")
 
 
-# --- levers -------------------------------------------------------------------------------
+# --- controlled settings ------------------------------------------------------------------
 
 
 @router.get("/levers")
@@ -155,8 +155,8 @@ async def levers(request: Request, who: Logged) -> list[dict[str, Any]]:
 @router.put("/levers/{ref:path}/mode")
 @action("lever.mode")
 async def set_mode(ref: str, body: Mode, request: Request, who: Logged) -> dict[str, str]:
-    """`{"mode": "shadow"}`: off, shadow or control. Leaving control puts the setting back
-    as it was found."""
+    """`{"mode": "shadow"}`: `off`, `shadow` or `control`. Leaving `control` restores the
+    setting to its original value."""
     await services(request).set_lever_mode(who, ref, body.mode)
     return {"status": "ok"}
 
@@ -176,7 +176,7 @@ class Baseline(BaseModel):
 @router.put("/levers/{ref:path}/baseline")
 @action("lever.baseline")
 async def set_baseline(ref: str, body: Baseline, request: Request, who: Logged) -> dict[str, str]:
-    """`{"value": 0}`: what a setting is put back to, instead of what it was found at."""
+    """`{"value": 0}`: what a setting is restored to, instead of what it was found at."""
     await services(request).set_baseline(who, ref, body.value)
     return {"status": "ok"}
 
@@ -192,7 +192,7 @@ class DeviceWrite(BaseModel):
 async def write_device(
     instance: str, body: DeviceWrite, request: Request, who: Logged
 ) -> dict[str, Any]:
-    """`{"point": "hp1/x.nibe.47134", "value": 30}`: one of the device's own settings,
+    """`{"point": "hp1/x.nibe.47134", "value": 30}`: one of the device's built-in settings,
     changed by a person, read back and recorded → `{outcome, detail}`."""
     return await services(request).write_device(who, instance, body.point, body.value, body.why)
 
@@ -216,15 +216,16 @@ class Chosen(BaseModel):
 @action("planner.read")
 async def planner_choice(request: Request, who: Logged) -> dict[str, Any]:
     """Which planner drives (`rules` or `optimizer`), and how the optimizer is doing: whether
-    it planned the last slot, the levers it covers, what it left to the rules and why."""
+    it planned the last slot, the controlled settings it covers, what it left to the rules
+    and why."""
     return await services(request).planner_choice(who)
 
 
 @router.put("/control/planner")
 @action("planner.choose")
 async def set_planner(body: Chosen, request: Request, who: Logged) -> dict[str, str]:
-    """`{"planner": "optimizer"}`: which planner drives. The optimizer drives only the goals
-    whose models have proved themselves; the rules the rest."""
+    """`{"planner": "optimizer"}`: which planner drives. The optimizer drives only the intents
+    whose models have been validated; the rules the rest."""
     await services(request).set_planner(who, body.planner)
     return {"status": "ok"}
 
@@ -235,7 +236,7 @@ async def set_planner(body: Chosen, request: Request, who: Logged) -> dict[str, 
 @router.get("/plan")
 @action("plan.read")
 async def plan(request: Request, who: Logged) -> dict[str, Any]:
-    """The planner's last round, each decision with its reason and outcome; and in shadow,
+    """The planner's last round, each decision with its reason and outcome; and in Shadow,
     what it would have done."""
     return services(request).plan(who)
 
@@ -269,7 +270,7 @@ async def changes(request: Request, who: Logged, hours: float = 24.0) -> list[di
 async def shadow(
     request: Request, who: Logged, days: int = 7, lever: str = "", day: str = ""
 ) -> list[dict[str, Any]]:
-    """What shadow would have done, newest first, each with what the device showed then
+    """What Shadow would have done, newest first, each with what the device showed then
     (`found`: point → `{value, unit}`): over the last `days` (at most 30), or one `day`
     (`YYYY-MM-DD`, the house's), for one `lever` or all."""
     return await services(request).shadow_log(who, days=days, lever=lever or None, day=day or None)
@@ -278,9 +279,9 @@ async def shadow(
 @router.get("/shadow/series")
 @action("shadow.series")
 async def shadow_series(request: Request, who: Logged, lever: str, days: int = 7) -> dict[str, Any]:
-    """For a chart of a lever in shadow: `pump`, the history of the point it is checked by,
-    and `shadow`, what shadow would have had as steps `{t, value}` (a setting's value; a
-    hold's `held` or `released`; a trigger's `started`)."""
+    """For a chart of a controlled setting in Shadow: `pump`, the history of the point it is
+    checked by, and `shadow`, what Shadow would have had as steps `{t, value}` (a setting's
+    value; a block's `held` or `released`; a one-shot setting's `started`)."""
     return await services(request).shadow_series(who, lever, days)
 
 
@@ -338,9 +339,9 @@ class NibePiChoice(BaseModel):
 @router.post("/import/nibepi")
 @action("nibepi_import.read")
 async def read_nibepi(body: NibePiFile, request: Request, who: Logged) -> dict[str, Any]:
-    """Read NibePi's config.json into a draft, kept half an hour for this user: the parts
-    it would make (`items`, each `{key, kind, id, body, what, optional}`), the secrets it
-    would keep (by name only), every key's fate (`rows`), and notes. Nothing is made."""
+    """Read NibePi's config.json into a draft, stored half an hour for this user: the
+    parts it would make (`items`, each `{key, kind, id, body, what, optional}`), the secrets
+    it would store (by name only), every key's fate (`rows`), and notes. Nothing is made."""
     token, kept = await services(request).read_nibepi(who, body.config)
     draft = kept.draft
     return {

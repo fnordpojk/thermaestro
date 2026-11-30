@@ -1,9 +1,10 @@
-"""The rig's bench: the core in miniature, for one pump, and what a check records.
+"""The pump test tool's bench: the core in miniature, for one pump, and what a check records.
 
-The Nibe plugin runs under the plugin host, its values are kept, and the executor takes
-levers over, as in the daemon; the database, the audit log and the plugin's own store (the
-hot-water block's release) live in the bench's state directory. Without `write`, the
-plugin's transport has no way to write and the levers are in shadow.
+The Nibe plugin runs under the plugin host, its values are stored, and the executor takes
+control of controlled settings, as in the daemon; the database, the audit log and the
+plugin's own store (the hot-water block's release) live in the bench's state directory.
+Without `write`, the plugin's transport has no way to write and the controlled settings are
+in Shadow.
 """
 
 import asyncio
@@ -34,20 +35,21 @@ FORMAT = "thermaestro-rig"
 VERSION = 1
 PUMP = "pump"
 WHO = "rig"
-"""The principal of the rig's requests: a person at the command line."""
+"""The principal of the pump test tool's requests: a person at the command line."""
 READY_S = 600.0
 """How long the bench waits for the values a check needs: on a real pump, polled registers
 come about one a second."""
 TICK_S = 60.0
-"""How often a watch keeps how things stand."""
+"""How often a watch stores how things stand."""
 SAY_S = 600.0
 """How often it says so, when nothing changes."""
 POLL_S = 2.0
 FINE = frozenset({"verified", "awaiting_effect", "shadowed", "unchanged"})
-"""What a request may come to for a check to go on."""
+"""What a request may come to for a check to continue."""
 
 Ask = Callable[[str], Awaitable[bool | None]]
-"""A yes-or-no question to the person at the rig; None when it wasn't answered."""
+"""A yes-or-no question to the person running the pump test tool; None when it wasn't
+answered."""
 Say = Callable[[str], None]
 
 
@@ -68,7 +70,7 @@ class Options:
     mode: str | None = None
     """The hot-water mode `mode` changes to; by default a neighbor of the current one."""
     setting: Literal["stop_temp", "max_power"] = "stop_temp"
-    """The addition's setting `addition` tries."""
+    """The auxiliary heater's setting `addition` tries."""
     pool: int = 1
     due: str | None = None
     """When the periodic increase is due, by the real clock: for `periodic`."""
@@ -80,7 +82,7 @@ class Step:
     outcome: str
     detail: str | None = None
     passed: bool | None = None
-    """Whether it went as it should; None where there is nothing to judge."""
+    """Whether it went as it should; None where there is nothing to evaluate."""
     t: float = 0.0
     """Seconds from the start of the run."""
 
@@ -109,8 +111,9 @@ class Report:
 
     @property
     def evidence(self) -> dict[str, Any] | None:
-        """What this run shows of the levers, where it wrote and everything went as it
-        should: a lever's works may be marked verified on this model and firmware."""
+        """What this run shows of the controlled settings, where it wrote and everything went
+        as it should: a controlled setting's works may be marked verified on this model and
+        firmware."""
         acted = [s for s in self.steps if s.outcome in TAKEN]
         if not self.wrote or self.failed or not acted or self.check == "restore":
             return None
@@ -220,7 +223,8 @@ class Bench:
     # --- starting and stopping -------------------------------------------------------------
 
     async def open(self) -> list[str]:
-        """Connect and identify the pump. Returns the levers an earlier run left changed."""
+        """Connect and identify the pump. Returns the controlled settings an earlier run left
+        changed."""
         private_directory(self.state)
         self._db = db = await Database.open(self.state / "rig.db")
         self._tmp = tempfile.TemporaryDirectory()
@@ -256,8 +260,8 @@ class Bench:
             describe_timeout_s=self._identify_timeout_s + 30,
         )
         self._executor = Executor(db, self._host, self.values, audit)
-        # Before the plugin starts: once the pump is identified, it tells what the gateway's
-        # dead-man did after an earlier run was cut off, and only once.
+        # Before the plugin starts: once the pump is identified, it reports what the
+        # gateway's fail-safe timeout did after an earlier run was cut off, and only once.
         await self._executor.listen()
         await self._host.start()
         until = clock.monotonic() + self._identify_timeout_s + 60
@@ -277,7 +281,7 @@ class Bench:
 
     async def ready(self, levers: Collection[str], points: Collection[str]) -> None:
         """Wait until the pump has given every value the check needs: its own, and what the
-        levers read back and rest on."""
+        controlled settings read back and rest on."""
         needed = {f"{profile.UNIT}/{p}" for p in points}
         for path in levers:
             lever = self.need(path)
@@ -300,9 +304,9 @@ class Bench:
         return found is not None and found.why != "not read yet"
 
     async def consent(self, writes: Sequence[str], levers: Collection[str]) -> None:
-        """Say what the check writes, have the levers' competing features confirmed off, ask
-        before the first change, and hand the levers to the executor: in control with
-        `write`, else in shadow."""
+        """Say what the check writes, have the controlled settings' competing features
+        confirmed off, ask before the first change, and hand the controlled settings to the
+        executor: Active with `write`, else Shadow."""
         names = sorted({f.name for p in levers for f in self.need(p).competing_features})
         confirmed = {name for name in names if await self.ask(f"Is {name} switched off?")}
         if self.write:
@@ -332,7 +336,7 @@ class Bench:
                     )
                     for p in levers
                 },
-                min_hold_s=0.0,  # the rig changes a lever and puts it back at once
+                min_hold_s=0.0,  # the pump test tool changes a setting and restores it at once
             )
         )
         await self.start_executor()
@@ -342,10 +346,10 @@ class Bench:
         self._running = True
 
     async def close(self) -> None:
-        """Put back what is still changed, forget what was taken over, and stop. A lever let
-        go is said and forgotten also by a run that only looked: `restore` with nothing to
-        put back may hear a gateway's report that one was skipped, and the next run would
-        otherwise refuse it for good."""
+        """Restore what is still changed, forget what was taken control of, and stop. A
+        controlled setting released is reported and forgotten also by a run that only looked:
+        `restore` with nothing to restore may hear a gateway's report that one was skipped,
+        and the next run would otherwise refuse it for good."""
         try:
             if self._running:
                 results = await self.executor.restore("the rig is stopping")
@@ -398,7 +402,7 @@ class Bench:
         return self.executor.lever(self.ref(path))
 
     def need(self, path: str) -> Lever:
-        """A lever this pump offers, or why the check can't run."""
+        """A controlled setting this pump offers, or why the check can't run."""
         lever = self.lever(path)
         if lever is None:
             raise RigError(f"this pump has no {path}")
@@ -410,7 +414,7 @@ class Bench:
     def shown(self, point: str) -> Envelope | None:
         """What the status line shows for a point: the hot-water start as the pump holds it,
         also while a block of this run lowers it. The start point itself then gives what the
-        release puts back, as the planner wants it, which isn't what the pump does now."""
+        release restores, as the planner wants it, which isn't what the pump does now."""
         if point == "dhw/temp.start" and self.plugin is not None:
             hold = self.plugin.holds.get(f"{profile.UNIT}/dhw/block")
             if hold is not None:
@@ -425,7 +429,7 @@ class Bench:
         return found.value if found is not None and found.quality == "good" else None
 
     def setting(self, path: str) -> Value | None:
-        """A setting lever's value now, in the lever's terms."""
+        """A `setting`-kind controlled setting's value now, in its terms."""
         lever = self.need(path)
         if lever.verify.point is None:
             return None
@@ -448,7 +452,7 @@ class Bench:
     async def act(
         self, path: str, op: Op, params: Mapping[str, Value] | None = None, *, why: str
     ) -> Result:
-        """Ask the executor, as Thermaestro asks it in control, and record what became of it."""
+        """Ask the executor, as Thermaestro asks it when Active, and record what became of it."""
         result = await self.executor.act(self.ref(path), op, dict(params or {}), who=WHO, why=why)
         value = (params or {}).get("value")
         what = f"{op} {path}" + ("" if value is None else f" to {_text(value)}")
@@ -456,7 +460,8 @@ class Bench:
         return result
 
     async def put_back(self, paths: Collection[str]) -> None:
-        """Put levers back as they were found, as Thermaestro does on its way out."""
+        """Restore controlled settings to their original values, as Thermaestro does on its
+        way out."""
         refs = [self.ref(p) for p in paths]
         if not self.write:
             for path in paths:
@@ -469,8 +474,9 @@ class Bench:
         self._let_go(refs)
 
     def _let_go(self, refs: Collection[str] | None = None) -> None:
-        """Say which levers were let go after a change the rig didn't make: those aren't
-        put back, as Thermaestro never writes over someone else's change."""
+        """Say which controlled settings were released after a change the pump test tool
+        didn't make: those aren't restored, as Thermaestro never writes over someone else's
+        change."""
         for ref, claim in self.executor.claims.items():
             if claim.drift is None or ref in self._reported or (refs and ref not in refs):
                 continue
@@ -480,14 +486,14 @@ class Bench:
 
     def put_back_step(self, ref: str, result: Result) -> None:
         path = ref.removeprefix(f"{PUMP}:{profile.UNIT}/")
-        # A hold's release awaits no effect of its own: the expectation is the engage's.
+        # A block's release awaits no effect of its own: the expectation is `engage`'s.
         detail = None if result.outcome == "awaiting_effect" else result.detail
         self.step(f"put back {path}", result.outcome, detail, self.executor.put_back([ref]))
 
     async def watch(
         self, until: Callable[[], bool], *, minutes: float, show: Mapping[str, str]
     ) -> float | None:
-        """Wait until `until` holds, for at most `minutes`, keeping how things stand in the
+        """Wait until `until` holds, for at most `minutes`, storing how things stand in the
         timeline every minute, and saying it every ten, or when the demand changes. How long
         it took, or None."""
         start = clock.monotonic()
@@ -511,7 +517,7 @@ class Bench:
             await asyncio.sleep(POLL_S)
 
     def _tick(self, show: Mapping[str, str]) -> str:
-        """The values shown, kept in the timeline; as a line to say."""
+        """The values shown, stored in the timeline; as a line to say."""
         row: dict[str, Any] = {"t": round(clock.monotonic() - self._started)}
         parts = []
         for label, point in show.items():
@@ -543,13 +549,13 @@ class Bench:
             self.say(f"{what}: {outcome}{f' ({detail})' if detail else ''}{mark}")
 
     async def ask(self, question: str) -> bool | None:
-        """Ask, and keep the answer as a step: the question was shown as it was asked."""
+        """Ask, and store the answer as a step: the question was shown as it was asked."""
         answer = await self._ask(question)
         self.step(question, {True: "yes", False: "no", None: "not answered"}[answer], quiet=True)
         return answer
 
     async def judge(self, summary: str) -> None:
-        """Ask the person whether the pump did what was expected, where a person must judge."""
+        """Ask the person whether the pump did what was expected, where a person must evaluate."""
         self.say(summary)
         self.judging = True
         self.judged = await self.ask("Did the pump do what you expected?")

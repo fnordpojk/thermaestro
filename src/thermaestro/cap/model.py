@@ -1,9 +1,9 @@
 """What a plugin describes, and the values the core receives.
 
 A plugin speaks for its devices in these terms only: a tree of nodes, points to observe,
-levers to act with, and series of intervals. The core never sees registers, frames or
-URLs. Every fact about a device carries what is known about it, because for most devices
-little is known at the start.
+controlled settings to act with, and series of intervals. The core never sees registers,
+frames or URLs. Every fact about a device carries what is known about it, because for most
+devices little is known at the start.
 """
 
 from datetime import date
@@ -26,7 +26,7 @@ class Model(BaseModel):
 
 _SEGMENT = r"[A-Za-z0-9_.-]+(\{[A-Za-z0-9_.=,-]+\})?(#[0-9]+)?"
 Path = Annotated[str, StringConstraints(pattern=rf"^{_SEGMENT}(/{_SEGMENT})*$")]
-"""A node, point or lever: `hp1`, `hp1/dhw/temp.top`, `room.living/temperature#2`.
+"""A node, point or controlled setting: `hp1`, `hp1/dhw/temp.top`, `room.living/temperature#2`.
 The plugin chooses it and keeps it across restarts and updates."""
 
 Vendor = Annotated[str, StringConstraints(pattern=r"^x\.[a-z0-9_]+\.[A-Za-z0-9_.-]+$")]
@@ -38,7 +38,7 @@ PluginName = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]+$")]
 # --- Knowledge -------------------------------------------------------------------------
 
 Known = Literal["documented", "verified", "observed", "user", "reported", "refuted", "unknown"]
-"""How a fact is known: a vendor document, a test on this model and firmware, seen in
+"""How a fact is known: a vendor document, a test on this model and firmware, observed in
 normal running, confirmed by the user, a third-party source, tested and found false, or
 not at all."""
 
@@ -169,7 +169,7 @@ class Promises(Model):
     budget: Knowledge[tuple[Window, ...]] = Knowledge[tuple[Window, ...]]()
     """Call limits shared by reads and writes; every window applies."""
     deadman: Literal["supported", "unsupported"] = "unsupported"
-    """Whether the route can restore settings by itself if the core goes silent."""
+    """Whether the route can restore settings by itself if the core goes offline."""
 
 
 class RatedPoint(Model):
@@ -262,10 +262,10 @@ class Point(Model):
     """For a sensor: where it sits, and whether that is representative."""
 
 
-# --- Levers -------------------------------------------------------------------------------
+# --- Controlled settings------------------------------------------------------------------
 
 LeverKind = Literal["setting", "hold", "trigger", "feed"]
-"""A value that stays until changed; a state engaged and then released, restoring what was
+"""A value that stays until changed; a state activated and then released, restoring what was
 there; a one-shot request the device completes by itself; a value supplied continuously,
 which lapses if not renewed."""
 
@@ -284,7 +284,7 @@ class Param(Model):
 class Persistence(Model):
     kind: Literal["stored", "volatile", "leased", "momentary"]
     period_s: Annotated[float, Field(gt=0)] | None = None
-    """For a leased lever: renew within this, or it lapses."""
+    """For a leased controlled setting: renew within this, or it lapses."""
 
     @model_validator(mode="after")
     def _leased_has_period(self) -> Self:
@@ -304,7 +304,7 @@ class OnLapse(Model):
 
 
 class Arming(Model):
-    """A setting that must be in place before the lever works, restored at release."""
+    """A setting that must be in place before the controlled setting works, restored at release."""
 
     datapoint: str
     value: int | float | str
@@ -338,7 +338,7 @@ class Verify(Model):
 
 
 class CompetingFeature(Model):
-    """A device or route feature that moves the same thing as the lever."""
+    """A device or route feature that moves the same thing as the controlled setting."""
 
     name: str
     can_disable: Knowledge[bool] = Knowledge[bool]()
@@ -350,14 +350,15 @@ class Lever(Model):
     kind: LeverKind
     params: dict[str, Param] = {}
     works: Knowledge[bool] = Knowledge[bool]()
-    """Whether the lever does what its name says."""
+    """Whether the controlled setting does what its name says."""
     preconditions: Knowledge[tuple[str, ...]] = Knowledge[tuple[str, ...]]()
     persistence: Knowledge[Persistence] = Knowledge[Persistence]()
     on_lapse: Knowledge[OnLapse] = Knowledge[OnLapse]()
     arming: tuple[Arming, ...] = ()
     min_interval_s: Knowledge[float] = Knowledge[float]()
     overridden_by: Knowledge[tuple[str, ...]] = Knowledge[tuple[str, ...]]()
-    """Things outside software that win over the lever, so follow-up must expect them."""
+    """Things outside software that win over the controlled setting, so follow-up must expect
+    them."""
     wear: Knowledge[Wear] = Knowledge[Wear]()
     implementation: Implementation = Implementation(kind="native")
     verify: Verify
@@ -365,15 +366,15 @@ class Lever(Model):
     irreversible: Knowledge[bool] = Knowledge[bool]()
     competing_features: tuple[CompetingFeature, ...] = ()
     touches: tuple[str, ...] = ()
-    """The datapoints it writes, in the plugin's own terms. Two levers whose lists overlap
-    can't be taken over together."""
+    """The datapoints it writes, in the plugin's own terms. Thermaestro can't take control of
+    two controlled settings whose lists overlap at the same time."""
     baseline: bool | None = None
     """Whether the core records what it found before the first use; by default it does
-    for settings and holds."""
+    for the `setting` and `hold` kinds."""
     hazard: Literal["control_sensor"] | None = None
     """A feed into a sensor the device controls with."""
     unavailable: str | None = None
-    """Why the lever can't be used on this route, if it can't."""
+    """Why the controlled setting can't be used on this route, if it can't."""
 
     @model_validator(mode="after")
     def _lists_what_it_touches(self) -> Self:
@@ -478,7 +479,7 @@ class Terms(Model):
     conditions: Knowledge[tuple[str, ...]] = Knowledge[tuple[str, ...]]()
     """Such as non-commercial use only, or share-alike."""
     storing_allowed: Knowledge[bool] = Knowledge[bool]()
-    """Whether forecasts may be kept, as scoring them needs."""
+    """Whether forecasts may be stored, as scoring them needs."""
 
 
 class Provider(Model):
@@ -520,7 +521,7 @@ class SeriesInfo(Model):
     updates: Knowledge[Duration] = Knowledge[Duration]()
     """How often the provider publishes a new forecast."""
     percentiles: tuple[int, ...] = ()
-    """Percentiles given beside the value, such as (10, 90)."""
+    """Percentiles given alongside the value, such as (10, 90)."""
 
 
 class Interval(Model):

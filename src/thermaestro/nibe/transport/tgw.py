@@ -5,7 +5,7 @@ with a reason) and pairs the pump's answer with it, so nothing here is inferred.
 times come from the gateway's clock and are mapped onto local time (spec §9).
 
 - One of this client's requests at a time waits in each of the gateway's queues: each
-  has one entry for protocol requests, beside the plain clients' (spec §8).
+  has one entry for protocol requests, alongside the plain clients' (spec §8).
 - A request carries a ttl to its caller's deadline, so a write the caller gave up on
   never reaches the pump. At the deadline a queued request is canceled as well.
 - A session ends with a gateway restart (a new boot_id, or `no_session`), or when no
@@ -89,7 +89,7 @@ class TgwSettings:
     tick_s: float = 1.0
     subscribe: p.Subscription = p.Subscription.FRAMES_ALL | p.Subscription.HEALTH
     deadman_s: int = 900
-    """The silence after which the gateway puts back what was armed (spec §15), asked for
+    """The timeout after which the gateway restores what was armed (spec §15), asked for
     with a key."""
     deadman_entries: int = 16
     deadman_wait_s: float = 1.0
@@ -101,14 +101,14 @@ class TgwSettings:
 
 @dataclass(frozen=True, slots=True)
 class DeadmanGrant:
-    """The dead-man as the gateway granted it in WELCOME (spec §15)."""
+    """The fail-safe timeout as the gateway granted it in WELCOME (spec §15)."""
 
     seconds: int
     entries: int
     armed: int
     """The entries it held armed then."""
     fired: int
-    """The entries that had fired, not yet acknowledged."""
+    """The entries that had triggered, not yet acknowledged."""
 
 
 @dataclass(slots=True)
@@ -182,7 +182,7 @@ class _Socket(asyncio.DatagramProtocol):
         self.client = client
         self.closed = asyncio.Event()
         """Set once the socket is closed: a datagram transport closes it on the loop's
-        next pass, not when told to."""
+        next pass, not when asked to."""
 
     def connection_lost(self, exc: Exception | None) -> None:
         self.closed.set()
@@ -213,8 +213,8 @@ class TgwClient:
         self.control_port = control_port
         self.psk = psk
         self.client_id = client_id
-        """Who this client is to the dead-man, across sessions; a gateway of registry
-        revision 5 grants it only with one (spec §15)."""
+        """Who this client is to the fail-safe timeout, across sessions; a gateway of
+        registry revision 5 grants it only with one (spec §15)."""
         self.settings = settings or TgwSettings()
         self.counters: Counter[str] = Counter()
         self.boot_id: int | None = None
@@ -245,7 +245,7 @@ class TgwClient:
         self._last_health: float | None = None
         self._last_event_id = 0
         self.deadman: DeadmanGrant | None = None
-        """The dead-man granted to this session; None without one."""
+        """The fail-safe timeout granted to this session; None without one."""
         self._armed: dict[int, asyncio.Future[p.Armed]] = {}
         self.fired: dict[int, p.Fired] = {}
         """FIRED reports not yet acknowledged, by entry."""
@@ -308,7 +308,7 @@ class TgwClient:
             options.append(p.Option(p.Tag.CLIENT_NONCE | p.CRITICAL, nonce))
             if self.client_id is not None:
                 # Not critical: a gateway of an earlier revision ignores it, and grants the
-                # dead-man as it did.
+                # fail-safe timeout as it did.
                 options.append(p.Option(p.Tag.CLIENT_ID, self.client_id))
             options.append(
                 p.Option.pack(
@@ -603,14 +603,14 @@ class TgwClient:
         if self._up.is_set():
             self._send(p.Cancel(id=request.id))
 
-    # --- the dead-man (spec §15) ---------------------------------------------------------
+    # --- the fail-safe timeout (spec §15)------------------------------------------------
 
     async def arm(
         self, entry: int, width: int, register: int, expected: int, frame: bytes
     ) -> p.Armed | None:
-        """Have the gateway put `register` back with `frame` should this client go silent,
-        provided it still holds `expected`. The gateway's answer; None without a session
-        granted the dead-man, or without an answer."""
+        """Have the gateway restore `register` with `frame` should this client stop
+        responding, provided it still holds `expected`. The gateway's answer; None without a
+        session granted the fail-safe timeout, or without an answer."""
         return await self._deadman(
             lambda id: p.Arm(
                 entry=entry,
@@ -666,7 +666,7 @@ class TgwClient:
 
     async def reports_in(self) -> bool:
         """Wait, a little, for every FIRED report the session's WELCOME announced: an entry
-        that fired is refused (`FIRED`) until its report is acknowledged. Whether they all
+        that triggered is refused (`FIRED`) until its report is acknowledged. Whether they all
         came."""
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(self._reports_in.wait(), self.settings.reports_wait_s)

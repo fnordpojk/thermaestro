@@ -1,4 +1,4 @@
-"""A user's language and formats, kept with the account so they follow the user to every
+"""A user's language and formats, stored with the account so they follow the user to every
 device. Each field left empty takes what the browser asks for, or the language's own."""
 
 from typing import Annotated, Literal

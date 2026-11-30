@@ -90,7 +90,7 @@ async def serve(endpoint: Endpoint, plugin: Plugin) -> None:
                 await endpoint.send(Error(id=e.id, code=e.code, detail=e.detail))
                 continue
             if message is None:
-                # Its events or a subscription failed: it can't go on. Left connected it would
+                # Its events or a subscription failed: it can't continue. Left connected it would
                 # send nothing, however long; ended, the host starts it again.
                 await endpoint.close()
                 return

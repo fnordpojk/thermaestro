@@ -6,16 +6,16 @@ power steps. When the compressor starts, the house's power rises by what it draw
 circulation pumps with it); when it stops, it falls by as much. Each step is the mean
 over a few minutes after the edge less the mean over a few minutes before, leaving out the
 minutes right at the edge (the start's ramp, the pumps' run-on). An edge with another
-edge, or the addition, that close isn't read. The household's own load comes and goes
+edge, or the auxiliary heater, that close isn't read. The household's own load comes and goes
 too, so the draw is the median of many steps, for each thing the compressor serves:
 making hot water takes more than heating, at its higher temperature.
 
 Where the pump has a meter of its own on its supply, the draw is read from that instead:
 the energy it counted over each stretch the compressor ran on one purpose, its first
-two minutes left out, less what the pump draws standing still. No household load is
+two minutes left out, less what the pump draws while idle. No household load is
 in it, and a switch from heating to hot water while the compressor runs counts too.
 
-It is judged on the last two days' steps against the planner's guess it replaces.
+It is evaluated on the last two days' steps against the planner's guess it replaces.
 """
 
 import bisect
@@ -36,7 +36,7 @@ WINDOW_S = 300.0
 GAP_S = 90.0
 """The time at an edge left out of both means."""
 CLEAR_S = GAP_S + WINDOW_S
-"""How far another edge, or the addition, must be."""
+"""How far another edge, or the auxiliary heater, must be."""
 SAMPLE_S = 15.0
 PURPOSES = ("heating", "dhw", "pool")
 LEAST_STEPS = 10
@@ -124,7 +124,7 @@ def steps(
 
 
 def draws(found: Sequence[Step]) -> dict[str, float]:
-    """The draw for each purpose seen often enough: the median of its steps."""
+    """The draw for each purpose observed often enough: the median of its steps."""
     out = {}
     for purpose in PURPOSES:
         mine = [s.kw for s in found if s.purpose == purpose]
@@ -153,7 +153,7 @@ TRIM_S = 120.0
 """The start of a stretch left out: the compressor and its pumps getting going."""
 STANDBY_LEAST_S = 1800.0
 STANDBY_AFTER_S = 300.0
-"""A standing stretch is read from this long after the compressor stopped: its pumps run on."""
+"""An idle stretch is read from this long after the compressor stopped: its pumps run on."""
 STANDBY_BEFORE_S = 120.0
 """... and until this long before it starts again, its state read a little late."""
 COUNTER_STEP_S = 60.0
@@ -205,7 +205,7 @@ def counter_kwh(counter: Series, t0: float, t1: float) -> float | None:
 
 
 def standby_kw(stood: Sequence[Span], counter: Series) -> float | None:
-    """What the pump draws standing still: the median over its long standing stretches."""
+    """What the pump draws while idle: the median over its long idle stretches."""
     rates = []
     for t0, t1 in stood:
         a, b = t0 + STANDBY_AFTER_S, t1 - STANDBY_BEFORE_S
@@ -226,7 +226,7 @@ def meter_runs(
     end: float = float("inf"),
 ) -> list[Step]:
     """The draw over each stretch the compressor ran on one purpose (`serving`, by
-    purpose), from a meter on the pump's supply, its standing draw taken off."""
+    purpose), from a meter on the pump's supply, its idle draw taken off."""
     out = []
     for purpose, stretches in serving.items():
         for t0, t1 in stretches:

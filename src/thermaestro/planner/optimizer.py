@@ -1,8 +1,9 @@
 """The optimizer in the running core: from what the planner gathered and what has been
-learned, the problem over the next 48 hours; the plan; and what it asks of the levers.
+learned, the problem over the next 48 hours; the plan; and what it asks of the controlled
+settings.
 
-A goal is planned here only where what it rests on is learned and proved (or pinned):
-- a climate system: its house model (the one with the household's heat once that has
+An intent is planned here only where what it rests on is learned and validated (or pinned):
+- a climate system: its house model (the one with internal heat gains once that has
   beaten it, with who is expected home), how its water follows the offset, its emitters'
   output, and a room with a fresh temperature; its COP and draw learned or documented;
 - a tank: its standing loss and its week, and its volume;
@@ -12,7 +13,7 @@ The rules plan whatever isn't covered. The weather is the forecast, its learned 
 taken off; the source the brine as it came in over the last hour (or the forecast outdoor
 temperature, for a pump without brine); the power limit the one in force now, and the
 household's own load that of the last hour, for the whole horizon. What was measured is
-read only up to the last minute surely written, so that shadow plans as control does.
+read only up to the last minute surely written, so that Shadow plans as Active does.
 """
 
 import asyncio
@@ -77,13 +78,13 @@ PLAN_BUDGET_S = 30.0
 """The longest a plan may take, its problem made and solved together: past it, the plan
 has failed and the rules drive."""
 SOLVER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="thermaestro-solve")
-"""Plans are solved one at a time, on a thread of their own. A solve the budget cut off goes
-on there until its own limit, and holds the next one off rather than run beside it."""
+"""Plans are solved one at a time, on a thread of their own. A solve the budget cut off
+continues there until its own limit, and delays the next one rather than run alongside it."""
 WATER_KJ_L_K = 4.186
 MUST_MARGIN = 1.0
 """A `must` hot-water deadline is planned this much warmer: what is drawn isn't known."""
 ADDITION_KW = 3.0
-"""The addition's power where the pump doesn't say."""
+"""The auxiliary heater's power where the pump doesn't say."""
 BEYOND = 1.0
 """How far past the offsets the house was learned on the plan may go, in steps."""
 DRIFT_GAIN = 0.15
@@ -92,7 +93,7 @@ DRIFT_MOST = 1.0
 """The most drift carried, °C an hour."""
 MARGIN_ERRORS = 2.0
 MARGIN_LEAST, MARGIN_MOST = 0.25, 0.75
-"""The margin kept inside each band, °C: twice the house model's own mean miss six hours
+"""The margin kept inside each comfort range, °C: twice the house model's own mean miss six hours
 ahead, within these."""
 
 WATER_UNPROVED = mark("how its water follows the offset hasn't been validated")
@@ -132,7 +133,7 @@ def held_mean(
     of: Callable[[Sample], float | None] = _numeric,
 ) -> float | None:
     """The mean from `start` to `end`, each good reading held until the next reading: what
-    is kept is a point's changes, and a mean of those would weigh a reading by how often the
+    is stored is a point's changes, and a mean of those would weight a reading by how often the
     point moved, not by how long it held. A reading that isn't good ends the one before it,
     as the supply's does while a charge takes the water: what the water was then isn't
     known, and the heating's water before it doesn't stand for it."""
@@ -156,15 +157,15 @@ def _running(s: Sample) -> float | None:
 
 @dataclass(frozen=True)
 class RoomGoal:
-    """What a room's intents ask of it, hour by hour, as they ask it: the band's low edge
-    without the margin the plan keeps inside it, and which intents set it."""
+    """What a room's intents ask of it, hour by hour, as they ask it: the comfort range's low
+    edge without the margin the plan keeps inside it, and which intents set it."""
 
     system: str
     name: str
     low: tuple[float | None, ...]
     by: tuple[tuple[str, ...], ...]
     reach_h: float
-    """How long its heat takes to show: a band can't be met sooner."""
+    """How long its heat takes to show: a comfort range can't be met sooner."""
 
 
 @dataclass(frozen=True)
@@ -181,7 +182,7 @@ class DeadlineGoal:
 
 @dataclass
 class Watched:
-    """What each planned goal asks, for judging how its intent stands in the plan."""
+    """What each planned intent asks, for evaluating how it stands in the plan."""
 
     rooms: dict[str, RoomGoal] = field(default_factory=dict)
     deadlines: list[DeadlineGoal] = field(default_factory=list)
@@ -195,9 +196,9 @@ class Optimized:
     plan: Plan | None = None
     decisions: list[Decision] = field(default_factory=list)
     covered: frozenset[str] = frozenset()
-    """The levers it decided for; the rules decide the rest."""
+    """The controlled settings it decided for; the rules decide the rest."""
     notes: list[tuple[str, str]] = field(default_factory=list)
-    """Goals it left to the rules, by scope, and why: a message for the web UI's catalog."""
+    """Intents it left to the rules, by scope, and why: a message for the web UI's catalog."""
     watched: Watched = field(default_factory=Watched)
 
 
@@ -217,14 +218,14 @@ class Optimizer:
         self._weather = weather
         self.last: Optimized | None = None
         self.memory = Memory()
-        """The planner's memory: when the compressor last stopped is kept there."""
+        """The planner's memory: when the compressor last stopped is stored there."""
         self._was_on: bool | None = None
         self._expected: dict[str, dict[float, float]] = {}
         """Per climate system: how warm each plan expected its rooms to be an hour on, by
         when."""
         self.drift: dict[str, float] = {}
         """Per climate system: the learned correction of the house model; the planner's
-        memory, kept across a restart."""
+        memory, stored across a restart."""
         self.occupied: Callable[[], str | None] | None = None
         """Whether anyone is home as last known (`occupancy`): home, away, or None."""
         self._watched = Watched()
@@ -281,7 +282,7 @@ class Optimizer:
         return self.last
 
     async def preview(self, sit: Situation, resolver: Resolver) -> Optimized:
-        """The plan as it would be now, kept nowhere: for an answer as something is asked.
+        """The plan as it would be now, stored nowhere: for an answer as something is asked.
         What the plans an hour ago expected isn't checked off by it, nor the drift moved.
         Within the same budget as a plan."""
         deadline = asyncio.get_running_loop().time() + PLAN_BUDGET_S
@@ -311,11 +312,11 @@ class Optimizer:
         limit = max(1.0, min(TIME_LIMIT_S, deadline - loop.time()))
         self._solving = loop.run_in_executor(SOLVER, solve, problem, limit)
         self._solving.add_done_callback(retrieved)
-        # Shielded: cut off, the solve goes on, and `_solving` says so until it ends.
+        # Shielded: cut off, the solve continues, and `_solving` says so until it ends.
         return await asyncio.shield(self._solving)
 
     async def between(self, sit: Situation) -> list[Decision]:
-        """Between slots, only hot water: from the slot's plan, with what is seen now."""
+        """Between slots, only hot water: from the slot's plan, with what is observed now."""
         last = self.last
         if last is None or not last.ok or last.plan is None or last.problem is None:
             return []
@@ -519,8 +520,8 @@ class Optimizer:
 
     async def _other_kw(self, sit: Situation) -> float:
         """The household's own load over the last hour: the house's, less the pump's (the
-        compressor's learned draw for the share of the hour it ran, and the addition's
-        power). Without the house's power, none."""
+        compressor's learned draw for the share of the hour it ran, and the auxiliary
+        heater's power). Without the house's power, none."""
         found = GridLimits(self._db, self._values).house_power()
         if found is None:
             return 0.0
@@ -646,8 +647,8 @@ class Optimizer:
         )
 
     def house_model(self, system: str) -> Any:
-        """The house to plan with: the one with the household's heat once it has proved
-        itself, which it does only by beating the model as it is; else that one."""
+        """The house to plan with: the one with internal heat gains once it is validated,
+        which it is only by beating the model as it is; else that one."""
         household = self._learnings.used(HOUSEHOLD, system)
         return household if isinstance(household, dict) else self._learnings.used(MODEL, system)
 
@@ -681,7 +682,7 @@ class Optimizer:
     ) -> float | None:
         """A point's mean over the last hour; None where it has none. Read only up to what
         is surely written: whether this minute's reading came in before the round must not
-        change the plan, or shadow wouldn't decide as control does."""
+        change the plan, or Shadow wouldn't decide as Active does."""
         now = settled(now)
         return await self._mean(key, now - 3600, now, of)
 
@@ -704,7 +705,7 @@ class Optimizer:
     def _came_out(self, system: str, now: float, room: float) -> float:
         """How the rooms came out against what the plan an hour ago expected for now: a
         share of each miss is carried as a drift the house model didn't foresee, so a
-        model that is a little off is corrected by what it sees."""
+        model that is a little off is corrected by what it observes."""
         expected = self._expected.get(system, {}).pop(now // 900 * 900, None)
         drift = self.drift.get(system, 0.0)
         if expected is not None:
@@ -785,8 +786,8 @@ class Optimizer:
                 float(share),
                 draw,
                 floor=floor.low if floor is not None else None,
-                # A spent block, let go, can't hold it off: the pump charges at its own start.
-                # While still held, the start read is the lowered one: not counted on.
+                # A spent block, released, can't block it: the pump charges at its built-in
+                # start. While still active, the start read is the lowered one: not counted on.
                 least=tank.start
                 if block is None or (scope in sit.memory.spent and not block.held)
                 else None,
@@ -838,9 +839,10 @@ class Optimizer:
         return Addition(kw, policy, limit)
 
     def _own_addition(self) -> Addition | None:
-        """With neither of the addition's levers in use, the pump's own addition: its power
-        and its stop as the pump has them, read back through those levers, and the mean
-        outdoor temperature its stop is set against. None where the pump doesn't say."""
+        """With neither of the auxiliary heater's controlled settings in use, the pump's
+        built-in auxiliary heater: its power and its stop as the pump has them, read back
+        through those controlled settings, and the mean outdoor temperature its stop is set
+        against. None where the pump doesn't say."""
         for instance_id, instance in sorted(self._host.instances.items()):
             described = instance.described
             if described is None:
@@ -863,14 +865,14 @@ class Optimizer:
             return Addition(power, own=True, stop_c=found.get("stop_temp"), mean_c=mean)
         return None
 
-    # --- what is seen now ------------------------------------------------------------------
+    # --- what is observed now --------------------------------------------------------------
 
     async def now(self, sit: Situation, problem: Problem) -> "levers.Now":
         tanks = {}
         for scope, tank in sit.tanks.items():
             floor = sit.force.bound("tank_top_temp", scope)
             block = sit.levers.get(f"{scope}/block")
-            # The tank as a battery only where the dead-man covers the block; behind a
+            # Thermal storage only where the fail-safe timeout covers the block; behind a
             # plain gateway, as before.
             battery = block is not None and block.deadman
             tanks[scope] = levers.TankNow(
@@ -929,7 +931,8 @@ class Optimizer:
         )
 
     async def _recent(self, since: float) -> dict[str, int]:
-        """Per lever, the changes sent (or in shadow, that would have been) since `since`."""
+        """Per controlled setting, the changes sent (or in Shadow, that would have been) since
+        `since`."""
         counted = sorted(COUNTED)
 
         def read(t: Transaction) -> dict[str, int]:
@@ -944,7 +947,7 @@ class Optimizer:
         return await self._db.run(read)
 
     def _compressor(self, sit: Situation) -> tuple[bool, float | None]:
-        """Whether the compressor runs now, and if it stands, how long since it stopped."""
+        """Whether the compressor runs now, and if it is idle, how long since it stopped."""
         on = False
         for info in self._units().values():
             if info["compressor"] is None:
@@ -999,8 +1002,8 @@ def replace_planner(d: Decision) -> Decision:
 
 
 def _inside(bound: Any, margin: float) -> Band:
-    """A room's band less a margin on each side, for the house model's own error; a band
-    narrower than both margins is planned at its middle."""
+    """A room's comfort range less a margin on each side, for the house model's own error; a
+    comfort range narrower than both margins is planned at its middle."""
     if bound is None:
         return Band()
     low, high = bound.low, bound.high

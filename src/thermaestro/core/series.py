@@ -1,4 +1,4 @@
-"""Series: prices, grid rules and forecasts, kept interval by interval.
+"""Series: prices, grid rules and forecasts, stored interval by interval.
 
 Each plugin instance's series are fetched when it has described them, from a day back to
 two days ahead, and followed from then on: a plugin sends new intervals as they are
@@ -59,15 +59,15 @@ class Series:
         self._clock = clock
         self.followed: dict[Key, Followed] = {}
         self.listeners: list[Callable[[Key], None]] = []
-        """Told when a series has new or revised intervals."""
+        """Notified when a series has new or revised intervals."""
 
-    # --- keeping intervals ---------------------------------------------------------------
+    # --- storing intervals ---------------------------------------------------------------
 
     async def put(
         self, instance: str, intervals: Iterable[Interval], *, replace: bool = False
     ) -> int:
-        """Keep intervals; an interval already held is replaced by a revision that isn't
-        older, or with `replace` by whatever comes. Returns how many were kept."""
+        """Store intervals; an interval already held is replaced by a revision that isn't
+        older, or with `replace` by whatever comes. Returns how many were stored."""
         rows = [
             (
                 instance,
@@ -151,7 +151,7 @@ class Series:
     ) -> None:
         """Fetch each series, then keep it current, until canceled or the link closes. A
         series that fails says why, and is fetched and followed again a minute later;
-        the others go on. `adding`: series offered beside those followed already, rather
+        the others continue. `adding`: series offered alongside those followed already, rather
         than all the instance offers."""
         infos = list(infos)
         if adding:
@@ -174,7 +174,7 @@ class Series:
 
     async def _keep(self, instance: str, intervals: Iterable[Interval], seen: Seen) -> None:
         """What the plugin sends in this connection. Its revisions count against what it
-        sent before in it, not against what was kept from an earlier one: a plugin started
+        sent before in it, not against what was stored from an earlier one: a plugin started
         again counts over, and a correction it sends then would be refused."""
         fresh = []
         for interval in intervals:

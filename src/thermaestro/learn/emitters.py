@@ -18,7 +18,7 @@ its COP there (the heating share of the ideal, learned or documented); in the ho
 didn't heat at all, it is none. `K` and `C` are fitted over those hours, through the origin.
 
 Only on a pump with one climate system: with two, the hour's heat can't be split between
-them. Judged on the last four days, each hour's heat predicted, against the mean heat of
+them. Evaluated on the last four days, each hour's heat predicted, against the mean heat of
 the hours before.
 """
 
@@ -184,7 +184,7 @@ class Emitters:
     ) -> None:
         before = self._learnings.get(name, scope)
         if value is None and before is not None and before.value is not None:
-            return  # kept as it was learned
+            return  # left as it was learned
         await self._learnings.put(
             Learned(
                 name=name,

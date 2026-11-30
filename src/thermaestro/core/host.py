@@ -1,10 +1,10 @@
-"""Runs the plugin instances the settings name, and keeps what they describe and send.
+"""Runs the plugin instances the settings name, and stores what they describe and send.
 
 Each instance is supervised: if its plugin fails or its connection ends, the instance is
 restarted after a growing pause, and the failure is reported. One plugin failing never
 stops the others or the core.
 
-Nothing here acts on a lever: the executor does, through the link an instance has while
+Nothing here acts on a controlled setting: the executor does, through the link an instance has while
 it is up.
 """
 
@@ -102,10 +102,10 @@ class PluginHost:
         every 15 s."""
         self.instances: dict[str, Instance] = {}
         self.listeners: list[Callable[[str, Message], None]] = []
-        """Told of what plugins send unasked (health, device events, foreign writes),
+        """Notified of what plugins send unasked (health, device events, foreign writes),
         with the instance's id."""
         self.on_up: list[Callable[[str], None]] = []
-        """Told when an instance has come up and described itself, with its id."""
+        """Notified when an instance has come up and described itself, with its id."""
         self._tasks: set[asyncio.Task[None]] = set()
         self._supervisors: dict[str, asyncio.Task[None]] = {}
 
@@ -248,7 +248,7 @@ class PluginHost:
                 await served
 
     async def _keep(self, instance: str, described: Described) -> None:
-        """What the plugin described, kept for an export; a failure only logged."""
+        """What the plugin described, stored for an export; a failure only logged."""
         try:
             await _write_described(self._db, instance, described)
         except Exception as e:  # noqa: BLE001 - logged and raised as an event

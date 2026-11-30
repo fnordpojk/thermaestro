@@ -19,9 +19,9 @@ short gap in what is known of an armed alarm doesn't end the absence it showed, 
 still armed for away once known again and nothing showed activity meanwhile. The time
 Thermaestro is down is not known, so a quiet window starts again after a restart.
 
-Each conclusion is kept with when what it concluded began and when it was concluded, so a
+Each conclusion is stored with when what it concluded began and when it was concluded, so a
 later look at the past uses only what was known then (`learn.occupied`). The house learns
-the household's heat from it, and a plan with that model expects home or away ahead as last
+internal heat gains from it, and a plan with that model expects home or away ahead as last
 concluded; nothing heats less for an absence yet.
 """
 
@@ -51,9 +51,9 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 TICK_S = 60.0
-"""How often the evidence is weighed."""
+"""How often the evidence is evaluated."""
 GAP_S = 3 * TICK_S
-"""Longer between two weighings is a gap: Thermaestro, or its loop, was away."""
+"""Longer between two evaluations is a gap: Thermaestro, or its loop, was away."""
 DRAWS_EVERY_S = 300.0
 """How often the tank's readings are searched for draws."""
 DRAWS_LOOK_S = 2 * 86_400.0
@@ -66,7 +66,7 @@ QUIET_ONE_S = 24 * 3600.0
 SPREAD_S = 30 * 60.0
 """Activity spread over this long is someone home, not a moment."""
 ACTIVITY_KEEP_S = 2 * 3600.0
-"""Activity is kept this long, to see whether it spreads."""
+"""Activity is stored this long, to see whether it spreads."""
 
 PRESENCE = frozenset({"presence", "occupancy", "motion"})
 AWAY_ARMED = frozenset({"armed_away", "armed_vacation"})
@@ -134,7 +134,7 @@ class Occupancy:
         self._last_activity: float | None = None
         self._activity: list[float] = []
         self._pending: list[Activity] = []
-        """Activity heard since it was last weighed."""
+        """Activity heard since it was last evaluated."""
         self._seen_since: float | None = None
         """During an absence: the latest activity, not yet enough to conclude a return."""
         self._quiet_slot: tuple[float, bool] | None = None
@@ -144,7 +144,7 @@ class Occupancy:
         self._draws_state = SourceState(False, "not searched yet")
         self._last_draw: dict[str, float] = {}
         self._presence_at: dict[str, float] = {}
-        """Per presence sensor, when it was last seen turning on."""
+        """Per presence sensor, when it was last observed turning on."""
         self._word: str | None = None
         """The alarm's state when last known: a change from it is a change, one sent again
         isn't."""
@@ -208,8 +208,8 @@ class Occupancy:
 
     def heard(self, instance: str, envelope: Envelope) -> None:
         """Presence turning on, as it comes: a sensor may be on for only a moment between
-        two weighings. One remembered from before a restart isn't new, nor is one sent again
-        unchanged (Home Assistant back, sending every state) with the time it was seen."""
+        two evaluations. One remembered from before a restart isn't new, nor is one sent again
+        unchanged (Home Assistant back, sending every state) with the time it was observed."""
         if instance != SENSORS:
             return
         try:
@@ -274,7 +274,7 @@ class Occupancy:
     async def _search(self, now: float) -> SourceState:
         """Search each tank's readings for draws since the last search; whether they are
         read well enough to find them: usable, and read within the last hour, without a
-        pause over an hour in the last two (as the history holds them, so a replay judges
+        pause over an hour in the last two (as the history holds them, so a replay evaluates
         them as it was then)."""
         from .learn import tank
 
@@ -337,7 +337,7 @@ class Occupancy:
         self._quiet_slot = (slot, quiet)
         return quiet
 
-    # --- weighing --------------------------------------------------------------------------
+    # --- evaluating ------------------------------------------------------------------------
 
     async def tick(self, now: float | None = None) -> Conclusion:
         now = self._clock() if now is None else now
@@ -422,7 +422,7 @@ class Occupancy:
         self, state: State, began: float | None, why: str, now: float, **args: Any
     ) -> Conclusion:
         if self.now.state == state and (state == "home" or self.now.why == why):
-            # Still so. An absence is kept anew when the alarm takes over from quiet; home
+            # Still so. An absence is stored anew when the alarm replaces quiet; home
             # stays as first concluded, whatever shows it again.
             return self.now
         self._seen_since = None
@@ -449,7 +449,7 @@ class Occupancy:
 
     @property
     def seen_since(self) -> float | None:
-        """During an absence, the latest activity seen: not yet enough to conclude a return."""
+        """During an absence, the latest activity observed: not yet enough to conclude a return."""
         return self._seen_since
 
     async def recent(self, since: float) -> list[Conclusion]:

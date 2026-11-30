@@ -12,12 +12,12 @@ Home Assistant.
 
 With control running, Thermaestro's device also has what the household asked for (the
 intents in force, the next hot-water deadline, the last change made), each setting's mode,
-and buttons for requests for a while: warmer and cooler per climate system, one extra
+and buttons for temporary requests: warmer and cooler per climate system, one extra
 charge per tank, a fireplace.
 
 Requests are read from one topic, as JSON in the API's household terms, and accepted only
-with the rights the administrator gave the MQTT group: none at first. They are always for a
-while. Otherwise the only topics read are Home Assistant's status, whose `online` (its
+with the rights the administrator gave the MQTT group: none at first. They are always
+temporary. Otherwise the only topics read are Home Assistant's status, whose `online` (its
 birth message) has everything sent again, and Thermaestro's own retained topics, read once
 per connection to clear what is no longer published.
 
@@ -68,7 +68,7 @@ MIN_INTERVAL_S = 10.0
 REBUILD_S = 5.0
 PRICE_S = 60.0
 CONTROL_S = 30.0
-"""How often what the household asked for and the levers' modes are read again."""
+"""How often what the household asked for and the controlled settings' modes are read again."""
 SWEEP_S = 2.0
 """How long to collect the retained topics left at the broker."""
 SETTLE_S = 300.0
@@ -129,8 +129,8 @@ MODES = ("off", "shadow", "control")
 Asker = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
 """Asks for an intent from a request in household terms, as the MQTT principal."""
 ControlState = Callable[[], Awaitable[dict[str, Any]]]
-"""What the household asked for and what the levers are at: `intents`, `deadline`,
-`modes`, `last`."""
+"""What the household asked for and what the controlled settings are at: `intents`,
+`deadline`, `modes`, `last`."""
 
 
 class Namer(Protocol):
@@ -157,7 +157,7 @@ class Namer(Protocol):
         ...
 
     def lever(self, path: str, language: str) -> str:
-        """A lever's name."""
+        """A controlled setting's name."""
         ...
 
 
@@ -453,7 +453,7 @@ class Publisher:
         self.control: ControlState | None = None
         self._requests: asyncio.Queue[bytes] = asyncio.Queue(maxsize=20)
         self._modes: dict[str, str] = {}
-        """Each lever's mode entity, to the lever's reference."""
+        """Each controlled setting's mode entity, to the controlled setting's reference."""
         self._controlled: tuple[float, dict[str, Any]] | None = None
         self._live: aiomqtt.Client | None = None
         """The broker, while publishing: what notifications go out through."""
@@ -861,7 +861,7 @@ class Publisher:
             if identity is None:
                 continue
             object_id = f"{via}_{key(instance, node.path)}"
-            shown = node.label or identity.model  # the pump's own product name, if it gave one
+            shown = node.label or identity.model  # the pump's built-in product name, if it gave one
             if not shown.lower().startswith(identity.vendor.lower()):
                 shown = f"{identity.vendor} {shown}"
             out[node.path] = Device(
@@ -971,7 +971,8 @@ class Publisher:
         return Entity(entity_key, "sensor", name, device, diagnostic=hidden, enabled=not hidden)
 
     def _add_control(self, model: Model, language: str, me: Device) -> None:
-        """What the household asked for, the levers' modes, and buttons for requests."""
+        """What the household asked for, the controlled settings' modes, and buttons for
+        requests."""
         namer = self.namer
         assert namer is not None  # noqa: S101
         for what in ("intents", "last_change"):

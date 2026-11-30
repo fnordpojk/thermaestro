@@ -1,4 +1,4 @@
-"""Where Thermaestro keeps what it is told and what it learns.
+"""Where Thermaestro stores what it is sent and what it learns.
 
 - the start-up file, `thermaestro.toml` in the configuration directory, read only;
 - the database, for settings made in the UI and, later, everything learned;

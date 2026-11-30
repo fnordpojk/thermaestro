@@ -1,5 +1,5 @@
 """What a kWh of electricity gives in heat: the compressor's COP, from its documented
-figures and from what it is seen to do.
+figures and from what it is observed to do.
 
 A COP is described as a share of the ideal (Carnot's) between the source, the brine in or
 the outdoor air, and the water made: `cop = share · (supply + 273.15) / (supply - source)`.
@@ -8,7 +8,7 @@ share per purpose, heating and making hot water, describes them; what is learned
 pump is that share.
 
 - **Hot water**, from charges with no draw (a charge whose tank got less heat than its
-  electricity had one, unseen while the charge warmed the tank): the tank's rise in degrees
+  electricity had one, unobserved while the charge warmed the tank): the tank's rise in degrees
   (the mean of its two sensors) times its heat per degree, plus its standing loss over the
   charge, against the
   electricity a meter on the pump's supply counted, or where there is none, the compressor's
@@ -18,17 +18,17 @@ pump is that share.
   from the ground, so the brine's heat per kelvin is that heat over the brine's drop,
   summed over the time the compressor ran. A ground-source pump's brine flow is seldom
   known; this measures it.
-- **Heating**, from hours the compressor heated the house: the brine's heat, once proved,
+- **Heating**, from hours the compressor heated the house: the brine's heat, once validated,
   plus the draw, against the draw. Where a brine flow was entered for the pump, its
   plugin's estimate of the heat taken from the ground is that hour's brine heat instead.
   A pump without brine has nothing that measures its heat: its documented (or entered)
-  share stands, and its hours, the outdoor air their source, are kept for what its
-  emitters give.
+  share remains in use, and its hours, the outdoor air their source, are stored for what
+  its emitters give.
 
-Each is judged on data it wasn't fitted on, each charge or hour predicted from the ones
+Each is evaluated on data it wasn't fitted on, each charge or hour predicted from the ones
 before it only: hot water's share by the charge's COP, the brine by the charge's
 heat, heating's share by the hour's heat from the ground; each against the documented
-figure (or, where there is none, the median seen).
+figure (or, where there is none, the median observed).
 """
 
 import statistics
@@ -47,7 +47,7 @@ WATER_KJ_L_K = 4.186
 RUN_LEAST_S = 600.0
 """A charge or an hour needs the compressor this long on its purpose to count."""
 WARM = 5
-"""Runs seen before a share is given, and before the first is predicted."""
+"""Runs observed before a share is given, and before the first is predicted."""
 LEAST = 8
 """Comparisons a verdict needs: a charge with no draw near it may come once a day."""
 
@@ -210,7 +210,7 @@ def judge_dhw(
     charges: Sequence[Run], liters: float, draw_kw: float, documented: float | None
 ) -> Verdict:
     """Hot water's share predicting each charge's COP, against the documented share (or
-    the median COP seen)."""
+    the median COP observed)."""
 
     def baseline(run: Run, before: Sequence[Run]) -> float | None:
         if documented is not None:
@@ -250,7 +250,7 @@ def judge_heating(
     hours: Sequence[Run], w_k: float, draw_kw: float, documented: float | None
 ) -> Verdict:
     """Heating's share predicting each hour's heat from the ground, against the documented
-    share (or the median heat a second seen)."""
+    share (or the median heat a second observed)."""
 
     def baseline(run: Run, before: Sequence[Run]) -> float | None:
         if documented is not None:

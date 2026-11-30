@@ -119,7 +119,7 @@ class Failures:
 
     def worked(self, part: str) -> None:
         """`part` did what it does: its failure, if open, clears. A clear that couldn't be
-        kept is tried again the next time it works."""
+        stored is tried again the next time it works."""
         key = f"{PREFIX}{part}"
         if key not in self._open or self._events is None:
             return

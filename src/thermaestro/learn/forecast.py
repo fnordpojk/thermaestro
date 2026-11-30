@@ -1,14 +1,14 @@
-"""How far the weather forecasts miss at this house, learned from what Weather keeps: each
-provider's temperature forecast for whole hours 1, 6, 24 and 48 hours ahead, beside the
+"""How far the weather forecasts miss at this house, learned from what Weather stores: each
+provider's temperature forecast for whole hours 1, 6, 24 and 48 hours ahead, alongside the
 outdoor reference measured then.
 
 - **The bias**, per provider and lead time: the mean of forecast less measured. It is
-  judged on the last week against the forecast as given, the bias from the weeks before;
-  once proved, the planner takes it off the forecast it uses, in between the lead times
+  evaluated on the last week against the forecast as given, the bias from the weeks before;
+  once validated, the planner takes it off the forecast it uses, in between the lead times
   by straight lines.
 - **The spread**, per provider and lead time: how far the forecast was off nine times in
-  ten, over the last 30 days, the bias taken off. Kept for the optimizer, which will size
-  the margin on goals marked must from it; used as seen.
+  ten, over the last 30 days, the bias taken off. Stored for the optimizer, which will size
+  the margin on intents marked must from it; used as observed.
 """
 
 import itertools
@@ -161,7 +161,7 @@ class Forecasts:
 
 def correction(learnings: Learnings, source: str | None, hours: float) -> float:
     """What to take off a provider's temperature forecast `hours` ahead: its bias there,
-    where proved (or pinned); else nothing."""
+    where validated (or pinned); else nothing."""
     if source is None:
         return 0.0
     found = learnings.used(BIAS, f"{source}:{QUANTITY}")

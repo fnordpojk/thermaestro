@@ -107,7 +107,7 @@ async def identify(request: Request) -> Caller | None:
 
 def _use_preferences(request: Request, user: User) -> None:
     """The user's own language and formats for the rest of the request. The Language
-    middleware set the browser's, and puts its own back when the request is done."""
+    middleware set the browser's, and restores its own when the request is done."""
     language, chosen = i18n.resolve(
         user.preferences,
         request.cookies.get("lang"),
@@ -359,7 +359,7 @@ def create_app(services: Services, csrf_key: bytes) -> FastAPI:
 async def _ask_again(request: Request, error: str | None) -> Response:
     """The password page, carrying the form that asked for it: on submit, the form goes to
     its own action again, with the password. What was typed into it stays in this page
-    only, which isn't kept (no-store)."""
+    only, which isn't stored (no-store)."""
     from .pages import render
 
     form = await request.form()

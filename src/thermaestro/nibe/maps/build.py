@@ -3,7 +3,7 @@ tables that ship and a user does for their own export.
 
 The sources, and how much each is trusted:
 - Nibe's ModbusManager exports, the base of the bus table: documented.
-- The S-series register exports in the nibe library (made on real pumps, from the pump's own
+- The S-series register exports in the nibe library (made on real pumps, from the pump's built-in
   menu), the base of the S-series table: documented.
 - NibePi's model files: older exports, plus a few registers no current export lists and
   product names the exports lack. What only they give is reported.
@@ -11,7 +11,7 @@ The sources, and how much each is trusted:
 - Nibe's S-series register list, names only: attached to the registers it names.
 
 Reported knowledge never replaces a documented definition. Where a source disagrees with the
-definition used, the disagreement is kept on the register.
+definition used, the disagreement is stored on the register.
 """
 
 import csv
@@ -158,12 +158,12 @@ def read_modbusmanager(data: bytes, name: str) -> Export:
 
 
 def read_s_export(data: bytes, name: str) -> Export:
-    """An S-series pump's own register export, as the nibe library keeps it: tab-separated,
-    with the register type and number.
+    """An S-series pump's built-in register export, as the nibe library stores it:
+    tab-separated, with the register type and number.
 
     Such an export also lists internal parameters as "id:NNNN", some on a number a named
     register has. On a shared number the named entry is the register; where entries still
-    differ in type, the one that gives a size is used and the others are kept as clashes.
+    differ in type, the one that gives a size is used and the others are stored as clashes.
     """
     try:
         text = data.decode("utf-8")
@@ -350,7 +350,7 @@ def _apply_extensions(table: _Table, blocks: Iterable[ExtBlock]) -> None:
 def _within_size(d: Definition) -> tuple[Definition, list[tuple[str, int]]]:
     """Drop limits the register's size can't hold, which exports give as placeholders
     (-999 to 999 on a u8, the signed range on a u32), and a 16-bit default of -32768, the
-    pump's "no value". What was dropped is returned, to be kept on the register."""
+    pump's "no value". What was dropped is returned, to be stored on the register."""
     if d.size is None:
         return d, []
     bits, signed = int(d.size[1:]), d.size[0] == "s"

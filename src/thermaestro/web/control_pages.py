@@ -1,6 +1,6 @@
 """The pages for control: what the household wants (the Intents page, and quick requests
-on the overview), each lever's mode, its competing features confirmed off, a change made
-elsewhere kept; and setup's answers about the house. Each form posts to the same
+on the overview), each controlled setting's mode, its competing features confirmed off, a
+change made elsewhere kept; and setup's answers about the house. Each form posts to the same
 operations as the API."""
 
 import re
@@ -303,8 +303,8 @@ async def plan_page(request: Request, who: Logged) -> Response:
 async def shadow_page(
     request: Request, who: Logged, days: int = 7, lever: str = "", day: str = ""
 ) -> Response:
-    """Shadow beside the pump: for each lever, a chart of what the pump showed and what
-    shadow would have had; then each decision with what the pump showed then."""
+    """Shadow alongside the pump: for each controlled setting, a chart of what the pump
+    showed and what Shadow would have had; then each decision with what the pump showed then."""
     from . import i18n, labels
 
     s = services(request)

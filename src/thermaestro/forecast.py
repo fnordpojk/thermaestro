@@ -9,7 +9,7 @@ that, and says so.
 
 It asks again when the provider's answer expires, or every hour where the provider
 doesn't say. A newer run's changed values become new revisions, numbered by the run's
-time in minutes, so a restarted plugin's values still replace what the core kept from
+time in minutes, so a restarted plugin's values still replace what the core stored from
 an older run.
 
 The location goes out rounded to three decimals, about 100 m: finer than any model's

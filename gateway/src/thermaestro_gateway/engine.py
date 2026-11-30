@@ -1,7 +1,7 @@
 """Request queues, fates and answer pairing (docs/gateway-protocol.md §8).
 
 The gateway's bookkeeping, with no I/O: requests go in, the bus asks for a reply on each
-token, completed exchanges come back, and the fates and answers owed to protocol clients
+token, completed exchanges come back, and the fates and answers due to protocol clients
 collect in an outbox.
 
 - One queue per (address, token), shared by plain NibeGW and protocol requests and sent

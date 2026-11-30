@@ -86,7 +86,7 @@ def _bind(host: str, port: int) -> socket.socket:
 
 
 async def _csrf_key(core: "Core") -> bytes:
-    """The key the CSRF tokens are signed with, made once and kept with the secrets, so
+    """The key the CSRF tokens are signed with, made once and stored with the secrets, so
     a restart doesn't invalidate open forms."""
     stored = await core.secrets.get(CSRF_KEY)
     if stored is None:
@@ -196,7 +196,7 @@ async def start(core: "Core") -> Callable[[], Awaitable[None]]:
     )
 
     async def stop_notifying() -> None:
-        # Last, after the levers are put back: what that tells goes out too.
+        # Last, after the controlled settings are restored: its notifications go out too.
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(notifier.drain(), NOTIFY_DRAIN_S)
         sending.cancel()

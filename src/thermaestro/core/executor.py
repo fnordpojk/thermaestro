@@ -1,46 +1,49 @@
 """The write path: the one way anything is changed on a device.
 
-Every change goes through `Executor.act`. The lever is taken over (claimed) first, with
-the value it was found at kept as its baseline; the request is checked, sent and read
-back; and what became of it is recorded. In shadow the same checks run and the request is
-recorded, but nothing is sent, so what shadow shows is what control would have done.
+Every change goes through `Executor.act`. Thermaestro takes control of the setting (claims
+it) first, with the value it was found at stored as its baseline; the request is checked,
+sent and read back; and what became of it is recorded. In Shadow the same checks run and
+the request is recorded, but nothing is sent, so what Shadow shows is what Active would
+have done.
 
-`restore` puts every lever back as it was found: on the way out, after an input the
-decisions rest on goes stale, and when the planner stops answering. A change Thermaestro
-didn't make lets go of the lever: it is reported, and never written over.
+`restore` restores every controlled setting to its original value: on the way out, after
+an input the decisions rest on goes stale, and when the planner stops answering. A change
+Thermaestro didn't make releases the setting: it is reported, and never written over.
 
-A change is kept as in flight before it is sent, so a process that stops before its fate is
-known still knows the device may have taken it: the next start reads the device, and puts
-it back. A change whose fate stays unknown (the connection ended after it was sent, no
+A change is stored as in flight before it is sent, so a process that stops before its fate
+is known still knows the device may have taken it: the next start reads the device, and
+restores it. A change whose fate stays unknown (the connection ended after it was sent, no
 answer came in time, the plugin says it doesn't know, or it couldn't be read back) stays
 in flight until a fresh reading says: the new value, taken; the value from before, it
-didn't arrive; anything else, someone else changed it, which lets go of the lever. Where
-the lever can't be read, it is taken as the state from which putting back is still
-needed. Nothing is decided on such a lever from a value read before: acting on it,
-putting it back included, first reads the device anew, and waits while it can't be.
+didn't arrive; anything else, someone else changed it, which releases the setting. Where
+the setting can't be read, it is taken as the state from which restoring is still needed.
+Nothing is decided on such a setting from a value read before: acting on it, restoring it
+included, first reads the device anew, and waits while it can't be.
 
-A lever is put back only once it is as found: a setting read back so, a hold released as
-the device accepted. One that isn't (its plugin down, the device refusing, an answer that
-didn't come) is owed: in whatever mode it is now, and with the planner stopped too, it is
-tried again, at once when its plugin comes back, until it is put back or someone changes
-it, which lets go of it. Meanwhile it is an event, and it isn't decided on in shadow.
+A controlled setting is restored only once it is as found: a setting read back so, a block
+released as the device accepted. One that isn't (its plugin down, the device refusing, an
+answer that didn't come) remains pending: in whatever mode it is now, and with the planner
+stopped too, it is tried again, at once when its plugin comes back, until it is restored or
+someone changes it, which releases it. Meanwhile it is an event, and it isn't decided on in
+Shadow.
 
-The device's identity (vendor, model, firmware, serial, as its plugin gives them) is kept
-when a lever is taken over. Should the device be another when the lever is put back, the
-lever is let go rather than given a value found on a different device.
+The device's identity (vendor, model, firmware, serial, as its plugin gives them) is stored
+when Thermaestro takes control of a setting. Should the device be another when the setting
+is restored, the setting is released rather than given a value found on a different device.
 
-A hold's release is the plugin's to know (what an emulated block puts back), and a plugin
-keeps it across its own restarts. When a plugin describes an engaged hold anew, what it
-acts on has changed (the hot-water block follows the mode): it is released and engaged
+A block's release is the plugin's to know (what an emulated block restores), and a plugin
+stores it across its own restarts. When a plugin describes an active block anew, what it
+acts on has changed (the hot-water block follows the mode): it is released and activated
 again.
 
-A lever the vocabulary keeps for people (an alarm reset) is never used by the planner,
-the core or an MQTT request.
+A controlled setting the vocabulary reserves for people (an alarm reset) is never used by
+the planner, the core or an MQTT request.
 
-`write` is a person's change of one of the device's own settings, outside the levers: never
-the planner's, nor one a lever in control has taken over. Whatever Thermaestro kept of a
-lever over the same setting is dropped after it, so the lever is taken over afresh, from the
-new value. A setting lever's baseline can also be set by a person (`set_baseline`).
+`write` is a person's change of one of the device's built-in settings, outside the
+controlled settings: never the planner's, nor one an Active controlled setting covers.
+Whatever Thermaestro stored of a controlled setting over the same setting is dropped after
+it, so Thermaestro takes control of it afresh, from the new value. The baseline of a
+controlled setting of the `setting` kind can also be set by a person (`set_baseline`).
 """
 
 import asyncio
@@ -72,9 +75,9 @@ WATCHDOG = mark("The watchdog putting the settings back")
 
 DAY_S = 86_400.0
 WATCHDOG_S = 300.0
-"""A planner that hasn't checked in for this long has stopped: what it set is put back."""
+"""A planner that hasn't sent a heartbeat for this long has stopped: what it set is restored."""
 VERIFY_S = 30.0
-"""How long a readback waits for the value to show, where the lever names no delay."""
+"""How long a readback waits for the value to show, where the controlled setting names no delay."""
 ACT_TIMEOUT_S = 60.0
 """The longest wait for the plugin's next word on a request. A Nibe gateway write waits
 up to 30 s for its turn on the bus."""
@@ -83,13 +86,14 @@ HOLD_SLACK_S = 60.0
 """A change asked at the next slot may come a little short of the hold, by however long
 the last write took on its way: the hold is one change per slot, not to the second."""
 RETRY_S = 10.0
-"""How long a lever that couldn't be put back waits to be tried again; each try that fails
-doubles it, up to the watchdog's period. Its plugin coming back tries it at once."""
+"""How long a controlled setting that couldn't be restored waits to be tried again; each try
+that fails doubles it, up to the watchdog's period. Its plugin coming back tries it at once."""
 RETRY_DOUBLINGS = 16
 """Doubled no more often than this: far past the watchdog's period, and finite."""
 DESCRIBED_S = 120.0
-"""How long a dead-man's report waits for its lever's description: a plugin that tells it as
-it starts describes its levers once it has identified its device, which may take this long."""
+"""How long a fail-safe timeout's report waits for its controlled setting's description: a
+plugin that sends it as it starts describes its controlled settings once it has identified its
+device, which may take this long."""
 
 NOT_BACK = mark("%(lever)s couldn't be restored to its original value (%(why)s): it is tried again")
 FIRED = {
@@ -108,7 +112,7 @@ FIRED = {
         "While Thermaestro was offline, the gateway tried to restore %(lever)s, and got no answer"
     ),
 }
-"""What a dead-man in a lever's route did, by its outcome."""
+"""What a fail-safe timeout in a controlled setting's route did, by its outcome."""
 
 Outcome = Literal[
     "verified",
@@ -137,8 +141,8 @@ COUNTED: frozenset[str] = frozenset(
         "device_refused",
     }
 )
-"""Requests that reached the device, or in shadow would have: what the budget and the
-guard count. Shadow counts too, so it decides as control would."""
+"""Requests that reached the device, or in Shadow would have: what the budget and the
+guard count. Shadow counts too, so it decides as Active would."""
 
 TAKEN: frozenset[str] = frozenset(
     {"verified", "unverifiable", "awaiting_effect", "timeout", "lost"}
@@ -151,7 +155,8 @@ UNSETTLED = "what became of its last change isn't known yet"
 ELSEWHERE = "the gateway's dead-man put back a value that isn't its baseline"
 
 AUTOMATIC = frozenset({"planner", "core", "mqtt"})
-"""Principals that aren't a person acting: a lever kept for people is refused to them."""
+"""Principals that aren't a person acting: a controlled setting reserved for people is
+refused to them."""
 
 OPS: dict[str, frozenset[str]] = {
     "setting": frozenset({"set"}),
@@ -173,27 +178,30 @@ class Result:
 
 @dataclass
 class Claim:
-    """A lever Thermaestro has taken over, and what it knows of its state."""
+    """A controlled setting Thermaestro has taken control of, and what it knows of its
+    state."""
 
     lever: str
     """`<instance>:<path>`."""
     claimed: float
     baseline: Value | None
-    """The setting's value when it was first taken over; None for a hold (released)."""
+    """The setting's value when Thermaestro first took control of it; None for a block
+    (released)."""
     mode: LeverMode
     held: bool = False
-    """A hold engaged, or in shadow, one that would be."""
+    """A block activated, or in Shadow, one that would be."""
     last: Value | None = None
-    """What Thermaestro last set, or in shadow would have; None when it is as found."""
+    """What Thermaestro last set, or in Shadow would have; None when it is as found."""
     last_t: float | None = None
     drift: str | None = None
-    """Why the lever was let go: a change Thermaestro didn't make. It stays let go until
-    the household decides."""
+    """Why the setting was released: a change Thermaestro didn't make. It stays released
+    until the household decides."""
     pending: dict[str, Any] | None = None
     """A change sent whose fate isn't known yet, its `op` and `params`: until it is, the
     device may have taken it."""
     unit: dict[str, str] | None = None
-    """The identity of the device it was taken over on, where its plugin gives one."""
+    """The identity of the device on which Thermaestro took control of it, where its
+    plugin gives one."""
 
     @property
     def changed(self) -> bool:
@@ -207,7 +215,7 @@ class Claim:
 
 @dataclass
 class _Owed:
-    """A lever that couldn't be put back, and when it is tried again."""
+    """A controlled setting that couldn't be restored, and when it is tried again."""
 
     why: str
     tries: int = 0
@@ -242,7 +250,7 @@ class Executor:
         self._act_timeout_s = act_timeout_s
         self._watchdog_s = watchdog_s
         self.events: Events | None = None
-        """Where a restore the watchdog made is told, once the core has its events."""
+        """Where a restore the watchdog made is sent, once the core has its events."""
         self._poll_s = poll_s
         self.claims: dict[str, Claim] = {}
         self._locks: dict[str, asyncio.Lock] = {}
@@ -250,23 +258,24 @@ class Executor:
         self._writing: set[str] = set()
         self._beat: float | None = None
         self.checked_in: float | None = None
-        """When the planner last checked in."""
+        """When the planner last sent its heartbeat."""
         self._managed: frozenset[str] = frozenset()
         self._managed_seen: float | None = None
-        """When the planner last looked at what there is, as it said which holds it manages."""
-        """The holds the planner said it manages, as it last checked in (`manages`)."""
+        """When the planner last looked at what there is, as it said which blocks it manages."""
+        """The blocks the planner said it manages, at its last heartbeat (`manages`)."""
         self._renewed: dict[str, float] = {}
         self._owed: dict[str, _Owed] = {}
         self._loops: dict[str, asyncio.Task[None]] = {}
         """The loops the write path runs while it does, by name."""
         self._unsettled: dict[str, float] = {}
         self._recovering: dict[str, object] = {}
-        """Per lever, the put-back a dead-man may have made with another value, while it is
-        still to be settled and set back (`_after_put_back`): a newer change sent ends it."""
+        """Per controlled setting, the restore a fail-safe timeout may have made with another
+        value, while it is still to be resolved and set back (`_after_put_back`): a newer
+        change sent ends it."""
         self._sent: dict[str, float] = {}
-        """When each lever's latest change was sent, in this run."""
+        """When each controlled setting's latest change was sent, in this run."""
         self._born = self._clock()
-        """A change in flight from an earlier run is settled by any reading since this."""
+        """A change in flight from an earlier run is resolved by any reading since this."""
         """Changes whose fate isn't known, by when that was found: a reading after it says."""
         self._tasks: set[asyncio.Task[None]] = set()
         self._listening = False
@@ -275,9 +284,9 @@ class Executor:
     # --- Running ------------------------------------------------------------------------
 
     async def listen(self) -> None:
-        """Hear what a dead-man did while Thermaestro was silent, before the plugins start:
-        a plugin tells it as soon as it is up, once, and the gateway is told it was taken
-        in. The rest the plugins say is heard from `start`."""
+        """Hear what a fail-safe timeout did while Thermaestro was offline, before the
+        plugins start: a plugin sends it as soon as it is up, once, and the gateway is
+        notified it was taken in. The rest the plugins say is heard from `start`."""
         if self._listening:
             return
         self.claims = await self._db.run(_load_claims)
@@ -313,23 +322,25 @@ class Executor:
         await asyncio.gather(*self._tasks, return_exceptions=True)
 
     def heartbeat(self) -> None:
-        """The planner checks in after each round. From the first, a planner silent for
-        `watchdog_s` has everything put back."""
+        """The planner sends its heartbeat after each round. From the first, a planner not
+        responding for `watchdog_s` has everything restored."""
         self._beat = self.checked_in = self._clock()
 
     def manages(self, refs: Collection[str], seen: float | None = None) -> None:
-        """The holds the planner manages, said as it checks in: a hold left engaged under a
-        dead-man, at a stop or after a restart, is left only for one of these, as the planner
-        releases it should it not want it. Another (one offered only to be released, say)
-        is put back as any lever is. `seen` is when the planner last looked at what there is
-        (now, if not given): what it said before a plugin came up says nothing of its holds."""
+        """The blocks the planner manages, said with its heartbeat: a block left active under
+        a fail-safe timeout, at a stop or after a restart, is left only for one of these, as
+        the planner releases it should it not want it. Another (one offered only to be
+        released, say) is restored as any controlled setting is. `seen` is when the planner
+        last looked at what there is (now, if not given): what it said before a plugin came
+        up says nothing of its blocks."""
         self._managed = frozenset(refs)
         self._managed_seen = self._clock() if seen is None else seen
 
     def readiness(self) -> dict[str, Any]:
-        """How the write path stands: whether the planner checks in (`not yet`, `checking
-        in`, or `silent` for over the watchdog's period), how many levers couldn't be put
-        back, and how many changes are in flight, their fate not known yet."""
+        """How the write path stands: whether the planner sends its heartbeat (`not yet`,
+        `checking in`, or `silent` for over the watchdog's period), how many controlled
+        settings couldn't be restored, and how many changes are in flight, their fate not
+        known yet."""
         if self.checked_in is None:
             planner = "not yet"
         elif self._clock() - self.checked_in > self._watchdog_s:
@@ -345,7 +356,7 @@ class Executor:
 
     def loops_down(self) -> list[str]:
         """The loops of the write path that ended while it runs: the watchdog, the leases'
-        renewal, the retries of what couldn't be put back."""
+        renewal, the retries of what couldn't be restored."""
         return sorted(name for name, task in self._loops.items() if task.done())
 
     # --- Asking for a change ------------------------------------------------------------
@@ -366,8 +377,8 @@ class Executor:
         who: str,
         why: str | None = None,
     ) -> Result:
-        """Change a lever, `<instance>:<path>`, through every step of the write path. A
-        newer request for the same lever replaces one still waiting."""
+        """Change a controlled setting, `<instance>:<path>`, through every step of the write
+        path. A newer request for the same setting replaces one still waiting."""
         generation = self._generation[ref] = self._generation.get(ref, 0) + 1
         async with self._lock(ref):
             if self._generation[ref] != generation:
@@ -377,16 +388,17 @@ class Executor:
     async def write(
         self, instance: str, point: str, value: float, *, who: str, why: str | None = None
     ) -> Result:
-        """A person's change of one of the device's own settings (`point`, under `x.<plugin>`):
-        sent, read back and recorded like a lever's."""
+        """A person's change of one of the device's built-in settings (`point`, under
+        `x.<plugin>`): sent, read back and recorded like a controlled setting's."""
         ref = f"{instance}:{point}"
         async with self._lock(ref):
             return await self._write(ref, instance, point, value, who, why)
 
     async def set_baseline(self, ref: str, value: Value, *, who: str) -> str | None:
-        """Set what a setting lever is put back to: a value a person chooses rather than
-        the one it was found at. A dead-man in its route that would put back the old one
-        is told first; one that can't be leaves the baseline as it was. Why not, or None."""
+        """Set the restore value of a controlled setting of the `setting` kind: a value a
+        person chooses rather than the one it was found at. A fail-safe timeout in its route
+        that would restore the old one is notified first; one that can't be leaves the
+        baseline as it was. Why not, or None."""
         lever = self.lever(ref)
         if lever is None:
             return "no such lever, or its plugin isn't running"
@@ -418,8 +430,8 @@ class Executor:
         return None
 
     def guarded(self, ref: str) -> bool:
-        """Whether a dead-man in the lever's route puts it back should the core go silent:
-        its unit's transport promises one."""
+        """Whether a fail-safe timeout in the controlled setting's route restores it should
+        the core go offline: its unit's transport promises one."""
         instance, path = split(ref)
         found = self._host.instances.get(instance)
         if found is None or found.described is None:
@@ -431,8 +443,8 @@ class Executor:
         )
 
     async def _rebase(self, ref: str, value: Value) -> str | None:
-        """Tell the lever's plugin its baseline, for the dead-man in its route: why it
-        couldn't be told, or None."""
+        """Send the controlled setting's plugin its baseline, for the fail-safe timeout in its
+        route: why it couldn't be sent, or None."""
         instance, path = split(ref)
         found = self._host.instances.get(instance)
         link = found.link if found is not None and found.state is State.UP else None
@@ -453,7 +465,7 @@ class Executor:
         return None
 
     async def budget(self, instance: str) -> tuple[int, int]:
-        """Writes in the last day for an instance's levers, and the soft budget: the
+        """Writes in the last day for an instance's controlled settings, and the soft budget: the
         planner aims to stay under it."""
         control = await self._control()
         since = self._clock() - DAY_S
@@ -461,8 +473,8 @@ class Executor:
         return used, control.soft_budget
 
     async def set_mode(self, ref: str, mode: LeverMode, *, who: str) -> None:
-        """Put a lever off, in shadow or in control. Leaving control puts it back as it
-        was found; one that can't be yet stays as it is, owed, until it is."""
+        """Put a controlled setting Off, in Shadow or Active. Leaving Active restores it to
+        its original value; one that can't be yet stays as it is, pending, until it is."""
         control = await self._control()
         before = control.levers.get(ref, "off")
         levers = {k: v for k, v in control.levers.items() if k != ref}
@@ -483,7 +495,7 @@ class Executor:
             await self._save(claim)
 
     async def confirm_off(self, ref: str, features: Collection[str], *, who: str) -> None:
-        """The household says these competing features of a lever are switched off."""
+        """The household says these competing features of a controlled setting are switched off."""
         control = await self._control()
         confirmed = dict(control.confirmed_off)
         confirmed[ref] = tuple(sorted(features))
@@ -493,8 +505,8 @@ class Executor:
         )
 
     async def accept_drift(self, ref: str, *, who: str) -> None:
-        """The household keeps a change Thermaestro didn't make: the lever is let go for
-        good, and taken over again from how it is now."""
+        """The household keeps a change Thermaestro didn't make: the setting is released for
+        good, and Thermaestro takes control of it again from how it is now."""
         claim = self.claims.pop(ref, None)
         if claim is None:
             return
@@ -502,8 +514,9 @@ class Executor:
         await self._audit.record(who, "lever.drift_accepted", details={"lever": ref})
 
     async def forget(self, refs: Collection[str] | None = None) -> None:
-        """Drop what is kept of levers that are as they were found, or were let go, so the
-        next request takes them over afresh, with a new baseline: the rig, between runs."""
+        """Drop what is stored of controlled settings that are as they were found, or were
+        released, so the next request takes control of them afresh, with a new baseline: the
+        pump test tool, between runs."""
         gone = [
             ref
             for ref, claim in self.claims.items()
@@ -520,10 +533,10 @@ class Executor:
         *,
         still: Callable[[str], bool] | None = None,
     ) -> dict[str, Result]:
-        """Put levers back as they were found: release holds, set settings to their
-        baselines. Nothing a person changed meanwhile is written over. One that can't be
-        put back is owed, and tried again until it is. With `still`, only a lever for which
-        it holds once its turn comes."""
+        """Restore controlled settings to their original values: release blocks, set
+        settings to their baselines. Nothing a person changed meanwhile is written over. One
+        that can't be restored remains pending, and is tried again until it is. With
+        `still`, only a controlled setting for which it holds once its turn comes."""
         results: dict[str, Result] = {}
         for ref, claim in list(self.claims.items()):
             if refs is not None and ref not in refs:
@@ -553,7 +566,7 @@ class Executor:
                     else:
                         continue
                 except Exception as e:  # noqa: BLE001 - logged and raised as an event
-                    # One lever failing never keeps the others from being put back.
+                    # One controlled setting failing never keeps the others from being restored.
                     failures.failed("restore", PUTTING_BACK, e, where=ref, logger=log, moment=True)
                     result = Result("dropped", f"putting it back failed: {e}")
                 if result.outcome == "unchanged":  # already as found
@@ -575,10 +588,10 @@ class Executor:
         return results
 
     async def stopping(self, why: str) -> dict[str, Result]:
-        """Put levers back as Thermaestro stops, but leave a hold engaged where a dead-man
-        in its route covers it and the planner manages it: the gateway puts it back should
-        Thermaestro stay away, and a restart finds it still held, so it doesn't let happen
-        what the hold keeps off."""
+        """Restore controlled settings as Thermaestro stops, but leave a block active where a
+        fail-safe timeout in its route covers it and the planner manages it: the gateway
+        restores it should Thermaestro stay offline, and a restart finds the block still
+        active, so it doesn't let happen what the block keeps off."""
         left: list[str] = []
 
         def still(ref: str) -> bool:
@@ -596,8 +609,8 @@ class Executor:
         return results
 
     def put_back(self, refs: Collection[str]) -> bool:
-        """Whether every one of these levers is as found: none still changed by
-        Thermaestro, none let go instead."""
+        """Whether every one of these controlled settings is as found: none still changed by
+        Thermaestro, none released instead."""
         for ref in refs:
             claim = self.claims.get(ref)
             if claim is not None and (claim.changed or claim.drift is not None):
@@ -638,7 +651,7 @@ class Executor:
         if refusal is not None or claim is None:
             return await self._record(ref, op, params, who, why, mode, Result("refused", refusal))
         if claim.mode != mode:
-            if _owing(claim):  # what it was found at is still to be put back
+            if _owing(claim):  # what it was found at is still to be restored
                 refused = Result("refused", "it isn't put back yet")
                 return await self._record(ref, op, params, who, why, mode, refused)
             claim.mode = mode
@@ -655,7 +668,7 @@ class Executor:
         if not restoring:
             since = self._clock() - DAY_S
             written = await self._db.run(lambda t: _count(t, ref, since))
-            # Back as found (a hold released, a setting to its baseline) is never a runaway:
+            # Back as found (a block released, a setting to its baseline) is never a runaway:
             # the changes away from it are what the guard counts.
             back = (op == "release" and claim.held) or (
                 op == "set" and same(params.get("value"), claim.baseline, lever.params.get("value"))
@@ -676,7 +689,7 @@ class Executor:
             )
         if not restoring:
             self._recovering.pop(ref, None)  # this change is newer than any recovery
-        # Kept before it is sent: a process that stops before its fate is known still
+        # Stored before it is sent: a process that stops before its fate is known still
         # knows the device may have taken it.
         claim.pending = {"op": op, "params": params}
         self._unsettled.pop(ref, None)
@@ -730,7 +743,7 @@ class Executor:
             lever = self.lever(other)
             if split(other)[0] != instance or lever is None or datapoint not in lever.touches:
                 continue
-            if claim.drift is not None:  # let go: the household decides that apart
+            if claim.drift is not None:  # released: the household decides that apart
                 continue
             if claim.mode == "control":
                 return await done(
@@ -770,7 +783,7 @@ class Executor:
         finally:
             self._writing.discard(ref)
         if result.outcome in TAKEN:
-            # Taken over afresh, from the new value.
+            # Thermaestro takes control of them afresh, from the new value.
             for other in under:
                 self.claims.pop(other, None)
             await self._db.run(lambda t: _drop_claims(t, under))
@@ -811,13 +824,14 @@ class Executor:
         return Result("not_kept", f"accepted, but it reads {seen}")
 
     def found(self, ref: str) -> dict[str, dict[str, Any]]:
-        """What the device shows now at the points a lever is checked by and rests on."""
+        """What the device shows now at the points a controlled setting is checked by and rests
+        on."""
         lever = self.lever(ref)
         return self._found(ref, lever) if lever is not None else {}
 
     def _found(self, ref: str, lever: Lever) -> dict[str, dict[str, Any]]:
-        """What the device shows now where a change of the lever can be compared: the point
-        it is checked by, and the ones it writes, each with its unit."""
+        """What the device shows now where a change of the controlled setting can be
+        compared: the point it is checked by, and the ones it writes, each with its unit."""
         instance, path = split(ref)
         node = path.rpartition("/")[0]
         points = [lever.verify.point] if lever.verify.point else []
@@ -877,9 +891,9 @@ class Executor:
         return None
 
     def _limits(self, lever: Lever, claim: Claim, control: Control, written: int) -> str | None:
-        """The limits on how often a lever changes, checked once a request would change
-        something: the runaway guard (`written`: the lever's writes in the last day), and
-        the shortest time between two changes."""
+        """The limits on how often a controlled setting changes, checked once a request would
+        change something: the runaway guard (`written`: the setting's writes in the last
+        day), and the shortest time between two changes."""
         if written >= control.guard:
             return f"stopped by the runaway guard: {control.guard} writes in a day"
         if claim.last_t is None:
@@ -892,8 +906,8 @@ class Executor:
         return None
 
     def _fits(self, lever: Lever, params: dict[str, Value], claim: Claim | None) -> str | None:
-        """Whether the value is one the lever takes: in its range, or, where the range
-        isn't known, one already seen on this device."""
+        """Whether the value is one the controlled setting takes: in its range, or, where
+        the range isn't known, one already observed on this device."""
         for name, param in lever.params.items():
             if name not in params:
                 return f"no {name} given"
@@ -955,8 +969,8 @@ class Executor:
             return not claim.held
         if op != "set":
             return False
-        # What Thermaestro set (in shadow: would have) stands until something else changes
-        # it, which lets go of the lever; until it sets anything, the device's own value.
+        # What Thermaestro set (in Shadow: would have) stands until something else changes
+        # it, which releases the setting; until it sets anything, the device's own value.
         param = lever.params.get("value")
         target = params.get("value")
         if claim.last is not None:
@@ -976,7 +990,7 @@ class Executor:
         link = found.link if found is not None and found.state is State.UP else None
         if link is None:
             return Result("dropped", "its plugin isn't running")
-        # With a setting's change, what a dead-man in its route would put back.
+        # With a setting's change, what a fail-safe timeout in its route would restore.
         claim = self.claims.get(ref)
         baseline = claim.baseline if op == "set" and claim is not None else None
         self._writing.add(ref)
@@ -1000,7 +1014,7 @@ class Executor:
                 return Result("device_refused", final.detail)
             if final.stage == "unknown" and not _readable(lever, op):
                 # Neither taken nor refused, and nothing to read it by: not known, so a
-                # release leaves the hold engaged, to be put back.
+                # release leaves the block active, to be restored.
                 return Result("timeout", final.detail or UNKNOWN)
             result = await self._verify(link, instance, lever, op, params, final.t)
             if final.stage == "device_accepted":
@@ -1022,7 +1036,7 @@ class Executor:
         if check.kind == "none":
             return Result("unverifiable", "this lever can't be checked")
         if check.kind == "effect":
-            # The expectation is what engaging does; a release only ends it.
+            # The expectation is what activating does; a release only ends it.
             return Result("awaiting_effect", None if op == "release" else check.expectation)
         if op not in ("set", "feed") or check.point is None:
             return Result("unverifiable", "a readback can't show this")
@@ -1065,9 +1079,9 @@ class Executor:
         self._renewed[claim.lever] = claim.last_t
 
     def _assume(self, claim: Claim, op: Op, params: dict[str, Value]) -> None:
-        """A change whose fate isn't known, on a lever that can't be read: taken as the
-        state from which putting back is still needed. A release leaves it held; a setting
-        set back to its baseline leaves it as it was."""
+        """A change whose fate isn't known, on a controlled setting that can't be read: taken
+        as the state from which restoring is still needed. A release leaves the block active;
+        a setting set back to its baseline leaves it as it was."""
         if op == "release":
             return
         if op in ("set", "feed") and same(params.get("value"), claim.baseline):
@@ -1075,9 +1089,9 @@ class Executor:
         self._took(claim, op, params)
 
     def _settle(self, ref: str, claim: Claim, now: Value | None, param: Param | None) -> str | None:
-        """A change whose fate wasn't known, settled by a fresh reading; why the lever was
-        let go (someone else changed it), or None. Let go at once, so nothing writes over
-        that change before it is kept (`_told_let_go`)."""
+        """A change whose fate wasn't known, resolved by a fresh reading; why the setting was
+        released (someone else changed it), or None. Released at once, so nothing writes over
+        that change before it is stored (`_told_let_go`)."""
         assert claim.pending is not None  # noqa: S101 - the caller checks
         sent = claim.pending["params"].get("value")
         mine = _candidates(claim.pending, param, now)
@@ -1094,8 +1108,8 @@ class Executor:
         return None
 
     async def _settle_now(self, ref: str, claim: Claim, lever: Lever) -> str | None:
-        """Settle a change in flight before acting on its lever: by reading the device
-        anew, since a value read before the change says nothing of it. Why it can't be
+        """Resolve a change in flight before acting on its controlled setting: by reading the
+        device anew, since a value read before the change says nothing of it. Why it can't be
         yet (its plugin down, no fresh value), or None."""
         assert claim.pending is not None  # noqa: S101 - the caller checks
         pending = claim.pending
@@ -1106,7 +1120,7 @@ class Executor:
             await self._save(claim)
             return None
         back = await self._read_since(ref, lever, self._unsettled.get(ref, self._born))
-        # Meanwhile a reading the device pushed may have settled it, or let go: that stands.
+        # Meanwhile a reading the device pushed may have resolved it, or released it: that stands.
         if self.claims.get(ref) is not claim:
             return UNSETTLED
         if claim.drift is not None:
@@ -1124,8 +1138,8 @@ class Executor:
         return None
 
     async def _read_since(self, ref: str, lever: Lever, since: float) -> Envelope | None:
-        """A good reading of the lever's point taken after `since`, asked of the device;
-        None where there is none (its plugin down, no answer, only older readings)."""
+        """A good reading of the controlled setting's point taken after `since`, asked of the
+        device; None where there is none (its plugin down, no answer, only older readings)."""
         instance, _ = split(ref)
         found = self._host.instances.get(instance)
         link = found.link if found is not None and found.state is State.UP else None
@@ -1260,20 +1274,21 @@ class Executor:
                 self._spawn(self._let_go(ref, f"another client wrote {message.datapoint}"))
 
     async def _fired(self, ref: str, message: DeadmanFired) -> None:
-        """A dead-man in the lever's route fired while Thermaestro was silent. Put back,
-        the lever is as found: a reading of its baseline isn't someone else's change, and
-        one that came first and let the lever go is taken back. Skipped, someone else's
-        value stands, as Thermaestro's own reading would have found. Refused or not
-        answered, the lever is still as Thermaestro set it. A change Thermaestro sent after
-        the firing (or, where when isn't known, after the report came in) isn't the one the
-        report is about: that stands.
+        """A fail-safe timeout in the controlled setting's route triggered while Thermaestro
+        was offline. Restored, the setting is as found: a reading of its baseline isn't
+        someone else's change, and one that came first and released the setting is taken
+        back. Skipped, someone else's value stands, as Thermaestro's own reading would have
+        found. Refused or not answered, the setting is still as Thermaestro set it. A change
+        Thermaestro sent after the timeout triggered (or, where when isn't known, after the
+        report came in) isn't the one the report is about: that stands.
 
-        A put-back that may have written a value of Thermaestro's own other than the
+        A restore that may have written a value of Thermaestro's own other than the
         baseline (in `put`: a baseline chosen anew and not taken, the gateway's answers lost
         or Thermaestro stopped meanwhile) is a change whose fate isn't known, until a
         reading says which (`_after_put_back`). Which those values are is told from the
-        baseline in the lever's own terms, so a report that names them waits for the lever's
-        description, which its plugin may not have given yet as it starts."""
+        baseline in the controlled setting's own terms, so a report that names them waits
+        for the setting's description, which its plugin may not have given yet as it
+        starts."""
         if message.outcome == "put_back" and message.put is not None:
             await self._described(ref)
         async with self._lock(ref):
@@ -1299,7 +1314,7 @@ class Executor:
                     claim.pending = None
                     self._unsettled.pop(ref, None)
                     if put:
-                        # Any of them may be what the device holds: a reading settles which.
+                        # Any of them may be what the device holds: a reading resolves which.
                         claim.pending = {"op": "set", "params": {"value": put[-1], "or": put}}
                         self._unsettled[ref] = fired
                         token = self._recovering[ref] = object()
@@ -1320,7 +1335,7 @@ class Executor:
             await self.events.moment(f"lever.deadman:{ref}", what)
 
     async def _described(self, ref: str) -> None:
-        """Until the lever is described, for at most `DESCRIBED_S`."""
+        """Until the controlled setting is described, for at most `DESCRIBED_S`."""
         until = self._clock() + DESCRIBED_S
         while True:
             if self.lever(ref) is not None or self._clock() >= until:
@@ -1328,13 +1343,13 @@ class Executor:
             await asyncio.sleep(self._poll_s)
 
     def _changed_since(self, ref: str, claim: Claim) -> float:
-        """When Thermaestro last changed the lever, as far as is known: a change sent in
+        """When Thermaestro last changed the setting, as far as is known: a change sent in
         this run, or the latest one taken."""
         return max(self._sent.get(ref, 0.0), claim.last_t or 0.0)
 
     def _as_found(self, ref: str, lever: Lever, put: Sequence[Value] = ()) -> bool:
-        """Whether the lever's latest good reading is its baseline, or one of `put`, what a
-        dead-man may have put back instead."""
+        """Whether the controlled setting's latest good reading is its baseline, or one of
+        `put`, what a fail-safe timeout may have restored instead."""
         claim = self.claims.get(ref)
         back = self._readback(ref, lever)
         if claim is None or back is None or back.quality != "good":
@@ -1347,11 +1362,11 @@ class Executor:
     def _put_elsewhere(
         claim: Claim, lever: Lever | None, put: Value | list[Value] | None
     ) -> list[Value]:
-        """What a dead-man's put-back may have written in place of a setting's baseline,
-        where that is something else: every value it may have written that isn't the
-        baseline, the latest last, since a reading may find any of them. Empty where all
-        are. A lever not described is compared as the values are, rather than let go of what
-        may need putting back: a reading settles it. A hold has no baseline."""
+        """What a fail-safe timeout's restore may have written in place of a setting's
+        baseline, where that is something else: every value it may have written that isn't
+        the baseline, the latest last, since a reading may find any of them. Empty where all
+        are. A controlled setting not described is compared as the values are, rather than
+        releasing what may need restoring: a reading resolves it. A block has no baseline."""
         if put is None or claim.baseline is None or claim.mode != "control":
             return []
         if lever is not None and lever.kind == "hold":
@@ -1365,11 +1380,11 @@ class Executor:
         return others
 
     async def _after_put_back(self, ref: str, claim: Claim, token: object) -> None:
-        """A dead-man's put-back that may have left a value of Thermaestro's own other than
-        the baseline: once a fresh reading says which, the baseline is put back where it
-        is that value. A baseline read means nothing is left to do, and someone else's
-        value is let be (`_settle_now`). A newer change sent meanwhile ends it: that change
-        stands, and is put back as any other."""
+        """A fail-safe timeout's restore that may have left a value of Thermaestro's own
+        other than the baseline: once a fresh reading says which, the baseline is restored
+        where it is that value. A baseline read means nothing is left to do, and someone
+        else's value is let be (`_settle_now`). A newer change sent meanwhile ends it: that
+        change stands, and is restored as any other."""
 
         def mine(ref: str) -> bool:
             return self._recovering.get(ref) is token
@@ -1390,7 +1405,7 @@ class Executor:
                         if why == UNSETTLED:
                             continue
                         if why is not None:
-                            return  # someone else's: let go
+                            return  # someone else's: released
                     if not claim.changed:
                         return
                 await self.restore(ELSEWHERE, [ref], still=mine)
@@ -1407,14 +1422,14 @@ class Executor:
         await self._told_let_go(ref, claim)
 
     async def _told_let_go(self, ref: str, claim: Claim) -> None:
-        """Keep, log and record a lever let go (`claim.drift` set)."""
+        """Store, log and record a released controlled setting (`claim.drift` set)."""
         await self._save(claim)
         log.warning("%s was changed by something else (%s): let go", ref, claim.drift)
         await self._audit.record("core", "lever.drift", why=claim.drift, details={"lever": ref})
 
     async def _move(self, ref: str) -> None:
-        """An engaged hold its plugin describes anew acts on something else now: release it
-        and engage it again, in shadow as in control."""
+        """An active block its plugin describes anew acts on something else now: release it
+        and activate it again, in Shadow as in Active."""
         why = "what it holds moved: released and engaged again"
         async with self._lock(ref):
             claim = self.claims.get(ref)
@@ -1429,19 +1444,20 @@ class Executor:
                 log.warning("%s: moving it, engaging it again was %s", ref, engaged.outcome)
 
     async def _reconcile(self, ref: str) -> None:
-        """A lever left changed by an earlier run: once its plugin is up, put it back,
-        unless someone changed it since. Only a reading taken in this run says so: a plugin
-        may send one taken before, which says nothing of what the earlier run changed. A
-        change that was in flight was taken if the device reads it; where it can't be read,
-        it is taken as taken, so it is put back either way. The planner then sets what it
-        wants again. A change sent in this run meanwhile is newer than what the earlier run
-        left: it stands, and is put back as any other.
+        """A controlled setting left changed by an earlier run: once its plugin is up,
+        restore it, unless someone changed it since. Only a reading taken in this run says
+        so: a plugin may send one taken before, which says nothing of what the earlier run
+        changed. A change that was in flight was taken if the device reads it; where it
+        can't be read, it is taken as taken, so it is restored either way. The planner then
+        sets what it wants again. A change sent in this run meanwhile is newer than what the
+        earlier run left: it stands, and is restored as any other.
 
-        A hold a dead-man in its route covers is left to the planner once it checks in saying
-        it manages it, and put back if it doesn't within the watchdog's period of its plugin
-        coming up, or checks in without it, since the plugin, heard again, keeps the dead-man
-        from firing. Only a check-in from a look taken since its plugin came up says so: one
-        before can't have seen the hold's tank."""
+        A block a fail-safe timeout in its route covers is left to the planner once its
+        heartbeat says it manages it, and restored if it doesn't within the watchdog's period
+        of its plugin coming up, or sends its heartbeat without it, since the plugin, heard
+        again, keeps the fail-safe timeout from triggering. Only a heartbeat from a look
+        taken since its plugin came up says so: one before can't have observed the block's
+        tank."""
 
         def unsent(ref: str) -> bool:
             return ref not in self._sent
@@ -1478,8 +1494,8 @@ class Executor:
                 self._assume(claim, pending["op"], pending["params"])
             why = "Thermaestro restarted without putting this back"
             if lever.kind == "hold" and claim.held and self.guarded(ref):
-                # Left engaged under the dead-man: the planner takes it over once it checks
-                # in managing it, and releases it if it doesn't want it.
+                # Left active under the fail-safe timeout: the planner takes control of it once
+                # its heartbeat says it manages it, and releases it if it doesn't want it.
                 if ref in self._managed:
                     return
                 if self._managed_seen is not None and self._managed_seen >= up:
@@ -1492,9 +1508,9 @@ class Executor:
             return
 
     async def _since_restart(self, ref: str, claim: Claim, lever: Lever) -> bool | None:
-        """What a reading taken in this run says of a lever an earlier run left changed:
-        True when it is as found, or someone else changed it (let go); False when it is
-        still to be put back; None while there is no such reading."""
+        """What a reading taken in this run says of a controlled setting an earlier run left
+        changed: True when it is as found, or someone else changed it (released); False when
+        it is still to be restored; None while there is no such reading."""
         param = lever.params.get("value")
         async with self._lock(ref):
             back = await self._read_since(ref, lever, self._born)
@@ -1529,7 +1545,7 @@ class Executor:
                 self._beat = None
                 log.error("the planner hasn't checked in: putting every lever back")
                 try:
-                    # What can't be put back now is owed, and tried again (`_retry`).
+                    # What can't be restored now remains pending, and is tried again (`_retry`).
                     results = await self.restore("the planner stopped answering")
                     if self.events is not None and self.put_back(results):
                         put_back = Raise("restore.watchdog", "house", PUT_BACK)
@@ -1540,8 +1556,8 @@ class Executor:
                     failures.worked("watchdog")
 
     async def _retry(self) -> None:
-        """The levers that couldn't be put back, tried again until they are: in whatever
-        mode they are now, and with the planner stopped too."""
+        """The controlled settings that couldn't be restored, tried again until they are: in
+        whatever mode they are now, and with the planner stopped too."""
         while True:
             await asyncio.sleep(self._poll_s)
             for ref, owed in list(self._owed.items()):
@@ -1558,7 +1574,7 @@ class Executor:
                     failures.failed("restore", PUTTING_BACK, e, where=ref, logger=log, moment=True)
 
     def _on_up(self, instance: str) -> None:
-        """A plugin is back: what it owes is tried at once."""
+        """A plugin is back: what it still has to restore is tried at once."""
         for ref, owed in self._owed.items():
             if split(ref)[0] == instance:
                 owed.due = 0.0
@@ -1575,20 +1591,20 @@ class Executor:
             await self.events.raise_(f"lever.not_back:{ref}", what)
 
     async def _paid(self, ref: str) -> None:
-        """A lever owed is put back, taken again, or let go."""
+        """A controlled setting pending restore is restored, taken again, or released."""
         self._owed.pop(ref, None)
         if self.events is not None:
             await self.events.clear(f"lever.not_back:{ref}")
 
     async def _leases(self) -> None:
-        """Renew leased levers while Thermaestro holds them. Only the core renews, so a
-        lease never outlives it."""
+        """Renew leased controlled settings while Thermaestro controls them. Only the core renews,
+        so a lease never outlives it."""
         while True:
             await asyncio.sleep(self._poll_s)
             for ref, claim in list(self.claims.items()):
                 if claim.mode != "control" or claim.drift is not None or not claim.changed:
                     continue
-                if ref in self._owed:  # its lease running out puts it back
+                if ref in self._owed:  # its lease running out restores it
                     continue
                 lever = self.lever(ref)
                 if lever is None:
@@ -1618,8 +1634,8 @@ class Executor:
         return found if found is not None and found.quality == "good" else None
 
     def _unit(self, ref: str) -> dict[str, str] | None:
-        """The identity of the device a lever is on, as its plugin describes it: the
-        nearest node above the lever that has one."""
+        """The identity of the device a controlled setting is on, as its plugin describes it:
+        the nearest node above the setting that has one."""
         instance, path = split(ref)
         found = self._host.instances.get(instance)
         if found is None or found.described is None:
@@ -1635,8 +1651,9 @@ class Executor:
         return None
 
     def _other_device(self, claim: Claim) -> str | None:
-        """Why the device isn't the one the lever was taken over on, or None: a field
-        known then and now that differs. One unknown either time isn't a difference."""
+        """Why the device isn't the one on which Thermaestro took control of the setting, or
+        None: a field known then and now that differs. One unknown either time isn't a
+        difference."""
         now = self._unit(claim.lever)
         if claim.unit is None or now is None:
             return None
@@ -1669,7 +1686,8 @@ class Executor:
         return equal if operator == "==" else not equal
 
     def _for_people(self, ref: str, lever: Lever) -> bool:
-        """Whether the vocabulary keeps this lever for a person's explicit action."""
+        """Whether the vocabulary reserves this controlled setting for a person's explicit
+        action."""
         instance, _ = split(ref)
         node, _, name = lever.path.rpartition("/")
         found = self._host.instances.get(instance)
@@ -1691,7 +1709,7 @@ class Executor:
 
 
 async def left_changed(db: Database) -> list[str]:
-    """The levers an earlier run left changed, which a start puts back."""
+    """The controlled settings an earlier run left changed, which a start restores."""
     claims = await db.run(_load_claims)
     return sorted(
         ref
@@ -1719,9 +1737,9 @@ def same(a: Value | None, b: Value | None, param: Param | None = None) -> bool:
 
 
 def reading(envelope: Envelope, param: Param | None) -> Value | None:
-    """A value read back, in the lever's terms. A point may show a setting in its own words
-    ("Normal"), so for an enum the device's number is taken, and named as the lever names
-    it; a number the lever doesn't name stays a number."""
+    """A value read back, in the controlled setting's terms. A point may show a setting in
+    its own words ("Normal"), so for an enum the device's number is taken, and named as the
+    controlled setting names it; a number the setting doesn't name stays a number."""
     raw = envelope.raw
     if param is None or param.enum.value is None or raw is None or isinstance(raw, str):
         return envelope.value
@@ -1742,7 +1760,7 @@ def _not_before(t: float) -> datetime:
 
 def _candidates(pending: dict[str, Any], param: Param | None, now: Value | None) -> Value | None:
     """Which value a change in flight may have left the device with is the one read: its
-    own, or any a dead-man's put-back may have written (`or`). None where it is none."""
+    own, or any a fail-safe timeout's restore may have written (`or`). None where it is none."""
     params = pending["params"]
     for value in params.get("or") or [params.get("value")]:
         if same(now, value, param):
@@ -1761,7 +1779,7 @@ def _readable(lever: Lever, op: Op) -> bool:
 
 
 def _owing(claim: Claim) -> bool:
-    """Whether a lever is still to be put back from control."""
+    """Whether a controlled setting is still to be restored from Active."""
     return claim.mode == "control" and claim.changed and claim.drift is None
 
 

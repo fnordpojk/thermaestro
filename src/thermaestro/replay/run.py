@@ -11,10 +11,10 @@ Written to the output directory:
 - `audit.json`: the export's SHA-256, its header, the days replayed, and each point's
   coverage (its first and last sample, how many, the hours it covered);
 - `learned.jsonl`: every learned value after each day: its state, value and what is used;
-- `inputs.json`: how each input was judged at the end;
-- `learned.json`: what was learned at the end, beside what the installation had learned
+- `inputs.json`: how each input was evaluated at the end;
+- `learned.json`: what was learned at the end, alongside what the installation had learned
   when it was exported;
-- `occupancy.jsonl`: whether anyone was home, each conclusion as weighed minute by minute;
+- `occupancy.jsonl`: whether anyone was home, each conclusion as evaluated minute by minute;
   `audit.json` gives each day's label from them, as the learners read it at the end
   (`learn.occupied`);
 - `conditions.json`: how the house and the tank learners did, by whether anyone was home,
@@ -164,9 +164,9 @@ async def replay(
     days: int | None = None,
     raw_days: int = History().raw_days,
 ) -> dict[str, Any]:
-    """Replay `source` into `out`; the audit's summary. The raw history is kept for
+    """Replay `source` into `out`; the audit's summary. The raw history is stored for
     `raw_days` and older readings folded into 15-minute aggregates, as an installation
-    keeps them, so the learners see what they would have seen."""
+    stores them, so the learners observe what they would have observed."""
     found = read(source)
     database = await asyncio.to_thread(_fresh, out)
     zone = ZoneInfo(found.header.get("timezone", "UTC"))
@@ -407,7 +407,7 @@ async def _feed(db: Database, until: float) -> None:
 
 
 FEED_S = 300.0
-"""Between weighings, the history goes in this often."""
+"""Between evaluations, the history goes in this often."""
 
 
 def _iso(t: float | None) -> str | None:
@@ -415,7 +415,7 @@ def _iso(t: float | None) -> str | None:
 
 
 class Weighing:
-    """Whether anyone is home, weighed minute by minute on the replay's clock, with the
+    """Whether anyone is home, evaluated minute by minute on the replay's clock, with the
     history fed as it was recorded, presence turning on given as it came, and the alarm's
     and presence sensors' last values as the core held them."""
 
@@ -462,7 +462,7 @@ class Weighing:
 
 def _shown(key: Key, value: float | None, text: str | None) -> float | bool | str | None:
     """A sample as the core holds its point: a sensor's on and off back from the 1 and 0
-    the history keeps, as at a restart; any other point as kept."""
+    the history stores, as at a restart; any other point as stored."""
     if key.instance == SENSORS:
         return remembered(key.point.rpartition("/")[2], value, text)
     return value if value is not None else text

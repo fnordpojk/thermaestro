@@ -1,7 +1,7 @@
 """The capability interface: one seam between the core and every plugin.
 
-A plugin describes its devices as a tree of nodes with points to observe and levers to
-act with, plus series of intervals (prices, grid rules, forecasts). The same messages
+A plugin describes its devices as a tree of nodes with points to observe and controlled
+settings to act with, plus series of intervals (prices, grid rules, forecasts). The same messages
 travel in process as objects and out of process as JSON lines over a local socket, so
 any plugin can move out of process unchanged.
 """

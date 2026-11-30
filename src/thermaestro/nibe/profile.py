@@ -1,5 +1,5 @@
-"""The pump profiles: Nibe registers as the capability interface's points and levers, with
-the rules that say how far each value can be trusted.
+"""The pump profiles: Nibe registers as the capability interface's points and controlled
+settings, with the rules that say how far each value can be trusted.
 
 A `Family` holds one family's profile: the bus family's is here (`BUS`), the S-series' in
 `sprofile`. The profile names registers; the model's register map says whether the model
@@ -36,7 +36,7 @@ COMPRESSOR = 43427
 SUPPLY_PUMP_SPEED = 43437
 BRINE_PUMP_SPEED = 43439
 BRINE_OUT_LIMIT = 47381
-"""The pump's own low brine-out alarm limit (°C, factory -8)."""
+"""The pump's built-in low brine-out alarm limit (°C, factory -8)."""
 WORD_SWAP = 48852
 FIRMWARE = (43001, 44331)
 
@@ -75,7 +75,7 @@ class Snapshot:
     last changed."""
     returned: float | None = None
     """When the demand last left hot water or pool (monotonic seconds); None while it is on
-    one of them, or before it was seen to leave."""
+    one of them, or before it was observed to leave."""
 
 
 METERS = {
@@ -350,7 +350,7 @@ UNIT_POINTS = (
     PointDef("x.nibe.47375", 47375),  # heating stop
     PointDef("x.nibe.47134", 47134),  # operating priority, hot water
     PointDef("x.nibe.47137", 47137),  # operating mode
-    PointDef("x.nibe.47370", 47370),  # addition allowed
+    PointDef("x.nibe.47370", 47370),  # auxiliary heater allowed
     PointDef("x.nibe.47388", 47388),  # alarm action: lower the room temperature
     PointDef("x.nibe.47389", 47389),  # alarm action: lower the hot water's
 )
@@ -405,8 +405,8 @@ BRINE_POINTS = (
     ),
     PointDef("brine/pump.state", 43433, enum=PUMP_STATE),
     PointDef("brine/pump.speed", BRINE_PUMP_SPEED),
-    # The pump's own: its low brine-out alarm limit, and the delta-T it holds the brine
-    # pump to (the set point it works to, a fixed one, and which of them it uses).
+    # The pump's built-in settings: its low brine-out alarm limit, and the delta-T it holds
+    # the brine pump to (the set point it works to, a fixed one, and which of them it uses).
     PointDef(f"brine/x.nibe.{BRINE_OUT_LIMIT}", BRINE_OUT_LIMIT),
     PointDef("brine/x.nibe.44911", 44911),
     PointDef("brine/x.nibe.49192", 49192),
@@ -415,7 +415,7 @@ BRINE_POINTS = (
 
 BRINE_IN, BRINE_OUT = 40015, 40016
 BRINE_WARNING_K = 2.0
-"""How close to the pump's own low brine-out limit Thermaestro warns, while the
+"""How close to the pump's built-in low brine-out limit Thermaestro warns, while the
 compressor runs: before the pump's alarm."""
 BRINE_WARNING_CLEAR_K = 2.5
 """Where the warning ends again, a little above where it starts, so it doesn't flicker."""
@@ -475,7 +475,7 @@ def ratings(product: str) -> tuple[Rating | None, Rating | None]:
 
 @dataclass(frozen=True, slots=True)
 class Derived:
-    """A point Thermaestro works out from the pump's own values."""
+    """A point Thermaestro works out from the pump's values."""
 
     path: str
     inputs: tuple[int, ...]
@@ -572,8 +572,8 @@ BRINE_DERIVED = brine_derived(BRINE_IN, BRINE_OUT, BRINE_PUMP_SPEED)
 
 ADDITION_POINTS = (
     PointDef("addition/power", 43084),
-    PointDef("addition/x.nibe.47376", 47376),  # stop of addition, auto mode
-    PointDef("addition/x.nibe.47212", 47212),  # most power the internal addition may use
+    PointDef("addition/x.nibe.47376", 47376),  # stop of the auxiliary heater, auto mode
+    PointDef("addition/x.nibe.47212", 47212),  # most power the internal auxiliary heater may use
 )
 
 LOG_SET = (
@@ -626,7 +626,7 @@ Levers = Callable[
     [ModelMap, Mapping[str, PointDef], Mapping[int, float | int | None], str | None],
     list["Spec"],
 ]
-"""A family's levers, from the model, the points it has, the values last read and its
+"""A family's controlled settings, from the model, the points it has, the values last read and its
 firmware, where known."""
 
 
@@ -646,14 +646,14 @@ class Family:
     brine_out: int
     brine_pump_speed: int
     brine_out_limit: int
-    """The pump's own low brine-out alarm limit."""
+    """The pump's built-in low brine-out alarm limit."""
     meters: Mapping[int, str]
     """The heat meters, and what they count: production for this demand."""
     systems: tuple[System, ...]
     groups: Groups
     levers: Levers
     lever_paths: tuple[str, ...]
-    """Every lever `levers` can offer, below the unit."""
+    """Every controlled setting `levers` can offer, below the unit."""
     prio_hot_water: int = PRIO_HOT_WATER
     prio_elsewhere: frozenset[int] = frozenset({PRIO_HOT_WATER, *PRIO_POOL})
     """The demands that send the heating medium past the climate system: hot water, pool."""
@@ -747,15 +747,16 @@ LEVERS = (
     "addition/stop_temp",
     "addition/max_power",
 )
-"""The levers `levers` offers wherever a model's map has their registers, below the unit.
-Further climate systems' offsets and the pools' levers come with what is detected."""
+"""The controlled settings `levers` offers wherever a model's map has their registers,
+below the unit. Further climate systems' offsets and the pools' controlled settings come
+with what is detected."""
 
 HOT_WATER_MODE = 47041
 MODES = {"eco": 0, "normal": 1, "lux": 2, "smart": 4}
 """The hot-water mode's values (47041), Smart Control from firmware 8224R1."""
 OFFERED_MODES = ("eco", "normal", "lux")
-"""What Thermaestro may set. Smart Control is never set while Thermaestro has the lever; a
-baseline may be it, and is then put back."""
+"""What Thermaestro may set. Smart Control is never set while Thermaestro controls the
+setting; a baseline may be it, and is then restored."""
 MODE_TITLES = {0: "Economy", 1: "Normal", 2: "Luxury", 4: "Smart Control"}
 MODE_STARTS = {0: 47045, 1: 47044, 2: 47043}
 """Each mode's start temperature. Smart Control has none of its own."""
@@ -815,8 +816,9 @@ UNIT_SETTINGS = (
 """The heating stop of the auto mode, menu 4.9.2, under a standard name."""
 BLOCK_START = 35.0
 """What the hot-water block lowers the start temperature to: a charge waits until the
-charge sensor reaches it, so it is also a floor. Not lower: a block left held by a
-Thermaestro that stopped lets the tank fall only this far before the pump charges again."""
+charge sensor reaches it, so it is also a minimum temperature. Not lower: a block left
+activated by a Thermaestro that stopped lets the tank fall only this far before the pump
+charges again."""
 BOOST = 48132
 BOOST_ONCE = 4
 """48132's "one time increase": a charge until the need is met, from firmware 7740R2."""
@@ -828,7 +830,7 @@ NEVER_WRITTEN = frozenset(
     {
         47134,  # the hot-water period
         47137,  # the operating mode: the pump stays in auto
-        47370,  # allow addition, manual mode only
+        47370,  # allow the auxiliary heater, manual mode only
         47371,  # allow heating, manual mode only
         48852,  # the word order other clients decode by
         *range(47004, 47008),  # the heating curves, systems 4 to 1
@@ -836,7 +838,7 @@ NEVER_WRITTEN = frozenset(
         *range(47020, 47027),  # the own curve's points
     }
 )  # fmt: skip
-"""Registers no lever ever writes."""
+"""Registers no controlled setting ever writes."""
 
 DATABASE = "Nibe register database"
 SCHEDULE = CompetingFeature(name="the pump's hot-water schedule (menu 2.3)")
@@ -851,21 +853,21 @@ PRICE_ADAPTION_STATE = 44908
 
 @dataclass(frozen=True, slots=True)
 class Spec:
-    """A lever, and how the plugin carries out what is asked of it."""
+    """A controlled setting, and how the plugin carries out what is asked of it."""
 
     lever: Lever
     register: int | None = None
-    """What a setting sets, a trigger writes, or a hold writes while engaged."""
+    """What a setting sets, a one-shot setting writes, or a block writes while activated."""
     names: Mapping[str, int] | None = None
     """A setting's values by name, the ones not offered too: a baseline may be one."""
     fire: int | None = None
     cancel: int | None = None
     held: int | None = None
-    """A hold on `register`: its value while engaged. Release writes back what was read."""
+    """A block on `register`: its value while activated. Release writes back what was read."""
     starts: Mapping[int, int] | None = None
     """The hot-water block: the start-temperature register of each mode it can block."""
     retired: bool = False
-    """Offered only to put back what an earlier version engaged: never engaged again."""
+    """Offered only to restore what an earlier version activated: never activated again."""
 
     @property
     def path(self) -> str:
@@ -890,20 +892,20 @@ TRIED: Mapping[str, Mapping[str, tuple[str, str]]] = {
     "dhw/block": {"F1245": ("9721R4", "no charge while the start was lowered")},
     "dhw/boost_once": {"F1245": ("9721R4", "a charge started, and ended by itself")},
 }
-"""Levers tried on a real pump (`thermaestro rig`), by model, with the firmware it ran and
-what was seen: on that model and firmware, verified; elsewhere, as documented. A firmware
-update can change what a register does.
+"""Controlled settings tried on a real pump (the pump test tool, `thermaestro rig`), by
+model, with the firmware it ran and what was observed: on that model and firmware,
+verified; elsewhere, as documented. A firmware update can change what a register does.
 
-The F1245 entries come from runs in October 2026 whose logs weren't kept: the rig wrote
-them to the container's working directory, which a rebuild removed. What each entry says
-was seen is as it was reported then, with no log left to check it against."""
+The F1245 entries come from runs in October 2026 whose logs weren't stored: the pump test
+tool wrote them to the container's working directory, which a rebuild removed. What each
+entry says was observed is as it was reported then, with no log left to check it against."""
 
 
 def tried(
     path: str, model: ModelMap, firmware: str | None, documented: Knowledge[bool]
 ) -> Knowledge[bool]:
-    """Whether the lever works: verified on a model and firmware it was tried on, else as
-    documented."""
+    """Whether the controlled setting works: verified on a model and firmware it was tried
+    on, else as documented."""
     found = TRIED.get(path, {}).get(model.name)
     if found is None or found[0] != firmware:
         return documented
@@ -961,9 +963,9 @@ def levers(
     values: Mapping[int, float | int | None],
     firmware: str | None,
 ) -> list[Spec]:
-    """The levers this pump offers, and how each is carried out. `values` are the values
-    last read: the hot-water block's description names the mode it would block. Whether
-    each works is verified on the model and `firmware` it was tried on (`TRIED`)."""
+    """The controlled settings this pump offers, and how each is carried out. `values` are
+    the values last read: the hot-water block's description names the mode it would block.
+    Whether each works is verified on the model and `firmware` it was tried on (`TRIED`)."""
     out = []
     priced = (PRICE_ADAPTION,) if PRICE_ADAPTION_STATE in model else ()
     for system in SYSTEMS:
@@ -1127,12 +1129,12 @@ def levers(
                     )
                 )
         # No block for a pool: switched off and left so by a Thermaestro that stopped, it
-        # would stay off. Its start temperature at the band's bottom holds it instead.
+        # would stay off. Its start temperature at the comfort range's bottom holds it instead.
     return out
 
 
 def retired_pool_blocks(points: Collection[str], held: Collection[str]) -> list[Spec]:
-    """A pool block an earlier version engaged and kept: offered again until it is
+    """A pool block an earlier version activated and stored: offered again until it is
     released, for its release only."""
     out: list[Spec] = []
     for pool in POOLS:

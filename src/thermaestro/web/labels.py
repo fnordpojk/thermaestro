@@ -137,7 +137,7 @@ def node(kind: str | None, path: str, label: str | None) -> str | None:
 
 def value(text: str) -> str:
     """A value as shown: translated where it is a standard one, and in sentence case
-    whatever its source, so "idle" and the pump's own "Auto" look alike."""
+    whatever its source, so "idle" and the pump's built-in "Auto" look alike."""
     shown = i18n._(VALUES[text]) if text in VALUES else text
     return shown[:1].upper() + shown[1:]
 
@@ -350,7 +350,7 @@ STAGES = {
     "power_peak": mark("The power limit"),
     "pools": mark("The pools' temperature ranges"),
 }
-"""What each stage of the optimizer's plan keeps, in the order it gives way."""
+"""What each stage of the optimizer's plan keeps, in the order it yields."""
 STAGE_UNITS = {
     "floors": "°C·h",
     "comfort_low": "°C·h",
@@ -481,7 +481,7 @@ ESTIMATED = {
     "draw": mark("Estimated from the compressor's run time and its learned draw."),
     "maker": mark("Estimated from the compressor's run time and the maker's figures."),
 }
-"""How a summary's electricity was told, where no meter measured it."""
+"""How a summary's electricity was worked out, where no meter measured it."""
 
 
 def summary_lines(summary: Mapping[str, object]) -> list[str]:
@@ -570,7 +570,7 @@ def _rows(value: object) -> list[Mapping[str, object]]:
 
 
 def _named(name: object) -> str:
-    """An intent's name as a summary keeps it: its label, and an offset where it has one."""
+    """An intent's name as a summary stores it: its label, and an offset where it has one."""
     if not isinstance(name, Mapping):
         return ""
     label = i18n._(str(name.get("name_label", "")))

@@ -1,4 +1,4 @@
-"""The optimizer's answer to a request as it is asked: from a plan made with it, not kept.
+"""The optimizer's answer to a request as it is asked: from a plan made with it, not stored.
 
 - **A deadline:** ready by its time; or about how many minutes late, and how warm the hot
   water would be at its time instead, the two choices there are; or not within two days at
@@ -6,9 +6,9 @@
   deadline once it has passed. Where the tank could make it in time and the plan doesn't,
   something ranked above it comes first, and the answer says it is short. Where the
   deadline lies past the published prices, the plan firms up once tomorrow's are out.
-- **Comfort:** a room that won't reach its band, how warm it will be instead, and by when
-  (past the time its heat takes to show).
-- **What gives way for it:** another intent the plan meets now and wouldn't with this one.
+- **Comfort:** a room that won't reach its comfort range, how warm it will be instead, and
+  by when (past the time its heat takes to show).
+- **What yields to it:** another intent the plan meets now and wouldn't with this one.
 
 Each part is a message marked for translation, with its values.
 """

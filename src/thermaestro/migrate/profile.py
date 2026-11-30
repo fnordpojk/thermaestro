@@ -8,8 +8,8 @@ read: the plans are made from it.
 
 The charge sensor sits low in the tank, so a fall there is about half a fall of the
 tank's mean: the hours are halved into degrees of the tank, and moved from NibePi's time
-zone into the house's. The week starts from them as if each weekday had been seen
-`SEEN` times, so what Thermaestro learns itself takes over within weeks.
+zone into the house's. The week starts from them as if each weekday had been observed
+`SEEN` times, so what Thermaestro learns itself outweighs them within weeks.
 """
 
 import json

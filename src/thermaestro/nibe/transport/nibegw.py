@@ -6,11 +6,11 @@ A request is a `C0` reply frame sent to the gateway's read or write port. The ga
 queues it and hands it to the pump at the next matching token. What comes back is every
 completed bus exchange, sent to every client heard from in the last 120 s. Nothing says
 what became of a request, so this client follows the exchanges and pairs answers itself,
-by a method proven against a real pump:
+by a method validated against a real pump:
 
 - one socket, so the gateway counts this client once (a client opening a socket
   per request has exhausted an ESP32 gateway's buffers);
-- a request is sent again only while it hasn't been seen on the bus;
+- a request is sent again only while it hasn't been observed on the bus;
 - 0x6A answers are paired first in, first out with the read requests the pump took, per
   register. A read-back first waits until the register has been quiet for longer than
   the pump takes to answer, so no request taken before it is still unanswered;
@@ -59,7 +59,7 @@ class PlainSettings:
     local_port: int = 0
     """0 picks a free port. A gateway with a fixed target (openHAB's nibegw.c) needs it set."""
     resend_s: float = 10.0
-    """Send a request again if it hasn't been seen on the bus by then."""
+    """Send a request again if it hasn't been observed on the bus by then."""
     answer_s: float = 5.0
     """Longer than the pump takes to answer (~1 s): a 0x6A or 0x6C this late was lost, and
     a register quiet this long has no request left unanswered."""
@@ -104,7 +104,7 @@ class _Socket(asyncio.DatagramProtocol):
         self.client = client
         self.closed = asyncio.Event()
         """Set once the socket is closed: a datagram transport closes it on the loop's
-        next pass, not when told to."""
+        next pass, not when asked to."""
 
     def connection_lost(self, exc: Exception | None) -> None:
         self.closed.set()
@@ -261,7 +261,7 @@ class PlainClient:
                 sends = 0
                 while not pending.delivered.is_set() and clock.monotonic() < deadline:
                     if sends and not self._sees_replies:
-                        break  # it can't be seen whether it was taken; again could write twice
+                        break  # it can't be observed whether it was taken; again could write twice
                     self._send(frame, self.write_port)
                     sends += 1
                     await wait_any(

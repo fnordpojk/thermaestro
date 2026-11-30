@@ -1,5 +1,5 @@
 """The optimizer: a plan over the horizon as a linear program, solved rank by rank, and
-the lever settings for the next hours picked from it.
+the controlled settings for the next hours picked from it.
 
 It needs numpy and HiGHS, imported only once it runs.
 """

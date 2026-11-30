@@ -1,4 +1,4 @@
-"""The S-series pump profile, over the pump's own Modbus TCP server.
+"""The S-series pump profile, over the pump's built-in Modbus TCP server.
 
 From Nibe's S-series Modbus document (TIF SV 2608) and the S-series register table; no
 register here has been read on a real S-series pump yet. Registers are numbered as the
@@ -6,8 +6,8 @@ table does: input register n is 3nnnn, holding register n is 4nnnn.
 
 The S-series reports what the bus family leaves to be inferred: the reversing valve's
 position (QN10) is a register of its own, and its heat meters are documented for every
-model. The compressor's status is only off or on. Its levers are described and
-unavailable until they have been tried on a real pump.
+model. The compressor's status is only off or on. Its controlled settings are described
+and unavailable until they have been tried on a real pump.
 """
 
 from collections.abc import Iterable, Mapping
@@ -46,7 +46,7 @@ DEFROST = 31805
 """Defrosting, on the outdoor unit (EB101) of an air-source pump."""
 BRINE_IN, BRINE_OUT = 30010, 30011
 BRINE_OUT_LIMIT = 40190
-"""The pump's own low brine-out alarm limit (EP14)."""
+"""The pump's built-in low brine-out alarm limit (EP14)."""
 
 DEMAND = {10: "idle", 20: "dhw", 30: "heating", 40: "pool", 60: "cooling"}
 COMPRESSOR_STATE = {0: "stopped", 1: "running"}
@@ -93,10 +93,10 @@ UNIT_POINTS = (
         )
     ),
     # The table's factor for the power used is 1 (W); the Modbus document's is 10. Shown
-    # as the pump's own until a real pump settles it.
+    # as one of the pump's registers until a real pump resolves it.
     PointDef("x.nibe.32166", 32166),
     PointDef("x.nibe.40237", 40237),  # operating mode
-    PointDef("x.nibe.40180", 40180),  # addition allowed
+    PointDef("x.nibe.40180", 40180),  # auxiliary heater allowed
     PointDef("x.nibe.40181", 40181),  # heating allowed
 )
 

@@ -148,7 +148,7 @@ SHOWN_BY_VALUE = (
     # Home Assistant discovery
     mark("publishing"),
     mark("sweeping"),
-    # a device's own warning, under "Needs attention"
+    # a device's built-in warning, under "Needs attention"
     mark("warning"),
     # transport health
     mark("down"),
@@ -215,7 +215,7 @@ def _(message: str, **values: object) -> str:
 
 
 def said(message: str | None, values: Mapping[str, object] | None = None) -> str:
-    """A message kept in English with its values (an event's, an intent's reason), said in
+    """A message stored in English with its values (an event's, an intent's reason), said in
     the current language: decimals as the reader writes them, and a value named `…_label`,
     itself a message, said too."""
     if not message:
@@ -317,7 +317,8 @@ UNITS = {
     "K": "\N{DEGREE SIGN}C",
 }
 """Unit codes as written for people; the API keeps the codes. A difference (K) is shown as
-°C, as the pump's own delta-T settings beside it are; the API and Home Assistant keep K."""
+°C, as the pump's built-in delta-T settings alongside it are; the API and Home Assistant
+keep K."""
 
 
 def unit(code: str | None) -> str:

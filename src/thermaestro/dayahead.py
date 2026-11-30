@@ -5,7 +5,7 @@ starts, then each day once the next day's prices are due, asking again every few
 until they come. A source that refuses the credentials isn't asked again: that takes the
 user, and a changed setting restarts the plugin.
 
-An interval is kept as first fetched; one fetched again with another value becomes its
+An interval is stored as first fetched; one fetched again with another value becomes its
 next revision.
 """
 

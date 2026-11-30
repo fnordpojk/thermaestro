@@ -1,9 +1,9 @@
-"""What the household types, read as a request for a while: "a bit warmer until tonight",
+"""What the household types, read as a temporary request: "a bit warmer until tonight",
 "bad kl 19.30", "borta till söndag", "Gäste bis morgen 18 Uhr".
 
 Built-in rules, in English, Swedish and German; nothing leaves the house. It reads the
-request kinds for a while (warmer or cooler, a bath or hot water by a time, one extra
-charge, away, guests, a fireplace, hands off), a temperature step, and when: a clock time,
+temporary request kinds (warmer or cooler, a bath or hot water by a time, one extra
+charge, away, guests, a fireplace, control paused), a temperature step, and when: a clock time,
 a day (today, tomorrow, a weekday, a date), a part of the day, or a duration. What it can't
 tell is left for the household to fill in: the answer is shown as a form to check before
 anything is asked.
@@ -151,7 +151,7 @@ def understand(
     tanks: Sequence[Ref],
     levels: Mapping[str, Level],
 ) -> Understood:
-    """`text` read as a request for a while; `now` in the house's time zone."""
+    """`text` read as a temporary request; `now` in the house's time zone."""
     said = " " + re.sub(r"\s+", " ", text.lower().replace("\u2019", "'")).strip() + " "
     kind = _kind(said)
     if kind is None:
@@ -363,8 +363,8 @@ def _resolve(when: _When, now: datetime, purpose: str) -> datetime:
 
 
 def _level(kind: str, system: str, levels: Mapping[str, Level]) -> str | None:
-    """The level for a climate system while away or with guests: one named for it, else
-    the lowest band away and the highest with guests."""
+    """The preset for a climate system while away or with guests: one named for it, else
+    the lowest comfort range away and the highest with guests."""
     bands = [lv for lv in levels.values() if lv.low is not None and lv.scope in (system, "house")]
     if not bands:
         return None

@@ -6,8 +6,8 @@ away from the last activity, so hours that read as home before it was concluded 
 away once it is. A later conclusion overrides the earlier ones from when it began, so what
 was put right later is what is read; nothing concluded after that moment is used.
 
-Before occupancy was weighed live (an installation with history from before it), the draws
-the tank's learner kept are weighed by the same rules, as for a house whose only source is
+Before occupancy was assessed live (an installation with history from before it), the draws
+the tank's learner stored are assessed by the same rules, as for a house whose only source is
 its draws: home from a draw; away once every tank was read and quiet for `QUIET_ONE_S`, the
 household's quiet hours not counted, dated from the last draw. A day a tank wasn't read is
 not known, and nothing is after it until a draw or the quiet again, an absence then dated
@@ -42,10 +42,10 @@ DayLabel = Literal["home", "away", "departure", "return", "unknown"]
 WAKING = (7, 22)
 """The waking hours a day is labeled by, from and to these hours in the house's time."""
 SETTLE_S = 7 * 86_400.0
-"""How long before the first hour asked for the kept draws are weighed from, so the state
+"""How long before the first hour asked for the stored draws are assessed from, so the state
 at that hour comes from the draws before it."""
 STEP_S = 900.0
-"""The longest step the kept draws are weighed in: shorter up to a midnight, or to where
+"""The longest step the stored draws are assessed in: shorter up to a midnight, or to where
 reading starts or stops."""
 
 
@@ -127,7 +127,7 @@ def weigh(
     available: Callable[[float], float] = lambda t: t,
     cuts: Sequence[float] = (),
 ) -> list[Row]:
-    """The kept draws from `start` to `until`, weighed as occupancy weighs a house whose
+    """The stored draws from `start` to `until`, assessed as occupancy assesses a house whose
     only source is its draws. `read`: the spans every tank was read in, in order. Each
     conclusion is reached when what it rests on was first known (`available`: when what
     happened at a moment was read), so a line as at a moment has only what was known by
@@ -218,7 +218,7 @@ async def timeline(
     intents: "Intents | None" = None,
 ) -> Timeline:
     """Who was home from `since`, as concluded by `now`: before occupancy concluded
-    anything, from the draws the tanks `tanks` kept."""
+    anything, from the draws the tanks `tanks` stored."""
     return line(await history(db, since, now, tanks, zone, intents), now)
 
 
@@ -230,8 +230,8 @@ async def history(
     zone: tzinfo,
     intents: "Intents | None" = None,
 ) -> list[Row]:
-    """Every conclusion, each with when it was (or, from the kept draws, would have been)
-    reached: `line` gives who was home as known at any moment from them. From the kept
+    """Every conclusion, each with when it was (or, from the stored draws, would have been)
+    reached: `line` gives who was home as known at any moment from them. From the stored
     draws, a conclusion is reached once the day its evidence lies in was read, an hour
     after the day ended (`tank.READ_AFTER_S`), not at the moment of the evidence."""
 
@@ -263,7 +263,7 @@ async def history(
 async def _kept(
     db: Database, tanks: Sequence[str], since: float, zone: tzinfo
 ) -> tuple[list[float], list[tuple[float, float]]]:
-    """The draws the tanks kept from `since`, and the spans every one of them was read in."""
+    """The draws the tanks stored from `since`, and the spans every one of them was read in."""
     draws: list[float] = []
     read: list[tuple[float, float]] | None = None
     for scope in tanks:

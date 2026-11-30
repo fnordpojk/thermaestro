@@ -3,7 +3,7 @@ bus family, and Modbus TCP for the S-series.
 
 For a gateway, `connect()` makes the choice of docs/gateway-protocol.md §13: the protocol
 where the gateway speaks it, otherwise plain NibeGW. It falls back only when the control
-port is silent or speaks another version, and never when a key is configured: a
+port is not responding or speaks another version, and never when a key is configured: a
 configured key asks for authenticated access, which the plain ports can't give.
 """
 
@@ -29,7 +29,8 @@ class GatewayConfig:
     """None: the gateway is known not to speak the protocol."""
     psk: bytes | None = None
     client_id: bytes | None = None
-    """Who this client is to the gateway's dead-man, the same across restarts (spec §15)."""
+    """Who this client is to the gateway's fail-safe timeout, the same across restarts
+    (spec §15)."""
 
     def __post_init__(self) -> None:
         if self.psk is not None and self.control_port is None:
@@ -40,7 +41,7 @@ class GatewayConfig:
 
 @dataclass(frozen=True, slots=True)
 class ModbusConfig:
-    """An S-series pump's own Modbus TCP server."""
+    """An S-series pump's built-in Modbus TCP server."""
 
     host: str
     port: int = 502

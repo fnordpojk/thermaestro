@@ -1,11 +1,11 @@
-"""Whether Thermaestro can control now: what `/ready` answers, beside `/health`, which
+"""Whether Thermaestro can control now: what `/ready` answers, alongside `/health`, which
 says only that the web UI answers.
 
-Ready means all of: the planner checks in and has made a whole round within two slots;
-every device plugin (one with levers, or not described yet) is up, with a good reading of
-its own taken within `INPUT_S`; the value history is being written; no loop of the write path
-or the planner has ended; and every lever that was to be put back is. In counts and
-states, no names: it answers without a login.
+Ready means all of: the planner sends its heartbeat and has made a whole round within two
+slots; every device plugin (one with controlled settings, or not described yet) is up, with
+a good reading of its own taken within `INPUT_S`; the value history is being written; no
+loop of the write path or the planner has ended; and every controlled setting that was to be
+restored is. In counts and states, no names: it answers without a login.
 """
 
 import math

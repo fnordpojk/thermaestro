@@ -2,18 +2,19 @@
 time:
 
 - what was met and what was missed: each intent that ended that day, with what came of it;
-  each room's minutes below its band; the hot water's minutes below its floor;
+  each room's minutes below its comfort range; the hot water's minutes below its minimum
+  temperature;
 - a line per temporary intent that ran that day: the pump's electricity while it ran, and
   what it cost, from an electricity meter on the pump's supply where one is set up, else
-  estimated for the time the compressor ran: from its learned draw, or until that has
-  proved itself, from the maker's figures; and the addition's power;
+  estimated for the time the compressor ran: from its learned draw, or until that is
+  validated, from the maker's figures; and the auxiliary heater's power;
 - the day's electricity and cost, the writes Thermaestro asked for, and the compressor's
   starts.
 
 What a temporary intent used is what the pump used while it ran, not what it used more than
 without it: that needs a baseline, the pump alone on the same days, which comes with
-replaying recordings. Each summary is kept, shown on the Events page, and told as an event.
-A day nothing was seen in, before Thermaestro ran, isn't summed up; days missed while it
+replaying recordings. Each summary is stored, shown on the Events page, and sent as an event.
+A day nothing was observed in, before Thermaestro ran, isn't summed up; days missed while it
 wasn't running are, up to a week back, once it runs again.
 
 A summary waits for what it is made from: the pumps, as their plugins describe them after a
@@ -130,7 +131,7 @@ class Summaries:
         return [dict(json.loads(r[0])) for r in rows]
 
     async def _seen(self, day: date, zone: tzinfo) -> bool:
-        """Whether anything was kept from before the day ended."""
+        """Whether anything was stored from before the day ended."""
         t1 = datetime.combine(day + timedelta(days=1), time(0), zone).timestamp()
         row = await self._db.run(
             lambda t: t.execute("SELECT 1 FROM history WHERE t < ? LIMIT 1", (t1,)).fetchone()
@@ -190,7 +191,7 @@ class Summaries:
         """What the pumps drew in each slot, kWh; and from what, the least sure where they
         differ: `meter` (one on the pump's supply), `draw` (the compressor's learned draw
         for the time it ran), `maker` (the maker's figures for that time); None where a
-        pump's electricity can't be told at all."""
+        pump's electricity can't be determined at all."""
         out = [0.0] * len(slots)
         if not slots:
             return out, None

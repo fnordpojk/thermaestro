@@ -4,8 +4,8 @@ For a tester on a model Thermaestro hasn't met, or a bug report. It identifies t
 reads what Thermaestro reads, captures the traffic for a few minutes, and writes two files
 that can become test fixtures:
 - a **report** (JSON): the pump, its firmware and word order, what detection found, which
-  of Thermaestro's points and levers this model's map has, and each point's value. It
-  holds no address, key or name;
+  of Thermaestro's points and controlled settings this model's map has, and each point's
+  value. It holds no address, key or name;
 - a **capture** (JSON lines): on the bus, every exchange the gateway forwarded, other
   devices' traffic too; over Modbus TCP, each answer with its request. With its time.
 

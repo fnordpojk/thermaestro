@@ -1,36 +1,36 @@
 """The plan over the horizon: a linear program, solved rank by rank.
 
 **What it decides:** per climate system and hour, the heating offset (as a number, not yet
-on the lever's steps) and so the water; per slot, the share of the slot the compressor
-heats each climate system, charges each tank and heats each pool (together at most the
-whole slot: it serves one at a time); and the addition's kW per hour.
+on the controlled setting's steps) and so the water; per slot, the share of the slot the
+compressor heats each climate system, charges each tank and heats each pool (together at
+most the whole slot: it serves one at a time); and the auxiliary heater's kW per hour.
 
 **How the house follows** is the learned two-part model (`learn.house`), hour by hour: the
 rooms pulled toward the water (its mean over the system's lag) and the outdoor
-temperature, the building's mass following the rooms; with the household's heat where the
+temperature, the building's mass following the rooms; with internal heat gains where the
 model has it, by who is expected home each hour. The water follows the offset by the
 learned curve (`learn.pump.Water`), keeping a share of where it was an hour before, and
 gives the house `K · (water - room)` kW, `K` the emitters' learned output; the compressor
-and the addition must give that heat. The offset rises at most a step an hour: faster,
-the pump's degree minutes run deep and its addition starts. Where the addition is the
-pump's own, not planned, it gives what the compressor can't, as the pump's deep degree
-minutes start it then: below its stop, and at most half its power, as the pump steps it up
-only as they deepen.
+and the auxiliary heater must give that heat. The offset rises at most a step an hour:
+faster, the pump's degree minutes run deep and its auxiliary heater starts. Where the
+auxiliary heater is the pump's built-in one, not planned, it gives what the compressor
+can't, as the pump's deep degree minutes start it then: below its stop, and at most half
+its power, as the pump steps it up only as they deepen.
 
 **What it costs:** the compressor's draw while it runs, its heat the draw times its COP at
 the slot's source and the water it makes (a share of the ideal, learned or documented);
-the addition at COP 1. A tank's level follows its standing loss and the draws expected; a
-pool its learned warming and cooling.
+the auxiliary heater at COP 1. A tank's level follows its standing loss and the draws
+expected; a pool its learned warming and cooling.
 
-**What gives way** is solved in stages: the protection floors first, then the ranking in
-the household's order (comfort's low edges, `must` and `should` hot-water deadlines,
-comfort's high edges, the power limit), then the pools' bands, and last cost against
-closeness to each band's middle, by the slider. Every household goal is soft, its slack in
-its own unit (°C·h below a band, °C short at a deadline, kWh over a limit), so the plan
-always exists and says what falls short.
+**The priority order** is solved in stages: the protection minimums first, then the
+household's priority order (comfort's low edges, `must` and `should` hot-water deadlines,
+comfort's high edges, the power limit), then the pools' temperature ranges, and last cost
+against closeness to each comfort range's middle, by the cost/comfort balance. Every
+household intent is soft, its slack in its own unit (°C·h below a comfort range, °C short
+at a deadline, kWh over a limit), so the plan always exists and says what falls short.
 
 The COP depends on the water planned, so the plan is solved twice: first at the water of
-the offset as it stands, then at the water the first solve planned.
+the offset as it is now, then at the water the first solve planned.
 """
 
 import statistics
@@ -54,21 +54,21 @@ FLOORS = "floors"
 POOLS = "pools"
 SLIDER = "slider"
 TOLERANCE = 0.001
-"""How far above its optimum a stage may be let go by the ones after, in its own unit
+"""How far above its optimum a stage may be relaxed by the ones after, in its own unit
 (°C·h, °C, kWh): next to nothing, so what an earlier stage reached isn't traded away, but
 not none, which a solver's rounding can't keep."""
 CALM = 0.002
 """What each degree of change in a planned offset costs in the last stage: enough that it
 doesn't wander between equal plans."""
 UNPRICED = 0.01
-"""Without prices or a cost stance, energy still counts, a little: no heat for nothing."""
+"""Without prices or a cost/comfort balance, energy still counts, a little: no heat for nothing."""
 REFINE = 1
 RAMP = 1.0
 """The most a planned offset rises in an hour, in steps."""
 AHEAD_OF_WATER = 1.0
 """How far above its water a climate system may be asked to settle, °C."""
 OWN_SHARE = 0.5
-"""The share of the pump's own addition a plan counts on: its first steps."""
+"""The share of the pump's built-in auxiliary heater a plan counts on: its first steps."""
 
 
 @dataclass
@@ -129,10 +129,10 @@ def _build(p: Problem, supply: dict[str, list[float]]) -> _Built:
     load: list[dict[int, float]] = [{} for _ in range(slots)]
     """The compressor's share of each slot, by column."""
     distance: list[tuple[int, float]] = []
-    """Columns of distance from the middle of a band, °C·h, with their weight."""
+    """Columns of distance from the middle of a comfort range, °C·h, with their weight."""
     forced: list[tuple[int, float, int]] = []
-    """Columns of °C asked ahead of the water, the kW of the addition's heat a degree of
-    it brings, and the hour."""
+    """Columns of °C asked ahead of the water, the kW of the auxiliary heater's heat a
+    degree of it brings, and the hour."""
     calm: list[int] = []
 
     for s in p.systems:
@@ -167,9 +167,9 @@ def _build(p: Problem, supply: dict[str, list[float]]) -> _Built:
             g.equal(row, const)
             # What the offset asks for (where the water would settle) never more than a
             # little above where the water can be: the pump's degree minutes add up the
-            # difference, and once deep enough its addition starts, at a COP of 1. A slab
-            # follows slowly, so its offset rises only as fast as its water.
-            # Beyond it, the addition's heat at a COP of 1 is what it costs.
+            # difference, and once deep enough its auxiliary heater starts, at a COP of 1. A
+            # slab follows slowly, so its offset rises only as fast as its water.
+            # Beyond it, the auxiliary heater's heat at a COP of 1 is what it costs.
             settle = 1.0 - curve.a
             ahead = g.var(0.0, INF, f"{s.scope} ahead of its water {h}")
             g.row(
@@ -227,8 +227,8 @@ def _build(p: Problem, supply: dict[str, list[float]]) -> _Built:
             # The pump gives at least the heat the water hands the house, K · (water - room),
             # and what warms the emitters themselves, C · the water's rise; nothing where that
             # is below zero, as when a slab cooling heats the rooms with heat stored before.
-            # More than the compressor and the addition can give is physics, not a goal: the
-            # plan keeps it first.
+            # More than the compressor and the auxiliary heater can give is physics, not an
+            # intent: the plan keeps it first.
             given: dict[int, float] = {}
             cop = _cop(s.share, supply[s.scope][h], source[h])
             row = {water[h]: -k - s.emitters_kwh_k, room[h]: k}
@@ -256,7 +256,7 @@ def _build(p: Problem, supply: dict[str, list[float]]) -> _Built:
             kw[j][xs[j]] = kw[j].get(xs[j], 0.0) + s.draw_kw
             if adds:
                 kw[j][adds[j // 4]] = kw[j].get(adds[j // 4], 0.0) + 1.0
-        # The rooms' bands, and how far from their middles.
+        # The rooms' comfort ranges, and how far from their middles.
         ua = k * f.beta / f.alpha if f.alpha > 0 else 0.0
         reference = _cop(s.share, supply[s.scope][0], source[0])
         per_degree = ua / reference / max(1, len(s.rooms))
@@ -350,7 +350,7 @@ def _build(p: Problem, supply: dict[str, list[float]]) -> _Built:
             add("power_peak", over, SLOT_H)
     built.kw = kw
 
-    # The last stage: cost against closeness, by the slider.
+    # The last stage: cost against closeness, by the cost/comfort balance.
     last: dict[int, float] = {}
     prices = [sl.price for sl in p.slots if sl.price is not None]
     priced = p.slider is not None and len(prices) >= 4

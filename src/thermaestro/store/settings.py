@@ -1,6 +1,6 @@
 """The installation's settings, as the web UI and an import set them.
 
-Each kind of setting is a model; the database keeps one document per kind and id. A
+Each kind of setting is a model; the database stores one document per kind and id. A
 setting never holds a secret, only the name of its entry in the secrets file, so no
 settings dump, export or log line can carry one.
 """
@@ -283,7 +283,7 @@ PointRef = Annotated[
 
 
 class Sensor(Setting):
-    """A sensor from outside the pump's own logic: an MQTT topic, or a point a plugin
+    """A sensor from outside the pump's built-in logic: an MQTT topic, or a point a plugin
     offers (a Home Assistant entity, or the pump's outdoor sensor used as a reference)."""
 
     kind = "sensor"
@@ -355,7 +355,7 @@ class Room(Setting):
 
 class Outdoor(Setting):
     """Which sensor is the outdoor reference for each quantity. One per installation;
-    without one for temperature, the pump's own outdoor sensor is it."""
+    without one for temperature, the pump's built-in outdoor sensor is it."""
 
     kind = "outdoor"
 
@@ -464,7 +464,7 @@ RuleField = Literal["base", "interval_minutes", "peaks", "different_days", "pric
 class GridRule(Setting):
     """A grid company's rule, entered by the household: a time-of-use price per kWh, a
     charge on the power of the highest intervals, or a subscribed power that trips. A rule
-    that isn't in force is kept, to show why nothing is charged."""
+    that isn't in force is stored, to show why nothing is charged."""
 
     kind = "grid.rule"
 
@@ -657,27 +657,27 @@ LeverMode = Literal["off", "shadow", "control"]
 
 
 class Control(Setting):
-    """What Thermaestro may change, and how much. One per installation. A lever that isn't
-    named is off: Thermaestro reads and plans, and writes nothing to it."""
+    """What Thermaestro may change, and how much. One per installation. A controlled setting
+    that isn't named is Off: Thermaestro reads and plans, and writes nothing to it."""
 
     kind = "control"
 
     levers: dict[PointRef, LeverMode] = Field(default_factory=dict)
-    """Each lever, `<instance>:<path>`, in shadow (decided and recorded, never sent) or
-    in control."""
+    """Each controlled setting, `<instance>:<path>`, in Shadow (decided and recorded, never
+    sent) or Active."""
     confirmed_off: dict[PointRef, tuple[Name, ...]] = Field(default_factory=dict)
-    """Per lever, the competing features the household says are switched off, by the
+    """Per controlled setting, the competing features the household says are switched off, by the
     names the plugin gives them."""
     soft_budget: Annotated[int, Field(ge=1, le=10_000)] = 50
     """Setting writes a day per plugin instance that the planner aims to stay under."""
     guard: Annotated[int, Field(ge=1, le=10_000)] = 200
-    """Writes a day per lever after which nothing more is sent: a stop for a writer
+    """Writes a day per controlled setting after which nothing more is sent: a stop for a writer
     caught in a loop."""
     min_hold_s: Annotated[float, Field(ge=0, le=86_400)] = 900.0
     """The shortest time between two changes of a setting: one price slot."""
     planner: Literal["rules", "optimizer"] = "rules"
     """Which planner drives: both plan every slot, and the other's decisions are recorded
-    beside. The optimizer drives only the goals whose models have proved themselves; the
+    alongside. The optimizer drives only the intents whose models have been validated; the
     rules the rest, and everything when a solve fails."""
 
 
@@ -690,7 +690,7 @@ class NibePiReview(Setting):
     pump: Name = "pump"
     """The pump's plugin instance."""
     before: dict[int, float] = Field(default_factory=dict)
-    """Per register, its value before NibePi, where NibePi kept it."""
+    """Per register, its value before NibePi, where NibePi stored it."""
     offsets: dict[Annotated[int, Field(ge=1, le=8)], float] = Field(default_factory=dict)
     """Per climate system, NibePi's own manual curve offset."""
     stopped: AwareDatetime | None = None
@@ -698,7 +698,7 @@ class NibePiReview(Setting):
 
 
 class PluginState(Setting):
-    """What an in-process plugin keeps across restarts, as it chooses; one per instance,
+    """What an in-process plugin stores across restarts, as it chooses; one per instance,
     under the instance's id. Not a setting anyone changes: the plugin writes it."""
 
     kind = "plugin_state"

@@ -34,14 +34,14 @@ async def learned(request: Request, who: Logged) -> dict[str, Any]:
 @router.post("/learned/inputs/check")
 @action("learned_inputs.check")
 async def check_inputs(request: Request, who: Logged) -> list[dict[str, Any]]:
-    """Judge the inputs over the last week now, rather than at the next hourly round."""
+    """Evaluate the inputs over the last week now, rather than at the next hourly round."""
     return await services(request).check_inputs(who)
 
 
 @router.post("/learned/start-over")
 @action("learned.start_over")
 async def start_over(body: Named, request: Request, who: Logged) -> dict[str, Any]:
-    """Forget a learned value; its starting value stands until it is learned again."""
+    """Forget a learned value; its starting value applies until it is learned again."""
     return await services(request).start_over(who, body.key)
 
 
@@ -78,8 +78,8 @@ class Profile(BaseModel):
 @router.post("/import/nibepi/profile/read")
 @action("nibepi_profile.read")
 async def read_profile(body: Profile, request: Request, who: Logged) -> dict[str, Any]:
-    """Read NibePi's hot-water profile into the tank's week as it would start, kept for this
-    user for half an hour. Nothing changes."""
+    """Read NibePi's hot-water profile into the tank's week as it would start, stored for
+    this user for half an hour. Nothing changes."""
     from .learn_operations import week_rows
 
     s = services(request)

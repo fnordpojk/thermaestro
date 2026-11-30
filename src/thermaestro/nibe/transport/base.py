@@ -37,7 +37,7 @@ class Promises:
     gateway_timestamps: bool
     """Whether event times come from the gateway's clock rather than arrival here."""
     deadman: bool = False
-    """Whether the gateway puts back what was armed should this client go silent."""
+    """Whether the gateway restores what was armed should this client stop responding."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,7 +54,7 @@ class Reading:
     """The four bytes after the register number in the pump's 0x6A: this register's
     16-bit word, then the next register's, little-endian. The map decodes them."""
     t_taken: float | None
-    """When the pump took the request this answers; None if that wasn't seen."""
+    """When the pump took the request this answers; None if that wasn't observed."""
     t_answered: float
     uncertainty_s: float
     """How far t_answered may be from when the answer was on the bus."""
@@ -199,7 +199,7 @@ async def wait_any(
 
 
 def stage_after_reply(trailer: bytes) -> Stage:
-    """The pump's byte after a reply: ACK, NAK, or none seen."""
+    """The pump's byte after a reply: ACK, NAK, or none observed."""
     if trailer == bytes((nibe.ACK,)):
         return Stage.PUMP_ACK
     if trailer == bytes((nibe.NAK,)):

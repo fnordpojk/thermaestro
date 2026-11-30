@@ -1,12 +1,12 @@
 """A pool, learned day by day: how fast the compressor warms it, and how fast it cools.
 
-Once a day is over (and an hour more), its hours are read and kept as events: the pool's
+Once a day is over (and an hour more), its hours are read and stored as events: the pool's
 mean temperature, the outdoor temperature, and the share of the hour the compressor ran
 with the demand on the pool. From one hour to the next
 
     pool' - pool = a · share - b · (pool - outdoor)
 
-fitted by least squares over the last four weeks. Judged on the last four days, each
+fitted by least squares over the last four weeks. Evaluated on the last four days, each
 hour's next temperature against the pool simply staying where it was. A pool is learned
 once its temperature, the demand, the compressor and an outdoor temperature are usable.
 """

@@ -1,4 +1,4 @@
-"""What the household wants, in its own terms: intents, the levels they name, what is in
+"""What the household wants, in its own terms: intents, the presets they name, what is in
 force at any moment, and the checks an intent gets on its way in."""
 
 from . import kinds

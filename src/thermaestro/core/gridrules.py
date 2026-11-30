@@ -8,7 +8,7 @@ that runs past midnight.
 
 The house's power in an interval is its mean over time, as its energy would be billed:
 each reading holds until the next, for at most two of the history's heartbeats (a reading
-is kept at least that often while its plugin runs), and an interval counts where readings
+is stored at least that often while its plugin runs), and an interval counts where readings
 cover at least half of its time so far.
 """
 
@@ -198,7 +198,7 @@ class GridLimits:
         self._values = values
         self._months: dict[tuple[Key, int], tuple[float, float, dict[float, float]]] = {}
         """Per power point and interval: the mean power per interval from the month's
-        start to today's, kept so each round reads only today's history."""
+        start to today's, stored so each round reads only today's history."""
 
     def house_power(self) -> tuple[Key, float] | None:
         """The house's power point, and what its values are multiplied by for kW."""

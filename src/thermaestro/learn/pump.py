@@ -13,9 +13,9 @@ of a quarter of an hour leave hardly an hour heated for half of it.
 
 `c1` is the curve's slope (below 0: colder outside, warmer water), `c2` what one step of
 the offset adds. It needs the offset to have moved: at least two values, each held for
-`HELD_LEAST` hours. It is judged on the last four days against the curve alone (the same
+`HELD_LEAST` hours. It is evaluated on the last four days against the curve alone (the same
 fit without the offset). Where nothing has moved the offset, `c2` is taken as the pump's
-maker documents it, and only the curve is fitted, judged against a supply that doesn't
+maker documents it, and only the curve is fitted, evaluated against a supply that doesn't
 follow the outdoor temperature.
 
 The water the house model is driven by (the mean of supply and return) is fitted too, over
@@ -23,7 +23,7 @@ every hour the pump may heat, with how much of it carries over from one hour to 
 a slab holds its water for hours. It is fitted on following the water six hours ahead, as
 the optimizer follows it: a slab's water barely moves in an hour, and fitted an hour ahead
 it can come out as holding nearly all of it with an offset step worth twice the curve's.
-It is judged the same way against the same fit without the offset.
+It is evaluated the same way against the same fit without the offset.
 """
 
 import itertools
@@ -213,7 +213,7 @@ class Water:
 
 
 WATER_AHEAD = 6
-"""Hours the water is followed ahead, to judge it."""
+"""Hours the water is followed ahead, to evaluate it."""
 HOLDS_MOST = 0.99
 """Water that keeps more than this an hour isn't told apart from water that never moves."""
 FOLLOW_STEPS = 1500

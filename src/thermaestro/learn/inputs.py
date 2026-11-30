@@ -9,8 +9,8 @@ must have behaved as its quantity would over the last week:
   demand; the tank warms during hot-water charges; the supply is warmer while the
   compressor heats the house; the house draws more while the compressor runs.
 
-The verdict is usable; not usable, with what was seen; or not yet, with what hasn't been
-seen (no hot-water charge in the week). Nothing here does more than read what is recorded.
+The verdict is usable; not usable, with what was observed; or not yet, with what hasn't been
+observed (no hot-water charge in the week). Nothing here does more than read what is recorded.
 Why is said as a message for the web UI's catalog, with its values apart.
 """
 
@@ -25,13 +25,13 @@ from .model import mark
 
 WINDOW_S = 7 * 86_400.0
 LEAST_S = 86_400.0
-"""How long a point must have been recorded before it is judged."""
+"""How long a point must have been recorded before it is evaluated."""
 HOLD_S = 3600.0
 """How long a reading holds with nothing after it."""
 CHARGE_LEAST_S = 600.0
-"""A shorter hot-water run isn't judged as a charge."""
+"""A shorter hot-water run isn't evaluated as a charge."""
 SEEN_LEAST_S = 1800.0
-"""How long a state must have been seen before a mean over it says anything."""
+"""How long a state must have been observed before a mean over it says anything."""
 
 Verdict = Literal["usable", "not_usable", "not_yet"]
 Args = Mapping[str, float | int | str]
@@ -50,7 +50,7 @@ class Check:
 
 @dataclass(frozen=True, slots=True)
 class Context:
-    """The points an input is judged against, where the device has them."""
+    """The points an input is evaluated against, where the device has them."""
 
     demand: Key | None = None
     compressor: Key | None = None
@@ -175,7 +175,7 @@ async def warms_in_charges(
 async def warmer_when_heating(
     samples: list[Sample], recorded: Recorded, context: Context
 ) -> Judged | None:
-    """The supply is warmer while the compressor heats the house than while it stands."""
+    """The supply is warmer while the compressor heats the house than while it is idle."""
     if context.demand is None or context.compressor is None:
         return None
     compressor = await recorded.get(context.compressor)
@@ -219,8 +219,8 @@ async def draws_with_compressor(
 async def runs_and_stops(
     samples: list[Sample], recorded: Recorded, context: Context
 ) -> Judged | None:
-    """The addition's power: 0 while it is off, more while it runs. Not running in a week is
-    nothing wrong; it just hasn't been seen."""
+    """The auxiliary heater's power: 0 while it is off, more while it runs. Not running in a
+    week is nothing wrong; it just hasn't been observed."""
     good = [s.value for s in samples if s.quality == "good" and s.value is not None]
     if all(v == 0 for v in good):
         return "not_yet", mark("The auxiliary heater wasn't observed running in the last week."), {}
@@ -320,7 +320,7 @@ async def counts_with_compressor(
     samples: list[Sample], recorded: Recorded, context: Context
 ) -> Judged | None:
     """A meter on a pump's supply counts faster while the compressor runs than while it
-    stands."""
+    is idle."""
     if context.compressor is None:
         return None
     compressor = await recorded.get(context.compressor)

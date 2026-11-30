@@ -1,9 +1,10 @@
-"""The standard names for points and levers, in heat-pump terms.
+"""The standard names for points and controlled settings, in heat-pump terms.
 
-Standard names make points and levers findable; a device's metadata makes them usable, so
-a device states the shape of each lever (enum values, curve form, speed unit) rather than
-the vocabulary forcing one. Anything outside the vocabulary goes under the plugin's own
-namespace, `x.<plugin>.<name>`: the core logs and shows it, but never plans on it.
+Standard names make points and controlled settings findable; a device's metadata makes them
+usable, so a device states the shape of each controlled setting (enum values, curve form,
+speed unit) rather than the vocabulary forcing one. Anything outside the vocabulary goes
+under the plugin's own namespace, `x.<plugin>.<name>`: the core logs and shows it, but
+never plans on it.
 
 Names are `area.quantity`. On a node of the area's own kind the area may be left out, so
 `dhw.block` on a hot-water tank is written `hp1/dhw/block`. A name may carry qualifiers
@@ -226,7 +227,7 @@ def point(node_kind: str, name: str) -> PointName | None:
 
 
 def lever(node_kind: str, name: str) -> LeverName | None:
-    """The standard lever a name on a node of this kind stands for, if any."""
+    """The standard controlled setting a name on a node of this kind stands for, if any."""
     for full in _full_names(node_kind, name):
         if full in LEVERS:
             return LEVERS[full]

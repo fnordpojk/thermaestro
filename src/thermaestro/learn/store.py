@@ -17,8 +17,8 @@ SET_ASIDE = mark(
     "An earlier version stored this validation for values it may not have tested: it is"
     " evaluated again."
 )
-"""Why a proof kept by an earlier version is no longer: it used values added since it was
-proved (database migration 31)."""
+"""Why a validation stored by an earlier version no longer holds: it used values added since
+it was validated (database migration 31)."""
 
 
 class NotLearned(KeyError):
@@ -26,8 +26,8 @@ class NotLearned(KeyError):
 
 
 def _proof_stands(now: Learned, before: Learned) -> bool:
-    """A model proved before (and kept while frozen), now only not judged for too little to
-    judge it by, and learned from the same inputs."""
+    """A model validated before (and still so while frozen), now only not evaluated for too
+    little to evaluate it by, and learned from the same inputs."""
     return (
         before.state in ("proved", "frozen")
         and now.kind == "model"
@@ -51,7 +51,7 @@ class Learnings:
         self._kept = await self._db.run(read)
         for found in list(self._kept.values()):
             if found.why == KEPT_PROOF and found.proved is None:
-                # Kept by an earlier version, which used values added since (migration 31
+                # Stored by an earlier version, which used values added since (migration 31
                 # does this on upgrade; a row written so afterward is set aside here).
                 await self._write(
                     found.model_copy(update={"state": "learning", "why": SET_ASIDE, "args": {}})
@@ -68,15 +68,15 @@ class Learnings:
         return None if found is None else found.used
 
     async def put(self, learned: Learned) -> Learned:
-        """Keep what a learner found. A pin stays: only the household sets or lifts it. A
-        proof stands until a test with enough to judge by fails (`validate`)."""
+        """Store what a learner found. A pin stays: only the household sets or lifts it. A
+        validation remains valid until a test with enough to evaluate by fails (`validate`)."""
         before = self._kept.get(learned.key)
         pinned = before.pinned if before is not None else None
         kept = learned.model_copy(update={"pinned": pinned, "updated": clock.time()})
         if before is not None and _proof_stands(kept, before):
-            # What was proved stays in use; the newest value goes on learning beside it (a
-            # model learned day by day, the tank's week, learns from it), and is used once
-            # a test with enough to judge by proves it.
+            # What was validated stays in use; the newest value continues learning alongside
+            # it (a model learned day by day, the tank's week, learns from it), and is used
+            # once a test with enough to evaluate by validates it.
             seen = before.args.get("seen") if before.why == KEPT_PROOF else before.updated
             kept = kept.model_copy(
                 update={
@@ -90,15 +90,15 @@ class Learnings:
                 }
             )
         elif before is not None and kept.state == "frozen":
-            # Frozen isn't judged: what was in use stays in use.
+            # Frozen isn't evaluated: what was in use stays in use.
             kept = kept.model_copy(update={"proved": before.proved})
         else:
-            kept = kept.model_copy(update={"proved": None})  # judged now, or not proved
+            kept = kept.model_copy(update={"proved": None})  # evaluated now, or not validated
         await self._write(kept)
         return kept
 
     async def start_over(self, name_key: str, who: str) -> Learned:
-        """Forget what was learned; the starting value stands until it is learned again. A
+        """Forget what was learned; the starting value remains in use until it is learned again. A
         pin stays."""
         before = self._find(name_key)
         kept = before.model_copy(

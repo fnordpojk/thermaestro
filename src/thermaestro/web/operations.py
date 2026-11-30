@@ -72,7 +72,7 @@ TOPIC_OF_PLUGIN = {
 }
 """Where under Setup each plugin is set up, for "Needs attention"."""
 ROOM_CARD_HIDDEN = ("absolute_humidity", "dew_point")
-"""Derived from a room's temperature and humidity: kept, charted and in the API, but more
+"""Derived from a room's temperature and humidity: stored, charted and in the API, but more
 than the overview's room cards need."""
 """The longest stretch of samples one request returns."""
 
@@ -267,7 +267,7 @@ class Services(
                     "topic": TOPIC_OF_PLUGIN.get(item["plugin"], "/system/health"),
                 }
             )
-        # A device's own warnings, such as brine out near the pump's own alarm limit.
+        # A device's built-in warnings, such as brine out near the pump's built-in alarm limit.
         for id, instance in sorted((self.host.instances if self.host else {}).items()):
             for event in instance.active.values():
                 out.append(

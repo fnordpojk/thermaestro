@@ -1,12 +1,12 @@
 """What is in force: the intents merged into one bound per target and scope, with the
 rank each edge has, who set it, and what is paused and why.
 
-The ladder, highest first: protection (the hot-water floor), hands off, temporary,
-standing, and the defaults (seeded or learned, not yet confirmed), which apply only where
-nothing standing does. Among temporary intents on the same target the newest wins; a
-"warmer" is an offset on whatever band is in force below it, an "away" or "guests"
-replaces the band. Compatible intents of one tier intersect: the highest floor, the
-lowest ceiling. Deadlines aren't bounds: `deadlines` lists them over a span.
+The ladder, highest first: protection (the hot-water minimum temperature), control paused,
+temporary, permanent, and the defaults (seeded or learned, not yet confirmed), which apply
+only where nothing permanent does. Among temporary intents on the same target the newest
+wins; a "warmer" is an offset on whatever comfort range is in force below it, an "away" or
+"guests" replaces the comfort range. Compatible intents of one tier intersect: the highest
+floor, the lowest ceiling. Deadlines aren't bounds: `deadlines` lists them over a span.
 """
 
 from collections.abc import Iterable, Mapping
@@ -17,8 +17,8 @@ from .calendar import Calendar
 from .model import Context, Intent, Level, Target, TargetName
 
 RANKS = ("comfort_low", "must_deadlines", "should_deadlines", "comfort_high", "power_peak")
-"""The default order of what gives way, from rank 2 down; rank 1 is the protection
-floors, and the savings slider comes last."""
+"""The default priority order, from rank 2 down; rank 1 is the protection minimums, and
+the cost/comfort balance comes last."""
 PROTECTION = 1
 NEXT_CHANGE_SPAN = timedelta(hours=24)
 """How far ahead an intent that ends at the next change looks for that change: it lasts
@@ -70,14 +70,14 @@ class InForce:
     at: datetime
     bounds: dict[tuple[str, str], Bound] = field(default_factory=dict)
     paused: dict[str, str] = field(default_factory=dict)
-    """Intent id to why it doesn't apply now: shadowed, hands off, the heating stop."""
+    """Intent id to why it doesn't apply now: shadowed, control paused, the heating stop."""
     hands_off_until: datetime | None = None
     fireplace: frozenset[str] = frozenset()
     boost: tuple[str, ...] = ()
     """Boost-now intents still waiting for their charge."""
     ranking: tuple[str, ...] = RANKS
     slider: float | None = None
-    """None: no cost stance, so no shifting by price."""
+    """None: no cost/comfort balance, so no shifting by price."""
 
     def rank(self, item: str) -> int:
         return 2 + self.ranking.index(item)
@@ -92,7 +92,7 @@ class Resolver:
     levels: Mapping[str, Level]
     calendar: Calendar = field(default_factory=Calendar)
     rooms: Mapping[str, str] = field(default_factory=dict)
-    """Room scope to its climate system's: a room inherits the system's band and its
+    """Room scope to its climate system's: a room inherits the system's comfort range and its
     temporary intents."""
     _ends: dict[str, datetime] = field(default_factory=dict)
 
@@ -191,8 +191,8 @@ class Resolver:
     def _standing(
         self, live: list[Intent], at: datetime, outdoor: float | None, result: InForce
     ) -> dict[tuple[str, str], Bound]:
-        """The standing layer: confirmed intents, then the defaults where they leave a gap;
-        the protection floors over both."""
+        """The permanent layer: confirmed intents, then the defaults where they leave a gap;
+        the protection minimums over both."""
         layers: dict[str, dict[tuple[str, str], Bound]] = {"standing": {}, "default": {}}
         floors: dict[tuple[str, str], Bound] = {}
         for intent in live:
@@ -212,7 +212,7 @@ class Resolver:
         out.update(layers["standing"])
         for key, bound in floors.items():
             out[key] = out[key].merged(bound) if key in out else bound
-        # A room without a band of its own has its climate system's.
+        # A room without a comfort range of its own has its climate system's.
         for room, system in self.rooms.items():
             for name in COMFORT:
                 if (name, room) not in out and (name, system) in out:
@@ -310,7 +310,7 @@ class Resolver:
 
     def deadlines(self, start: datetime, end: datetime) -> list[Deadline]:
         """The hot-water deadlines between `start` and `end`, in time order. During an
-        "away" only the floor holds, and the house is ready by its return."""
+        "away" only the minimum temperature holds, and the house is ready by its return."""
         out: list[Deadline] = []
         result = InForce(start)
         result.ranking, _ = _stance([i for i in self.intents if self.live(i, start)])
@@ -348,7 +348,7 @@ class Resolver:
         return sorted(out, key=lambda d: d.t)
 
     def _standing_deadlines_around(self, t: datetime) -> list[Deadline]:
-        """The standing hot-water deadlines of the day around `t`, ignoring any away."""
+        """The permanent hot-water deadlines of the day around `t`, ignoring any away."""
         others = Resolver(
             [i for i in self.intents if i.kind == "hot_water_by"], self.levels, self.calendar
         )
@@ -386,7 +386,7 @@ class Resolver:
     # --- the next change -------------------------------------------------------------------
 
     def _next_change(self, intent: Intent) -> datetime:
-        """When the standing pattern for the intent's target next changes, after it was
+        """When the permanent pattern for the intent's target next changes, after it was
         made; at most NEXT_CHANGE_SPAN later."""
         target = "room_temp"
         scope = intent.scope
@@ -421,8 +421,9 @@ def _newest(intents: Iterable[Intent]) -> Intent | None:
 
 
 def _stance(live: list[Intent]) -> tuple[tuple[str, ...], float | None]:
-    """The ranking and the slider of the cost stance in force: a confirmed one before a
-    seeded one. Without one, the default ranking and no shifting by price."""
+    """The priority order and the cost/comfort balance of the `cost_stance` intent in force:
+    a confirmed one before a seeded one. Without one, the default priority order and no
+    shifting by price."""
     stance = _newest(i for i in live if i.kind == "cost_stance" and i.confirmed) or _newest(
         i for i in live if i.kind == "cost_stance"
     )

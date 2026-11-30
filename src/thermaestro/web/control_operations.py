@@ -1,11 +1,11 @@
-"""Control: what the household wants (intents and levels, and setup's answers about the
-house), what Thermaestro may change (each lever off, in shadow or in control), and what
-the planner decided and why. The operations behind the pages and the API.
+"""Control: what the household wants (intents and presets, and setup's answers about the
+house), what Thermaestro may change (each controlled setting Off, Shadow or Active), and
+what the planner decided and why. The operations behind the pages and the API.
 
 Asking for an intent needs the right its kind needs; ending someone else's needs
-`intent.any.end`. Switching a lever, confirming its competing features off, keeping a
-change made elsewhere, or choosing which planner drives needs `levers.control`, with the
-password entered again.
+`intent.any.end`. Switching a controlled setting, confirming its competing features off,
+keeping a change made elsewhere, or choosing which planner drives needs `levers.control`,
+with the password entered again.
 """
 
 import json
@@ -38,9 +38,9 @@ PLANNERS = ("rules", "optimizer")
 LEADS = (1, 3, 6)
 """Hours ahead the optimizer's predictions of the rooms are checked at."""
 SHADOW_DAYS = 30
-"""How far back shadow's decisions are shown beside the pump."""
+"""How far back Shadow's decisions are shown alongside the pump."""
 STARTED_S = 15 * 60
-"""How long a charge shadow would have started is drawn: the wait for its effect."""
+"""How long a charge Shadow would have started is drawn: the wait for its effect."""
 
 
 class ControlOperations:
@@ -133,7 +133,7 @@ class ControlOperations:
         }
 
     async def understand(self, caller: "Caller", text: str) -> dict[str, Any]:
-        """What the household typed, read as a request for a while, with what it still
+        """What the household typed, read as a temporary request, with what it still
         needs. Nothing is asked: the request is shown to be checked first."""
         from ..intents.understand import understand
 
@@ -173,7 +173,7 @@ class ControlOperations:
 
     async def in_force(self, caller: "Caller", at: datetime | None = None) -> dict[str, Any]:
         """What applies now: each bound with its edges' ranks and the intents behind it,
-        what is paused and why, hands off, and the cost stance."""
+        what is paused and why, whether control is paused, and the cost/comfort balance."""
         caller.principal.require("plan.read")
         found = await self._intents().in_force(at)
         return {
@@ -339,13 +339,13 @@ class ControlOperations:
                     )
         return out
 
-    # --- levers ----------------------------------------------------------------------------
+    # --- controlled settings ---------------------------------------------------------------
 
     async def levers(self, caller: "Caller") -> list[dict[str, Any]]:
-        """Every lever the plugins offer, with its mode, what it was found at, what
-        Thermaestro last set, any change made elsewhere, its competing features and
-        whether each is confirmed off, whether a dead-man in its route puts it back, and
-        the day's writes against the budget."""
+        """Every controlled setting the plugins offer, with its mode, what it was found at,
+        what Thermaestro last set, any change made elsewhere, its competing features and
+        whether each is confirmed off, whether a fail-safe timeout in its route restores it,
+        and the day's writes against the budget."""
         caller.principal.require("settings.read")
         control = await self.db.get(Control) or Control()
         executor = self.executor
@@ -354,7 +354,7 @@ class ControlOperations:
         for instance_id, instance in sorted((self.host.instances if self.host else {}).items()):
             if instance.described is None:
                 continue
-            # Units whose route puts settings back by itself should the core go silent.
+            # Units whose route restores settings by itself should the core go offline.
             covered = {
                 n.path
                 for n in instance.described.nodes
@@ -410,8 +410,8 @@ class ControlOperations:
         return self.executor
 
     async def set_lever_mode(self, caller: "Caller", ref: str, mode: str) -> None:
-        """Put a lever off, in shadow or in control. Leaving control puts it back as it
-        was found."""
+        """Set a controlled setting Off, Shadow or Active. Leaving Active restores it to its
+        original value."""
         self._require(caller, "levers.control", step_up=True)
         if mode not in MODES:
             raise AccountError(f"a lever is {', '.join(MODES)}")
@@ -419,7 +419,7 @@ class ControlOperations:
         await self._executor().set_mode(ref, mode, who=caller.principal.name)  # type: ignore[arg-type]
 
     async def confirm_lever_off(self, caller: "Caller", ref: str, features: list[str]) -> None:
-        """The household says these competing features of a lever are switched off."""
+        """The household says these competing features of a controlled setting are switched off."""
         self._require(caller, "levers.control", step_up=True)
         self._lever(ref)
         lever = self._executor().lever(ref)
@@ -430,15 +430,15 @@ class ControlOperations:
         await self._executor().confirm_off(ref, features, who=caller.principal.name)
 
     async def accept_drift(self, caller: "Caller", ref: str) -> None:
-        """Keep a change made elsewhere: the lever is let go for good, and taken over
-        again from how it is now."""
+        """Keep a change made elsewhere: the controlled setting is released for good, and
+        Thermaestro takes control of it again from how it is now."""
         self._require(caller, "levers.control", step_up=True)
         self._lever(ref)
         await self._executor().accept_drift(ref, who=caller.principal.name)
 
     async def set_baseline(self, caller: "Caller", ref: str, value: Any) -> None:
-        """What a setting lever is put back to, chosen by a person: a number, or one of
-        the lever's names for its values."""
+        """The restore value of a controlled setting of the `setting` kind, chosen by a person:
+        a number, or one of the controlled setting's names for its values."""
         self._require(caller, "levers.control", step_up=True)
         self._lever(ref)
         if isinstance(value, str):
@@ -450,8 +450,8 @@ class ControlOperations:
     async def write_device(
         self, caller: "Caller", instance: str, point: str, value: float, why: str | None = None
     ) -> dict[str, Any]:
-        """A person's change of one of a device's own settings, outside the levers: sent,
-        read back and recorded. `{outcome, detail}`."""
+        """A person's change of one of a device's built-in settings, outside the controlled
+        settings: sent, read back and recorded. `{outcome, detail}`."""
         self._require(caller, "device.write", step_up=True)
         result = await self._executor().write(
             instance, point, value, who=caller.principal.name, why=why
@@ -504,8 +504,8 @@ class ControlOperations:
         return {"planner": control.planner, "optimizer": self._optimizer_state()}
 
     async def set_planner(self, caller: "Caller", planner: str) -> None:
-        """Let the rules or the optimizer drive. The optimizer drives only the goals whose
-        models have proved themselves; the rules the rest."""
+        """Let the rules or the optimizer drive. The optimizer drives only the intents whose
+        models have been validated; the rules the rest."""
         self._require(caller, "levers.control", step_up=True)
         if planner not in PLANNERS:
             raise AccountError(f"a planner is {' or '.join(PLANNERS)}")
@@ -671,7 +671,7 @@ class ControlOperations:
             for t, lever, op, params, who, why, mode, outcome, detail in rows
         ]
 
-    # --- shadow beside the pump ------------------------------------------------------------
+    # --- Shadow alongside the pump ---------------------------------------------------------
 
     def _shadow_span(self, days: int, day: str | None) -> tuple[float, float]:
         """The last `days` (at most SHADOW_DAYS), or one day (`YYYY-MM-DD`, the house's)."""
@@ -688,9 +688,9 @@ class ControlOperations:
     async def shadow_log(
         self, caller: "Caller", *, days: int = 7, lever: str | None = None, day: str | None = None
     ) -> list[dict[str, Any]]:
-        """What shadow would have done, newest first, each with what the device showed
+        """What Shadow would have done, newest first, each with what the device showed
         then (`found`: point → value and unit): over the last `days`, at most 30, or one
-        day; for one lever or all."""
+        day; for one controlled setting or all."""
         caller.principal.require("plan.read")
         start, end = self._shadow_span(days, day)
 
@@ -718,10 +718,10 @@ class ControlOperations:
         ]
 
     async def shadow_series(self, caller: "Caller", lever: str, days: int = 7) -> dict[str, Any]:
-        """For a chart: what the device showed at the point the lever is checked by, and
-        what shadow would have had, over the last `days` (at most 30). Shadow's are steps:
-        a setting's value; a hold's `held` or `released`; a trigger's `started`, drawn for
-        the wait for its effect."""
+        """For a chart: what the device showed at the point the controlled setting is
+        checked by, and what Shadow would have had, over the last `days` (at most 30).
+        Shadow's are steps: a setting's value; a block's `held` or `released`; a one-shot
+        setting's `started`, drawn for the wait for its effect."""
         from ..core import Key
         from .operations import NotFound
 
@@ -771,7 +771,8 @@ class ControlOperations:
         }
 
     async def shadow_levers(self, caller: "Caller", days: int = SHADOW_DAYS) -> list[str]:
-        """The levers in shadow now, or with shadow's decisions in the last `days`."""
+        """The controlled settings in Shadow now, or with Shadow's decisions in the last
+        `days`."""
         caller.principal.require("plan.read")
         control = await self.db.get(Control) or Control()
         since = clock.time() - days * 86400
@@ -798,7 +799,7 @@ class ControlOperations:
 
     def plan(self, caller: "Caller") -> dict[str, Any]:
         """The planner's last round: each decision with its reason and what became of it;
-        in shadow, what it would have done; the hot-water deadlines ahead with the window
+        in Shadow, what it would have done; the hot-water deadlines ahead with the window
         chosen for each charge; and the house's power against its limit."""
         from ..planner.rules import CHARGE_S, cheapest_start, power_limit
 

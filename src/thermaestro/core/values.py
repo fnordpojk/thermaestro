@@ -2,13 +2,13 @@
 
 A pump pushes some values twice a second, and a Pi's SD card wears with every write. So
 a value goes into the history only when it changes, when its quality changes, or when
-`heartbeat_s` has passed since the last one kept; and the history is written in batches.
-Old samples are folded into 15-minute aggregates, which are kept far longer.
+`heartbeat_s` has passed since the last one stored; and the history is written in batches.
+Old samples are folded into 15-minute aggregates, which are stored far longer.
 
 Values are in the order they were observed. One observed before the value shown came late
-(a plugin's reconnect sends what it had again): it is dropped, before it is shown, told
+(a plugin's reconnect sends what it had again): it is dropped, before it is shown, sent
 or checked as a counter. One observed at the same time is a later word on the same
-reading, such as its going stale: shown and told, while the history keeps the reading as
+reading, such as its going stale: shown and sent, while the history stores the reading as
 it was. A value with no time of its own (a plugin's "not read yet") orders nothing.
 
 Means are over time, not over samples: a value counts for as long as it held, until the
@@ -41,7 +41,7 @@ HELD_MAX_S = 12 * 3600.0
 twelve hours, however slowly its sensor reports."""
 
 Row = tuple[float, float | None, str]
-"""A sample as the history keeps it: when, its number, its quality."""
+"""A sample as the history stores it: when, its number, its quality."""
 SlotMean = tuple[float, float]
 """A 15-minute aggregate's start and mean."""
 
@@ -82,7 +82,7 @@ class Values:
         self._pending: list[tuple[Key, Sample]] = []
         self._plausibility = Plausibility()
         self.listeners: list[Callable[[str, Envelope], None]] = []
-        """Told of every value as it is kept, after the plausibility check."""
+        """Notified of every value as it is stored, after the plausibility check."""
         self.flush_s: float | None = None
         """How often the history is written, while it is (`run`)."""
         self.flushed: float | None = None
@@ -96,7 +96,7 @@ class Values:
         return "writing" if now - self.flushed <= 3 * self.flush_s else "stalled"
 
     def add(self, instance: str, envelope: Envelope, point: Point | None = None) -> None:
-        """Keep a value, after the core's own plausibility check (`point`, where known,
+        """Store a value, after the core's own plausibility check (`point`, where known,
         says how its counter wraps). One observed before the value shown is dropped."""
         key = Key(instance, envelope.point)
         shown = self.latest.get(key)
@@ -115,7 +115,7 @@ class Values:
         kept = self._kept.get(key)
         if kept is not None:
             if new.t <= kept.t:
-                return  # not newer than what's kept: a re-sent value
+                return  # not newer than what's stored: a re-sent value
             same = (new.value, new.text, new.quality) == (kept.value, kept.text, kept.quality)
             if same and new.t - kept.t < self.heartbeat_s:
                 return
@@ -134,7 +134,7 @@ class Values:
         try:
             await self._db.run(lambda t: _insert(t, rows))
         except BaseException:
-            self._pending[:0] = rows  # kept for the next try
+            self._pending[:0] = rows  # stored for the next try
             raise
         return len(rows)
 
@@ -159,7 +159,7 @@ class Values:
 
     async def last(self, keys: Iterable[Key]) -> dict[Key, Sample]:
         """Each point's newest sample in the history, where it has one. It counts as the
-        last kept, so the same value isn't written again."""
+        last stored, so the same value isn't written again."""
         wanted = list(keys)
 
         def read(t: Transaction) -> dict[Key, Sample]:
@@ -199,7 +199,7 @@ class Values:
     async def folded(self, key: Key, start: float, end: float) -> tuple[list[SlotMean], float]:
         """The 15-minute means in [start, end) where the samples were folded into them,
         by each slot's start, and when the folded slots end (`start` where there are none):
-        the samples go on from there."""
+        the samples continue from there."""
 
         def read(t: Transaction) -> tuple[list[SlotMean], float]:
             slots = list(
@@ -293,7 +293,7 @@ def _insert(t: Transaction, rows: Iterable[tuple[Key, Sample]]) -> None:
 
 
 def _held(rows: Iterable[Row], end: float) -> Iterator[tuple[float, float, float]]:
-    """Each good value, from when it was seen until the next sample, `end`, or
+    """Each good value, from when it was observed until the next sample, `end`, or
     `HELD_MAX_S`, whichever comes first. Only good numeric values count: a sensor that
     wasn't connected has no temperature to average."""
     good: tuple[float, float] | None = None

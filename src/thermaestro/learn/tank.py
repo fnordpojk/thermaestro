@@ -20,8 +20,8 @@ volume is known; the planner works in these degrees directly.
 - **Ceiling:** the highest the top has reached at the end of a charge other than the
   periodic increase: what the compressor gives on its own, about.
 
-Every day is judged before it is learned from: the demand the week predicted for it,
-against a flat guess (the mean hour so far). That is the demand's proof.
+Every day is evaluated before it is learned from: the demand the week predicted for it,
+against a flat guess (the mean hour so far). That is the demand's validation.
 """
 
 import bisect
@@ -49,7 +49,7 @@ OPEN_LEAST = 0.3
 NOISE_TIMES = 4.0
 """A draw opens at this many times the tank's quiet noise, when that is more."""
 ALPHA = 0.1
-"""How much a new day weighs in the week's demand, once a weekday has been seen often."""
+"""How much a new day is weighted in the week's demand, once a weekday has been observed often."""
 PERIODIC_ABOVE = 3.0
 HOURS = 168
 
@@ -106,7 +106,7 @@ class Demand:
         return self.hours[weekday * 24 : weekday * 24 + 24]
 
     def learn(self, weekday: int, hourly: Sequence[float]) -> None:
-        """Blend a day's 24 hours in: a running mean until the weekday has been seen
+        """Blend a day's 24 hours in: a running mean until the weekday has been observed
         often, then a weight of `ALPHA`."""
         self.seen[weekday] += 1
         weight = max(ALPHA, 1 / self.seen[weekday])
@@ -283,13 +283,13 @@ def draws(
 COVER_GAP_S = 3600.0
 """The longest a day's readings may pause and still count as having covered it."""
 READ_AFTER_S = 3600.0
-"""A day is read this long after it ends, so a charge or draw across midnight is seen: what
+"""A day is read this long after it ends, so a charge or draw across midnight is observed: what
 happened in it is known only from then."""
 
 
 def first_day(first: float, done: date | None, zone: tzinfo) -> date:
     """The first day to read: the one after the last read, but never one that began before
-    the first raw reading kept (pruned, or recorded only in part)."""
+    the first raw reading stored (pruned, or recorded only in part)."""
     day = done + timedelta(days=1) if done else datetime.fromtimestamp(first, zone).date()
     while bounds(day, zone)[0] < first:
         day += timedelta(days=1)
@@ -297,8 +297,8 @@ def first_day(first: float, done: date | None, zone: tzinfo) -> date:
 
 
 def covers(samples: Sequence[Sample], start: float, end: float, gap_s: float = COVER_GAP_S) -> bool:
-    """Whether a frequently kept point's good readings cover a day: from near its start to
-    near its end, never pausing longer than `gap_s`. A day without is a day not seen, not
+    """Whether a frequently stored point's good readings cover a day: from near its start to
+    near its end, never pausing longer than `gap_s`. A day without is a day not observed, not
     a day with nothing in it."""
     times = [
         s.t
@@ -344,12 +344,12 @@ def read_day(
 
 
 JUDGED_HOURS = 3
-"""The week is judged on what is drawn in blocks of this many hours: a household's times
+"""The week is evaluated on what is drawn in blocks of this many hours: a household's times
 move by an hour or so from day to day, and the plan needs how much by when, not the hour."""
 
 
 def judge(days: Sequence[tuple[Sequence[float], Sequence[float], Sequence[float]]]) -> Verdict:
-    """The demand's proof: each day's draws in blocks of `JUDGED_HOURS`, as predicted, as
+    """The demand's validation: each day's draws in blocks of `JUDGED_HOURS`, as predicted, as
     the flat guess had them, and as drawn."""
 
     def blocks(hours: Sequence[float]) -> list[float]:

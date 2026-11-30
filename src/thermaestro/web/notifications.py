@@ -1,16 +1,16 @@
 """Notifications: what a person turned on, sent where they chose, in their language.
 
 Nothing is sent unless a user turned it on, and only what their rights let them see: their
-own requests (and, with the right to end anyone's, everyone's), rooms below their band and
-the daily summary for those who may see the plan, the house's workings for those who may
-read the settings. They go to a Home Assistant notification target the user picked, sent
-through that Home Assistant's plugin, and to an MQTT topic of their own while discovery is
-on.
+own requests (and, with the right to end anyone's, everyone's), rooms below their comfort
+range and the daily summary for those who may see the plan, the house's workings for those
+who may read the settings. They go to a Home Assistant notification target the user picked,
+sent through that Home Assistant's plugin, and to an MQTT topic of their own while
+discovery is on.
 
 Each event is sent as it is raised, again as what it says changes, and as it clears; a
 moment, over as it happens, once. The daily summary's carries the summary itself, as the
 user may read it. At most `LIMIT` an hour to each person: beyond, they are held back, and
-the Events page has them. Every one sent, failed or held back is kept for 30 days, and
+the Events page has them. Every one sent, failed or held back is stored for 30 days, and
 the user's page shows what failed.
 """
 
@@ -244,7 +244,7 @@ class Notifier:
 
     async def handle(self, event: Event) -> None:
         if event.cleared is not None and event.cleared == event.raised:
-            return  # a moment, told as it was raised
+            return  # a moment, notified as it was raised
         phase = (
             "cleared"
             if event.cleared is not None
@@ -344,7 +344,7 @@ class Notifier:
             return f"the Home Assistant {chosen.instance!r} doesn't send notifications"
         try:
             answer = await link.notify(chosen.target, TITLE, text, timeout=TIMEOUT_S)
-        except Exception as e:  # noqa: BLE001 - a failure is kept and shown, never raised
+        except Exception as e:  # noqa: BLE001 - a failure is stored and shown, never raised
             return str(e) or type(e).__name__
         return None if answer.ok else answer.detail or "Home Assistant refused it"
 

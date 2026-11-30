@@ -147,7 +147,7 @@ class Link:
     ) -> AsyncIterator[Fate]:
         """Each fate the plugin reports, up to and including a final one. `timeout` is
         the longest wait for the next. `baseline`: with `set`, the setting as found, for a
-        dead-man in the route."""
+        fail-safe timeout in the route."""
         message = Act(
             id=self.next_id(), lever=lever, op=op, params=dict(params or {}), baseline=baseline
         )
@@ -157,7 +157,7 @@ class Link:
     async def write(
         self, point: str, value: float, *, timeout: float = TIMEOUT_S
     ) -> AsyncIterator[Fate]:
-        """A person's change of one of the device's own settings: each fate, as `act`."""
+        """A person's change of one of the device's built-in settings: each fate, as `act`."""
         message = Write(id=self.next_id(), point=point, value=value)
         async for fate in self._fates(message, "write", timeout):
             yield fate

@@ -35,15 +35,15 @@ PROTOCOL = "thermaestro-cap"
 VERSION = "0.10"
 """0.2 added the capability register: `Described.provider` and the forecast fields of
 `SeriesInfo`, announced by the `forecast` feature. 0.3 added `write`, a person's change of
-one of the device's own settings, which a plugin offers with the `write` feature. 0.4
+one of the device's built-in settings, which a plugin offers with the `write` feature. 0.4
 added a node's `rating`, what its maker documents about it. 0.5 added `notify.targets` and
 `notify`, a notification for a person, which a plugin offers with the `notify` feature.
 0.6 added a climate system's `offset_step_k` to a rating. 0.7 added an act's `baseline`,
-for a route's dead-man, and `deadman.fired`, what it did. 0.8 added the `baseline` op, a
-setting's baseline chosen anew for that dead-man. 0.9 added `deadman.fired`'s `put`, what
-the dead-man may have put back in place of the baseline. 0.10 made `put` a list of every
-value it may have written, its entry's own included. Older peers still talk to newer
-ones."""
+for a route's fail-safe timeout, and `deadman.fired`, what it did. 0.8 added the `baseline`
+op, a setting's baseline chosen anew for that fail-safe timeout. 0.9 added `deadman.fired`'s
+`put`, what the fail-safe timeout may have restored in place of the baseline. 0.10 made `put`
+a list of every value it may have written, its entry's own included. Older peers still talk
+to newer ones."""
 FEATURES = ("subscribe", "forecast", "write", "notify")
 """What this side of the protocol understands."""
 
@@ -81,7 +81,7 @@ class Describe(Model):
 
 
 class Described(Model):
-    """The device tree, every point and lever, and the series. The answer to `describe`
+    """The device tree, every point and controlled setting, and the series. The answer to `describe`
     carries its `id` and is complete; sent unasked, it carries the changed parts only."""
 
     type: Literal["described"] = "described"
@@ -138,8 +138,8 @@ class Update(Model):
 
 Op = Literal["set", "engage", "release", "fire", "cancel", "feed", "renew", "baseline"]
 """`baseline` (protocol 0.8): a setting's baseline chosen anew, in `params["value"]`, for
-a route's dead-man to put back from now on; nothing is written. The core sends it only to
-a route that has one."""
+a route's fail-safe timeout to restore from now on; nothing is written. The core sends it
+only to a route that has one."""
 
 
 class Act(Model):
@@ -149,15 +149,15 @@ class Act(Model):
     op: Op
     params: dict[str, Value] = Field(default_factory=dict)
     baseline: Value | None = None
-    """With `set`, the setting's value as Thermaestro found it: what a route's dead-man
-    puts back should the core go silent (protocol 0.7)."""
+    """With `set`, the setting's value as Thermaestro found it: what a route's fail-safe
+    timeout restores should the core go offline (protocol 0.7)."""
 
 
 class Write(Model):
-    """A person's change of one of the device's own settings, outside the levers: a point
-    under `x.<plugin>`, described or not, in the units its reads give (protocol 0.3, the
-    `write` feature). Answered with fates, as `act` is. The core sends it only for a person,
-    never for the planner."""
+    """A person's change of one of the device's built-in settings, outside the controlled
+    settings: a point under `x.<plugin>`, described or not, in the units its reads give
+    (protocol 0.3, the `write` feature). Answered with fates, as `act` is. The core sends it
+    only for a person, never for the planner."""
 
     type: Literal["write"] = "write"
     id: RequestId
@@ -264,24 +264,24 @@ class ForeignWrite(Model):
 
 
 class DeadmanFired(Model):
-    """While the core was silent, the route's dead-man fired for a lever (protocol 0.7):
-    put it back as found, found someone else's value there and left it, or couldn't. Told
-    once."""
+    """While the core was offline, the route's fail-safe timeout triggered for a controlled
+    setting (protocol 0.7): restored it to its original value, found someone else's value
+    there and left it, or couldn't. Sent once."""
 
     type: Literal["deadman.fired"] = "deadman.fired"
     t: AwareDatetime
-    """When the route's report came in: the firing was before it."""
+    """When the route's report came in: the timeout triggered before it."""
     lever: Path
     outcome: Literal["put_back", "refused", "skipped", "no_answer"]
     found: Value | None = None
     """For `skipped`, the value found in place of what Thermaestro set."""
     fired: AwareDatetime | None = None
-    """When it fired, where the route knows."""
+    """When it triggered, where the route knows."""
     put: list[Value] | Value | None = None
-    """For `put_back`, every value the dead-man may have written (protocol 0.10; 0.9 sent
-    one, besides the baseline): what its entry was armed with, and any the route sent it
-    and can't say it holds no longer, such as a baseline the core sent and didn't take.
-    Where one isn't the core's baseline, the core reads which it was."""
+    """For `put_back`, every value the fail-safe timeout may have written (protocol 0.10;
+    0.9 sent one, besides the baseline): what its entry was armed with, and any the route
+    sent it and can't say it holds no longer, such as a baseline the core sent and didn't
+    take. Where one isn't the core's baseline, the core reads which it was."""
 
 
 class SeriesGet(Model):
@@ -333,7 +333,7 @@ class Rules(Model):
 class Error(Model):
     """A plugin's answer to a request it can't serve. Requests with their own way to fail
     don't use it: a read of an unknown point answers with quality unknown, and an act on
-    an unknown lever ends with fate dropped."""
+    an unknown controlled setting ends with fate dropped."""
 
     type: Literal["error"] = "error"
     id: RequestId | None

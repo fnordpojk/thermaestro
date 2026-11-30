@@ -1,6 +1,6 @@
 """The MET Norway plugin: Locationforecast 2.0 (`complete`) for the location.
 
-What the answer holds, as seen in it:
+What the answer holds, as observed in it:
 - a time series with hourly steps to about two days ahead, then six-hourly, to about
   ten days;
 - at each time, values for that instant (temperature with its 10th and 90th percentiles

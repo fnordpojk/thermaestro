@@ -1,10 +1,10 @@
-"""Coming from NibePi: its config.json read into a draft, kept a while for the household to
-check, and the parts it ticks made through the same operations setup uses. Nothing is
-made until then, and nothing is written to the pump.
+"""Coming from NibePi: its config.json read into a draft, stored for a while for the
+household to check, and the parts it ticks made through the same operations setup uses.
+Nothing is made until then, and nothing is written to the pump.
 
-Then, once the household says NibePi is stopped, the review of the pump's own settings:
-the registers NibePi changes, read from the pump in the background, and on request every
-writable register beside its factory default. A change is a person's, through the
+Then, once the household says NibePi is stopped, the review of the pump's built-in
+settings: the registers NibePi changes, read from the pump in the background, and on
+request every writable register alongside its factory default. A change is a person's, through the
 executor."""
 
 import asyncio
@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from .operations import Caller
 
 DRAFT_S = 1800.0
-"""How long a draft is kept for confirming."""
+"""How long a draft is stored for confirming."""
 BROKER_WAIT_S = 2.0
 READ_S = 15.0
 """The longest wait for one register: a read waits its turn on the bus."""
@@ -129,7 +129,7 @@ class MigrateOperations:
         return self._drafts
 
     async def read_nibepi(self, caller: "Caller", text: str) -> tuple[str, Kept]:
-        """Read NibePi's config.json into a draft, kept for this user for half an hour."""
+        """Read NibePi's config.json into a draft, stored for this user for half an hour."""
         self._require(caller, "settings.write")
         try:
             draft = read(text)
@@ -157,8 +157,8 @@ class MigrateOperations:
     async def read_profile(
         self, caller: "Caller", text: str, *, timezone: str | None, tank: str | None
     ) -> tuple[str, KeptProfile]:
-        """Read NibePi's vv_ai_profile.json into the tank's week as it would start, kept for
-        this user for half an hour."""
+        """Read NibePi's vv_ai_profile.json into the tank's week as it would start, stored
+        for this user for half an hour."""
         self._require(caller, "settings.write")
         if self.learning is None:
             raise AccountError("learning isn't running here")
@@ -173,7 +173,7 @@ class MigrateOperations:
         if scope not in tanks:
             raise AccountError(f"no hot-water tank {scope}")
         if await self.db.get(Location) is None:
-            # The week is kept in the house's time: read before it is known, it would be
+            # The week is stored in the house's time: read before it is known, it would be
             # shifted by however far the house is from UTC.
             raise AccountError("set the house's location first, under Setup → House")
         name: str = timezone or str(getattr(self.zone, "key", None) or "UTC")
@@ -462,7 +462,7 @@ class MigrateOperations:
         for register in reading.registers:
             try:
                 reading.seen[register] = await self._read_register(id, register)
-            except Exception as e:  # noqa: BLE001 - shown with the register; the others go on
+            except Exception as e:  # noqa: BLE001 - shown with the register; the others continue
                 reading.seen[register] = review.Seen(None, None, f"the read failed: {e}")
 
     async def _read_register(self, id: str, register: int) -> review.Seen:
@@ -483,7 +483,7 @@ class MigrateOperations:
         return review.Seen(envelope.value, raw)
 
     async def review_write(self, caller: "Caller", register: int, value: float) -> None:
-        """Change one of the pump's own settings from the review, then read it again."""
+        """Change one of the pump's built-in settings from the review, then read it again."""
         id, model, why = await self._reviewed_pump()
         if model is None:
             raise AccountError(why or "no pump to review")

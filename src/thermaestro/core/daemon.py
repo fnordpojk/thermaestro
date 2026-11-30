@@ -1,9 +1,10 @@
 """`thermaestro run`: the long-running process.
 
-It reads the start-up file, opens the store, runs the plugins and the web UI, and keeps
-their values until it is told to stop. On SIGTERM or SIGINT it puts every lever back as it
-was found, runs the other shutdown hooks, stops the plugins, writes what's waiting, and
-exits. The core keeps those signals for itself, so the restore always runs first.
+It reads the start-up file, opens the store, runs the plugins and the web UI, and stores
+their values until it is asked to stop. On SIGTERM or SIGINT it restores every controlled
+setting to its original value, runs the other shutdown hooks, stops the plugins, writes
+what's waiting, and exits. The core keeps those signals for itself, so the restore always
+runs first.
 """
 
 import asyncio
@@ -184,7 +185,7 @@ async def run(
             events,
             occupancy=occupancy,
         )
-        # The planner stops first, so nothing asks for a change once levers are put back.
+        # The planner stops first, so nothing asks for a change once settings are restored.
         discovery.asker = _mqtt_asker(db, intents)
         discovery.control = _control_state(db, intents)
         core.shutdown_hooks.append(planner.stop)
@@ -226,7 +227,7 @@ async def _serve(
         )
     )
     server = await _plugin_socket(core)
-    await core.executor.listen()  # a dead-man's report comes as soon as a plugin is up
+    await core.executor.listen()  # a fail-safe timeout's report comes as soon as a plugin is up
     await core.host.start()
     await core.executor.start()
     stop_web = None
@@ -314,7 +315,7 @@ def _mqtt_asker(
 
 def _control_state(db: Database, intents: "Intents") -> Callable[[], Awaitable[dict[str, Any]]]:
     """What discovery shows of control: the intents in force, the next hot-water deadline,
-    the levers' modes, and the last change asked."""
+    the controlled settings' modes, and the last change asked."""
     from datetime import timedelta
 
     from .. import clock
@@ -385,7 +386,7 @@ async def _intents(core: Core, every_s: float = INTENTS_S) -> None:
 
 
 async def _tick(sensors: SensorHub, every_s: float = 30.0) -> None:
-    """Mark sensors that have gone quiet as stale, and keep how often each reports."""
+    """Mark sensors that have gone quiet as stale, and store how often each reports."""
     while True:
         await asyncio.sleep(every_s)
         try:

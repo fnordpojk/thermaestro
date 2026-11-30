@@ -2,7 +2,7 @@
 
 Once a day is over (and an hour more), its hot-water charges with no draw nearby and its
 hours of heating are read: how long the compressor ran on each, the water it made, the
-brine in and the brine's drop, and for a charge the tank's rise. They are kept as events,
+brine in and the brine's drop, and for a charge the tank's rise. They are stored as events,
 so what is learned from them can be worked out again as the draw and the brine are.
 
 Where a brine flow was entered for the pump, its plugin's estimate of the heat taken from
@@ -13,8 +13,8 @@ The starting shares come from what the pump's plugin documents, or what the hous
 entered under House. A pump needs the demand, the compressor's state and its source (the
 brine's two temperatures, or the outdoor air for a pump without brine) to have passed their
 checks, its tank's two temperatures to read charges or a climate system's supply to read
-heating, and its draw to have proved itself. A pump without brine has nothing that measures
-its heat: its heating share stays as documented, and its hours are kept for what the
+heating, and its draw to have been validated. A pump without brine has nothing that measures
+its heat: its heating share stays as documented, and its hours are stored for what the
 emitters give.
 """
 
@@ -234,7 +234,7 @@ class Efficiency:
             run = _run(c.start, stretch, low, source, returning, counter)
             if before is None or after is None or run is None:
                 continue
-            # The loss is added when judged, as known then: one learned later still counts.
+            # The loss is added when evaluated, as known then: one learned later still counts.
             loss_kh = ((before + after) / 2 - tank.ROOM_C) * (settled - c.start) / 3600
             charge = CopCharge(
                 **_body(run).model_dump(),
@@ -435,8 +435,8 @@ def _run(
 ) -> cop.Run | None:
     """The time the compressor ran over `stretch`; the water made and the source (the brine
     in, or the outdoor air) on average a minute at a time where each was good; and the
-    brine's drop over the whole run, where there is brine coming back. A reading not good for
-    a while (the charge sensor while tank-bottom water passes it, the supply as the
+    brine's drop over the whole run, where there is brine coming back. A reading temporarily
+    not good (the charge sensor while tank-bottom water passes it, the supply as the
     compressor starts) shortens neither the run nor the drop."""
     made: list[float] = []
     source: list[float] = []
@@ -480,7 +480,7 @@ def _body(run: cop.Run) -> CopRun:
 
 
 def unbody(t: float, kept: CopRun, rise_c: float = 0.0) -> cop.Run:
-    """A kept run."""
+    """A stored run."""
     return cop.Run(
         t,
         kept.run_s,
@@ -513,6 +513,6 @@ def _extracted(series: tank.Series, stretch: list[Span]) -> float | None:
 
 def rise(charge: CopCharge, loss: float) -> float:
     """What a charge made: its rise with the tank's standing loss over it added, as `loss`
-    (per hour, per degree over the room) says when judged. One kept before the loss was
-    kept apart has it in its rise already, and nothing apart."""
+    (per hour, per degree over the room) says when evaluated. One stored before the loss was
+    stored apart has it in its rise already, and nothing apart."""
     return charge.rise_c + loss * charge.loss_kh

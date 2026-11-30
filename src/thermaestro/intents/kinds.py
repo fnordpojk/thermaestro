@@ -3,7 +3,7 @@ built into the general shape.
 
 Temporary intents always end: "warmer, please" at the next change of the pattern, at most a
 day later; a bath at its time if the water is hot by then, else when it is, at the
-latest an hour after its time; "hands off" after at most
+latest an hour after its time; "control paused" after at most
 48 hours; a fireplace after 6 hours; a boost when its charge is done, at the latest after 4
 hours.
 """
@@ -26,7 +26,7 @@ SHIFT_STEPS = 2
 until the household sets its own bound."""
 
 Addition = Literal["pump", "when_needed", "not_when_expensive", "limit"]
-"""The pump's own logic; only when the compressor can't keep up; not in expensive hours;
+"""The pump's built-in logic; only when the compressor can't keep up; not in expensive hours;
 within a power limit."""
 
 
@@ -75,7 +75,7 @@ def comfort_band(
     season: tuple[str, str] | None = None,
     confirmed: bool = True,
 ) -> Intent:
-    """A band for a climate system or a room, by level, on a weekly pattern."""
+    """A comfort range for a climate system or a room, by preset, on a weekly pattern."""
     expectations = [
         Expectation(
             targets=(Target(name="room_temp", condition="within", level=level, unit="degC"),),
@@ -131,7 +131,7 @@ def hot_water_by(
     strength: Strength = "should",
     confirmed: bool = True,
 ) -> Intent:
-    """The tank's top at a level (or °C) by a time, on days of the week."""
+    """The tank's top at a preset (or °C) by a time, on days of the week."""
     expectations = [
         Expectation(
             targets=(_tank(level),),
@@ -175,7 +175,7 @@ def hot_water_floor(
 def cost_stance(
     *, ranking: Sequence[str], slider: float, principal: str, created: datetime
 ) -> Intent:
-    """What gives way first, and how much of the band price shifting may use (0 to 1)."""
+    """The priority order, and how much of the comfort range price shifting may use (0 to 1)."""
     return _intent(
         "cost_stance",
         "house",
@@ -285,7 +285,7 @@ def warmer(
     created: datetime,
     until: datetime | None = None,
 ) -> Intent:
-    """+n or -n °C on whatever band is in force, until the next change of the pattern (at
+    """+n or -n °C on whatever comfort range is in force, until the next change of the pattern (at
     most a day)
     unless a time is given."""
     validity = Validity(ends="at", at=until) if until else Validity(ends="next_change")
@@ -333,8 +333,8 @@ def guests(
     principal: str,
     created: datetime,
 ) -> Intent:
-    """The bands replaced by the levels picked, per climate system, and more hot water
-    (a tank level) until a date."""
+    """The comfort ranges replaced by the presets picked, per climate system, and more hot
+    water (a tank preset) until a date."""
     parameters: dict[str, JsonValue] = {"levels": dict(levels)}
     if hot_water is not None:
         parameters["hot_water"] = hot_water
@@ -353,8 +353,8 @@ def guests(
 def away(
     until: datetime, levels: Mapping[str, str], *, principal: str, created: datetime
 ) -> Intent:
-    """The bands replaced by the levels picked, hot water down to its floor, and the house
-    ready again by the return."""
+    """The comfort ranges replaced by the presets picked, hot water down to its minimum
+    temperature, and the house ready again by the return."""
     return _intent(
         "away",
         "house",
@@ -380,7 +380,7 @@ def hands_off(until: datetime, *, principal: str, created: datetime) -> Intent:
 
 
 def fireplace(scope: str, *, principal: str, created: datetime) -> Intent:
-    """Another heat source is warming the house: comfort eases off for a while."""
+    """Another heat source is warming the house: comfort eases off temporarily."""
     return _intent(
         "fireplace",
         scope,

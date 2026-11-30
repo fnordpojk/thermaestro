@@ -47,7 +47,7 @@ class Config:
     max_clients: int = 4
     queue_cap: int = 3
     state_file: Path | None = None
-    """Where the dead-man keeps what is armed, so a restart of the gateway keeps it."""
+    """Where the fail-safe timeout stores what is armed, so a restart of the gateway keeps it."""
 
     @property
     def takes_plain_writes(self) -> bool:

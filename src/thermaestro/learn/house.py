@@ -32,15 +32,15 @@ pump's curve makes it), what heating gives and what the house loses rise and fal
 together, and the fit can't say which is which. Nor is anything learned from rooms that
 hardly moved. Then nothing is claimed.
 
-**Proof:** from each hour of the last week (`TEST_HOURS`), six hours are simulated with what
+**Validation:** from each hour of the last week (`TEST_HOURS`), six hours are simulated with what
 was measured going in, and compared with what the room did, against the room simply
 staying where it was.
 
-**The household's heat:** people, cooking and computers warm a house too, so a house
+**Internal heat gains:** people, cooking and computers warm a house too, so a house
 emptied cools more than a model learned with someone always home says. A second model has
 it as a term, `eta` in each hour someone was home (by its share of the hour), learned from
 the hours whose occupancy is known (`learn.occupied`) and only once some had nobody home.
-It is judged on the same held-out hours as the model as it is, and used instead only where
+It is evaluated on the same held-out hours as the model as it is, and used instead only where
 it beats it too (`contest`).
 """
 
@@ -63,11 +63,11 @@ LEAST_MOVED = 0.4
 TOLD_APART = 0.97
 """Above this correlation between the heating and the loss, they can't be told apart."""
 AHEAD = 6
-"""Hours simulated, for the fit and the proof."""
+"""Hours simulated, for the fit and the validation."""
 TEST_HOURS = 168
-"""The hours held out to judge on, fitted on those before. A week: a comparison is spoiled
+"""The hours held out to evaluate on, fitted on those before. A week: a comparison is spoiled
 by an hour left out (an airing) anywhere in its six, so two days of a household that airs
-a room or two a day can leave too few to judge by, and a week holds the household's
+a room or two a day can leave too few to evaluate by, and a week holds the household's
 working days and its free ones alike."""
 SEARCHES = 4
 """The simplex search is begun again from where it stopped, until that finds nothing
@@ -78,7 +78,7 @@ TAU_H = (3.0, 500.0)
 """A house's time constant lies within these, hours."""
 INPUTS_MOVED = 1.0
 """How far the heating water or the outdoor temperature must change over the six hours, °C,
-for an hour to be compared in the proof. Where neither did, the room staying where it was
+for an hour to be compared in the validation. Where neither did, the room staying where it was
 is right by construction, and the steadier the control, the higher the bar. The hours are
 chosen by what the model is given, never by what the room did: chosen so, the guess would
 miss by construction instead."""
@@ -93,12 +93,12 @@ TOGETHER = mark(
 IMPLAUSIBLE = mark("The fit gives a time constant of %(tau)s hours, which isn't a house's.")
 
 AWAY_LEAST = 12
-"""Usable hours with time away the household's heat needs to be learned at all: with
-someone always home, it can't be told from the rest."""
+"""Usable hours with time away that internal heat gains need to be learned at all: with
+someone always home, they can't be told from the rest."""
 AWAY_TESTED = 6
-"""Held-out comparisons with time away the household's model needs to be judged."""
+"""Held-out comparisons with time away the household's model needs to be evaluated."""
 HOUSEHOLD_MOST_C = 5.0
-"""How much warmer a household may keep its rooms, °C: more isn't a household's heat."""
+"""How much warmer a household may keep its rooms, °C: more isn't internal heat gains."""
 NO_AWAY = unjudged(
     mark("%(hours)s hours with nobody home to learn the household's heat from, of %(least)s.")
 )
@@ -147,7 +147,7 @@ class Hour:
     target: float | None = None
     """The supply temperature the pump's curve calculated, where the pump reports it."""
     back: float | None = None
-    """The return as read: whether the water is learned with it is decided when judged."""
+    """The return as read: whether the water is learned with it is decided when evaluated."""
     home: float | None = None
     """The share of the hour someone was home (`learn.occupied`); None where not known."""
 
@@ -166,10 +166,10 @@ class Fit:
     error: float
     """Its mean miss six hours ahead, °C."""
     eta: float = 0.0
-    """The household's own heat, where learned with it: what it adds to the room in an hour
+    """Internal heat gains, where learned with them: what they add to the room in an hour
     someone is home, °C."""
     household: bool = False
-    """Whether it was learned with the household's heat as a term."""
+    """Whether it was learned with internal heat gains as a term."""
 
     @property
     def tau_h(self) -> float | None:
@@ -183,14 +183,14 @@ class Fit:
         return self.eta / held if self.household and held > 1e-9 else None
 
     def _pull(self, hour: Hour) -> tuple[float, float]:
-        """How far the room is pulled from the mass toward the outdoor temperature, all
-        told; and how far the mass counts in the room."""
+        """How far the room is pulled from the mass toward the outdoor temperature, in
+        all; and how far the mass counts in the room."""
         out = self.beta + self.omega * (hour.wind or 0.0) / 10
         return out, 1 - self.alpha - out
 
     def _given(self, hour: Hour, water: float, out: float) -> float:
         """What the water, the outdoor temperature, the sun and the household give the
-        room, beside its mass. An hour not known counts as home, as for a model learned
+        room, in addition to its mass. An hour not known counts as home, as for a model learned
         without the household."""
         return (
             self.alpha * water
@@ -423,8 +423,8 @@ def away_hours(hours: Sequence[Hour]) -> int:
 
 
 def fit(hours: Sequence[Hour], household: bool = False) -> Found:
-    """The best fit over the lags, or None and why. With `household`, the household's heat
-    is a term, learned only with time away among the hours (`labeled` first)."""
+    """The best fit over the lags, or None and why. With `household`, internal heat gains
+    are a term, learned only with time away among the hours (`labeled` first)."""
     if household and (away := away_hours(hours)) < AWAY_LEAST:
         return None, NO_AWAY, {"hours": away, "least": AWAY_LEAST}
     rooms = [h.room for h in hours if not h.skip and h.room is not None]
@@ -466,7 +466,7 @@ Judged = tuple[Fit | None, Verdict | None, str | None, dict[str, float | int | s
 
 def inputs_moved(window: Sequence[Hour]) -> bool:
     """Whether the heating water or the outdoor temperature changed by `INPUTS_MOVED` or more
-    over `window`: an hour worth comparing in the proof."""
+    over `window`: an hour worth comparing in the validation."""
     for found in ([h.water for h in window], [h.outdoor for h in window]):
         known = [v for v in found if v is not None]
         if known and max(known) - min(known) >= INPUTS_MOVED:
@@ -506,9 +506,9 @@ def _judged(hours: Sequence[Hour], test_from: float) -> tuple[Judged, Fit | None
 
 
 def contest(hours: Sequence[Hour], test_from: float) -> tuple[Judged, Judged]:
-    """The model as it is, judged as `judge` judges it; and the household's, fitted on the
-    hours whose occupancy is known before `test_from` and judged on the same held-out hours
-    against both a simple guess and the model as it is. It is proved only where it beats
+    """The model as it is, evaluated as `judge` evaluates it; and the household's, fitted on the
+    hours whose occupancy is known before `test_from` and evaluated on the same held-out hours
+    against both a simple guess and the model as it is. It is validated only where it beats
     both, the model as it is by the margin, with time away among those hours: home and away
     are given apart."""
     current, trained = _judged(hours, test_from)

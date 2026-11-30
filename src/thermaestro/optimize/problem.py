@@ -1,4 +1,4 @@
-"""What the optimizer plans over, and what it plans: plain data, so a plan can be made, kept
+"""What the optimizer plans over, and what it plans: plain data, so a plan can be made, stored
 and checked without a running core.
 
 The horizon is 15-minute slots in whole hours. The house is planned by the hour, as its
@@ -32,7 +32,7 @@ class Slot:
     other_kw: float = 0.0
     """The household's own load, expected."""
     expensive: bool = False
-    """An expensive slot, for the addition's "not when expensive"."""
+    """An expensive slot, for the auxiliary heater's "not when expensive"."""
 
 
 @dataclass(frozen=True)
@@ -78,7 +78,7 @@ class System:
     the last plans came out: carried into this one."""
     home: tuple[float, ...] = ()
     """Per hour of the horizon, the share someone is expected home, for a house model with
-    the household's heat; none given, home."""
+    internal heat gains; none given, home."""
 
 
 @dataclass(frozen=True)
@@ -105,9 +105,9 @@ class Tank:
     share: float
     draw_kw: float
     floor: float | None = None
-    """The protection floor, °C."""
+    """The protection minimum, °C."""
     least: float | None = None
-    """Where the pump starts its own charges, for a tank that can't be held off: the plan
+    """Where the pump starts its own charges, for a tank that can't be blocked: the plan
     can't let it fall below."""
     deadlines: tuple[Deadline, ...] = ()
     room_c: float = 20.0
@@ -134,7 +134,7 @@ class Addition:
     """pump, when_needed, not_when_expensive or limit."""
     limit_kw: float | None = None
     own: bool = False
-    """The pump's own, not planned or steered: it starts as the pump's degree minutes run
+    """The pump's built-in one, not planned or steered: it starts as the pump's degree minutes run
     deep, when the compressor can't give the heat the water needs."""
     stop_c: float | None = None
     """The pump doesn't use it while its mean outdoor temperature is at this or above."""
@@ -157,7 +157,7 @@ class Problem:
         "power_peak",
     )
     slider: float | None = None
-    """None: no cost stance, so nothing is moved by price."""
+    """None: no cost/comfort balance, so nothing is moved by price."""
 
     @property
     def hours(self) -> int:
@@ -168,7 +168,7 @@ class Problem:
 class SystemPlan:
     scope: str
     offset: list[float] = field(default_factory=list)
-    """Per hour, as planned: not yet on the lever's steps."""
+    """Per hour, as planned: not yet on the controlled setting's steps."""
     water: list[float] = field(default_factory=list)
     room: list[float] = field(default_factory=list)
     """The rooms' mean, per hour, at its end."""

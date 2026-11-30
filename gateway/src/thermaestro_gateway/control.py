@@ -9,8 +9,8 @@ completed bus exchange becomes a FRAME for the sessions subscribed to it.
 With a pre-shared key, authentication comes before anything else: a sender without a
 session only ever hears `auth_required` or `auth_failed`, and every message of an
 authenticated session is signed with its session key, in both directions. Only then is
-the dead-man granted (deadman.py), and only to a session that says which client it is: it
-may arm entries of that client's, and the silence watched for is that client's.
+the fail-safe timeout granted (deadman.py), and only to a session that says which client it
+is: it may arm entries of that client's, and the timeout watched for is that client's.
 """
 
 import dataclasses
@@ -57,7 +57,8 @@ class Settings:
     timestamp_lag_max_us: int = 20_000
     started_us: int = 0
     deadman_state: Path | None = None
-    """Where the dead-man keeps what is armed through a reboot; None: no dead-man."""
+    """Where the fail-safe timeout stores what is armed through a reboot; None: no fail-safe
+    timeout."""
 
 
 @dataclass(eq=False, slots=True)
@@ -75,9 +76,9 @@ class Session:
     loop_gap_max_ms: int = 0
     reply_prep_max_us: int = 0
     deadman_entries: int = 0
-    """The dead-man's entries granted to it; 0 if it wasn't."""
+    """The fail-safe timeout's entries granted to it; 0 if it wasn't."""
     deadman_s: int = 0
-    """The silence granted to it."""
+    """The timeout granted to it."""
     client: bytes = b""
     """The client it said it is (`CLIENT_ID`), whose entries it may arm."""
 
@@ -105,7 +106,7 @@ class Control:
             else None
         )
         """Only with a key, without which anyone could arm writes, and a state file, without
-        which a restart would forget what a client was told is armed."""
+        which a restart would forget what a client was notified is armed."""
 
     @property
     def clients(self) -> int:
@@ -360,8 +361,8 @@ class Control:
         return out + self._flush(now_us)
 
     def shutdown(self, now_us: int) -> list[Datagram]:
-        """The gateway is stopping: report the queued requests as dropped. The dead-man
-        keeps what it hasn't fired yet, for after the restart."""
+        """The gateway is stopping: report the queued requests as dropped. The fail-safe
+        timeout stores what it hasn't triggered yet, for after the restart."""
         if self.deadman is not None:
             self.deadman.stop(now_us)
         self.engine.shutdown(now_us)
@@ -438,7 +439,8 @@ class Control:
 
     def _flush(self, now_us: int) -> list[Datagram]:
         out: list[Datagram] = []
-        # The dead-man's own fates and answers may make it ask for more: until none is left.
+        # The fail-safe timeout's own fates and answers may make it ask for more: until none
+        # is left.
         while items := self.engine.take_outbox():
             for item in items:
                 if self.deadman is not None and item.client is self.deadman:

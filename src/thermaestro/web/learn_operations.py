@@ -195,7 +195,7 @@ class LearnOperations:
         }
 
     async def offers(self, caller: "Caller") -> list[Offer]:
-        """What the tanks' proved weeks suggest, where no deadline covers it yet."""
+        """What the tanks' validated weeks suggest, where no deadline covers it yet."""
         caller.principal.require("settings.read")
         learning = self._learning()
         found: list[Offer] = []

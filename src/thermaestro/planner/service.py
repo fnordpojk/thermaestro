@@ -2,20 +2,20 @@
 what they decide, and follows up on what became of it.
 
 A round runs at every 15-minute slot, and at once when the open intents change. When the
-pump's demand changes or the hot water nears its floor, a round between slots plans hot
-water only: the heating, the addition and the pool change at most once a slot, from what
-the slot's start shows. Between rounds the planner checks in with the executor every
-minute; one that stops checking in has everything put back.
+pump's demand changes or the hot water nears its minimum temperature, a round between slots
+plans hot water only: the heating, the auxiliary heater and the pool change at most once a
+slot, from what the slot's start shows. Between rounds the planner sends the executor a
+heartbeat every minute; one whose heartbeat stops has everything restored.
 
 A window open, or a room's temperature dropping a degree within ten minutes, pauses the
 heat being raised for that room for fifteen minutes: it is airing, not cold.
 
 Following up:
 - a value accepted but not kept isn't asked for again for six hours;
-- a charge started is judged by its effect: the demand going to hot water within the
-  lever's effect delay;
+- a charge started is evaluated by its effect: the demand going to hot water within the
+  controlled setting's effect delay;
 - a "boost now" is met once its charge has run, a bath once the tank reaches it;
-- in shadow, what it would have done is kept as a notice, only when that changes.
+- in Shadow, what it would have done is stored as a notice, only when that changes.
 """
 
 import asyncio
@@ -89,22 +89,22 @@ KEEPING = mark("Keeping the round's decisions")
 READING_AHEAD = mark("Reading the temperature forecast for heating ahead")
 PRICING = mark("Working out the prices")
 EXPLAIN_BUDGET_S = 30.0
-"""The longest judging the intents in a plan may take, its solves again included."""
+"""The longest evaluating the intents in a plan may take, its solves again included."""
 JUDGE = ThreadPoolExecutor(max_workers=1, thread_name_prefix="thermaestro-judge")
-"""Judged one plan at a time, on a thread of its own, apart from the plans' solves."""
+"""Evaluated one plan at a time, on a thread of its own, apart from the plans' solves."""
 
 READY_S = 300.0
 """The longest a start waits for the plugins before it plans with what there is."""
 CHECK_S = 60.0
-"""How often the planner checks in, and looks for a reason to plan at once."""
+"""How often the planner sends its heartbeat, and looks for a reason to plan at once."""
 NOT_KEPT_S = 6 * 3600.0
 """How long a value the device accepted but didn't keep isn't asked for again."""
 EFFECT_S = 900.0
-"""How long a charge's effect is waited for, where the lever names no delay."""
+"""How long a charge's effect is waited for, where the controlled setting names no delay."""
 RELEASED = frozenset({"verified", "unverifiable", "awaiting_effect", "unchanged"})
-"""A hold's release or restore the device took, or found already so: what it held off is
-judged up to then. Not one whose fate isn't known (`timeout`, `lost`, or a connection gone
-before a reading): the hold may still hold, and what it waits for goes on."""
+"""A block's release or restore the device took, or found already so: what it blocked is
+evaluated up to then. Not one whose fate isn't known (`timeout`, `lost`, or a connection
+gone before a reading): the block may still be active, and what it waits for continues."""
 PRICES_S = 300.0
 """How often the prices are worked out again."""
 DEADLINES_AHEAD = timedelta(hours=36)
@@ -122,15 +122,15 @@ LEAD_LEAST_H = 2.0
 LEAD_MOST = 3
 """The most offset steps heating ahead of the weather may add or take."""
 PLANNED = ("heating.offset", "block", "boost_once", "stop_temp", "max_power", "start_temp")
-"""The levers the rules use, by name."""
+"""The controlled settings the rules use, by name."""
 CHARGE = "tank.charge_s"
-"""How long a tank's charges take, as kept."""
+"""How long a tank's charges take, as stored."""
 PERIODIC = "tank.periodic"
-"""When a tank's periodic increase was last seen, and the time before, as kept."""
+"""When a tank's periodic increase was last observed, and the time before, as stored."""
 PLANNED_KEEP_S = 90 * 86_400.0
-"""How long both planners' decisions are kept."""
+"""How long both planners' decisions are stored."""
 PLANS_KEEP_S = 14 * 86_400.0
-"""How long the optimizer's plans are kept: two weeks of looking back at its predictions."""
+"""How long the optimizer's plans are stored: two weeks of looking back at its predictions."""
 
 Prices = Callable[[datetime], Awaitable[list[Price]]]
 
@@ -144,7 +144,7 @@ class Asked:
 
 @dataclass(frozen=True)
 class Notice:
-    """In shadow: what Thermaestro would have done, and why."""
+    """In Shadow: what Thermaestro would have done, and why."""
 
     t: datetime
     lever: str
@@ -199,7 +199,7 @@ class Planner:
         )
         self._db = db
         self._learnings = learnings
-        """Where what the planner observes is kept, so a restart keeps it; in memory only
+        """Where what the planner observes is stored, so a restart keeps it; in memory only
         without."""
         self._values = values
         self._host = host
@@ -214,22 +214,22 @@ class Planner:
         self._check_s = check_s
         self.memory = Memory()
         self._memory_kept: str | None = None
-        """The memory as last kept, so an unchanged one isn't written again."""
+        """The memory as last stored, so an unchanged one isn't written again."""
         self._memory_restored = False
         self._began: float | None = None
         """When this planner's first round came: the bound on waiting for the house."""
         self.plan: Plan | None = None
         self.situation: Situation | None = None
-        """What the last full round saw: for the plan page."""
+        """What the last full round observed: for the plan page."""
         self.notices: list[Notice] = []
         self._last_slot: float | None = None
         self._last_intents: frozenset[str] = frozenset()
         self._last_demand: str | None = None
         self._last_notice: dict[str, str] = {}
         self._floors: dict[str, float] = {}
-        """Each tank's floor as the last round saw it."""
+        """Each tank's minimum temperature as the last round observed it."""
         self._near: dict[str, bool] = {}
-        """Whether the last round saw the tank near it."""
+        """Whether the last round observed the tank near it."""
         self._priced: tuple[float, list[Price]] | None = None
         self._price_left_out: tuple[str, ...] = ()
         """What the price stack last left out."""
@@ -244,7 +244,7 @@ class Planner:
         if self.optimizer is not None:
             self.optimizer.drift = self.memory.drift
             self.optimizer.memory = self.memory
-        """Plans beside the rules every slot; drives where the household chose it."""
+        """Plans alongside the rules every slot; drives where the household chose it."""
         self.optimized: Optimized | None = None
         self.chosen = "rules"
         """The planner the household chose to drive, as the last round read it."""
@@ -285,12 +285,12 @@ class Planner:
             await asyncio.sleep(self._check_s)
 
     async def check(self) -> Plan | None:
-        """Check in, and plan if a slot began or something it plans for changed."""
+        """Send a heartbeat, and plan if a slot began or something it plans for changed."""
         now = clock.now()
         slot = now.timestamp() // SLOT.total_seconds()
         open_ids = frozenset(i.id for i in await self._intents.all())
         demand = self._value(self._pump_point("demand"))
-        # A tank come or gone (its plugin up, or down): the holds it manages change.
+        # A tank come or gone (its plugin up, or down): the blocks it manages change.
         retanked = self.situation is not None and set(self.situation.tanks) != set(
             self._house.capabilities.tanks
         )
@@ -310,7 +310,7 @@ class Planner:
         else:
             await self._follow_up(now)
         if self.situation is not None:
-            # Each tank's block, which both planners keep or release, nothing else.
+            # Each tank's block, which both planners activate or release, nothing else.
             self._executor.manages(
                 {f"{scope}/block" for scope in self.situation.tanks},
                 seen=self.situation.now.timestamp(),
@@ -344,7 +344,7 @@ class Planner:
             self._began = clock.time()
         await self._house.refresh()
         if not self._ready():
-            # The plugins are still coming up: deciding, judging or reporting now would go
+            # The plugins are still coming up: deciding, evaluating or reporting now would go
             # by an empty or partial house (rooms not yet read, a pump not yet described).
             return Plan(clock.now(), [])
         sit = replace(await self.gather(), slot=slot)
@@ -376,9 +376,9 @@ class Planner:
         return plan
 
     def _ready(self) -> bool:
-        """Whether the house is known well enough to plan and judge: every plugin has come
+        """Whether the house is known well enough to plan and evaluate: every plugin has come
         up and described itself, or failed and is being started again (a plugin truly
-        missing is told as such); or `READY_S` has passed since this planner began."""
+        missing is notified as such); or `READY_S` has passed since this planner began."""
         if self._began is not None and clock.time() - self._began >= READY_S:
             return True
         instances = self._host.instances.values() if self._host is not None else ()
@@ -390,7 +390,7 @@ class Planner:
         return True
 
     async def keep_memory(self, now: float) -> None:
-        """The memory, kept where a restart finds it; only when it changed."""
+        """The memory, stored where a restart finds it; only when it changed."""
         if self._watch is not None:
             self.memory.watch = self._watch.state()
         body = json.dumps(self.memory.body(), sort_keys=True)
@@ -405,7 +405,7 @@ class Planner:
         self._memory_kept = body
 
     async def restore_memory(self, now: float) -> None:
-        """The memory as kept before a restart: whole if kept within `FRESH_S`, else what
+        """The memory as stored before a restart: whole if stored within `FRESH_S`, else what
         still holds after a stop."""
         self._memory_restored = True
         row = await self._db.run(
@@ -433,8 +433,9 @@ class Planner:
 
     async def _decide(self, sit: Situation, slot: bool) -> list[Decision]:
         """Both planners plan; the one the household chose drives. The optimizer drives
-        only the levers whose goals it could plan; the rules the rest, and everything when
-        a solve fails. At a slot's start, both planners' decisions are kept."""
+        only the controlled settings whose intents it could plan; the rules the rest, and
+        everything when a solve fails. At a slot's start, both planners' decisions are
+        stored."""
         ruled = rules.plan(sit)
         if self.optimizer is None:
             return ruled
@@ -485,10 +486,10 @@ class Planner:
         return chosen
 
     async def _assure(self, optimized: Optimized, sit: Situation) -> None:
-        """How each intent stands in the optimizer's plan, kept as its state and told as an
-        event: at risk, giving way, or back to active once planned met. An intent is
-        changed only when its state, or what it gives way to, changes: the plan's figures
-        move every slot, and an intent isn't told again for that."""
+        """How each intent stands in the optimizer's plan, stored as its state and notified
+        as an event: at risk, yielding, or back to active once planned met. An intent is
+        changed only when its state, or what it yields to, changes: the plan's figures
+        move every slot, and an intent isn't notified again for that."""
         if not optimized.ok or optimized.problem is None or optimized.plan is None:
             return  # no plan says anything new: every intent stays as it stands
         if self._judging is not None and not self._judging.done():
@@ -544,8 +545,8 @@ class Planner:
                 await self.events.clear(key)
                 await self.events.raise_(key, what)
         if self.events is not None:
-            # However an intent ended (its time, met, or ended by someone), what was told of
-            # it in the plan is over.
+            # However an intent ended (its time, met, or ended by someone), what was notified
+            # of it in the plan is over.
             still = {f"intent.state:{i.id}" for i in await self._intents.all()}
             for event in await self.events.open("intent.state:"):
                 if event.key not in still:
@@ -553,8 +554,8 @@ class Planner:
 
     async def answer(self, intent: Intent) -> list[Said]:
         """What the optimizer's plan says of an intent just asked for, from a plan made
-        with it and kept nowhere: when it will be ready, or how short, and what gives way
-        for it."""
+        with it and stored nowhere: when it will be ready, or how short, and what yields
+        to it."""
         if self.optimizer is None or intent.kind not in ANSWERED:
             return []
         # Within a plan's budget, waiting for the lock and gathering included: the answer
@@ -576,8 +577,8 @@ class Planner:
     async def final_report(self, intent: Intent, state: str) -> tuple[str, dict[str, Any]] | None:
         """What came of an intent as it ends: for a bath missed, how warm the hot water was
         against what it asked; for a temporary comfort intent, whether its rooms kept their
-        band, and if not, for how long they didn't (a miss counts from its start, half an
-        hour before it is raised). One missed is told as an event too."""
+        comfort range, and if not, for how long they didn't (a miss counts from its start,
+        half an hour before it is raised). One missed is sent as an event too."""
         report = await self._final(intent, state)
         if state == "missed" and self.events is not None:
             args: dict[str, Any] = {**named(intent), **(report[1] if report else {})}
@@ -621,7 +622,7 @@ class Planner:
 
     def _follow(self, sit: Situation, covered: frozenset[str], theirs: list[Decision]) -> None:
         """While the optimizer drives a climate system's offset, the rules' loop follows
-        where it leaves the offset, so that a slot the rules take over picks up from there
+        where it leaves the offset, so that a slot the rules drive again picks up from there
         rather than from what the loop would have wound up to."""
         asked = {d.lever: d.params.get("value") for d in theirs if d.op == "set"}
         for system in sit.caps.systems:
@@ -778,7 +779,7 @@ class Planner:
         )
 
     def _response(self, system: str, emitters: Mapping[str, str]) -> float:
-        """How long a system's heat takes to show: learned once proved, else from setup."""
+        """How long a system's heat takes to show: learned once validated, else from setup."""
         learned = self._learnings.used(RESPONSE, system) if self._learnings else None
         if isinstance(learned, int | float):
             return float(learned)
@@ -794,7 +795,7 @@ class Planner:
         self, caps: "Capabilities", now: datetime, outdoor: float | None
     ) -> dict[str, tuple[int, float, float]]:
         """For each climate system without a room sensor, whose pump's curve is learned and
-        proved: the offset steps that heat now for the weather one response ahead."""
+        validated: the offset steps that heat now for the weather one response ahead."""
         if self._learnings is None or self._weather is None:
             return {}
         if outdoor is None:
@@ -891,7 +892,8 @@ class Planner:
         return RoomReading(scope, system, temp, max(0.0, age), limit, name, airing)
 
     async def _levers(self) -> dict[str, LeverState]:
-        """The levers the rules use that are in shadow or in control, and not let go."""
+        """The controlled settings the rules use that are in Shadow or Active, and not
+        released."""
         control = await self._db.get(Control) or Control()
         out = {}
         for instance_id, instance in sorted(self._host.instances.items()):
@@ -999,8 +1001,8 @@ class Planner:
         return None
 
     def _near_floor(self) -> bool:
-        """Whether a tank's top has come near the floor the last round saw, since that
-        round: plan at once."""
+        """Whether a tank's top has come near the minimum temperature the last round
+        observed, since that round: plan at once."""
         for scope, least in self._floors.items():
             instance, path = split(scope)
             top = self._number(self._values.latest.get(Key(instance, f"{path}/temp.top")))
@@ -1106,7 +1108,7 @@ class Planner:
             why=decision.reason,
         )
         if decision.op == "release" and _released(result):
-            # A release ends the engage's effect, from when the device took it.
+            # A release ends the effect of `engage`, from when the device took it.
             await self._let_go(decision.lever, _took_effect(result, now))
         if result.outcome == "not_kept":
             self.memory.not_kept[key] = now.timestamp() + NOT_KEPT_S
@@ -1127,10 +1129,11 @@ class Planner:
         return Asked(decision, result.outcome, result.detail)
 
     async def _let_go(self, lever: str, at: datetime) -> None:
-        """A hold released: what it held off is judged now, up to `at`, when the release took
-        effect (`_took_effect`). A charge seen starting from then on is the release's, as a
-        cheap hour's, and isn't put down to the hold, even when it is seen before the release
-        has returned; one that started while the release waited to be taken is the hold's."""
+        """A block released: what it blocked is evaluated now, up to `at`, when the release
+        took effect (`_took_effect`). A charge observed starting from then on is the
+        release's, as a cheap hour's, and isn't put down to the block, even when it is
+        observed before the release has returned; one that started while the release waited
+        to be taken is the block's."""
         envelope = self._pump_point("demand")
         demand = self._value(envelope)
         if (
@@ -1146,8 +1149,8 @@ class Planner:
     async def _judge(
         self, effect: Effect, now: datetime, demand: object, *, released: bool = False
     ) -> None:
-        """Judge an effect, once its time has come, or something was seen; a hold's at once
-        where it was `released`."""
+        """Evaluate an effect, once its time has come, or something was observed; a block's at
+        once where it was `released`."""
         waited = (now - effect.since).total_seconds()
         details: dict[str, Any] = {"lever": effect.lever, "expects": effect.expects}
         if effect.expects == "none":
@@ -1189,10 +1192,11 @@ class Planner:
         del self.notices[:-NOTICES]
 
     async def _follow_up(self, now: datetime) -> None:
-        """Judge the effects waited for, and report intents met. A boost's is a charge
+        """Evaluate the effects waited for, and report intents met. A boost's is a charge
         started: `ok` once one is, `failed` if none has by its time. A block's is no charge
-        while it holds: `ok` if none started by its time; `charged` as soon as one has, with
-        the charge sensor's reading, as the block lets one through at its floor."""
+        while it is active: `ok` if none started by its time; `charged` as soon as one has,
+        with the charge sensor's reading, as the block lets one through at its minimum
+        temperature."""
         demand = self._value(self._pump_point("demand"))
         for effect in list(self.memory.effects):
             await self._judge(effect, now, demand)
@@ -1226,8 +1230,8 @@ class Planner:
 
     async def _observe(self, sit: Situation) -> None:
         """Learn from what the pump does: how long its charges take, and when it runs its
-        periodic increase. And keep how long each tank's block has held, for both planners'
-        longest hold."""
+        periodic increase. And store how long each tank's block has been active, for both
+        planners' longest block."""
         for scope, tank in sit.tanks.items():
             charging = sit.demand == "dhw"
             block = sit.levers.get(f"{scope}/block")
@@ -1235,7 +1239,7 @@ class Planner:
                 self.memory.spent.pop(scope, None)
             if block is not None and block.held:
                 held = self.memory.held_since.setdefault(scope, sit.now)
-                # Only where nothing puts the block back while Thermaestro is away.
+                # Only where nothing releases the block while Thermaestro is away.
                 if sit.now - held >= rules.BLOCK_MOST and not block.deadman:
                     self.memory.spent.setdefault(scope, sit.now)
             else:
@@ -1310,7 +1314,7 @@ class Planner:
         )
 
     def _remembered(self, scope: str) -> None:
-        """What is kept of a tank, into the memory the rules read: the household may have
+        """What is stored of a tank, into the memory the rules read: the household may have
         started it over or pinned it since."""
         if self._learnings is None:
             return
@@ -1328,7 +1332,7 @@ class Planner:
 
 
 def _released(result: Result) -> bool:
-    """Whether a hold's release or restore was taken, or found already so (`RELEASED`)."""
+    """Whether a block's release or restore was taken, or found already so (`RELEASED`)."""
     return result.outcome in RELEASED and not (
         result.outcome == "unverifiable" and result.detail == GONE
     )
@@ -1360,7 +1364,7 @@ def _zone(found: tzinfo) -> ZoneInfo:
 
 
 def plan_body(optimized: Optimized, sit: Situation) -> dict[str, Any]:
-    """The optimizer's plan, hour by hour, compact: kept for the plan ahead and to check its
+    """The optimizer's plan, hour by hour, compact: stored for the plan ahead and to check its
     predictions against what came."""
     out: dict[str, Any] = {
         "ok": optimized.ok,

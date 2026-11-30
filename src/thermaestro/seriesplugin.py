@@ -1,9 +1,9 @@
 """Plugins whose content is series: what they hold, and how they answer for it.
 
-Such a plugin has one node, no levers, and usually no points. It holds the intervals it
-has fetched, answers `series.get` from them, and sends each new interval or revision to
-whoever subscribed. An interval that ended more than two days ago is let go: the core
-has kept it by then.
+Such a plugin has one node, no controlled settings, and usually no points. It holds the
+intervals it has fetched, answers `series.get` from them, and sends each new interval or
+revision to whoever subscribed. An interval that ended more than two days ago is dropped:
+the core has stored it by then.
 """
 
 import asyncio
@@ -56,7 +56,7 @@ class Held:
         self._changed = asyncio.Event()
 
     def keep(self, intervals: Iterable[Interval], revision: int | None = None) -> bool:
-        """Keep new intervals, and changed ones as their next revision: one more than the
+        """Store new intervals, and changed ones as their next revision: one more than the
         one held, or `revision` where that is higher. True if anything changed."""
         changed = False
         for interval in intervals:

@@ -1,35 +1,36 @@
-"""From the plan to the levers: what to ask of each now.
+"""From the plan to the controlled settings: what to ask of each now.
 
 **The heating offset** takes whole steps, and every change is a write. Over the next four
 hours a small dynamic program picks the steps that come closest to the plan's water,
 `w2` °C a step, half a step either side counting as on it, where each change costs a step
-held wrong for an hour and a half, with no more changes than what is left of half the
+left wrong for an hour and a half, with no more changes than what is left of half the
 day's write budget, after the changes since midnight, spread over the hours left. Only the
-first slot's step is asked for; the next slot plans again. With a room below its band
-now, the offset isn't lowered, and with one above it, it isn't raised, whatever the plan
-expects.
+first slot's step is asked for; the next slot plans again. With a room below its comfort
+range now, the offset isn't lowered, and with one above it, it isn't raised, whatever the
+plan expects.
 
 **A tank** is charged by a boost where the plan charges it in this slot for a hot-water
 deadline and the pump isn't charging, and at once where the household asked for a boost
-now: the plan doesn't plan that charge, it only follows it. For price, the tank is a
-battery: its own charges are held off by a block while the plan charges it no sooner than
-an hour on, and let go once the plan charges it within the slot after, where the charge
-sensor is below the current mode's start, so the pump charges then (only with a cost
-stance and prices: otherwise the pump's own thermostat stands). Behind a gateway with no
-dead-man, as before: let go when the plan charges whatever the charge sensor reads, and a
-hold lasts three hours at most, as the rules, and then not again until the pump has
-charged. Near its floor every hold is let go, and below it a charge is started, whatever the plan.
+now: the plan doesn't plan that charge, it only follows it. For price, the tank is thermal
+storage: its own charges are blocked while the plan charges it no sooner than an hour on,
+and the block is released once the plan charges it within the slot after, where the charge
+sensor is below the current mode's start, so the pump charges then (only with a
+cost/comfort balance and prices: otherwise the pump's built-in thermostat applies). Behind
+a gateway with no fail-safe timeout, as before: released when the plan charges whatever
+the charge sensor reads, and a block lasts three hours at most, as the rules, and then not
+again until the pump has charged. Near its minimum temperature every block is released,
+and below it a charge is started, whatever the plan.
 
 **A pool** heats now where the plan heats it now: its start temperature set just above
-where it is; else it is left to its band's bottom, where the pump heats it again by
-itself. **The addition** is kept off where the plan doesn't use it in the hour, unless the
-household leaves it to the pump: its stop temperature at -15 °C, no lower, so with the
-mean outdoor temperature below that the pump may still use it.
+where it is; else it is left to the bottom of its temperature range, where the pump heats
+it again by itself. **The auxiliary heater** is kept off where the plan doesn't use it in
+the hour, unless the household leaves it to the pump: its stop temperature at -15 °C, no
+lower, so with the mean outdoor temperature below that the pump may still use it.
 
-**Compressor starts** stay at the pump's own pace: a charge that would start a standing
-compressor waits for it to run while today's starts are ahead of the pace the pump kept
-on its own, unless a protection floor, a room below its band or a `must` deadline needs
-it. And a compressor that stopped within twenty minutes isn't started for a plan's sake.
+**Compressor starts** stay at the pace the pump kept on its own: a charge that would start
+an idle compressor waits for it to run while today's starts are ahead of that pace, unless
+a protection minimum, a room below its comfort range or a `must` deadline needs it. And a
+compressor that stopped within twenty minutes isn't started for a plan's sake.
 """
 
 import math
@@ -43,7 +44,7 @@ from .problem import Plan, Problem
 AHEAD = 16
 """Slots the offset's steps are planned over."""
 WRITE_COST = 3.0
-"""What a change of the offset costs, in °C·h of the water's miss: a step held wrong for an
+"""What a change of the offset costs, in °C·h of the water's miss: a step left wrong for an
 hour and a half."""
 DEAD = 0.5
 """How far, in steps, the offset may sit from the plan's before it counts as a miss: the
@@ -59,8 +60,8 @@ CHARGE_SHARE = 0.25
 FLOOR_MARGIN = 2.0
 SHORT_CYCLE_S = 1200.0
 URGENT = 3
-"""Ranks up to this start the compressor whatever its pace: floors, comfort's low edges,
-`must` deadlines in the default ranking."""
+"""Ranks up to this start the compressor whatever its pace: protection minimums, comfort's
+low edges, `must` deadlines in the default priority order."""
 
 
 @dataclass(frozen=True)
@@ -69,11 +70,11 @@ class TankNow:
     floor: float | None
     charging: bool
     spent: bool = False
-    """Its block has held the longest (only behind a gateway with no dead-man): let go, and
-    not held again until the pump has charged."""
+    """Its block has been active the longest (only behind a gateway with no fail-safe
+    timeout): released, and not activated again until the pump has charged."""
     room: bool = True
-    """The charge sensor is below the current mode's start: let go, the block lets the pump
-    charge."""
+    """The charge sensor is below the current mode's start: released, the block lets the
+    pump charge."""
 
 
 @dataclass(frozen=True)
@@ -84,26 +85,26 @@ class Now:
     tanks: dict[str, TankNow] = field(default_factory=dict)
     pools: dict[str, float | None] = field(default_factory=dict)
     rooms_below: dict[str, str] = field(default_factory=dict)
-    """Per climate system, a room below its band now, by name."""
+    """Per climate system, a room below its comfort range now, by name."""
     rooms_above: dict[str, str] = field(default_factory=dict)
     shifting: bool = False
-    """A cost stance and prices: price may move things."""
+    """A cost/comfort balance and prices: price may move things."""
     budget: tuple[int, int] | None = None
     """Writes in the last day, and the soft budget."""
     boosts: dict[str, int] = field(default_factory=dict)
     """Tanks the household asked to charge now, not yet asked of the pump: the rank."""
     compressor_on: bool = False
     stopped_s: float | None = None
-    """How long ago the compressor stopped, if it stands."""
+    """How long ago the compressor stopped, if it is idle."""
     starts_today: int | None = None
     pace: float | None = None
     """How many starts a day the pump made on its own."""
     policy: str | None = None
-    """The addition's policy."""
+    """The auxiliary heater's policy."""
     ranks: dict[str, int] = field(default_factory=dict)
-    """comfort_low and comfort_high's places in the ranking."""
+    """comfort_low and comfort_high's places in the priority order."""
     recent: dict[str, int] = field(default_factory=dict)
-    """Per lever, the changes made since midnight."""
+    """Per controlled setting, the changes made since midnight."""
 
 
 def _number(value: object, default: float = 0.0) -> float:
@@ -140,7 +141,7 @@ def steps(
         if not step:
             return [current] * len(targets)
         best = step
-    # The last step stays past the slots looked at: its miss goes on as long again, or a
+    # The last step stays past the slots looked at: its miss continues as long again, or a
     # step a little off would never be worth a change, round after round.
     last = targets[-1] if targets else current
     tail = len(targets) * w2 * 0.25
@@ -150,7 +151,7 @@ def steps(
 
 
 def decide(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
-    """What to ask of each lever now, most important first."""
+    """What to ask of each controlled setting now, most important first."""
     out: list[Decision] = []
     out += _heating(plan, problem, now)
     out += _tanks(plan, problem, now)
@@ -160,7 +161,7 @@ def decide(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
 
 
 def _allowed(now: Now, lever: str, levers: int) -> int:
-    """Changes one setting lever may make over the next four hours: what is left of its
+    """Changes one controlled setting may make over the next four hours: what is left of its
     share of the day's soft budget, after its changes since midnight, spread over the
     hours left in the day; and no more than the budget leaves."""
     if now.budget is None:
@@ -198,7 +199,8 @@ def _heating(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
             allowed = max(allowed, 1)
         path = steps(targets, current, lever, system.water.step, allowed)
         value = path[0] if path else current
-        # Whatever the plan expects, a room outside its band now is never stepped away from.
+        # Whatever the plan expects, a room outside its comfort range now is never stepped
+        # away from.
         if system.scope in now.rooms_below:
             value = max(value, current)
         elif system.scope in now.rooms_above:
@@ -278,7 +280,7 @@ def _tanks(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
         charge = bool(share) and share[0] >= CHARGE_SHARE
         fired = False
         # A charge is started only for a deadline: for price, the pump's own charges are
-        # held off and let go, and the rooms keep the compressor meanwhile.
+        # blocked and released, and the rooms keep the compressor meanwhile.
         if charge and boost is not None and not state.charging and first is not None:
             waits = None
             if not now.compressor_on and rank > URGENT:
@@ -299,14 +301,14 @@ def _tanks(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
         later = next((j for j, s in enumerate(share) if s >= CHARGE_SHARE), None)
         safe = top is not None and (floor is None or top >= floor + FLOOR_MARGIN)
         if state.spent:
-            # Held the longest: not again until the pump has charged.
+            # Blocked the longest: not again until the pump has charged.
             want = False
         elif block.held:
-            # Held until the plan charges within the next slot, where the pump would then
+            # Blocked until the plan charges within the next slot, where the pump would then
             # charge: below its start. Above it, a release would start nothing.
             want = now.shifting and safe and (later is None or later > 1 or not state.room)
         else:
-            # Held only while no charge is planned for the next hour, and not mid-charge.
+            # Blocked only while no charge is planned for the next hour, and not mid-charge.
             want = (
                 now.shifting
                 and safe
@@ -324,7 +326,8 @@ def _tanks(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
         elif not want and block.held:
             why = "held long enough" if state.spent else "the plan charges soon"
             reason = f"{why}: the pump may charge again"
-            # Held the longest, it is a limit kept, not price: ranked to survive a spent budget.
+            # Blocked the longest, it is a limit respected, not price: ranked to survive a spent
+            # budget.
             released = 1 if state.spent else min(rank, RANK_SLIDER)
             out.append(Decision(block.ref, "release", rank=released, reason=reason))
     return out

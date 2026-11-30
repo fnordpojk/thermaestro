@@ -1,10 +1,10 @@
-"""What the learners keep in `learn_events`, as types: each kind of row a model, written
+"""What the learners store in `learn_events`, as types: each kind of row a model, written
 and read only here, so whoever reads a kind sees every shape it can have.
 
 A day is either read or passed over because its readings had a gap (`Gap`). A reader that
 takes a day's counts has to tell the two apart, or the type check fails.
 
-Rows are kept 400 days, so a row kept before a field was added has to read too: such a
+Rows are stored 400 days, so a row stored before a field was added has to read too: such a
 field has a default. One that doesn't read is an error, never skipped.
 """
 
@@ -20,7 +20,7 @@ from ..store import Database, Transaction
 from .electric import Edge
 
 KEEP_S = 400 * 86_400.0
-"""How long a row is kept."""
+"""How long a row is stored."""
 
 
 class Record(BaseModel):
@@ -43,7 +43,7 @@ class TankDay(Record):
     """°C of the tank drawn in each hour."""
     predicted: list[float] | None
     """What the week predicted for the day before it learned from it; None while its
-    weekday hadn't been seen."""
+    weekday hadn't been observed."""
     baseline: list[float] | None
     draws: int
     drawn: float
@@ -56,7 +56,7 @@ class TankDay(Record):
     ahead: list[float] | None = None
     """What the week predicted for the two days after, hour by hour, before it learned from
     the day: the week as it stood at the next midnight, as the day is read only after it.
-    None while a weekday of them hadn't been seen."""
+    None while a weekday of them hadn't been observed."""
 
 
 class DayKind(Record):
@@ -121,18 +121,18 @@ class CopRun(Record):
     brine_ks: float
     kwh: float | None = None
     ground_kwh: float | None = None
-    """The heat taken from the ground, as estimated from an entered brine flow: kept from
+    """The heat taken from the ground, as estimated from an entered brine flow: stored from
     2026-11-13, where one was entered."""
 
 
 class CopCharge(CopRun):
     rise_c: float = 0.0
     loss_kh: float = 0.0
-    """Kept apart from the rise from 2026-10-19; in the rise before."""
+    """Stored apart from the rise from 2026-10-19; in the rise before."""
 
 
 class HouseHour(Record):
-    """An hour of a climate system. `back` (the return) was kept from 2026-10-19: whether
+    """An hour of a climate system. `back` (the return) was stored from 2026-10-19: whether
     it was is in `model_fields_set`, since the water is worked out differently without."""
 
     t: float
@@ -213,7 +213,7 @@ KINDS: tuple[Kind[Any], ...] = (
 
 @dataclass(frozen=True)
 class Row:
-    """A row to keep: made only by `row`, which checks the record fits its kind."""
+    """A row to store: made only by `row`, which checks the record fits its kind."""
 
     kind: str
     t: float
@@ -225,8 +225,8 @@ def row[T: Record](kind: Kind[T], t: float, record: T) -> Row:
 
 
 def keep(t: Transaction, scope: str, rows: Sequence[Row]) -> None:
-    """Keep `rows` for `scope`, each in place of one of its kind at the same time; and
-    let go of what is older than `KEEP_S`."""
+    """Store `rows` for `scope`, each in place of one of its kind at the same time; and
+    delete what is older than `KEEP_S`."""
     t.executemany(
         "INSERT OR REPLACE INTO learn_events (scope, kind, t, body) VALUES (?, ?, ?, ?)",
         [(scope, r.kind, r.t, r.body) for r in rows],

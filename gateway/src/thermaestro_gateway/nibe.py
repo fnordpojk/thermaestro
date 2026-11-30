@@ -120,7 +120,7 @@ class Exchange:
     reply: bytes
     """A `C0` reply, the gateway's or another device's; empty if there was none."""
     trailer: bytes
-    """The single byte that followed (ACK, NAK); empty if none was seen."""
+    """The single byte that followed (ACK, NAK); empty if none was observed."""
 
 
 def split_exchange(datagram: bytes) -> Exchange:

@@ -1,18 +1,18 @@
-"""How the learners did by condition, on a replay: each day judged with what they had learned
+"""How the learners did by condition, on a replay: each day evaluated with what they had learned
 by the night before it, and grouped by whether anyone was home, as concluded by the end.
 
 - **The house**, per climate system: from each hour of a day, six hours simulated with what
-  was measured going in, by the house model and the one with the household's heat as each
+  was measured going in, by the house model and the one with internal heat gains as each
   stood at the day's start, against what the rooms did; grouped by whether anyone was away
-  in those six hours. The household's model is given who was home as concluded by the end:
+  in those six hours. The internal heat gains model is given who was home as concluded by the end:
   the report is of the house's physics, not of guessing who would be.
 - **The tank**: at each midnight, what would be drawn by the end of each three hours of the
   day, by the week as it predicted that day and by the line by kind of day (`learn.drawn`)
   as it stood then, against what was drawn; grouped by the day's kind. Scored as the line is
-  judged, by the quantile loss at nine in ten, with how often the draws stayed within the
-  line beside it.
+  evaluated, by the quantile loss at nine in ten, with how often the draws stayed within the
+  line alongside it.
 
-Both are given for every day each could be, proved or not: the report is of what each would
+Both are given for every day each could be, validated or not: the report is of what each would
 have made of the days, not of which the planner used.
 """
 
@@ -68,12 +68,13 @@ class Conditions:
         self._intents = intents
         self._occupancy = occupancy
         self._house: dict[date, dict[str, tuple[house.Fit | None, house.Fit | None]]] = {}
-        """Per day, per climate system: the house model and the household's as at its start."""
+        """Per day, per climate system: the house model and the one with internal heat gains,
+        as at its start."""
         self._tank: dict[date, dict[str, tuple[float, ...]]] = {}
         """Per day, per tank: the line by kind of day at its midnight, hour by hour."""
 
     async def before(self, day: date) -> None:
-        """What was learned by `day`'s start, kept to judge it once it is over."""
+        """What was learned by `day`'s start, stored to evaluate it once it is over."""
         learnings = self._learning.learnings
         fits: dict[str, tuple[house.Fit | None, house.Fit | None]] = {}
         for keys in await self._learning.heating.systems():
@@ -97,7 +98,7 @@ class Conditions:
                 self._db,
                 tank.scope,
                 calendar,
-                lambda d: 1.0,  # as the days are kept: at the year's mean inlet
+                lambda d: 1.0,  # as the days are stored: at the year's mean inlet
                 midnight,
                 occupied.Expected(midnight, self._occupancy.last_known, aways),
                 by_class,

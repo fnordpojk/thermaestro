@@ -26,10 +26,10 @@ from ..zones import ZONES
 
 LOCALHOSTS = ("127.0.0.1", "localhost", "::1")
 NIBEGW_READ, NIBEGW_WRITE = 10000, 10001
-MQTT_SECRET = "mqtt.password"  # noqa: S105 - the name it is kept under
-TIBBER_SECRET = "tibber.token"  # noqa: S105 - the name it is kept under
+MQTT_SECRET = "mqtt.password"  # noqa: S105 - the name it is stored under
+TIBBER_SECRET = "tibber.token"  # noqa: S105 - the name it is stored under
 NONE = ("", "Ingen", None)
-"""A feature's sensor choice meaning the pump's own room sensor."""
+"""A feature's sensor choice meaning the room sensor connected to the pump."""
 FEATURES = ("indoor", "price", "weather", "rmu")
 """The features that name a room sensor per climate system (`<feature>.sensor_sN`)."""
 
@@ -68,7 +68,7 @@ class Draft:
     line: str
     items: list[Item] = field(default_factory=list)
     secrets: dict[str, str] = field(default_factory=dict)
-    """By the name each is kept under; never shown."""
+    """By the name each is stored under; never shown."""
     rows: list[Row] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     localhost_broker: bool = False

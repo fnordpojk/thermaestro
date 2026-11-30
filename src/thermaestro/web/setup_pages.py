@@ -424,7 +424,7 @@ async def old_diagnostics(_: Logged) -> Response:
 @router.post("/setup/learned/check")
 @action("learned_inputs.check")
 async def check_inputs(request: Request, who: Logged) -> Response:
-    """Judge the inputs over the last week now."""
+    """Evaluate the inputs over the last week now."""
     work = services(request).check_inputs(who)
     return await attempt(request, who, work, "learned", "/setup/learned#inputs")
 
@@ -461,7 +461,7 @@ async def pin_learned(request: Request, who: Logged) -> Response:
 @router.post("/setup/learned/offers/accept")
 @action("learned_offer.accept")
 async def accept_offer(request: Request, who: Logged) -> Response:
-    """Ask for a suggested hot-water time, as a standing intent."""
+    """Ask for a suggested hot-water time, as a permanent intent."""
     id = (await request.form()).get("id")
     if not isinstance(id, str):
         return await show(request, who, "learned", 400, error=_message(AccountError("choose one")))
@@ -538,7 +538,7 @@ async def apply_nibepi(request: Request, who: Logged, token: str) -> Response:
 @router.post("/setup/nibepi/profile")
 @action("nibepi_profile.read")
 async def read_profile(request: Request, who: Logged) -> Response:
-    """Read NibePi's vv_ai_profile.json: its week is shown before anything is kept."""
+    """Read NibePi's vv_ai_profile.json: its week is shown before anything is stored."""
     async with request.form() as form:
         upload = form.get("profile")
         data = (
@@ -609,7 +609,7 @@ async def review_write(request: Request, who: Logged) -> Response:
 @router.post("/setup/nibepi/baseline")
 @action("lever.baseline")
 async def review_baseline(request: Request, who: Logged) -> Response:
-    """Use a value as what one of Thermaestro's settings is put back to."""
+    """Use a value as what one of Thermaestro's controlled settings is restored to."""
     form = await request.form()
     lever, value = form.get("lever"), form.get("value")
     if not isinstance(lever, str) or not isinstance(value, str):

@@ -1,12 +1,12 @@
-"""The dead-man: put back what a silent client changed (docs/gateway-protocol.md §15).
+"""The fail-safe timeout: restore what an offline client changed (docs/gateway-protocol.md §15).
 
 An authenticated client arms entries: a register, the value it wrote, and the write that
-puts the register's earlier value back. Each client is known by the id it gives in HELLO,
-the same across its sessions, and has its own entries, its own silence and its own
-reports. Once no session of a client has said anything for its silence, each of its armed
-entries is fired in turn: the gateway reads the register, and only where it still holds
+restores the register's earlier value. Each client is known by the id it gives in HELLO,
+the same across its sessions, and has its own entries, its own timeout and its own
+reports. Once no session of a client has said anything for its timeout, each of its armed
+entries is triggered in turn: the gateway reads the register, and only where it still holds
 what the client wrote does it send the write. Someone who changed it meanwhile is never
-written over. Each entry fires once; what came of it is kept until that client
+written over. Each entry triggers once; what came of it is stored until that client
 acknowledges it.
 
 It is a client of the engine like any other: its reads and writes wait in the same
@@ -40,7 +40,7 @@ FIRST_ID = 0x8000_0000
 """Its own request ids, apart from any client's (they never share an outbox)."""
 UNOWNED = b""
 """Entries saved by a gateway of revision 4, which knew no clients: they go to the first
-client granted the dead-man."""
+client granted the fail-safe timeout."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,7 +60,7 @@ class Outcome:
     read: int = 0
     fired_us: int = 0
     kept_us: int = 0
-    """When it was kept, on this boot's clock: a reboot counts its age from the boot."""
+    """When it was stored, on this boot's clock: a reboot counts its age from the boot."""
 
 
 @dataclass(slots=True)
@@ -100,7 +100,7 @@ class DeadMan:
     def grant(
         self, client: bytes, asked_s: int, asked_entries: int, now_us: int
     ) -> tuple[int, int] | None:
-        """The silence and entries granted to a session of `client`; None when the gateway
+        """The timeout and entries granted to a session of `client`; None when the gateway
         already holds entries for as many other clients as it can."""
         low, _, high = SILENCE_S
         seconds = min(max(asked_s, low), high)
@@ -116,7 +116,7 @@ class DeadMan:
                 self._queue = [(client if c == UNOWNED else c, e) for c, e in self._queue]
                 if self._current is not None and self._current[0] == UNOWNED:
                     self._current = (client, self._current[1])
-                # Kept as theirs: a reboot must not give them to whoever comes first then.
+                # Stored as theirs: a reboot must not give them to whoever comes first then.
                 self._dirty = True
             elif self._holding(client) >= MAX_CLIENTS:
                 log.warning("dead-man: entries are held for %d other clients", MAX_CLIENTS)
@@ -134,8 +134,8 @@ class DeadMan:
         return (len(known.armed), len(known.fired)) if known is not None else (0, 0)
 
     def heard(self, client: bytes, now_us: int) -> None:
-        """A session of `client` spoke: its silence starts again, and a firing of its
-        entries under way stops after the entry being fired."""
+        """A session of `client` spoke: its timeout starts again, and a triggering of its
+        entries under way stops after the entry being triggered."""
         known = self.clients.get(client)
         if known is None:
             return
@@ -162,8 +162,8 @@ class DeadMan:
             known = self.clients[client] = Client(silence_s * 1_000_000, now_us)
         before = known.armed.get(msg.entry)
         known.armed[msg.entry] = Entry(msg.entry, msg.width, msg.register, msg.expected, msg.frame)
-        # Saved before it is confirmed: a client told "armed" may stop, and a reboot of the
-        # gateway after that must still fire it.
+        # Saved before it is confirmed: a client sent "armed" may stop, and a reboot of the
+        # gateway after that must still trigger it.
         if not self.save(now_us):
             if before is None:
                 del known.armed[msg.entry]
@@ -188,7 +188,7 @@ class DeadMan:
         return p.Armed(entry=entry, result=p.ArmResult.DISARMED, id=msg_id)
 
     def _fired(self, client: bytes, entry: int) -> p.ArmRefusal | None:
-        """An entry being fired, or whose outcome isn't acknowledged, keeps its number: a
+        """An entry being triggered, or whose outcome isn't acknowledged, keeps its number: a
         report for it is then always for what the client armed last."""
         known = self.clients.get(client)
         if known is not None and entry in known.fired:
@@ -205,8 +205,8 @@ class DeadMan:
         return p.Armed(entry=entry, result=p.ArmResult.DISARMED, id=msg_id)
 
     def stop(self, now_us: int) -> None:
-        """The gateway is stopping: an entry being fired is armed again, and what is armed
-        is kept, so a restart fires it."""
+        """The gateway is stopping: an entry being triggered is armed again, and what is
+        armed is stored, so a restart triggers it."""
         if self._current is not None:
             client, entry = self._current
             known = self.clients.get(client)
@@ -225,8 +225,8 @@ class DeadMan:
         return [_report(o, now_us) for o in sorted(known.fired.values(), key=lambda o: o.entry)]
 
     def just_fired(self, now_us: int) -> list[tuple[bytes, p.Fired]]:
-        """The entries that fired since this was last asked, each with its client: told to
-        that client's sessions at once, as one may be back while an entry was under way."""
+        """The entries that triggered since this was last asked, each with its client: sent
+        to that client's sessions at once, as one may be back while an entry was under way."""
         done, self._just_fired = self._just_fired, []
         return [(client, _report(o, now_us)) for client, o in done]
 
@@ -250,7 +250,7 @@ class DeadMan:
             return p.ArmRefusal.REGISTER_MISMATCH
         return None
 
-    # --- firing --------------------------------------------------------------------------
+    # --- triggering ----------------------------------------------------------------------
 
     def tick(self, now_us: int) -> None:
         for client in sorted(self.clients):
@@ -275,7 +275,7 @@ class DeadMan:
 
     def _forget(self, now_us: int) -> None:
         """Drop the reports nobody acknowledged in time, then the clients holding nothing
-        whose sessions have gone quiet."""
+        whose sessions have timed out."""
         for known in self.clients.values():
             for entry, o in list(known.fired.items()):
                 if now_us - o.kept_us >= REPORT_KEPT_US:
@@ -314,12 +314,12 @@ class DeadMan:
             if value is None or int.from_bytes(payload[:2], "little") != entry.register:
                 self._done(Outcome(entry.number, p.FiredOutcome.NO_ANSWER, entry.register), now_us)
             elif value == _restores(entry):
-                # Already back: a firing before a restart wrote it, or someone put it back.
+                # Already restored: a triggering before a restart wrote it, or someone did.
                 self._done(
                     Outcome(entry.number, p.FiredOutcome.PUT_BACK, entry.register, value), now_us
                 )
             elif value != entry.expected & _mask(entry.width):
-                # Someone changed it while the client was silent: theirs stands.
+                # Someone changed it while the client was offline: theirs stands.
                 self._done(
                     Outcome(entry.number, p.FiredOutcome.SKIPPED, entry.register, value), now_us
                 )
@@ -335,9 +335,9 @@ class DeadMan:
             client, entry = self._queue.pop(0)
             known = self.clients.get(client)
             if not any(c == client for c, _ in self._queue):
-                self._firing.discard(client)  # its last entry: once done, it isn't firing
+                self._firing.discard(client)  # its last entry: once done, it isn't triggering
             if known is None or known.armed.get(entry.number) != entry:
-                continue  # disarmed or armed anew since the firing began: the client knows best
+                continue  # disarmed or armed anew since the triggering began: the client knows best
             del known.armed[entry.number]
             self._current = (client, entry)
             self._dirty = True
@@ -374,14 +374,14 @@ class DeadMan:
         self._current = None
         self._pending = None
         self._dirty = True
-        self.save(now_us)  # a firing is kept at once: a reboot must not fire it again
+        self.save(now_us)  # a triggering is stored at once: a reboot must not trigger it again
         self._next(now_us)
 
     # --- the state file ------------------------------------------------------------------
 
     def save(self, now_us: int) -> bool:
         """Write what is held to the state file, and through to the disk. False if it
-        couldn't be; with no state file, nothing is kept, and that is no failure."""
+        couldn't be; with no state file, nothing is stored, and that is no failure."""
         self._saved_us = now_us
         self._dirty = False
         if self._state is None:
@@ -427,9 +427,9 @@ class DeadMan:
         return True
 
     def _kept(self, client: bytes, known: Client) -> list[Entry]:
-        """Its armed entries, and the one being fired: that is still to be put back until
-        its outcome is kept, so a restart fires it again, and its read then shows whether
-        this firing already did."""
+        """Its armed entries, and the one being triggered: that is still to be restored
+        until its outcome is stored, so a restart triggers it again, and its read then shows
+        whether this triggering already did."""
         armed = dict(known.armed)
         if self._current is not None and self._current[0] == client:
             armed.setdefault(self._current[1].number, self._current[1])
@@ -499,7 +499,7 @@ def _mask(width: int) -> int:
 
 
 def _restores(entry: Entry) -> int:
-    """The value the entry's write puts back, at its width: the write's four value bytes."""
+    """The value the entry's write restores, at its width: the write's four value bytes."""
     return int.from_bytes(entry.frame[5:9], "little") & _mask(entry.width)
 
 

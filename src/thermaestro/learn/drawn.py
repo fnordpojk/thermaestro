@@ -4,7 +4,7 @@ a return (`learn.occupied`), and, where it helps, a working day or a free one.
 **What is predicted:** at a moment, for each three-hour block of the next two days, how much
 will have been drawn from then to the block's end, in nine cases out of ten at most. Each
 day ahead is taken as any one of the past days of its kind, every combination of them
-weighed alike: the line is what nine in ten of those combinations stay within. The planner
+weighted alike: the line is what nine in ten of those combinations stay within. The planner
 gets it hour by hour, each block's rise spread over its hours, so the tank is ready by each
 block's end for all but the heaviest tenth of such days.
 
@@ -15,12 +15,12 @@ was last concluded (`occupied.Expected`, as the heating's plan takes it too).
 **Too few days of a kind** (fewer than `LEAST_SAME`, as with a first trip): the working and
 free days of it are taken together, and with fewer still, every day known.
 
-**Judged** each day on the days before, as at each of their midnights: what the line was then,
+**Evaluated** each day on the days before, as at each of their midnights: what the line was then,
 from the days read by then (a day is read only once it is over, so not the one just ended)
 labeled as they were known then, against what was drawn in the two days after; the others
 too, each only from what was known at that midnight. Scored by the quantile loss at nine in
 ten, against the week, a flat guess, the same day last week and the last seven days' mean;
-and how often the draws stayed within it is given beside, by kind of day, as the loss
+and how often the draws stayed within it is given alongside, by kind of day, as the loss
 alone would reward a line set too high. Whether working and free days are told apart, and
 whether only the last two weeks' days are taken (`RECENT_DAYS`: a household's habits
 change, as when children are home from school), are each kept only where that scores
@@ -52,7 +52,7 @@ RECENT_DAYS = 14
 JUDGED_DAYS = 14
 LEAST_JUDGED = 7
 COMBINATIONS = 1024
-"""At most this many combinations of past days are weighed; more are sampled, the same way
+"""At most this many combinations of past days are weighted; more are sampled, the same way
 each time."""
 
 FEW = unjudged(mark("%(n)s days evaluated so far, of %(least)s."))
@@ -190,7 +190,7 @@ def pinball(actual: float, predicted: float, q: float = Q) -> float:
 
 @dataclass(frozen=True, slots=True)
 class Moment:
-    """A midnight judged: what was drawn by each block's end in the two days after, its
+    """A midnight evaluated: what was drawn by each block's end in the two days after, its
     day's kind as known now, and each guess's line then."""
 
     actual: tuple[float, ...]

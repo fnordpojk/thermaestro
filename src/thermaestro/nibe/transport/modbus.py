@@ -6,7 +6,7 @@ Nibe's S-series Modbus document (TIF SV 2608) sets the rules this follows:
   address n - 1, the Modbus convention the `nibe` library uses with real pumps;
 - at most 20 registers in a request, and 100 a second;
 - a read of several registers comes back in reverse order. Its one example is a 32-bit
-  value, so one is read with two registers and its words put back. Separate registers
+  value, so one is read with two registers and its words reordered. Separate registers
   are never batched: how such a batch comes back isn't documented, so each value gets
   its own request until a real pump has shown it.
 

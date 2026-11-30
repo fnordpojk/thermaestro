@@ -1,11 +1,11 @@
 """Whether a learned model has earned its place: on data it wasn't fitted on, it must
 predict better than a simple baseline (a flat guess, the setup answer), by a margin. A
-model that can't be judged yet isn't used either.
+model that can't be evaluated yet isn't used either.
 
-A proof stands until a test with enough to judge by fails: too little since to judge it
-again (warm days the compressor hardly ran, days nobody was home) keeps it proved
-(`store.Learnings.put`). Each message saying there is too little to judge a model by is
-marked with `unjudged`."""
+A validation remains valid until a test with enough to evaluate by fails: too little since to
+evaluate it again (warm days the compressor hardly ran, days nobody was home) keeps it
+validated (`store.Learnings.put`). Each message saying there is too little to evaluate a
+model by is marked with `unjudged`."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -18,11 +18,11 @@ LEAST = 24
 """How many held-out comparisons a verdict needs."""
 
 UNJUDGED: set[str] = set()
-"""The messages saying a model couldn't be judged: too little to judge it by."""
+"""The messages saying a model couldn't be evaluated: too little to evaluate it by."""
 
 
 def unjudged(message: str) -> str:
-    """Marks `message` as saying there is too little to judge a model by."""
+    """Marks `message` as saying there is too little to evaluate a model by."""
     UNJUDGED.add(message)
     return message
 

@@ -1,8 +1,8 @@
 """The checks a plugin must pass, over either carrier.
 
 The suite plays the core. It reads, subscribes and asks for series, but the only `act`
-it sends goes to a lever that doesn't exist, unless the caller names levers to try: it is
-meant to be safe against a real device.
+it sends goes to a controlled setting that doesn't exist, unless the caller names controlled
+settings to try: it is meant to be safe against a real device.
 
 A plugin in another language can be checked out of process:
 
@@ -62,7 +62,7 @@ class Finding:
 
 @dataclass(frozen=True, slots=True)
 class Try:
-    """A lever the suite may act on, and how."""
+    """A controlled setting the suite may act on, and how."""
 
     lever: str
     op: Op
