@@ -76,7 +76,7 @@ dev = [
     "pytest-xdist>=3.8.0",
     "ruff>=0.17.4",
     "types-jsonschema>=4.26.0.20261006",
-    "types-pyserial>=3.5.0.20261030",
+    "types-pyserial>=3.5.0.20261122",
 ]
 
 [tool.ruff]
