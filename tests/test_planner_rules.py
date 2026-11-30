@@ -455,6 +455,39 @@ def test_planned_ahead_the_cheapest_charge_before_the_minimum() -> None:
     assert block(rules.plan(learned(situation(intents, charge=42.0, levers=held())))) == []
 
 
+def test_planned_ahead_the_charge_is_outside_quiet_hours() -> None:
+    """13:00 to 14:00 quiet: the cheapest hour before 16:45 outside them starts at 14:00."""
+    intents = [floor(40.0), stance()]
+    sit = learned(situation(intents, top=48.0, charge=42.0, levers=free()))
+    sit = replace(sit, quiet_ahead=frozenset({NOW.replace(hour=13)}))
+    assert rules.charge_ahead(sit, sit.tanks[TANK], 40.0, 3600.0) == (
+        NOW.replace(hour=16, minute=45),
+        NOW.replace(hour=14),
+    )
+
+
+def test_quiet_hours_ahead_from_the_intents() -> None:
+    quiet = kinds.quiet_hours([((), time(22), time(6))], principal="user:a", created=BEFORE)
+    resolver = Resolver([quiet], LEVELS, Calendar("UTC"), {ROOM: CS})
+    found = rules.quiet_hours(resolver, NOW)
+    assert NOW.replace(hour=22) in found
+    assert NOW.replace(hour=21) not in found
+    assert (NOW + timedelta(days=1)).replace(hour=5) in found
+    assert (NOW + timedelta(days=1)).replace(hour=6) not in found
+    assert len(found) == 16  # two nights of eight hours
+
+
+@pytest.mark.parametrize(("strength", "fires"), [("should", False), ("must", True)])
+def test_a_should_times_charge_is_planned_outside_quiet_hours(strength: str, fires: bool) -> None:
+    """The cheapest window before 23:00 is 13:00. Quiet then, a `should` time's charge waits
+    for the cheapest outside it; a `must` time's doesn't."""
+    by = kinds.hot_water_by(TANK, [(50.0, (), time(23, 0))], strength=strength, **who())  # type: ignore[arg-type]
+    at_one = replace(situation([by], top=45.0), now=NOW.replace(hour=13))
+    assert [d.op for d in rules.plan(at_one) if d.lever == BOOST] == ["fire"]
+    quiet = replace(at_one, quiet_ahead=frozenset({NOW.replace(hour=13)}))
+    assert bool([d for d in rules.plan(quiet) if d.lever == BOOST]) is fires
+
+
 def test_planned_ahead_a_charge_with_little_time_left_starts_now() -> None:
     intents = [floor(40.0), stance()]
     late = rules.plan(learned(situation(intents, top=43.0, charge=41.0, levers=held())))

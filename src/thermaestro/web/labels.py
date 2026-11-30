@@ -345,12 +345,14 @@ STAGES = {
     "floors": mark("The hot water's minimum temperature"),
     "comfort_low": mark("Rooms not below their comfort range"),
     "must_deadlines": mark("Hot water that must be ready"),
+    "quiet": mark("Quiet hours and a fireplace: no charge, no heat raised"),
     "should_deadlines": mark("Hot water that should be ready"),
     "comfort_high": mark("Rooms not above their comfort range"),
     "power_peak": mark("The power limit"),
     "pools": mark("The pools' temperature ranges"),
 }
-"""What each stage of the optimizer's plan keeps, in the order it yields."""
+"""What each stage of the optimizer's plan keeps, in the order it yields. Quiet hours count
+heat raised in offset steps and charges in hours, so their shortfall has no one unit."""
 STAGE_UNITS = {
     "floors": "°C·h",
     "comfort_low": "°C·h",

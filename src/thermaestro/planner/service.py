@@ -792,6 +792,7 @@ class Planner:
             budget=budget,
             boost_scopes=boosts,
             away=any(start <= now and (end is None or now < end) for start, end in aways),
+            quiet_ahead=rules.quiet_hours(resolver, now, heating),
             memory=self.memory,
             response_h=self._responses(caps.systems),
             lead=await self._leads(caps, now, outdoor),

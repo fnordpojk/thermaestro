@@ -27,7 +27,9 @@
   temperature, never switched off.
 - Between slots, only hot water: the rest changes at most once a slot.
 - Quiet hours, a fireplace and a power limit keep the heat from being raised, unless a
-  room is below its comfort range or the minimum temperature needs it; control paused asks
+  room is below its comfort range or the minimum temperature needs it. A charge planned
+  ahead, for the minimum or a `should` hot-water time, is planned outside quiet hours, and
+  waits while the house's load and the charge would be over the power limit; control paused asks
   for nothing; without a cost/comfort balance or prices nothing moves by price; with the
   write budget spent only ranks 1 to 3 still change a controlled setting.
 
@@ -36,11 +38,11 @@ The rules store their loop state in `Situation.memory`; otherwise they only read
 
 import math
 import statistics
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import datetime, timedelta
 
-from ..intents import Deadline
+from ..intents import Deadline, Resolver
 from ..intents.entry import RESPONSE_H
 from . import reasons as R
 from .model import (
@@ -113,6 +115,8 @@ follows takes the heat from the rooms for a time, a long block makes it longer, 
 tank stays cooler. Once a block has been active this long, it is released, and no new block
 begins until the pump has charged. Where the fail-safe timeout covers the block, the minimum
 temperature is the limit."""
+QUIET_AHEAD_H = 48
+"""How far ahead quiet hours are looked up, hours: as far as prices are known, and more."""
 TROUGH_SHARE = 0.25
 """A cheap hour: among this cheapest share of the known prices from `WINDOW` back to
 `WINDOW` ahead."""
@@ -186,17 +190,22 @@ def rank_signal(prices: list[Price], now: datetime, half: timedelta = WINDOW) ->
 
 
 def cheapest_start(
-    prices: list[Price], now: datetime, deadline: datetime, length_s: float
+    prices: list[Price],
+    now: datetime,
+    deadline: datetime,
+    length_s: float,
+    avoid: Callable[[datetime], bool] | None = None,
 ) -> datetime | None:
     """The slot to start a charge of `length_s` in so it ends by `deadline` at the least
-    mean price; None if no window has prices."""
+    mean price, no slot of it one to `avoid` (quiet hours); None if no window has prices."""
     first = now - timedelta(seconds=now.timestamp() % SLOT.total_seconds())
     slots = max(1, round(length_s / SLOT.total_seconds()))
     best: tuple[float, datetime] | None = None
     start = first
     while start + slots * SLOT <= deadline:
         values = [price_at(prices, start + i * SLOT) for i in range(slots)]
-        if all(v is not None for v in values):
+        avoided = avoid is not None and any(avoid(start + i * SLOT) for i in range(slots))
+        if not avoided and all(v is not None for v in values):
             mean = sum(v for v in values if v is not None) / slots
             if best is None or mean < best[0]:
                 best = (mean, start)
@@ -224,6 +233,26 @@ def _changed(lever: LeverState) -> bool:
 def _quiet(sit: Situation) -> bool:
     bound = sit.force.bound("quiet", "house")
     return bound is not None and bound.value is True
+
+
+def quiet_hours(resolver: Resolver, now: datetime, heating: bool = True) -> frozenset[datetime]:
+    """The hours from now's over the next `QUIET_AHEAD_H` (each by its start) that quiet
+    hours hold, as each hour's middle has them."""
+    first = now.replace(minute=0, second=0, microsecond=0)
+    out = set()
+    for h in range(QUIET_AHEAD_H):
+        start = first + timedelta(hours=h)
+        force = resolver.in_force(start + timedelta(minutes=30), heating=heating)
+        bound = force.bound("quiet", "house")
+        if bound is not None and bound.value is True:
+            out.add(start)
+    return frozenset(out)
+
+
+def quiet_at(sit: Situation, t: datetime) -> bool:
+    """Whether quiet hours hold `t`: by its hour, and for the slot now, as in force too."""
+    hour = t.replace(minute=0, second=0, microsecond=0) in sit.quiet_ahead
+    return hour or (t <= sit.now and _quiet(sit))
 
 
 def power_limit(sit: Situation) -> float | None:
@@ -481,8 +510,10 @@ def charge_ahead(
 ) -> tuple[datetime | None, datetime | None] | None:
     """Hot water planned ahead: when the top is expected within `FLOOR_MARGIN` of its
     minimum temperature, where every block is released whatever the price, over the known
-    prices; and when the cheapest charge before then starts: now, where there is barely time
-    left for one. (None, None) where the top stays above that while prices are known. None
+    prices; and when the cheapest charge before then starts, outside quiet hours: now, where
+    there is barely time left for one; None where quiet hours leave no time before then, so
+    the minimum releases it. (None, None) where the top stays above that while prices are
+    known. None
     where the tank's standing loss and its draws aren't both learned and validated, or its
     top, minimum or prices aren't known: a cheap hour charges instead."""
     if tank.loss_per_h is None or not tank.draws or least is None or tank.top is None:
@@ -495,7 +526,7 @@ def charge_ahead(
         return None, None
     if (due - sit.now).total_seconds() <= charge_s + SLOT.total_seconds():
         return due, sit.now
-    return due, cheapest_start(sit.prices, sit.now, due, charge_s)
+    return due, cheapest_start(sit.prices, sit.now, due, charge_s, lambda t: quiet_at(sit, t))
 
 
 def periodic_unsafe(tank: Tank) -> Part | None:
@@ -550,11 +581,16 @@ def hot_water(sit: Situation) -> list[Decision]:
             elif need is not None:
                 left = (need.t - sit.now).total_seconds()
                 late = left <= charge_s + SLOT.total_seconds()
-                start = cheapest_start(sit.prices, sit.now, need.t, charge_s)
+                must = need.strength == "must"
+                # A `should` time's charge is planned outside quiet hours; a `must` one's
+                # where it is cheapest.
+                avoid: Callable[[datetime], bool] | None = (
+                    None if must else lambda t: quiet_at(sit, t)
+                )
+                start = cheapest_start(sit.prices, sit.now, need.t, charge_s, avoid)
                 window = start is not None and start <= sit.now < start + SLOT
                 if start is None and sit.prices == []:
                     window = left <= 2 * charge_s  # no prices: in good time before it
-                must = need.strength == "must"
                 draw = sit.charge_kw if sit.charge_kw is not None else BOOST_KW
                 hindered = _quiet(sit) or _over_peak(sit, draw)
                 if (late or window) and (must or not hindered):

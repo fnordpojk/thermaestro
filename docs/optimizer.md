@@ -32,11 +32,11 @@ Each plan starts from the rooms' mean over the last hour, as the house model was
 Every intent the household sets is soft, so a plan always exists and says what falls short. The plan is solved in stages, each keeping what the stages before it reached:
 
 1. the hot water's minimum temperature, and what the pump physically can give;
-2. the household's priority order: by default rooms not below their comfort range, hot water that must be ready, hot water that should be ready, rooms not above their comfort range, the power limit;
+2. the household's priority order: by default rooms not below their comfort range, hot water that must be ready, hot water that should be ready, rooms not above their comfort range, the power limit. Quiet hours and a fireplace come right after rooms not below their comfort range and hot water that must be ready, wherever those are in the order: no charge in quiet hours, and no heat raised in them or in a climate system with a fireplace on, unless the minimum temperature, a room below its comfort range or hot water that must be ready needs it. So a charge is planned before quiet hours rather than in them;
 3. the pools' temperature ranges;
 4. last, cost against closeness to the middle of each comfort range, by the cost/comfort balance. Without a cost/comfort balance or prices, nothing moves by price: the rooms are kept near the middle of their comfort ranges.
 
-What each stage leaves short is shown on the Plan page, in its own unit: degree-hours below a comfort range, degrees short at a deadline, kWh over a limit.
+What each stage leaves short is shown on the Plan page, in its own unit: degree-hours below a comfort range, degrees short at a deadline, kWh over a limit; for quiet hours and a fireplace, the offset steps raised and the hours charged in them, together.
 
 ## How each intent stands
 

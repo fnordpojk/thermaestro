@@ -127,6 +127,62 @@ def test_the_floor_holds_whatever_the_price() -> None:
     assert min(found.tanks[t.scope].level) >= 42.0 - 5e-3  # within the stage's tolerance
 
 
+def quiet_at(prices: list[float], quiet: set[int]) -> tuple[Slot, ...]:
+    return tuple(replace(s, quiet=j in quiet) for j, s in enumerate(slots(prices)))
+
+
+def test_a_charge_is_planned_outside_quiet_hours() -> None:
+    """The two cheapest slots are quiet: the charge goes to the cheapest others, `must` or
+    `should`, since there is time for it outside them."""
+    prices = [0.9, 0.4, 0.7, 0.3, 0.8, 0.35, 0.6, 1.2]
+    t = tank()
+    need = t.level + full_slot_rise(t) * 2
+    for rank in (3, 4):
+        timed = replace(t, deadlines=(Deadline(slot=6, at_least=need, rank=rank),))
+        found = plan(Problem(quiet_at(prices, {3, 5}), tanks=(timed,), slider=1.0))
+        assert found.ok, found.why
+        shares = found.tanks[t.scope].share
+        # Within the stage's tolerance: 0.001 h of a slot's 0.25.
+        assert shares[3] == pytest.approx(0.0, abs=5e-3)
+        assert shares[5] == pytest.approx(0.0, abs=5e-3)
+        assert found.stages["quiet"] == pytest.approx(0.0, abs=2e-3)
+
+
+def test_quiet_hours_yield_to_must_hot_water_only() -> None:
+    """Every slot before the time is quiet: a `must` time is charged for in them, a `should`
+    one falls short."""
+    t = tank()
+    need = t.level + full_slot_rise(t) * 2
+    quiet = quiet_at([0.5] * 8, {0, 1, 2})
+    must = replace(t, deadlines=(Deadline(slot=2, at_least=need, rank=3),))
+    found = plan(Problem(quiet, tanks=(must,), slider=1.0))
+    assert found.stages["must_deadlines"] == pytest.approx(0.0, abs=2e-3)
+    assert found.stages["quiet"] > 0.4  # two slots' charge, in hours
+    should = replace(t, deadlines=(Deadline(slot=2, at_least=need, rank=4),))
+    found = plan(Problem(quiet, tanks=(should,), slider=1.0))
+    assert found.stages["quiet"] == pytest.approx(0.0, abs=2e-3)
+    assert found.stages["should_deadlines"] > 1.0
+
+
+def test_the_floor_holds_in_quiet_hours_too() -> None:
+    t = tank(level=44.0, loss=0.05, floor=42.0)
+    found = plan(Problem(quiet_at([1.0] * 16, set(range(16))), tanks=(t,), slider=1.0))
+    assert found.ok
+    assert found.stages["floors"] == pytest.approx(0.0, abs=2e-3)
+    assert min(found.tanks[t.scope].level) >= 42.0 - 5e-3
+
+
+def test_a_fireplace_keeps_the_heat_from_being_raised() -> None:
+    """Cheap first, expensive after: heat raised early would carry the rooms through, but a
+    fireplace is on, and the rooms keep to their comfort range without it."""
+    s = replace(system(6), fireplace=(True,) * 6)
+    found = plan(Problem(hourly([0.2, 0.2, 2.0, 2.0, 2.0, 2.0]), systems=(s,), slider=1.0))
+    assert found.ok, found.why
+    offsets = [s.offset_now, *found.systems[s.scope].offset]
+    assert all(b <= a + 1e-3 for a, b in itertools.pairwise(offsets))
+    assert found.stages["quiet"] == pytest.approx(0.0, abs=2e-3)
+
+
 def test_a_part_of_the_price_the_same_every_hour_can_change_when_to_charge() -> None:
     """The energy tax and the transfer fee are the same every hour, but they are paid per
     kWh, and a charge takes fewer kWh where the heat pump works more efficiently. Here the

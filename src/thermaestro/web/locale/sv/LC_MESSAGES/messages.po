@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Thermaestro 0.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-30 03:03+0100\n"
+"POT-Creation-Date: 2026-11-30 03:23+0100\n"
 "PO-Revision-Date: 2026-10-08 02:28+0200\n"
 "Last-Translator: \n"
 "Language: sv\n"
@@ -2590,6 +2590,9 @@ msgstr "Tyst"
 
 msgid "Quiet hours"
 msgstr "Tysta timmar"
+
+msgid "Quiet hours and a fireplace: no charge, no heat raised"
+msgstr "Tysta timmar och en brasa: ingen laddning, ingen värme höjd"
 
 msgid "Radiators"
 msgstr "Radiatorer"

@@ -456,6 +456,7 @@ class Optimizer:
                     power_limit=limit,
                     other_kw=other,
                     expensive=signal is not None and signal < rules.EXPENSIVE,
+                    quiet=rules.quiet_at(sit, at),
                 )
             )
         return out
@@ -607,9 +608,11 @@ class Optimizer:
         bands: dict[str, list[Band]] = {r.scope: [] for r in rooms}
         lows: dict[str, list[float | None]] = {r.scope: [] for r in rooms}
         whose: dict[str, list[tuple[str, ...]]] = {r.scope: [] for r in rooms}
+        fireplace: list[bool] = []
         for h in range(HORIZON_H):
             at = datetime.fromtimestamp(starts[0] + 3600 * h + 1800, UTC)
             force = resolver.in_force(at, heating=sit.heating)
+            fireplace.append(system in force.fireplace or "house" in force.fireplace)
             for r in rooms:
                 bound = force.bound("room_temp", r.scope) or force.bound("room_temp", system)
                 bands[r.scope].append(_inside(bound, margin))
@@ -642,6 +645,7 @@ class Optimizer:
                 float(stored) if isinstance(stored, int | float) else 0.0,
                 drift,
                 self._home_ahead(resolver, starts, sit.now) if fit.household else (),
+                tuple(fireplace),
             ),
             "",
         )

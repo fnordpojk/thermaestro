@@ -33,6 +33,9 @@ class Slot:
     """The household's own load, expected."""
     expensive: bool = False
     """An expensive slot, for the auxiliary heater's "not when expensive"."""
+    quiet: bool = False
+    """In quiet hours: no charge, and the heat not raised, unless something ranked above
+    them needs it."""
 
 
 @dataclass(frozen=True)
@@ -79,6 +82,9 @@ class System:
     home: tuple[float, ...] = ()
     """Per hour of the horizon, the share someone is expected home, for a house model with
     internal heat gains; none given, home."""
+    fireplace: tuple[bool, ...] = ()
+    """Per hour of the horizon, a fireplace on in it: its heat not raised, unless a room
+    below its comfort range needs it."""
 
 
 @dataclass(frozen=True)

@@ -291,6 +291,9 @@ class Situation:
     """Tanks a "boost now" asks a charge of, not yet given."""
     away: bool = False
     """An "away" holds now: nobody home to use what a cheap hour would charge."""
+    quiet_ahead: frozenset[datetime] = frozenset()
+    """The hours ahead (each by its start) in quiet hours, over the next two days: a charge
+    is planned outside them."""
     slot: bool = True
     """A round at the start of a slot. Between slots only hot water is planned: the
     heating, the auxiliary heater and the pool change at most once a slot."""

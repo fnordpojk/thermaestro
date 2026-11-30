@@ -24,7 +24,9 @@ expected; a pool its learned warming and cooling.
 
 **The priority order** is solved in stages: the protection minimums first, then the
 household's priority order (comfort's low edges, `must` and `should` hot-water deadlines,
-comfort's high edges, the power limit), then the pools' temperature ranges, and last cost
+comfort's high edges, the power limit), with quiet hours and a fireplace right after
+comfort's low edges and `must` hot water (no charge in quiet hours, and no heat raised in
+them or with a fireplace on), then the pools' temperature ranges, and last cost
 against closeness to each comfort range's middle, by the cost/comfort balance. Every
 household intent is soft, its slack in its own unit (°C·h below a comfort range, °C short
 at a deadline, kWh over a limit), so the plan always exists and says what falls short.
@@ -51,6 +53,7 @@ from .problem import (
 from .solver import INF, Program, Solved, Stage
 
 FLOORS = "floors"
+QUIET = "quiet"
 POOLS = "pools"
 SLIDER = "slider"
 TOLERANCE = 0.001
@@ -183,6 +186,17 @@ def _build(p: Problem, supply: dict[str, list[float]]) -> _Built:
                 g.row({offset[0]: 1.0}, -INF, s.offset_now + RAMP)
             else:
                 g.row({offset[h]: 1.0, offset[h - 1]: -1.0}, -INF, RAMP)
+            # Not raised in quiet hours or with a fireplace on, unless what ranks above them
+            # needs it: the steps it is raised by count against them.
+            quiet = any(sl.quiet for sl in p.slots[4 * h : 4 * h + 4])
+            fire = h < len(s.fireplace) and s.fireplace[h]
+            if quiet or fire:
+                raised = g.var(0.0, INF, f"{s.scope} raised in quiet hours {h}")
+                if h == 0:
+                    g.row({offset[0]: 1.0, raised: -1.0}, -INF, s.offset_now)
+                else:
+                    g.row({offset[h]: 1.0, offset[h - 1]: -1.0, raised: -1.0}, -INF, 0.0)
+                add(QUIET, raised, 1.0)
         for h in range(hours):
             if h == 0:
                 g.equal({mass[0]: 1.0}, mass0 + f.r * (s.room - mass0))
@@ -305,6 +319,11 @@ def _build(p: Problem, supply: dict[str, list[float]]) -> _Built:
             g.equal(row, const)
             load[j][ys[j]] = 1.0
             kw[j][ys[j]] = t.draw_kw
+            if p.slots[j].quiet:
+                # No charge in quiet hours, unless what ranks above them needs it.
+                charged = g.var(0.0, INF, f"{t.scope} charged in quiet hours {j}")
+                g.row({ys[j]: 1.0, charged: -1.0}, -INF, 0.0)
+                add(QUIET, charged, SLOT_H)
             for least in (t.floor, t.least):
                 if least is not None:
                     short = g.var(0.0, INF)
@@ -378,6 +397,11 @@ def _build(p: Problem, supply: dict[str, list[float]]) -> _Built:
     for c in calm:
         last[c] = last.get(c, 0.0) + CALM
     order = [FLOORS, *p.ranking, POOLS]
+    if QUIET in stages:
+        # Quiet hours and a fireplace yield to rooms below their comfort ranges and to
+        # `must` hot water, as in the rules, and come before the rest.
+        above = [order.index(n) for n in ("comfort_low", "must_deadlines") if n in order]
+        order.insert(max(above, default=0) + 1, QUIET)
     built.stages = [Stage(name, stages[name], TOLERANCE) for name in order if name in stages]
     built.stages.append(Stage(SLIDER, last, 0.0))
     return built
