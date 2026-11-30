@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, tzinfo
 from functools import cache
 from importlib import resources
+from typing import Any
 
 from babel import Locale, UnknownLocaleError, negotiate_locale
 from babel.dates import format_date, format_datetime, format_skeleton, format_time
@@ -162,16 +163,6 @@ SHOWN_BY_VALUE = (
     mark("assumed"),
     mark("out_of_range"),
     mark("unknown"),
-    # what the rights allow
-    mark("see devices, values and their history"),
-    mark("see the installation's settings"),
-    mark("change the installation's settings"),
-    mark("enter or replace secrets (never read them back)"),
-    mark("add, change and remove plugin instances"),
-    mark("add, change and remove users and their rights"),
-    mark("create and revoke one's own API tokens"),
-    mark("make and revoke one's own wall displays, which stay logged in"),
-    mark("read the audit log"),
     # refusals the pages show
     mark("wrong user name or password"),
     mark("the two passwords differ"),
@@ -234,6 +225,14 @@ def said(message: str | None, values: Mapping[str, object] | None = None) -> str
         return text % shown if shown else text
     except (KeyError, TypeError, ValueError):
         return message % shown if shown else message
+
+
+def reason(parts: Any, english: str | None = None) -> str:
+    """A planner's reason, stored in parts (each a message and its values), said in the
+    current language with its parts joined by semicolons; else its English text, as rows
+    from before the parts were stored have it."""
+    found = [said(str(p[0]), p[1] if len(p) > 1 else None) for p in parts or ()]
+    return "; ".join(found) if found else (english or "")
 
 
 def ngettext(singular: str, plural: str, n: int, **values: object) -> str:

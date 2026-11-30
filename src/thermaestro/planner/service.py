@@ -68,6 +68,7 @@ from .model import (
     Effect,
     LeverState,
     Memory,
+    Part,
     Price,
     RoomReading,
     Situation,
@@ -149,6 +150,11 @@ class Notice:
     t: datetime
     lever: str
     text: str
+    """In English."""
+    op: str = ""
+    params: dict[str, Any] = field(default_factory=dict)
+    said: tuple[Part, ...] = ()
+    """Why, in parts, for each reader's language (`model.said`)."""
 
 
 @dataclass
@@ -649,6 +655,7 @@ class Planner:
         ok = optimized is not None and optimized.ok
         covered = optimized.covered if ok and optimized is not None else frozenset()
         rows = []
+        said: list[list[list[Any]]] = []
         for planner, decisions in (("rules", ruled), ("optimizer", theirs)):
             for d in decisions:
                 if planner == "rules":
@@ -668,14 +675,21 @@ class Planner:
                         json.dumps(self._executor.found(d.lever)),
                     )
                 )
+                said.append([[message, values] for message, values in d.said])
         body = plan_body(optimized, sit) if optimized is not None else None
 
         def write(tx: Transaction) -> None:
-            tx.executemany(
-                "INSERT INTO planned (t, planner, driving, lever, op, params, rank, why, found)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                rows,
-            )
+            for row, parts in zip(rows, said, strict=True):
+                planned = tx.execute(
+                    "INSERT INTO planned (t, planner, driving, lever, op, params, rank, why, found)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    row,
+                ).lastrowid
+                if parts:
+                    tx.execute(
+                        "INSERT INTO planned_said (planned, said) VALUES (?, ?)",
+                        (planned, json.dumps(parts)),
+                    )
             if body is not None:
                 tx.execute(
                     "INSERT OR REPLACE INTO plans (t, driving, body) VALUES (?, ?, ?)",
@@ -1081,7 +1095,9 @@ class Planner:
 
     async def _ask(self, decision: Decision, now: datetime) -> Asked:
         if decision.op == "restore":
-            results = await self._executor.restore(decision.reason, [decision.lever])
+            results = await self._executor.restore(
+                decision.reason, [decision.lever], said=decision.said
+            )
             result = results.get(decision.lever, Result("unchanged"))
             if _released(result):
                 await self._let_go(decision.lever, _took_effect(result, now))
@@ -1106,6 +1122,7 @@ class Planner:
             dict(decision.params),
             who="planner",
             why=decision.reason,
+            said=decision.said,
         )
         if decision.op == "release" and _released(result):
             # A release ends the effect of `engage`, from when the device took it.
@@ -1188,7 +1205,11 @@ class Planner:
         if self._last_notice.get(decision.lever) == text:
             return
         self._last_notice[decision.lever] = text
-        self.notices.append(Notice(now, decision.lever, text))
+        self.notices.append(
+            Notice(
+                now, decision.lever, text, str(decision.op), dict(decision.params), decision.said
+            )
+        )
         del self.notices[:-NOTICES]
 
     async def _follow_up(self, now: datetime) -> None:

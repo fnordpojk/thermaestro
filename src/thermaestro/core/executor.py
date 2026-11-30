@@ -52,6 +52,7 @@ import json
 import logging
 import re
 from collections.abc import Callable, Collection, Coroutine, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -70,6 +71,10 @@ from .host import PluginHost, State
 from .values import Key, Values
 
 log = logging.getLogger(__name__)
+_SAID: ContextVar[tuple[tuple[str, dict[str, Any]], ...]] = ContextVar("said", default=())
+"""The parts of the reason for the change being made (`planner.model.said`), each a message
+marked for translation and its values: set by `act` and `restore` for the request they run,
+and stored with its row, so each reader is told why in their own language."""
 PUTTING_BACK = mark("Putting a setting back")
 WATCHDOG = mark("The watchdog putting the settings back")
 
@@ -376,14 +381,20 @@ class Executor:
         *,
         who: str,
         why: str | None = None,
+        said: tuple[tuple[str, dict[str, Any]], ...] = (),
     ) -> Result:
         """Change a controlled setting, `<instance>:<path>`, through every step of the write
-        path. A newer request for the same setting replaces one still waiting."""
+        path. A newer request for the same setting replaces one still waiting. `why` is the
+        reason in English; `said`, its parts, for each reader's language."""
         generation = self._generation[ref] = self._generation.get(ref, 0) + 1
-        async with self._lock(ref):
-            if self._generation[ref] != generation:
-                return Result("replaced", "a newer request for this lever came")
-            return await self._act(ref, op, dict(params or {}), who, why)
+        token = _SAID.set(said)
+        try:
+            async with self._lock(ref):
+                if self._generation[ref] != generation:
+                    return Result("replaced", "a newer request for this lever came")
+                return await self._act(ref, op, dict(params or {}), who, why)
+        finally:
+            _SAID.reset(token)
 
     async def write(
         self, instance: str, point: str, value: float, *, who: str, why: str | None = None
@@ -532,11 +543,25 @@ class Executor:
         refs: Collection[str] | None = None,
         *,
         still: Callable[[str], bool] | None = None,
+        said: tuple[tuple[str, dict[str, Any]], ...] = (),
     ) -> dict[str, Result]:
         """Restore controlled settings to their original values: release blocks, set
         settings to their baselines. Nothing a person changed meanwhile is written over. One
         that can't be restored remains pending, and is tried again until it is. With
-        `still`, only a controlled setting for which it holds once its turn comes."""
+        `still`, only a controlled setting for which it holds once its turn comes. `said`:
+        the reason's parts, as for `act`."""
+        token = _SAID.set(said)
+        try:
+            return await self._restore(why, refs, still)
+        finally:
+            _SAID.reset(token)
+
+    async def _restore(
+        self,
+        why: str,
+        refs: Collection[str] | None,
+        still: Callable[[str], bool] | None,
+    ) -> dict[str, Result]:
         results: dict[str, Result] = {}
         for ref, claim in list(self.claims.items()):
             if refs is not None and ref not in refs:
@@ -1177,6 +1202,7 @@ class Executor:
             result.outcome,
             result.detail,
         )
+        said = [[message, values] for message, values in _SAID.get()]
 
         def write(tx: Transaction) -> None:
             act = tx.execute(
@@ -1187,6 +1213,10 @@ class Executor:
             if found is not None:
                 tx.execute(
                     "INSERT INTO act_found (act, found) VALUES (?, ?)", (act, json.dumps(found))
+                )
+            if said:
+                tx.execute(
+                    "INSERT INTO act_said (act, said) VALUES (?, ?)", (act, json.dumps(said))
                 )
 
         await self._db.run(write)

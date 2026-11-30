@@ -127,7 +127,7 @@ class Acting:
     async def act(self, ref: str, op: str, params: dict[str, Any], **_: Any) -> Result:
         return self._answer(op)
 
-    async def restore(self, why: str, refs: list[str]) -> dict[str, Result]:
+    async def restore(self, why: str, refs: list[str], **_: Any) -> dict[str, Result]:
         return {ref: self._answer("restore") for ref in refs}
 
 

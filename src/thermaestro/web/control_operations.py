@@ -21,6 +21,7 @@ from ..intents import Intent, Level
 from ..intents import NotFound as IntentNotFound
 from ..intents.requests import Request, build, request_of
 from ..store import Control, Home, Rated
+from . import i18n
 
 if TYPE_CHECKING:
     from ..core.audit import AuditLog
@@ -557,7 +558,8 @@ class ControlOperations:
             latest = (
                 list(
                     t.execute(
-                        "SELECT planner, driving, lever, op, params, rank, why FROM planned"
+                        "SELECT planner, driving, lever, op, params, rank, why, said FROM planned"
+                        " LEFT JOIN planned_said ON planned_said.planned = planned.id"
                         " WHERE t = ? ORDER BY planner, rank",
                         (last,),
                     )
@@ -576,12 +578,13 @@ class ControlOperations:
 
         latest, counts, plans = await self.db.run(read)
         asked: dict[str, dict[str, Any]] = {}
-        for planner, driving, lever, op, params, rank, why in latest:
+        for planner, driving, lever, op, params, rank, why, said in latest:
             asked.setdefault(lever, {})[planner] = {
                 "op": op,
                 "params": json.loads(params),
                 "rank": rank,
                 "why": why,
+                "why_text": i18n.reason(json.loads(said or "[]"), why),
                 "driving": bool(driving),
             }
         tally: dict[str, int] = {}
@@ -649,7 +652,8 @@ class ControlOperations:
         def read(t: Any) -> list[tuple[Any, ...]]:
             return list(
                 t.execute(
-                    "SELECT t, lever, op, params, who, why, mode, outcome, detail FROM acts"
+                    "SELECT t, lever, op, params, who, why, mode, outcome, detail, said FROM acts"
+                    " LEFT JOIN act_said ON act_said.act = acts.id"
                     " WHERE t >= ? ORDER BY t DESC LIMIT 500",
                     (since,),
                 )
@@ -664,11 +668,12 @@ class ControlOperations:
                 "params": json.loads(params),
                 "who": who,
                 "why": why,
+                "why_text": i18n.reason(json.loads(said or "[]"), why),
                 "mode": mode,
                 "outcome": outcome,
                 "detail": detail,
             }
-            for t, lever, op, params, who, why, mode, outcome, detail in rows
+            for t, lever, op, params, who, why, mode, outcome, detail, said in rows
         ]
 
     # --- Shadow alongside the pump ---------------------------------------------------------
@@ -696,8 +701,9 @@ class ControlOperations:
 
         def read(t: Any) -> list[tuple[Any, ...]]:
             sql = (
-                "SELECT t, lever, op, params, why, found FROM acts"
+                "SELECT t, lever, op, params, why, found, said FROM acts"
                 " LEFT JOIN act_found ON act_found.act = acts.id"
+                " LEFT JOIN act_said ON act_said.act = acts.id"
                 " WHERE mode = 'shadow' AND outcome = 'shadowed' AND t >= ? AND t < ?"
             )
             args: tuple[Any, ...] = (start, end)
@@ -712,9 +718,10 @@ class ControlOperations:
                 "op": op,
                 "params": json.loads(params),
                 "why": why,
+                "why_text": i18n.reason(json.loads(said or "[]"), why),
                 "found": json.loads(found) if found else {},
             }
-            for t, ref, op, params, why, found in await self.db.run(read)
+            for t, ref, op, params, why, found, said in await self.db.run(read)
         ]
 
     async def shadow_series(self, caller: "Caller", lever: str, days: int = 7) -> dict[str, Any]:
@@ -841,6 +848,7 @@ class ControlOperations:
                     "params": a.decision.params,
                     "rank": a.decision.rank,
                     "reason": a.decision.reason,
+                    "reason_text": i18n.reason(a.decision.said, a.decision.reason),
                     "outcome": a.outcome,
                     "detail": a.detail,
                     "planner": a.decision.planner,
@@ -848,7 +856,14 @@ class ControlOperations:
                 for a in (last.asked if last else [])
             ],
             "notices": [
-                {"t": n.t.isoformat(), "lever": n.lever, "text": n.text}
+                {
+                    "t": n.t.isoformat(),
+                    "lever": n.lever,
+                    "text": n.text,
+                    "op": n.op,
+                    "params": n.params,
+                    "why_text": i18n.reason(n.said, n.text),
+                }
                 for n in reversed(planner.notices if planner else [])
             ],
         }

@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -10,6 +11,8 @@ from babel.messages.pofile import read_po
 
 import thermaestro
 from thermaestro.auth import Preferences
+from thermaestro.planner import reasons as R
+from thermaestro.planner.model import part, said
 from thermaestro.reworded import REWORDED
 from thermaestro.web import i18n
 
@@ -150,3 +153,25 @@ def test_every_rewording_leads_to_a_message_in_the_catalog() -> None:
         known = {m.id for m in read_po(f) if m.id}
     assert {new for new in REWORDED.values() if new not in known} == set()
     assert not set(REWORDED) & set(REWORDED.values())
+
+
+def test_a_planners_reason_is_said_whole_in_the_readers_language() -> None:
+    made = said(
+        part(R.KEEPING, room="Office", target=21.54),
+        part(R.NOT_RAISED, why_label=R.QUIET_HOURS),
+    )
+    assert made["reason"] == "keeping Office near 21.5 °C; not raised: quiet hours"
+    stored = json.loads(json.dumps([list(p) for p in made["said"]]))  # as a row keeps it
+    with i18n.using("sv", i18n.Formats(Locale.parse("sv"))):
+        assert i18n.reason(stored) == "håller Office nära 21,5 °C; inte höjd: tysta timmar"
+        assert i18n.reason([], "an older row's text") == "an older row's text"
+    # A whole number stays whole in every language.
+    assert part(R.BELOW, room="Hall", temp=18.4, low=19.0)[1]["low"] == 19
+
+
+def test_every_reason_is_in_the_catalog() -> None:
+    template = Path(thermaestro.__file__).parent / "web/locale/messages.pot"
+    with template.open("rb") as f:
+        known = {m.id for m in read_po(f) if m.id}
+    made = {v for k, v in vars(R).items() if k.isupper() and isinstance(v, str)}
+    assert made - known == set()

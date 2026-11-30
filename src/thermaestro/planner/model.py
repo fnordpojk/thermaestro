@@ -304,6 +304,48 @@ class Situation:
     planned with are too low by them."""
 
 
+def mark(message: str) -> str:
+    """Marks a reason for the web UI's catalog: said in the reader's language, kept in
+    English here."""
+    return message
+
+
+Part = tuple[str, dict[str, Any]]
+"""One part of a reason: a message marked for translation, and the values put in it. A
+value named `…_label` is itself a message, said in the reader's language too."""
+
+
+def part(message: str, **values: Any) -> Part:
+    """A part of a reason. A whole number stays whole and any other number is kept to a
+    tenth, as both are shown in every language."""
+    shown: dict[str, Any] = {}
+    for name, value in values.items():
+        if isinstance(value, float):
+            value = int(value) if value.is_integer() else round(value, 1)
+        shown[name] = value
+    return message, shown
+
+
+def english(parts: tuple[Part, ...]) -> str:
+    """The reason in English: its parts, each with its values, joined by semicolons."""
+    out = []
+    for message, values in parts:
+        if values:
+            out.append(
+                message
+                % {k: (f"{v:.1f}" if isinstance(v, float) else v) for k, v in values.items()}
+            )
+        else:
+            out.append(message)
+    return "; ".join(out)
+
+
+def said(*parts: Part) -> dict[str, Any]:
+    """A decision's reason from its parts: in English as `reason` (for the audit log and the
+    program's log), and the parts as `said`, for each reader's language."""
+    return {"reason": english(parts), "said": parts}
+
+
 @dataclass(frozen=True)
 class Decision:
     lever: str
@@ -314,5 +356,8 @@ class Decision:
     """What it serves: 1 a protection minimum, then the place in the priority order (2 to 6),
     7 price."""
     reason: str = ""
+    """In English, as `said` puts it together."""
     planner: str = "rules"
     """Which planner made it: the rules or the optimizer."""
+    said: tuple[Part, ...] = ()
+    """The reason's parts, for each reader's language (`model.said`)."""

@@ -46,7 +46,7 @@
       <td>{{ r.lever | lever }}</td>
       <td>{{ asked(r.op, r.params) }}</td>
       <td>{% for point, seen in r.found.items() %}{{ point_names.get(instance ~ ":" ~ point, point) }}: {{ shown(seen.value, seen.unit) }}{% if not loop.last %}<br>{% endif %}{% else %}–{% endfor %}</td>
-      <td>{{ r.why or "" }}</td>
+      <td>{{ r.why_text }}</td>
     </tr>
   {% else %}
     <tr><td colspan="5">{{ _("No decisions in shadow in this period.") }}</td></tr>

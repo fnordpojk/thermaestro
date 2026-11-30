@@ -360,7 +360,7 @@ def test_the_block_holds_the_pumps_own_charges_off_by_default() -> None:
     intents = [floor(40.0), stance()]
     found = rules.plan(situation(intents, top=48.0, charge=44.0, levers=free()))
     assert block(found) == [("engage", RANK_SLIDER)]
-    assert "held off until a cheap hour" in next(d.reason for d in found if d.lever == BLOCK)
+    assert "blocked until a cheap hour" in next(d.reason for d in found if d.lever == BLOCK)
     # Held, and no cheap hour now: it stays held, however long it has been.
     long_ago = Memory(blocked_since={TANK: NOW - timedelta(hours=9)})
     assert block(rules.plan(situation(intents, levers=held(), memory=long_ago))) == []
@@ -481,7 +481,7 @@ def test_behind_a_gateway_without_a_dead_man_a_hold_lasts_three_hours_at_most() 
     spent = Memory(spent={TANK: NOW})
     found = rules.plan(situation(intents, charge=44.0, levers=held(deadman=False), memory=spent))
     assert block(found) == [("release", 1)]
-    assert "held long enough" in next(d.reason for d in found if d.lever == BLOCK)
+    assert "blocked long enough" in next(d.reason for d in found if d.lever == BLOCK)
     again = situation(intents, charge=44.0, levers=free(deadman=False), memory=spent)
     assert block(rules.plan(again)) == []
     # The day's write budget spent: the limit is kept all the same.

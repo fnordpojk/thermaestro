@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Thermaestro 0.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-30 00:16+0100\n"
+"POT-Creation-Date: 2026-11-30 01:52+0100\n"
 "PO-Revision-Date: 2026-10-08 02:28+0200\n"
 "Last-Translator: \n"
 "Language: sv\n"
@@ -96,6 +96,14 @@ msgstr "%(kwh)s kWh per dygn"
 #, python-format
 msgid "%(kwh)s kWh per °C"
 msgstr "%(kwh)s kWh per °C"
+
+#, python-format
+msgid ""
+"%(lead)s for the %(temp)s °C expected in %(hours)s hours, as the floor or radiators "
+"take that long"
+msgstr ""
+"%(lead)s för de %(temp)s °C som väntas om %(hours)s timmar, eftersom golvet eller "
+"radiatorerna tar så lång tid"
 
 #, python-format
 msgid "%(lever)s couldn't be restored to its original value (%(why)s): it is tried again"
@@ -286,6 +294,22 @@ msgstr "%(part)s: varmare, tack"
 #, python-format
 msgid "%(room)s has been below its %(low)s °C for over half an hour"
 msgstr "%(room)s har varit under sina %(low)s °C i mer än en halvtimme"
+
+#, python-format
+msgid "%(room)s is %(temp)s °C, above its %(high)s °C: less heat"
+msgstr "%(room)s är %(temp)s °C, över sina %(high)s °C: mindre värme"
+
+#, python-format
+msgid "%(room)s is %(temp)s °C, below its %(low)s °C: more heat"
+msgstr "%(room)s är %(temp)s °C, under sina %(low)s °C: mer värme"
+
+#, python-format
+msgid "%(room)s is above its comfort range: less heat"
+msgstr "%(room)s är över sitt komfortintervall: mindre värme"
+
+#, python-format
+msgid "%(room)s is below its comfort range: more heat"
+msgstr "%(room)s är under sitt komfortintervall: mer värme"
 
 #, python-format
 msgid "%(room)s was below its comfort range for %(minutes)s minutes."
@@ -3621,6 +3645,9 @@ msgstr "Välisolerat"
 msgid "What"
 msgstr "Vad"
 
+msgid "What Shadow would have done"
+msgstr "Vad Skugga skulle ha gjort"
+
 msgid "What Thermaestro decides every 15 minutes, and why."
 msgstr "Vad Thermaestro bestämmer var 15:e minut, och varför."
 
@@ -3912,11 +3939,20 @@ msgstr "ett bad kl 19.30"
 msgid "a bit warmer until 22"
 msgstr "lite varmare till 22"
 
+msgid "a cheap hour: the tank charges"
+msgstr "en billig timme: beredaren laddas"
+
 msgid "a country, and maybe a region: SE, DE-BY; empty: none"
 msgstr "ett land, och kanske en region: SE, DE-BY; tomt: inga"
 
+msgid "a deadline is near: the pump may charge again"
+msgstr "en tidpunkt närmar sig: pumpen får ladda igen"
+
 msgid "a display's name is 1 to 64 characters"
 msgstr "en skärms namn har 1 till 64 tecken"
+
+msgid "a fireplace is on"
+msgstr "en brasa brinner"
 
 msgid "a heat pump whose electricity it counts"
 msgstr "en värmepump vars el den räknar"
@@ -3944,6 +3980,9 @@ msgstr "en skyddsgräns"
 
 msgid "a request over MQTT is temporary: permanent intents are set in the UI"
 msgstr "en begäran över MQTT är tillfällig: permanenta önskemål ställs in i webbgränssnittet"
+
+msgid "a room is below its comfort range: the auxiliary heater may help"
+msgstr "ett rum är under sitt komfortintervall: tillsatsen får hjälpa till"
 
 msgid "a room temperature in this climate system"
 msgstr "en rumstemperatur i det här klimatsystemet"
@@ -3984,6 +4023,9 @@ msgstr "aktivt"
 msgid "add, change and remove plugin instances"
 msgstr "lägga till, ändra och ta bort tilläggsinstanser"
 
+msgid "add, change and remove presets"
+msgstr "lägga till, ändra och ta bort förval"
+
 msgid "add, change and remove users and their rights"
 msgstr "lägga till, ändra och ta bort användare och deras rättigheter"
 
@@ -4004,6 +4046,9 @@ msgstr "alltid"
 
 msgid "an S-series pump's must be chosen"
 msgstr "måste väljas för en pump i S-serien"
+
+msgid "an average hour: normal heat"
+msgstr "en genomsnittlig timme: normal värme"
 
 msgid "an outdoor temperature"
 msgstr "en utetemperatur"
@@ -4088,6 +4133,12 @@ msgstr "tillsats"
 msgid "away until Sunday"
 msgstr "borta till söndag"
 
+msgid "blocked long enough: the pump may charge again"
+msgstr "spärrad länge nog: pumpen får ladda igen"
+
+msgid "boost now, as asked"
+msgstr "extra laddning nu, som önskat"
+
 #, python-format
 msgid "by %(time)s"
 msgstr "senast %(time)s"
@@ -4098,8 +4149,35 @@ msgstr "av optimeraren"
 msgid "carried over"
 msgstr "överfört"
 
+msgid "change a device's settings directly, outside the controlled settings"
+msgstr "ändra en enhets inställningar direkt, utanför de styrda inställningarna"
+
+msgid "change the cost/comfort balance"
+msgstr "ändra avvägningen mellan kostnad och komfort"
+
 msgid "change the installation's settings"
 msgstr "ändra installationens inställningar"
+
+msgid "change the priority order"
+msgstr "ändra prioritetsordningen"
+
+#, python-format
+msgid "cheap hour: the heat raised %(shift)s ahead of more expensive ones"
+msgstr "billig timme: värmen höjd %(shift)s inför dyrare timmar"
+
+msgid "cheap hours: the pool warmed toward its top"
+msgstr "billiga timmar: poolen värms mot sin övre gräns"
+
+#, python-format
+msgid "cheap hours: warming %(room)s toward %(target)s °C, high in its comfort range"
+msgstr "billiga timmar: %(room)s värms mot %(target)s °C, högt i sitt komfortintervall"
+
+#, python-format
+msgid "cheaper now than in the hours ahead: storing heat in the house, toward %(temp)s °C"
+msgstr "billigare nu än de kommande timmarna: värme lagras i huset, mot %(temp)s °C"
+
+msgid "cheaper now: the pump may charge again"
+msgstr "billigare nu: pumpen får ladda igen"
 
 msgid "check, then ask for it"
 msgstr "kontrollera, och be om det"
@@ -4192,6 +4270,9 @@ msgstr "tomt: tills vidare"
 msgid "empty: until the pattern next changes, at most a day"
 msgstr "tomt: tills mönstret ändras nästa gång, högst ett dygn"
 
+msgid "end what someone else asked for"
+msgstr "avsluta det någon annan bett om"
+
 msgid "enter or replace secrets (never read them back)"
 msgstr "ange eller byta hemligheter (aldrig läsa dem igen)"
 
@@ -4221,6 +4302,20 @@ msgstr "allt, även rättigheter som läggs till senare"
 
 msgid "excluded"
 msgstr "ingår inte"
+
+#, python-format
+msgid "expensive hour: the heat lowered %(shift)s, made up in cheaper ones"
+msgstr "dyr timme: värmen sänkt %(shift)s, igentaget i billigare timmar"
+
+#, python-format
+msgid "expensive hours: letting %(room)s drift to %(target)s °C, low in its comfort range"
+msgstr "dyra timmar: %(room)s får sjunka mot %(target)s °C, lågt i sitt komfortintervall"
+
+msgid "expensive hours: the auxiliary heater kept off"
+msgstr "dyra timmar: tillsatsen hålls avstängd"
+
+msgid "expensive hours: the pump's own hot-water charges blocked"
+msgstr "dyra timmar: pumpens egna varmvattenladdningar spärrade"
 
 msgid "extra hot water"
 msgstr "extra varmvatten"
@@ -4287,6 +4382,9 @@ msgstr "gäster till imorgon 18.00"
 msgid "heating"
 msgstr "värme"
 
+msgid "heating ahead of the weather"
+msgstr "värmer före vädret"
+
 msgid "held back by the limit"
 msgstr "hölls tillbaka av gränsen"
 
@@ -4295,6 +4393,20 @@ msgstr "högsta"
 
 msgid "hot water"
 msgstr "varmvatten"
+
+#, python-format
+msgid "hot water %(least)s °C by %(when)s: starting now to make it"
+msgstr "varmvatten %(least)s °C till %(when)s: startar nu för att hinna"
+
+#, python-format
+msgid "hot water %(least)s °C by %(when)s: the cheapest time before it"
+msgstr "varmvatten %(least)s °C till %(when)s: den billigaste tiden innan dess"
+
+#, python-format
+msgid "hot water %(least)s °C by %(when)s: the plan charges now, the cheapest way to make it"
+msgstr ""
+"varmvatten %(least)s °C till %(when)s: planen laddar nu, det billigaste sättet att "
+"hinna"
 
 #, python-format
 msgid "hot water at least %(temp)s °C"
@@ -4375,6 +4487,10 @@ msgstr "dess stilleståndsförlust och dess vecka har inte validerats"
 msgid "its volume isn't known"
 msgstr "dess volym är inte känd"
 
+#, python-format
+msgid "keeping %(room)s near %(target)s °C"
+msgstr "håller %(room)s nära %(target)s °C"
+
 msgid "last heard"
 msgstr "senast hörd"
 
@@ -4389,6 +4505,10 @@ msgstr "utelämnat"
 msgid "less %(spot)s: what the supplier adds; the spot price comes from the spot layer"
 msgstr "minus %(spot)s: det leverantören lägger till; spotpriset kommer från spotlagret"
 
+#, python-format
+msgid "less heat: the rooms stay near %(temp)s °C"
+msgstr "mindre värme: rummen håller sig nära %(temp)s °C"
+
 msgid "logged out"
 msgstr "utloggad"
 
@@ -4397,6 +4517,9 @@ msgstr "lägsta"
 
 msgid "make and revoke one's own wall displays, which stay logged in"
 msgstr "skapa och återkalla egna väggskärmar, som förblir inloggade"
+
+msgid "make temporary requests: warmer, a bath, a boost"
+msgstr "göra tillfälliga önskemål: varmare, ett bad, en extra laddning"
 
 msgid "mean"
 msgstr "medel"
@@ -4416,6 +4539,18 @@ msgstr "saknas"
 msgid "mm per hour"
 msgstr "mm per timme"
 
+#, python-format
+msgid ""
+"more expensive now than in the hours ahead: using the heat stored in the house, "
+"letting it drift to %(temp)s °C"
+msgstr ""
+"dyrare nu än de kommande timmarna: värmen som lagrats i huset används, det får sjunka"
+" mot %(temp)s °C"
+
+#, python-format
+msgid "more heat, to keep the rooms near %(temp)s °C"
+msgstr "mer värme, för att hålla rummen nära %(temp)s °C"
+
 msgid "must be ready"
 msgstr "måste vara klart"
 
@@ -4431,11 +4566,20 @@ msgstr "nej"
 msgid "no answer in time"
 msgstr "inget svar i tid"
 
+msgid "no cost/comfort balance: the pump's built-in offset"
+msgstr "ingen avvägning mellan kostnad och komfort: pumpens inbyggda förskjutning"
+
 msgid "no prices yet: comfort only, no shifting by price"
 msgstr "inga priser ännu: bara komfort, ingen flytt efter priset"
 
+msgid "no prices: the pump's built-in offset"
+msgstr "inga priser: pumpens inbyggda förskjutning"
+
 msgid "no room in it has a fresh temperature"
 msgstr "inget rum i det har en färsk temperatur"
+
+msgid "no room in it has a fresh temperature: the pump's built-in offset meanwhile"
+msgstr "inget rum i det har en färsk temperatur: pumpens inbyggda förskjutning så länge"
 
 #, python-format
 msgid "no room sensor: the heat shifted by price at most %(steps)s steps"
@@ -4443,6 +4587,12 @@ msgstr "ingen rumsgivare: värmen flyttas efter priset högst %(steps)s steg"
 
 msgid "no room yet"
 msgstr "inget rum än"
+
+msgid "no shifting by price now: the pump may charge again"
+msgstr "ingen prisstyrning nu: pumpen får ladda igen"
+
+msgid "no shifting by price: the pool as the pump has it"
+msgstr "ingen prisstyrning: poolen som pumpen har den"
 
 msgid "no usable value"
 msgstr "inget användbart värde"
@@ -4480,6 +4630,10 @@ msgstr "inte öppnad än; länken fungerar till %(end)s"
 
 msgid "not overheating"
 msgstr "att inte bli för varmt"
+
+#, python-format
+msgid "not raised: %(why_label)s"
+msgstr "inte höjd: %(why_label)s"
 
 msgid "not read yet"
 msgstr "inte läst än"
@@ -4560,6 +4714,9 @@ msgstr "utomhus över %(temp)s °C"
 #, python-format
 msgid "outdoors below %(temp)s °C"
 msgstr "utomhus under %(temp)s °C"
+
+msgid "pause control: Thermaestro changes nothing for up to 48 hours"
+msgstr "pausa styrningen: Thermaestro ändrar ingenting i upp till 48 timmar"
 
 msgid "paused"
 msgstr "pausad"
@@ -4644,6 +4801,12 @@ msgstr "rum %(low)s–%(high)s °C"
 msgid "running"
 msgstr "går"
 
+msgid "say the house is away until a date"
+msgstr "ange att huset är tomt till ett datum"
+
+msgid "say there are guests until a date"
+msgstr "ange att det finns gäster till ett datum"
+
 msgid "scheduled"
 msgstr "schemalagt"
 
@@ -4652,6 +4815,9 @@ msgstr "se enheter, värden och deras historik"
 
 msgid "see the installation's settings"
 msgstr "se installationens inställningar"
+
+msgid "see the plan and why"
+msgstr "se planen och varför"
 
 msgid "sent"
 msgstr "skickad"
@@ -4668,6 +4834,9 @@ msgstr "skickad; anslutningen bröts innan det gick att veta vad som hände med 
 #, python-format
 msgid "set aside: %(why)s"
 msgstr "åsidosatt: %(why)s"
+
+msgid "set the permanent intents: comfort ranges, hot water, limits"
+msgstr "ställa in de permanenta önskemålen: komfortintervall, varmvatten, gränser"
 
 #, python-format
 msgid "set to %(value)s"
@@ -4708,6 +4877,9 @@ msgstr "stannar"
 msgid "sweeping"
 msgstr "rensar"
 
+msgid "switch controlled settings Off, to Shadow or to Active"
+msgstr "växla styrda inställningar till Av, Skugga eller Aktivt"
+
 msgid "taken from how the pump runs"
 msgstr "hämtat från hur pumpen går"
 
@@ -4722,12 +4894,22 @@ msgstr ""
 msgid "that would leave no user who can manage users"
 msgstr "då skulle ingen användare kunna hantera användare"
 
+msgid "the auxiliary heater as the pump has it"
+msgstr "tillsatsen som pumpen har den"
+
 #, python-format
 msgid "the auxiliary heater at most %(kw)s kW"
 msgstr "tillsatsen högst %(kw)s kW"
 
 msgid "the auxiliary heater can't be changed here: the pump's built-in logic stays"
 msgstr "tillsatsen kan inte ändras här: pumpens inbyggda logik gäller"
+
+#, python-format
+msgid "the auxiliary heater limited to %(kw)s kW, as set"
+msgstr "tillsatsen begränsad till %(kw)s kW, som inställt"
+
+msgid "the auxiliary heater's power as the pump has it"
+msgstr "tillsatsens effekt som pumpen har den"
 
 #, python-format
 msgid "the auxiliary heater: %(policy)s"
@@ -4783,12 +4965,35 @@ msgstr "gatewayens, eller en S-seriepumps egen"
 msgid "the heating"
 msgstr "värmen"
 
+#, python-format
+msgid "the hot water is %(top)s °C, near its minimum temperature of %(least)s °C"
+msgstr "varmvattnet är %(top)s °C, nära sin lägsta temperatur %(least)s °C"
+
+#, python-format
+msgid ""
+"the hot water is %(top)s °C, near its minimum temperature of %(least)s °C: charging "
+"now"
+msgstr "varmvattnet är %(top)s °C, nära sin lägsta temperatur %(least)s °C: laddar nu"
+
+#, python-format
+msgid "the hot water is %(top)s °C, near its minimum temperature: the pump may charge again"
+msgstr "varmvattnet är %(top)s °C, nära sin lägsta temperatur: pumpen får ladda igen"
+
 msgid "the hot water's minimum temperature"
 msgstr "varmvattnets lägsta temperatur"
+
+msgid "the hot water's temperature isn't known: the pump may charge again"
+msgstr "varmvattnets temperatur är okänd: pumpen får ladda igen"
 
 #, python-format
 msgid "the house at most %(kw)s kW"
 msgstr "huset högst %(kw)s kW"
+
+msgid "the house is near its power limit"
+msgstr "huset är nära sin effektgräns"
+
+msgid "the house is near its power limit: the auxiliary heater kept off"
+msgstr "huset är nära sin effektgräns: tillsatsen hålls avstängd"
 
 msgid "the interval measured"
 msgstr "mätintervallet"
@@ -4799,8 +5004,33 @@ msgstr "huvudleverantören"
 msgid "the password you entered isn't right"
 msgstr "lösenordet du angav stämmer inte"
 
+msgid "the plan charges soon: the pump may charge again"
+msgstr "planen laddar snart: pumpen får ladda igen"
+
+msgid "the plan heats the pool now, while it is cheap"
+msgstr "planen värmer poolen nu, medan det är billigt"
+
+msgid "the plan needs no auxiliary heater this hour: kept off"
+msgstr "planen behöver ingen tillsats den här timmen: hålls avstängd"
+
+msgid "the plan uses the auxiliary heater: as the pump has it"
+msgstr "planen använder tillsatsen: som pumpen har den"
+
+#, python-format
+msgid "the plan: the pump's own hot-water charges blocked; it charges at %(when)s"
+msgstr "planen: pumpens egna varmvattenladdningar spärrade; den laddar kl. %(when)s"
+
+msgid "the plan: the pump's own hot-water charges blocked; no charge is needed before then"
+msgstr "planen: pumpens egna varmvattenladdningar spärrade; ingen laddning behövs innan dess"
+
 msgid "the pool can't be changed here: the pump's built-in pool control stays"
 msgstr "poolen kan inte ändras här: pumpens inbyggda poolstyrning gäller"
+
+msgid "the pool kept at the bottom of its temperature range"
+msgstr "poolen hålls i botten av sitt temperaturintervall"
+
+msgid "the pool kept at the bottom of its temperature range until the plan heats it"
+msgstr "poolen hålls i botten av sitt temperaturintervall tills planen värmer den"
 
 msgid "the pool's temperature"
 msgstr "poolens temperatur"
@@ -4826,6 +5056,12 @@ msgstr "pumpens behov"
 msgid "the pump's heating stop has heating off"
 msgstr "pumpens värmestopp har stängt av värmen"
 
+msgid "the pump's heating stop has heating off: its built-in offset"
+msgstr "pumpens värmestopp har värmen avstängd: dess inbyggda förskjutning"
+
+msgid "the pump's own hot-water charges blocked until a cheap hour"
+msgstr "pumpens egna varmvattenladdningar spärrade till en billig timme"
+
 msgid "the radiators"
 msgstr "radiatorerna"
 
@@ -4846,6 +5082,9 @@ msgstr "beredarens laddgivare"
 
 msgid "the tank's top temperature"
 msgstr "beredarens topptemperatur"
+
+msgid "the top of its temperature range"
+msgstr "toppen av sitt temperaturintervall"
 
 msgid "the two passwords differ"
 msgstr "de två lösenorden skiljer sig åt"
@@ -4965,6 +5204,10 @@ msgstr "arbetsdagar och lediga dagar tillsammans"
 
 msgid "working days and free days together, from the last two weeks"
 msgstr "arbetsdagar och lediga dagar tillsammans, från de senaste två veckorna"
+
+#, python-format
+msgid "would %(what)s now: %(why)s; nothing was changed"
+msgstr "skulle %(what)s nu: %(why)s; inget ändrades"
 
 #, python-format
 msgid "written by hand: %(value)s"

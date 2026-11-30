@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Thermaestro 0.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-30 00:16+0100\n"
+"POT-Creation-Date: 2026-11-30 01:52+0100\n"
 "PO-Revision-Date: 2026-10-08 02:28+0200\n"
 "Last-Translator: \n"
 "Language: de\n"
@@ -98,6 +98,14 @@ msgstr "%(kwh)s kWh am Tag"
 #, python-format
 msgid "%(kwh)s kWh per °C"
 msgstr "%(kwh)s kWh je °C"
+
+#, python-format
+msgid ""
+"%(lead)s for the %(temp)s °C expected in %(hours)s hours, as the floor or radiators "
+"take that long"
+msgstr ""
+"%(lead)s für die %(temp)s °C, die in %(hours)s Stunden erwartet werden, da Fußboden "
+"oder Heizkörper so lange brauchen"
 
 #, python-format
 msgid "%(lever)s couldn't be restored to its original value (%(why)s): it is tried again"
@@ -290,6 +298,22 @@ msgstr "%(part)s: wärmer, bitte"
 #, python-format
 msgid "%(room)s has been below its %(low)s °C for over half an hour"
 msgstr "%(room)s liegt seit über einer halben Stunde unter seinen %(low)s °C"
+
+#, python-format
+msgid "%(room)s is %(temp)s °C, above its %(high)s °C: less heat"
+msgstr "%(room)s hat %(temp)s °C, über seinen %(high)s °C: weniger Wärme"
+
+#, python-format
+msgid "%(room)s is %(temp)s °C, below its %(low)s °C: more heat"
+msgstr "%(room)s hat %(temp)s °C, unter seinen %(low)s °C: mehr Wärme"
+
+#, python-format
+msgid "%(room)s is above its comfort range: less heat"
+msgstr "%(room)s liegt über seinem Komfortbereich: weniger Wärme"
+
+#, python-format
+msgid "%(room)s is below its comfort range: more heat"
+msgstr "%(room)s liegt unter seinem Komfortbereich: mehr Wärme"
 
 #, python-format
 msgid "%(room)s was below its comfort range for %(minutes)s minutes."
@@ -3682,6 +3706,9 @@ msgstr "Gut gedämmt"
 msgid "What"
 msgstr "Was"
 
+msgid "What Shadow would have done"
+msgstr "Was der Schatten getan hätte"
+
 msgid "What Thermaestro decides every 15 minutes, and why."
 msgstr "Was Thermaestro alle 15 Minuten entscheidet, und warum."
 
@@ -3985,11 +4012,20 @@ msgstr "ein Bad um 19:30"
 msgid "a bit warmer until 22"
 msgstr "etwas wärmer bis 22"
 
+msgid "a cheap hour: the tank charges"
+msgstr "eine günstige Stunde: der Speicher lädt"
+
 msgid "a country, and maybe a region: SE, DE-BY; empty: none"
 msgstr "ein Land und vielleicht eine Region: SE, DE-BY; leer: keine"
 
+msgid "a deadline is near: the pump may charge again"
+msgstr "ein Termin naht: die Pumpe darf wieder laden"
+
 msgid "a display's name is 1 to 64 characters"
 msgstr "der Name eines Displays hat 1 bis 64 Zeichen"
+
+msgid "a fireplace is on"
+msgstr "ein Kamin brennt"
 
 msgid "a heat pump whose electricity it counts"
 msgstr "eine Wärmepumpe, deren Strom er zählt"
@@ -4023,6 +4059,9 @@ msgid "a request over MQTT is temporary: permanent intents are set in the UI"
 msgstr ""
 "eine Anfrage über MQTT ist vorübergehend: dauerhafte Wünsche werden in der "
 "Weboberfläche eingestellt"
+
+msgid "a room is below its comfort range: the auxiliary heater may help"
+msgstr "ein Raum liegt unter seinem Komfortbereich: der Zuheizer darf helfen"
 
 msgid "a room temperature in this climate system"
 msgstr "eine Raumtemperatur in diesem Heizkreis"
@@ -4063,6 +4102,9 @@ msgstr "aktiv"
 msgid "add, change and remove plugin instances"
 msgstr "Plugin-Instanzen hinzufügen, ändern und entfernen"
 
+msgid "add, change and remove presets"
+msgstr "Voreinstellungen hinzufügen, ändern und entfernen"
+
 msgid "add, change and remove users and their rights"
 msgstr "Benutzer und ihre Rechte hinzufügen, ändern und entfernen"
 
@@ -4083,6 +4125,9 @@ msgstr "immer"
 
 msgid "an S-series pump's must be chosen"
 msgstr "bei einer Pumpe der S-Serie zu wählen"
+
+msgid "an average hour: normal heat"
+msgstr "eine durchschnittliche Stunde: normale Wärme"
 
 msgid "an outdoor temperature"
 msgstr "eine Außentemperatur"
@@ -4167,6 +4212,12 @@ msgstr "Zusatzheizung"
 msgid "away until Sunday"
 msgstr "weg bis Sonntag"
 
+msgid "blocked long enough: the pump may charge again"
+msgstr "lange genug gesperrt: die Pumpe darf wieder laden"
+
+msgid "boost now, as asked"
+msgstr "Extraladung jetzt, wie gewünscht"
+
 #, python-format
 msgid "by %(time)s"
 msgstr "bis spätestens %(time)s"
@@ -4177,8 +4228,39 @@ msgstr "vom Optimierer"
 msgid "carried over"
 msgstr "übernommen"
 
+msgid "change a device's settings directly, outside the controlled settings"
+msgstr "die Einstellungen eines Geräts direkt ändern, außerhalb der gesteuerten Einstellungen"
+
+msgid "change the cost/comfort balance"
+msgstr "die Abwägung zwischen Kosten und Komfort ändern"
+
 msgid "change the installation's settings"
 msgstr "die Einstellungen der Installation ändern"
+
+msgid "change the priority order"
+msgstr "die Rangfolge ändern"
+
+#, python-format
+msgid "cheap hour: the heat raised %(shift)s ahead of more expensive ones"
+msgstr "günstige Stunde: die Wärme um %(shift)s angehoben, vor teureren Stunden"
+
+msgid "cheap hours: the pool warmed toward its top"
+msgstr "günstige Stunden: der Pool wird zu seiner Obergrenze hin erwärmt"
+
+#, python-format
+msgid "cheap hours: warming %(room)s toward %(target)s °C, high in its comfort range"
+msgstr ""
+"günstige Stunden: %(room)s wird auf %(target)s °C erwärmt, hoch in seinem "
+"Komfortbereich"
+
+#, python-format
+msgid "cheaper now than in the hours ahead: storing heat in the house, toward %(temp)s °C"
+msgstr ""
+"jetzt günstiger als in den kommenden Stunden: Wärme wird im Haus gespeichert, auf "
+"%(temp)s °C"
+
+msgid "cheaper now: the pump may charge again"
+msgstr "jetzt günstiger: die Pumpe darf wieder laden"
 
 msgid "check, then ask for it"
 msgstr "prüfen, dann darum bitten"
@@ -4271,6 +4353,9 @@ msgstr "leer: bis auf Weiteres"
 msgid "empty: until the pattern next changes, at most a day"
 msgstr "leer: bis sich das Muster das nächste Mal ändert, höchstens einen Tag"
 
+msgid "end what someone else asked for"
+msgstr "beenden, worum jemand anderes gebeten hat"
+
 msgid "enter or replace secrets (never read them back)"
 msgstr "Geheimnisse eingeben oder ersetzen (nie wieder auslesen)"
 
@@ -4300,6 +4385,22 @@ msgstr "alles, auch später hinzugefügte Rechte"
 
 msgid "excluded"
 msgstr "nicht enthalten"
+
+#, python-format
+msgid "expensive hour: the heat lowered %(shift)s, made up in cheaper ones"
+msgstr "teure Stunde: die Wärme um %(shift)s gesenkt, in günstigeren Stunden ausgeglichen"
+
+#, python-format
+msgid "expensive hours: letting %(room)s drift to %(target)s °C, low in its comfort range"
+msgstr ""
+"teure Stunden: %(room)s darf auf %(target)s °C sinken, niedrig in seinem "
+"Komfortbereich"
+
+msgid "expensive hours: the auxiliary heater kept off"
+msgstr "teure Stunden: der Zuheizer bleibt aus"
+
+msgid "expensive hours: the pump's own hot-water charges blocked"
+msgstr "teure Stunden: die eigenen Warmwasserladungen der Pumpe gesperrt"
 
 msgid "extra hot water"
 msgstr "mehr Warmwasser"
@@ -4366,6 +4467,9 @@ msgstr "Gäste bis morgen 18:00"
 msgid "heating"
 msgstr "Heizung"
 
+msgid "heating ahead of the weather"
+msgstr "Heizen dem Wetter voraus"
+
 msgid "held back by the limit"
 msgstr "durch die Grenze zurückgehalten"
 
@@ -4374,6 +4478,20 @@ msgstr "höchster"
 
 msgid "hot water"
 msgstr "Warmwasser"
+
+#, python-format
+msgid "hot water %(least)s °C by %(when)s: starting now to make it"
+msgstr "Warmwasser %(least)s °C bis %(when)s: startet jetzt, um es zu schaffen"
+
+#, python-format
+msgid "hot water %(least)s °C by %(when)s: the cheapest time before it"
+msgstr "Warmwasser %(least)s °C bis %(when)s: die günstigste Zeit davor"
+
+#, python-format
+msgid "hot water %(least)s °C by %(when)s: the plan charges now, the cheapest way to make it"
+msgstr ""
+"Warmwasser %(least)s °C bis %(when)s: der Plan lädt jetzt, der günstigste Weg, es zu "
+"schaffen"
 
 #, python-format
 msgid "hot water at least %(temp)s °C"
@@ -4454,6 +4572,10 @@ msgstr "sein Bereitschaftsverlust und seine Woche sind noch nicht validiert"
 msgid "its volume isn't known"
 msgstr "sein Volumen ist nicht bekannt"
 
+#, python-format
+msgid "keeping %(room)s near %(target)s °C"
+msgstr "hält %(room)s nahe %(target)s °C"
+
 msgid "last heard"
 msgstr "zuletzt gehört"
 
@@ -4470,6 +4592,10 @@ msgstr ""
 "abzüglich %(spot)s: was der Lieferant aufschlägt; der Spotpreis kommt aus der "
 "Spotpreis-Schicht"
 
+#, python-format
+msgid "less heat: the rooms stay near %(temp)s °C"
+msgstr "weniger Wärme: die Räume bleiben nahe %(temp)s °C"
+
 msgid "logged out"
 msgstr "abgemeldet"
 
@@ -4478,6 +4604,9 @@ msgstr "niedrigster"
 
 msgid "make and revoke one's own wall displays, which stay logged in"
 msgstr "eigene Wanddisplays erstellen und widerrufen, die angemeldet bleiben"
+
+msgid "make temporary requests: warmer, a bath, a boost"
+msgstr "vorübergehende Wünsche äußern: wärmer, ein Bad, eine Extraladung"
 
 msgid "mean"
 msgstr "Mittel"
@@ -4497,6 +4626,18 @@ msgstr "fehlt"
 msgid "mm per hour"
 msgstr "mm pro Stunde"
 
+#, python-format
+msgid ""
+"more expensive now than in the hours ahead: using the heat stored in the house, "
+"letting it drift to %(temp)s °C"
+msgstr ""
+"jetzt teurer als in den kommenden Stunden: die im Haus gespeicherte Wärme wird "
+"genutzt, es darf auf %(temp)s °C sinken"
+
+#, python-format
+msgid "more heat, to keep the rooms near %(temp)s °C"
+msgstr "mehr Wärme, um die Räume nahe %(temp)s °C zu halten"
+
 msgid "must be ready"
 msgstr "muss bereit sein"
 
@@ -4512,11 +4653,22 @@ msgstr "nein"
 msgid "no answer in time"
 msgstr "keine Antwort rechtzeitig"
 
+msgid "no cost/comfort balance: the pump's built-in offset"
+msgstr "keine Abwägung zwischen Kosten und Komfort: die eingebaute Verschiebung der Pumpe"
+
 msgid "no prices yet: comfort only, no shifting by price"
 msgstr "noch keine Preise: nur Komfort, keine Verschiebung nach dem Preis"
 
+msgid "no prices: the pump's built-in offset"
+msgstr "keine Preise: die eingebaute Verschiebung der Pumpe"
+
 msgid "no room in it has a fresh temperature"
 msgstr "kein Raum darin hat eine aktuelle Temperatur"
+
+msgid "no room in it has a fresh temperature: the pump's built-in offset meanwhile"
+msgstr ""
+"kein Raum darin hat eine aktuelle Temperatur: so lange die eingebaute Verschiebung "
+"der Pumpe"
 
 #, python-format
 msgid "no room sensor: the heat shifted by price at most %(steps)s steps"
@@ -4526,6 +4678,12 @@ msgstr ""
 
 msgid "no room yet"
 msgstr "noch kein Raum"
+
+msgid "no shifting by price now: the pump may charge again"
+msgstr "jetzt keine Verschiebung nach dem Preis: die Pumpe darf wieder laden"
+
+msgid "no shifting by price: the pool as the pump has it"
+msgstr "keine Verschiebung nach dem Preis: der Pool, wie die Pumpe ihn hat"
 
 msgid "no usable value"
 msgstr "kein brauchbarer Wert"
@@ -4563,6 +4721,10 @@ msgstr "noch nicht geöffnet; der Link funktioniert bis %(end)s"
 
 msgid "not overheating"
 msgstr "nicht zu überheizen"
+
+#, python-format
+msgid "not raised: %(why_label)s"
+msgstr "nicht angehoben: %(why_label)s"
 
 msgid "not read yet"
 msgstr "noch nicht gelesen"
@@ -4643,6 +4805,9 @@ msgstr "draußen über %(temp)s °C"
 #, python-format
 msgid "outdoors below %(temp)s °C"
 msgstr "draußen unter %(temp)s °C"
+
+msgid "pause control: Thermaestro changes nothing for up to 48 hours"
+msgstr "die Steuerung pausieren: Thermaestro ändert bis zu 48 Stunden lang nichts"
 
 msgid "paused"
 msgstr "ausgesetzt"
@@ -4727,6 +4892,12 @@ msgstr "Räume %(low)s–%(high)s °C"
 msgid "running"
 msgstr "läuft"
 
+msgid "say the house is away until a date"
+msgstr "angeben, dass das Haus bis zu einem Datum leer ist"
+
+msgid "say there are guests until a date"
+msgstr "angeben, dass bis zu einem Datum Gäste da sind"
+
 msgid "scheduled"
 msgstr "geplant"
 
@@ -4735,6 +4906,9 @@ msgstr "Geräte, Werte und ihren Verlauf sehen"
 
 msgid "see the installation's settings"
 msgstr "die Einstellungen der Installation sehen"
+
+msgid "see the plan and why"
+msgstr "den Plan und seine Gründe sehen"
 
 msgid "sent"
 msgstr "gesendet"
@@ -4751,6 +4925,9 @@ msgstr "gesendet; die Verbindung endete, bevor bekannt war, was daraus wurde"
 #, python-format
 msgid "set aside: %(why)s"
 msgstr "zurückgestellt: %(why)s"
+
+msgid "set the permanent intents: comfort ranges, hot water, limits"
+msgstr "die dauerhaften Wünsche einstellen: Komfortbereiche, Warmwasser, Grenzen"
 
 #, python-format
 msgid "set to %(value)s"
@@ -4791,6 +4968,9 @@ msgstr "hält an"
 msgid "sweeping"
 msgstr "räumt auf"
 
+msgid "switch controlled settings Off, to Shadow or to Active"
+msgstr "gesteuerte Einstellungen auf Aus, Schatten oder Aktiv schalten"
+
 msgid "taken from how the pump runs"
 msgstr "aus dem Betrieb der Pumpe übernommen"
 
@@ -4805,12 +4985,22 @@ msgstr ""
 msgid "that would leave no user who can manage users"
 msgstr "dann könnte kein Benutzer mehr Benutzer verwalten"
 
+msgid "the auxiliary heater as the pump has it"
+msgstr "der Zuheizer, wie die Pumpe ihn hat"
+
 #, python-format
 msgid "the auxiliary heater at most %(kw)s kW"
 msgstr "der Zuheizer höchstens %(kw)s kW"
 
 msgid "the auxiliary heater can't be changed here: the pump's built-in logic stays"
 msgstr "der Zuheizer kann hier nicht geändert werden: die eingebaute Logik der Pumpe bleibt"
+
+#, python-format
+msgid "the auxiliary heater limited to %(kw)s kW, as set"
+msgstr "der Zuheizer auf %(kw)s kW begrenzt, wie eingestellt"
+
+msgid "the auxiliary heater's power as the pump has it"
+msgstr "die Leistung des Zuheizers, wie die Pumpe sie hat"
 
 #, python-format
 msgid "the auxiliary heater: %(policy)s"
@@ -4866,12 +5056,39 @@ msgstr "die des Gateways oder die eigene einer Pumpe der S-Serie"
 msgid "the heating"
 msgstr "die Heizung"
 
+#, python-format
+msgid "the hot water is %(top)s °C, near its minimum temperature of %(least)s °C"
+msgstr "das Warmwasser hat %(top)s °C, nahe seiner Mindesttemperatur von %(least)s °C"
+
+#, python-format
+msgid ""
+"the hot water is %(top)s °C, near its minimum temperature of %(least)s °C: charging "
+"now"
+msgstr ""
+"das Warmwasser hat %(top)s °C, nahe seiner Mindesttemperatur von %(least)s °C: lädt "
+"jetzt"
+
+#, python-format
+msgid "the hot water is %(top)s °C, near its minimum temperature: the pump may charge again"
+msgstr ""
+"das Warmwasser hat %(top)s °C, nahe seiner Mindesttemperatur: die Pumpe darf wieder "
+"laden"
+
 msgid "the hot water's minimum temperature"
 msgstr "die Mindesttemperatur des Warmwassers"
+
+msgid "the hot water's temperature isn't known: the pump may charge again"
+msgstr "die Temperatur des Warmwassers ist unbekannt: die Pumpe darf wieder laden"
 
 #, python-format
 msgid "the house at most %(kw)s kW"
 msgstr "das Haus höchstens %(kw)s kW"
+
+msgid "the house is near its power limit"
+msgstr "das Haus ist nahe seiner Leistungsgrenze"
+
+msgid "the house is near its power limit: the auxiliary heater kept off"
+msgstr "das Haus ist nahe seiner Leistungsgrenze: der Zuheizer bleibt aus"
 
 msgid "the interval measured"
 msgstr "das Messintervall"
@@ -4882,10 +5099,39 @@ msgstr "der Hauptanbieter"
 msgid "the password you entered isn't right"
 msgstr "das eingegebene Passwort ist nicht richtig"
 
+msgid "the plan charges soon: the pump may charge again"
+msgstr "der Plan lädt bald: die Pumpe darf wieder laden"
+
+msgid "the plan heats the pool now, while it is cheap"
+msgstr "der Plan heizt den Pool jetzt, solange es günstig ist"
+
+msgid "the plan needs no auxiliary heater this hour: kept off"
+msgstr "der Plan braucht in dieser Stunde keinen Zuheizer: bleibt aus"
+
+msgid "the plan uses the auxiliary heater: as the pump has it"
+msgstr "der Plan nutzt den Zuheizer: wie die Pumpe ihn hat"
+
+#, python-format
+msgid "the plan: the pump's own hot-water charges blocked; it charges at %(when)s"
+msgstr "der Plan: die eigenen Warmwasserladungen der Pumpe gesperrt; er lädt um %(when)s"
+
+msgid "the plan: the pump's own hot-water charges blocked; no charge is needed before then"
+msgstr ""
+"der Plan: die eigenen Warmwasserladungen der Pumpe gesperrt; bis dahin ist keine "
+"Ladung nötig"
+
 msgid "the pool can't be changed here: the pump's built-in pool control stays"
 msgstr ""
 "der Pool kann hier nicht geändert werden: die eingebaute Poolsteuerung der Pumpe "
 "bleibt"
+
+msgid "the pool kept at the bottom of its temperature range"
+msgstr "der Pool wird am unteren Ende seines Temperaturbereichs gehalten"
+
+msgid "the pool kept at the bottom of its temperature range until the plan heats it"
+msgstr ""
+"der Pool wird am unteren Ende seines Temperaturbereichs gehalten, bis der Plan ihn "
+"heizt"
 
 msgid "the pool's temperature"
 msgstr "die Pooltemperatur"
@@ -4911,6 +5157,12 @@ msgstr "der Bedarf der Pumpe"
 msgid "the pump's heating stop has heating off"
 msgstr "die Heizgrenze der Pumpe hat die Heizung ausgeschaltet"
 
+msgid "the pump's heating stop has heating off: its built-in offset"
+msgstr "die Heizgrenze der Pumpe hat die Heizung aus: ihre eingebaute Verschiebung"
+
+msgid "the pump's own hot-water charges blocked until a cheap hour"
+msgstr "die eigenen Warmwasserladungen der Pumpe bis zu einer günstigen Stunde gesperrt"
+
 msgid "the radiators"
 msgstr "die Heizkörper"
 
@@ -4931,6 +5183,9 @@ msgstr "der Ladefühler des Speichers"
 
 msgid "the tank's top temperature"
 msgstr "die obere Temperatur des Speichers"
+
+msgid "the top of its temperature range"
+msgstr "das obere Ende seines Temperaturbereichs"
 
 msgid "the two passwords differ"
 msgstr "die beiden Passwörter stimmen nicht überein"
@@ -5054,6 +5309,10 @@ msgstr "Arbeitstage und freie Tage zusammen"
 
 msgid "working days and free days together, from the last two weeks"
 msgstr "Arbeitstage und freie Tage zusammen, aus den letzten zwei Wochen"
+
+#, python-format
+msgid "would %(what)s now: %(why)s; nothing was changed"
+msgstr "würde jetzt %(what)s: %(why)s; nichts wurde geändert"
 
 #, python-format
 msgid "written by hand: %(value)s"

@@ -9,6 +9,7 @@ import pytest
 from thermaestro.optimize import Addition, Band, Deadline, Plan, Pool, Problem, Slot, Tank
 from thermaestro.optimize.levers import Now, TankNow, decide, steps
 from thermaestro.optimize.problem import PoolPlan, SystemPlan, TankPlan
+from thermaestro.planner import reasons as R
 from thermaestro.planner.model import LeverState
 
 T0 = datetime(2026, 1, 12, 10, 0, tzinfo=UTC)
@@ -83,7 +84,8 @@ def test_a_charge_the_plan_makes_now_is_started() -> None:
 def test_the_pumps_own_charges_are_held_off_until_the_plan_charges() -> None:
     [d] = decide(planned([0.0] * 8 + [1.0] + [0.0] * 7), problem(tank()), now())
     assert (d.lever, d.op) == (BLOCK.ref, "engage")
-    assert d.reason == "the plan: the pump's own charges held off; it charges at 12:00"
+    assert d.reason == "the plan: the pump's own hot-water charges blocked; it charges at 12:00"
+    assert d.said == ((R.BLOCK_PLANNED, {"when": "12:00"}),)  # each reader's language
     held = now(levers={BLOCK.ref: replace(BLOCK, held=True), BOOST.ref: BOOST})
     # For price alone, it is let go and the pump charges by itself: no charge is started.
     found = decide(planned([0.6] + [0.0] * 15), problem(tank()), held)
@@ -115,7 +117,7 @@ def test_a_block_held_the_longest_is_let_go_and_not_held_again_until_a_charge() 
     # The plan would hold on: nothing is planned for hours.
     found = decide(planned([0.0] * 16), problem(tank()), held)
     assert [(d.lever, d.op, d.reason) for d in found] == [
-        (BLOCK.ref, "release", "held long enough: the pump may charge again")
+        (BLOCK.ref, "release", "blocked long enough: the pump may charge again")
     ]
     # A limit kept, not price: ranked to survive a spent write budget (rank 3 at most).
     assert found[0].rank <= 3

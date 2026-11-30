@@ -1,0 +1,101 @@
+"""Why each planner asks what it asks: the reasons, as messages marked for translation.
+
+A decision's reason is made of parts (`model.part`), each one of these with its values, so
+that every language can put a sentence in its own order. Values named `…_label` are
+messages themselves (`HELD_BACK`)."""
+
+from .model import mark
+
+# --- heating, with room sensors ------------------------------------------------------------
+
+BELOW = mark("%(room)s is %(temp)s °C, below its %(low)s °C: more heat")
+ABOVE = mark("%(room)s is %(temp)s °C, above its %(high)s °C: less heat")
+CHEAP_WARMING = mark(
+    "cheap hours: warming %(room)s toward %(target)s °C, high in its comfort range"
+)
+EXPENSIVE_DRIFT = mark(
+    "expensive hours: letting %(room)s drift to %(target)s °C, low in its comfort range"
+)
+KEEPING = mark("keeping %(room)s near %(target)s °C")
+NOT_RAISED = mark("not raised: %(why_label)s")
+FIREPLACE_ON = mark("a fireplace is on")
+QUIET_HOURS = mark("quiet hours")
+NEAR_POWER_LIMIT = mark("the house is near its power limit")
+HELD_BACK = (FIREPLACE_ON, QUIET_HOURS, NEAR_POWER_LIMIT)
+"""What keeps the heat from being raised, said within `NOT_RAISED`."""
+HEATING_STOP = mark("the pump's heating stop has heating off: its built-in offset")
+NO_FRESH_ROOM = mark("no room in it has a fresh temperature: the pump's built-in offset meanwhile")
+
+# --- heating, without a room sensor -------------------------------------------------------
+
+NO_BALANCE = mark("no cost/comfort balance: the pump's built-in offset")
+NO_PRICES = mark("no prices: the pump's built-in offset")
+CHEAP_RAISED = mark("cheap hour: the heat raised %(shift)s ahead of more expensive ones")
+EXPENSIVE_LOWERED = mark("expensive hour: the heat lowered %(shift)s, made up in cheaper ones")
+AHEAD_OF_WEATHER = mark("heating ahead of the weather")
+AVERAGE_HOUR = mark("an average hour: normal heat")
+WEATHER = mark(
+    "%(lead)s for the %(temp)s °C expected in %(hours)s hours, as the floor or radiators take"
+    " that long"
+)
+
+# --- heating, the optimizer ---------------------------------------------------------------
+
+ROOM_BELOW = mark("%(room)s is below its comfort range: more heat")
+ROOM_ABOVE = mark("%(room)s is above its comfort range: less heat")
+STORING = mark("cheaper now than in the hours ahead: storing heat in the house, toward %(temp)s °C")
+MORE_HEAT = mark("more heat, to keep the rooms near %(temp)s °C")
+USING_STORED = mark(
+    "more expensive now than in the hours ahead: using the heat stored in the house, letting"
+    " it drift to %(temp)s °C"
+)
+LESS_HEAT = mark("less heat: the rooms stay near %(temp)s °C")
+
+# --- hot water ------------------------------------------------------------------------------
+
+NEAR_MINIMUM = mark("the hot water is %(top)s °C, near its minimum temperature of %(least)s °C")
+BELOW_MINIMUM_CHARGING = mark(
+    "the hot water is %(top)s °C, near its minimum temperature of %(least)s °C: charging now"
+)
+BOOST_ASKED = mark("boost now, as asked")
+DEADLINE_LATE = mark("hot water %(least)s °C by %(when)s: starting now to make it")
+DEADLINE_CHEAPEST = mark("hot water %(least)s °C by %(when)s: the cheapest time before it")
+DEADLINE_PLANNED = mark(
+    "hot water %(least)s °C by %(when)s: the plan charges now, the cheapest way to make it"
+)
+BLOCK_EXPENSIVE = mark("expensive hours: the pump's own hot-water charges blocked")
+BLOCK_UNTIL_CHEAP = mark("the pump's own hot-water charges blocked until a cheap hour")
+BLOCK_PLANNED = mark("the plan: the pump's own hot-water charges blocked; it charges at %(when)s")
+BLOCK_PLANNED_NONE = mark(
+    "the plan: the pump's own hot-water charges blocked; no charge is needed before then"
+)
+CHEAP_CHARGE = mark("a cheap hour: the tank charges")
+RELEASE_DEADLINE = mark("a deadline is near: the pump may charge again")
+RELEASE_LONG = mark("blocked long enough: the pump may charge again")
+RELEASE_CHEAPER = mark("cheaper now: the pump may charge again")
+RELEASE_PLANNED = mark("the plan charges soon: the pump may charge again")
+RELEASE_UNKNOWN = mark("the hot water's temperature isn't known: the pump may charge again")
+RELEASE_NEAR_MINIMUM = mark(
+    "the hot water is %(top)s °C, near its minimum temperature: the pump may charge again"
+)
+RELEASE_NO_SHIFTING = mark("no shifting by price now: the pump may charge again")
+
+# --- the auxiliary heater -------------------------------------------------------------------
+
+AUX_LIMITED = mark("the auxiliary heater limited to %(kw)s kW, as set")
+AUX_POWER_AS_PUMP = mark("the auxiliary heater's power as the pump has it")
+AUX_OFF_EXPENSIVE = mark("expensive hours: the auxiliary heater kept off")
+AUX_OFF_PEAK = mark("the house is near its power limit: the auxiliary heater kept off")
+AUX_OFF_PLANNED = mark("the plan needs no auxiliary heater this hour: kept off")
+AUX_MAY_HELP = mark("a room is below its comfort range: the auxiliary heater may help")
+AUX_AS_PUMP = mark("the auxiliary heater as the pump has it")
+AUX_PLANNED = mark("the plan uses the auxiliary heater: as the pump has it")
+
+# --- pools ----------------------------------------------------------------------------------
+
+POOL_NO_SHIFTING = mark("no shifting by price: the pool as the pump has it")
+POOL_WARMED = mark("cheap hours: the pool warmed toward its top")
+POOL_BOTTOM = mark("the pool kept at the bottom of its temperature range")
+POOL_PLANNED = mark("the plan heats the pool now, while it is cheap")
+POOL_WAITS = mark("the pool kept at the bottom of its temperature range until the plan heats it")
+POOL_TOP = mark("the top of its temperature range")

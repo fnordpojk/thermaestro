@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-30 00:16+0100\n"
+"POT-Creation-Date: 2026-11-30 01:52+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -99,6 +99,12 @@ msgstr ""
 
 #, python-format
 msgid "%(kwh)s kWh per °C"
+msgstr ""
+
+#, python-format
+msgid ""
+"%(lead)s for the %(temp)s °C expected in %(hours)s hours, as the floor or"
+" radiators take that long"
 msgstr ""
 
 #, python-format
@@ -291,6 +297,22 @@ msgstr ""
 
 #, python-format
 msgid "%(room)s has been below its %(low)s °C for over half an hour"
+msgstr ""
+
+#, python-format
+msgid "%(room)s is %(temp)s °C, above its %(high)s °C: less heat"
+msgstr ""
+
+#, python-format
+msgid "%(room)s is %(temp)s °C, below its %(low)s °C: more heat"
+msgstr ""
+
+#, python-format
+msgid "%(room)s is above its comfort range: less heat"
+msgstr ""
+
+#, python-format
+msgid "%(room)s is below its comfort range: more heat"
 msgstr ""
 
 #, python-format
@@ -3431,6 +3453,9 @@ msgstr ""
 msgid "What"
 msgstr ""
 
+msgid "What Shadow would have done"
+msgstr ""
+
 msgid "What Thermaestro decides every 15 minutes, and why."
 msgstr ""
 
@@ -3690,10 +3715,19 @@ msgstr ""
 msgid "a bit warmer until 22"
 msgstr ""
 
+msgid "a cheap hour: the tank charges"
+msgstr ""
+
 msgid "a country, and maybe a region: SE, DE-BY; empty: none"
 msgstr ""
 
+msgid "a deadline is near: the pump may charge again"
+msgstr ""
+
 msgid "a display's name is 1 to 64 characters"
+msgstr ""
+
+msgid "a fireplace is on"
 msgstr ""
 
 msgid "a heat pump whose electricity it counts"
@@ -3723,6 +3757,9 @@ msgid "a protection minimum"
 msgstr ""
 
 msgid "a request over MQTT is temporary: permanent intents are set in the UI"
+msgstr ""
+
+msgid "a room is below its comfort range: the auxiliary heater may help"
 msgstr ""
 
 msgid "a room temperature in this climate system"
@@ -3764,6 +3801,9 @@ msgstr ""
 msgid "add, change and remove plugin instances"
 msgstr ""
 
+msgid "add, change and remove presets"
+msgstr ""
+
 msgid "add, change and remove users and their rights"
 msgstr ""
 
@@ -3783,6 +3823,9 @@ msgid "always"
 msgstr ""
 
 msgid "an S-series pump's must be chosen"
+msgstr ""
+
+msgid "an average hour: normal heat"
 msgstr ""
 
 msgid "an outdoor temperature"
@@ -3868,6 +3911,12 @@ msgstr ""
 msgid "away until Sunday"
 msgstr ""
 
+msgid "blocked long enough: the pump may charge again"
+msgstr ""
+
+msgid "boost now, as asked"
+msgstr ""
+
 #, python-format
 msgid "by %(time)s"
 msgstr ""
@@ -3878,7 +3927,38 @@ msgstr ""
 msgid "carried over"
 msgstr ""
 
+msgid "change a device's settings directly, outside the controlled settings"
+msgstr ""
+
+msgid "change the cost/comfort balance"
+msgstr ""
+
 msgid "change the installation's settings"
+msgstr ""
+
+msgid "change the priority order"
+msgstr ""
+
+#, python-format
+msgid "cheap hour: the heat raised %(shift)s ahead of more expensive ones"
+msgstr ""
+
+msgid "cheap hours: the pool warmed toward its top"
+msgstr ""
+
+#, python-format
+msgid ""
+"cheap hours: warming %(room)s toward %(target)s °C, high in its comfort "
+"range"
+msgstr ""
+
+#, python-format
+msgid ""
+"cheaper now than in the hours ahead: storing heat in the house, toward "
+"%(temp)s °C"
+msgstr ""
+
+msgid "cheaper now: the pump may charge again"
 msgstr ""
 
 msgid "check, then ask for it"
@@ -3972,6 +4052,9 @@ msgstr ""
 msgid "empty: until the pattern next changes, at most a day"
 msgstr ""
 
+msgid "end what someone else asked for"
+msgstr ""
+
 msgid "enter or replace secrets (never read them back)"
 msgstr ""
 
@@ -4000,6 +4083,22 @@ msgid "everything, including rights added later"
 msgstr ""
 
 msgid "excluded"
+msgstr ""
+
+#, python-format
+msgid "expensive hour: the heat lowered %(shift)s, made up in cheaper ones"
+msgstr ""
+
+#, python-format
+msgid ""
+"expensive hours: letting %(room)s drift to %(target)s °C, low in its "
+"comfort range"
+msgstr ""
+
+msgid "expensive hours: the auxiliary heater kept off"
+msgstr ""
+
+msgid "expensive hours: the pump's own hot-water charges blocked"
 msgstr ""
 
 msgid "extra hot water"
@@ -4067,6 +4166,9 @@ msgstr ""
 msgid "heating"
 msgstr ""
 
+msgid "heating ahead of the weather"
+msgstr ""
+
 msgid "held back by the limit"
 msgstr ""
 
@@ -4074,6 +4176,20 @@ msgid "highest"
 msgstr ""
 
 msgid "hot water"
+msgstr ""
+
+#, python-format
+msgid "hot water %(least)s °C by %(when)s: starting now to make it"
+msgstr ""
+
+#, python-format
+msgid "hot water %(least)s °C by %(when)s: the cheapest time before it"
+msgstr ""
+
+#, python-format
+msgid ""
+"hot water %(least)s °C by %(when)s: the plan charges now, the cheapest "
+"way to make it"
 msgstr ""
 
 #, python-format
@@ -4153,6 +4269,10 @@ msgstr ""
 msgid "its volume isn't known"
 msgstr ""
 
+#, python-format
+msgid "keeping %(room)s near %(target)s °C"
+msgstr ""
+
 msgid "last heard"
 msgstr ""
 
@@ -4169,6 +4289,10 @@ msgid ""
 " layer"
 msgstr ""
 
+#, python-format
+msgid "less heat: the rooms stay near %(temp)s °C"
+msgstr ""
+
 msgid "logged out"
 msgstr ""
 
@@ -4176,6 +4300,9 @@ msgid "lowest"
 msgstr ""
 
 msgid "make and revoke one's own wall displays, which stay logged in"
+msgstr ""
+
+msgid "make temporary requests: warmer, a bath, a boost"
 msgstr ""
 
 msgid "mean"
@@ -4196,6 +4323,16 @@ msgstr ""
 msgid "mm per hour"
 msgstr ""
 
+#, python-format
+msgid ""
+"more expensive now than in the hours ahead: using the heat stored in the "
+"house, letting it drift to %(temp)s °C"
+msgstr ""
+
+#, python-format
+msgid "more heat, to keep the rooms near %(temp)s °C"
+msgstr ""
+
 msgid "must be ready"
 msgstr ""
 
@@ -4211,10 +4348,21 @@ msgstr ""
 msgid "no answer in time"
 msgstr ""
 
+msgid "no cost/comfort balance: the pump's built-in offset"
+msgstr ""
+
 msgid "no prices yet: comfort only, no shifting by price"
 msgstr ""
 
+msgid "no prices: the pump's built-in offset"
+msgstr ""
+
 msgid "no room in it has a fresh temperature"
+msgstr ""
+
+msgid ""
+"no room in it has a fresh temperature: the pump's built-in offset "
+"meanwhile"
 msgstr ""
 
 #, python-format
@@ -4222,6 +4370,12 @@ msgid "no room sensor: the heat shifted by price at most %(steps)s steps"
 msgstr ""
 
 msgid "no room yet"
+msgstr ""
+
+msgid "no shifting by price now: the pump may charge again"
+msgstr ""
+
+msgid "no shifting by price: the pool as the pump has it"
 msgstr ""
 
 msgid "no usable value"
@@ -4259,6 +4413,10 @@ msgid "not opened yet; the link works until %(end)s"
 msgstr ""
 
 msgid "not overheating"
+msgstr ""
+
+#, python-format
+msgid "not raised: %(why_label)s"
 msgstr ""
 
 msgid "not read yet"
@@ -4337,6 +4495,9 @@ msgstr ""
 
 #, python-format
 msgid "outdoors below %(temp)s °C"
+msgstr ""
+
+msgid "pause control: Thermaestro changes nothing for up to 48 hours"
 msgstr ""
 
 msgid "paused"
@@ -4422,6 +4583,12 @@ msgstr ""
 msgid "running"
 msgstr ""
 
+msgid "say the house is away until a date"
+msgstr ""
+
+msgid "say there are guests until a date"
+msgstr ""
+
 msgid "scheduled"
 msgstr ""
 
@@ -4429,6 +4596,9 @@ msgid "see devices, values and their history"
 msgstr ""
 
 msgid "see the installation's settings"
+msgstr ""
+
+msgid "see the plan and why"
 msgstr ""
 
 msgid "sent"
@@ -4445,6 +4615,9 @@ msgstr ""
 
 #, python-format
 msgid "set aside: %(why)s"
+msgstr ""
+
+msgid "set the permanent intents: comfort ranges, hot water, limits"
 msgstr ""
 
 #, python-format
@@ -4486,6 +4659,9 @@ msgstr ""
 msgid "sweeping"
 msgstr ""
 
+msgid "switch controlled settings Off, to Shadow or to Active"
+msgstr ""
+
 msgid "taken from how the pump runs"
 msgstr ""
 
@@ -4498,6 +4674,9 @@ msgstr ""
 msgid "that would leave no user who can manage users"
 msgstr ""
 
+msgid "the auxiliary heater as the pump has it"
+msgstr ""
+
 #, python-format
 msgid "the auxiliary heater at most %(kw)s kW"
 msgstr ""
@@ -4505,6 +4684,13 @@ msgstr ""
 msgid ""
 "the auxiliary heater can't be changed here: the pump's built-in logic "
 "stays"
+msgstr ""
+
+#, python-format
+msgid "the auxiliary heater limited to %(kw)s kW, as set"
+msgstr ""
+
+msgid "the auxiliary heater's power as the pump has it"
 msgstr ""
 
 #, python-format
@@ -4559,11 +4745,36 @@ msgstr ""
 msgid "the heating"
 msgstr ""
 
+#, python-format
+msgid "the hot water is %(top)s °C, near its minimum temperature of %(least)s °C"
+msgstr ""
+
+#, python-format
+msgid ""
+"the hot water is %(top)s °C, near its minimum temperature of %(least)s "
+"°C: charging now"
+msgstr ""
+
+#, python-format
+msgid ""
+"the hot water is %(top)s °C, near its minimum temperature: the pump may "
+"charge again"
+msgstr ""
+
 msgid "the hot water's minimum temperature"
+msgstr ""
+
+msgid "the hot water's temperature isn't known: the pump may charge again"
 msgstr ""
 
 #, python-format
 msgid "the house at most %(kw)s kW"
+msgstr ""
+
+msgid "the house is near its power limit"
+msgstr ""
+
+msgid "the house is near its power limit: the auxiliary heater kept off"
 msgstr ""
 
 msgid "the interval measured"
@@ -4575,7 +4786,36 @@ msgstr ""
 msgid "the password you entered isn't right"
 msgstr ""
 
+msgid "the plan charges soon: the pump may charge again"
+msgstr ""
+
+msgid "the plan heats the pool now, while it is cheap"
+msgstr ""
+
+msgid "the plan needs no auxiliary heater this hour: kept off"
+msgstr ""
+
+msgid "the plan uses the auxiliary heater: as the pump has it"
+msgstr ""
+
+#, python-format
+msgid "the plan: the pump's own hot-water charges blocked; it charges at %(when)s"
+msgstr ""
+
+msgid ""
+"the plan: the pump's own hot-water charges blocked; no charge is needed "
+"before then"
+msgstr ""
+
 msgid "the pool can't be changed here: the pump's built-in pool control stays"
+msgstr ""
+
+msgid "the pool kept at the bottom of its temperature range"
+msgstr ""
+
+msgid ""
+"the pool kept at the bottom of its temperature range until the plan heats"
+" it"
 msgstr ""
 
 msgid "the pool's temperature"
@@ -4602,6 +4842,12 @@ msgstr ""
 msgid "the pump's heating stop has heating off"
 msgstr ""
 
+msgid "the pump's heating stop has heating off: its built-in offset"
+msgstr ""
+
+msgid "the pump's own hot-water charges blocked until a cheap hour"
+msgstr ""
+
 msgid "the radiators"
 msgstr ""
 
@@ -4621,6 +4867,9 @@ msgid "the tank's charge sensor"
 msgstr ""
 
 msgid "the tank's top temperature"
+msgstr ""
+
+msgid "the top of its temperature range"
 msgstr ""
 
 msgid "the two passwords differ"
@@ -4744,6 +4993,10 @@ msgid "working days and free days together"
 msgstr ""
 
 msgid "working days and free days together, from the last two weeks"
+msgstr ""
+
+#, python-format
+msgid "would %(what)s now: %(why)s; nothing was changed"
 msgstr ""
 
 #, python-format

@@ -39,6 +39,7 @@ from datetime import datetime, timedelta
 
 from ..intents import Deadline
 from ..intents.entry import RESPONSE_H
+from . import reasons as R
 from .model import (
     ADDITION_OFF_C,
     RANK_SLIDER,
@@ -46,10 +47,13 @@ from .model import (
     Decision,
     LeverState,
     Memory,
+    Part,
     Price,
     RoomReading,
     Situation,
     Tank,
+    part,
+    said,
 )
 
 WINDOW = timedelta(hours=12)
@@ -237,8 +241,8 @@ def _name(scope: str) -> str:
     return scope.removeprefix("room:").replace("-", " ").replace("_", " ")
 
 
-def _restore(lever: LeverState, reason: str, rank: int = RANK_SLIDER) -> list[Decision]:
-    return [Decision(lever.ref, "restore", rank=rank, reason=reason)] if _changed(lever) else []
+def _restore(lever: LeverState, why: Part, rank: int = RANK_SLIDER) -> list[Decision]:
+    return [Decision(lever.ref, "restore", rank=rank, **said(why))] if _changed(lever) else []
 
 
 # --- heating ------------------------------------------------------------------------------
@@ -251,7 +255,7 @@ def heating(sit: Situation) -> list[Decision]:
         if lever is None:
             continue
         if not sit.heating:
-            out += _restore(lever, "the pump's heating stop has heating off: its own offset")
+            out += _restore(lever, part(R.HEATING_STOP))
             continue
         rooms = [r for r in sit.rooms if r.system == system]
         found = _steer(sit, system, lever, rooms) if rooms else _shift(sit, system, lever)
@@ -282,9 +286,7 @@ def _steer(
 ) -> list[Decision]:
     live = [r for r in rooms if r.weight > 0]
     if not live:
-        return _restore(
-            lever, "no room in it has a fresh temperature: the pump's own offset meanwhile", 2
-        )
+        return _restore(lever, part(R.NO_FRESH_ROOM), 2)
     response = _response_h(sit, system)
     half = max(WINDOW, timedelta(hours=response))
     s = signal(sit.prices, sit.now, half)
@@ -337,34 +339,33 @@ def _steer(
     held_back = None
     if value > current and not below:
         if system in sit.force.fireplace or "house" in sit.force.fireplace:
-            held_back = "a fireplace is on"
+            held_back = R.FIREPLACE_ON
         elif _quiet(sit):
-            held_back = "quiet hours"
+            held_back = R.QUIET_HOURS
         elif _over_peak(sit):
-            held_back = "the house is near its power limit"
+            held_back = R.NEAR_POWER_LIMIT
     if held_back is not None:
         value = current
     name = room.name or _name(room.scope)
     if below:
         rank = sit.force.rank("comfort_low")
         shown = math.floor(temp * 10) / 10  # never shown as at the edge it is below
-        reason = f"{name} is {shown:.1f} °C, below its {low:g} °C: more heat"
+        why = part(R.BELOW, room=name, temp=shown, low=low)
     elif temp > high:
         rank = sit.force.rank("comfort_high")
         shown = math.ceil(temp * 10) / 10
-        reason = f"{name} is {shown:.1f} °C, above its {high:g} °C: less heat"
+        why = part(R.ABOVE, room=name, temp=shown, high=high)
     elif lean > 0.25:
         rank = RANK_SLIDER
-        reason = f"cheap hours: warming {name} toward {target:.1f} °C, high in its band"
+        why = part(R.CHEAP_WARMING, room=name, target=target)
     elif lean < -0.25:
         rank = RANK_SLIDER
-        reason = f"expensive hours: letting {name} drift to {target:.1f} °C, low in its band"
+        why = part(R.EXPENSIVE_DRIFT, room=name, target=target)
     else:
         rank = RANK_SLIDER
-        reason = f"keeping {name} near {target:.1f} °C"
-    if held_back is not None:
-        reason += f"; not raised: {held_back}"
-    return [Decision(lever.ref, "set", {"value": value}, rank, reason)]
+        why = part(R.KEEPING, room=name, target=target)
+    parts = [why] if held_back is None else [why, part(R.NOT_RAISED, why_label=held_back)]
+    return [Decision(lever.ref, "set", {"value": value}, rank, **said(*parts))]
 
 
 def _shift(sit: Situation, system: str, lever: LeverState) -> list[Decision]:
@@ -375,16 +376,9 @@ def _shift(sit: Situation, system: str, lever: LeverState) -> list[Decision]:
     half = max(WINDOW, timedelta(hours=_response_h(sit, system)))
     s = rank_signal(sit.prices, sit.now, half)
     lead, ahead, hours = sit.lead.get(system, (0, 0.0, 0.0))
-    weather = (
-        f"{lead:+d} for the {ahead:.0f} °C expected in {hours:.0f} hours, as the floor or"
-        " radiators take that long"
-        if lead
-        else ""
-    )
     if sit.force.slider is None or s is None:
-        why = "no cost stance" if sit.force.slider is None else "no prices"
         if not lead:
-            return _restore(lever, f"{why}: the pump's own offset")
+            return _restore(lever, part(R.NO_BALANCE if sit.force.slider is None else R.NO_PRICES))
         shift = 0
     else:
         steps = min(abs(bound.low), abs(bound.high))
@@ -395,16 +389,17 @@ def _shift(sit: Situation, system: str, lever: LeverState) -> list[Decision]:
     base = _number(lever.baseline, _number(lever.current))
     value = lever.fit(base + max(bound.low, min(bound.high, shift + lead)))
     if shift > 0:
-        reason = f"cheap hour: the heat raised {shift:+d} ahead of more expensive ones"
+        why = part(R.CHEAP_RAISED, shift=f"{shift:+d}")
     elif shift < 0:
-        reason = f"expensive hour: the heat lowered {shift:+d}, made up in cheaper ones"
+        why = part(R.EXPENSIVE_LOWERED, shift=f"{shift:+d}")
     elif lead:
-        reason = "heating ahead of the weather"
+        why = part(R.AHEAD_OF_WEATHER)
     else:
-        reason = "an average hour: normal heat"
-    if weather:
-        reason += f"; {weather}"
-    return [Decision(lever.ref, "set", {"value": value}, RANK_SLIDER, reason)]
+        why = part(R.AVERAGE_HOUR)
+    parts = [why]
+    if lead:
+        parts.append(part(R.WEATHER, lead=f"{lead:+d}", temp=round(ahead), hours=round(hours)))
+    return [Decision(lever.ref, "set", {"value": value}, RANK_SLIDER, **said(*parts))]
 
 
 # --- hot water ----------------------------------------------------------------------------
@@ -472,11 +467,12 @@ def hot_water(sit: Situation) -> list[Decision]:
         least = floor.low if floor is not None else None
         if top is not None and least is not None and top <= least + FLOOR_MARGIN:
             sit.memory.blocked[scope] = False
-            why = f"the hot water is {top:.1f} °C, near its floor of {least:g} °C"
             if block is not None and block.held:
-                out.append(Decision(block.ref, "release", rank=1, reason=why))
+                near_min = part(R.NEAR_MINIMUM, top=top, least=least)
+                out.append(Decision(block.ref, "release", rank=1, **said(near_min)))
             if boost is not None and top < least and not charging:
-                out.append(Decision(boost.ref, "fire", rank=1, reason=why + ": charging now"))
+                charging_now = part(R.BELOW_MINIMUM_CHARGING, top=top, least=least)
+                out.append(Decision(boost.ref, "fire", rank=1, **said(charging_now)))
             continue
         charge_s = sit.memory.charge_s.get(scope, CHARGE_S)
         periodic = next_periodic(sit.memory, scope, tank.periodic_days)
@@ -494,7 +490,7 @@ def hot_water(sit: Situation) -> list[Decision]:
         if boost is not None and not charging:
             if scope in sit.boost_scopes:
                 rank = boosting = sit.force.rank("must_deadlines")
-                out.append(Decision(boost.ref, "fire", rank=rank, reason="boost now, as asked"))
+                out.append(Decision(boost.ref, "fire", rank=rank, **said(part(R.BOOST_ASKED))))
             elif need is not None:
                 left = (need.t - sit.now).total_seconds()
                 late = left <= charge_s + SLOT.total_seconds()
@@ -508,9 +504,9 @@ def hot_water(sit: Situation) -> list[Decision]:
                 if (late or window) and (must or not hindered):
                     boosting = need.rank
                     when = _local(sit, need.t)
-                    how = "starting now to make it" if late else "the cheapest time before it"
-                    reason = f"hot water {need.at_least:g} °C by {when}: {how}"
-                    out.append(Decision(boost.ref, "fire", rank=need.rank, reason=reason))
+                    how = R.DEADLINE_LATE if late else R.DEADLINE_CHEAPEST
+                    why = part(how, least=need.at_least, when=when)
+                    out.append(Decision(boost.ref, "fire", rank=need.rank, **said(why)))
         if block is None:
             continue
         if block.deadman:
@@ -552,21 +548,20 @@ def _hold_capped(
     elif not want and not expensive:
         sit.memory.blocked_since.pop(scope, None)  # a new block may begin
     if want and not block.held:
-        reason = "expensive hours: the hot water's charges held off"
-        return [Decision(block.ref, "engage", rank=RANK_SLIDER, reason=reason)]
+        return [Decision(block.ref, "engage", rank=RANK_SLIDER, **said(part(R.BLOCK_EXPENSIVE)))]
     if want or not block.held:
         return []
     why = (
-        "a deadline is near"
+        R.RELEASE_DEADLINE
         if near or boosting is not None
-        else "held long enough"
+        else R.RELEASE_LONG
         if long
-        else "cheaper now"
+        else R.RELEASE_CHEAPER
     )
     # Released before a charge asked for it is triggered: ranked with it. Blocked the
     # longest, it is a limit respected, not price: ranked to survive a spent budget.
     rank = boosting if boosting is not None else 1 if long else RANK_SLIDER
-    return [Decision(block.ref, "release", rank=rank, reason=f"{why}: the pump may charge again")]
+    return [Decision(block.ref, "release", rank=rank, **said(part(why)))]
 
 
 def _hold(
@@ -605,28 +600,19 @@ def _hold(
     elif not want:
         sit.memory.blocked_since.pop(scope, None)  # a new block may begin
     if want and not block.held and sit.demand != "dhw":  # a charge under way is let finish
-        reason = "the hot water's own charges held off until a cheap hour"
-        return [Decision(block.ref, "engage", rank=RANK_SLIDER, reason=reason)]
+        return [Decision(block.ref, "engage", rank=RANK_SLIDER, **said(part(R.BLOCK_UNTIL_CHEAP)))]
     if want or not block.held:
         return []
     if near or boosting is not None:
-        why, rank = "a deadline is near", boosting if boosting is not None else RANK_SLIDER
+        why, rank = part(R.RELEASE_DEADLINE), boosting if boosting is not None else RANK_SLIDER
     elif shifting and not safe:
-        why = (
-            "the hot water's temperature isn't known"
-            if top is None
-            else f"the hot water is {top:.1f} °C, near its floor"
-        )
+        why = part(R.RELEASE_UNKNOWN) if top is None else part(R.RELEASE_NEAR_MINIMUM, top=top)
         rank = 1
     elif cheap:
-        return [
-            Decision(
-                block.ref, "release", rank=RANK_SLIDER, reason="a cheap hour: the tank charges"
-            )
-        ]
+        return [Decision(block.ref, "release", rank=RANK_SLIDER, **said(part(R.CHEAP_CHARGE)))]
     else:
-        why, rank = "no shifting by price now", RANK_SLIDER
-    return [Decision(block.ref, "release", rank=rank, reason=f"{why}: the pump may charge again")]
+        why, rank = part(R.RELEASE_NO_SHIFTING), RANK_SLIDER
+    return [Decision(block.ref, "release", rank=rank, **said(why))]
 
 
 # --- the auxiliary heater and the pools ---------------------------------------------------
@@ -649,26 +635,21 @@ def addition(sit: Situation) -> list[Decision]:
     if power is not None:
         if policy == "limit" and bound is not None and bound.high is not None:
             value = power.fit(bound.high)
-            why = f"the addition limited to {value:g} kW, as set"
-            out.append(Decision(power.ref, "set", {"value": value}, RANK_SLIDER, why))
+            why = part(R.AUX_LIMITED, kw=value)
+            out.append(Decision(power.ref, "set", {"value": value}, RANK_SLIDER, **said(why)))
         else:
-            out += _restore(power, "the addition's power as the pump has it")
+            out += _restore(power, part(R.AUX_POWER_AS_PUMP))
     if stop is not None:
         s = signal(sit.prices, sit.now)
         expensive = policy == "not_when_expensive" and s is not None and s < EXPENSIVE
         peak = _over_peak(sit)
         if (expensive or peak) and not cold and stop.low is not None:
-            why = "expensive hours" if expensive else "the house is near its power limit"
-            reason = f"{why}: the addition kept off"
+            why = part(R.AUX_OFF_EXPENSIVE if expensive else R.AUX_OFF_PEAK)
             value = stop.fit(max(stop.low, ADDITION_OFF_C))
-            out.append(Decision(stop.ref, "set", {"value": value}, RANK_SLIDER, reason))
+            out.append(Decision(stop.ref, "set", {"value": value}, RANK_SLIDER, **said(why)))
         else:
-            reason = (
-                "a room is below its band: the addition may help"
-                if cold
-                else ("the addition as the pump has it")
-            )
-            out += _restore(stop, reason, 2 if cold else RANK_SLIDER)
+            why = part(R.AUX_MAY_HELP if cold else R.AUX_AS_PUMP)
+            out += _restore(stop, why, 2 if cold else RANK_SLIDER)
     return out
 
 
@@ -684,7 +665,7 @@ def pools(sit: Situation) -> list[Decision]:
         if sit.force.slider is None or s is None:
             for lever in (start, stop):
                 if lever is not None:
-                    out += _restore(lever, "no shifting by price: the pool as the pump has it")
+                    out += _restore(lever, part(R.POOL_NO_SHIFTING))
             continue
         low, high = bound.low, bound.high
         lean = sit.force.slider * max(s, 0.0)
@@ -692,13 +673,10 @@ def pools(sit: Situation) -> list[Decision]:
             lean = 0.0
         if start is not None:
             value = start.fit(low + (high - low - 0.5) * lean)
-            reason = (
-                "cheap hours: the pool warmed toward its top"
-                if lean > 0
-                else ("the pool kept at the bottom of its band")
-            )
-            out.append(Decision(start.ref, "set", {"value": value}, RANK_SLIDER, reason))
+            why = part(R.POOL_WARMED if lean > 0 else R.POOL_BOTTOM)
+            out.append(Decision(start.ref, "set", {"value": value}, RANK_SLIDER, **said(why)))
         if stop is not None:
             value = stop.fit(high)
-            out.append(Decision(stop.ref, "set", {"value": value}, RANK_SLIDER, "its band's top"))
+            top = said(part(R.POOL_TOP))
+            out.append(Decision(stop.ref, "set", {"value": value}, RANK_SLIDER, **top))
     return out

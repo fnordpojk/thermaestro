@@ -3,28 +3,34 @@ subset of its user's. Nothing is allowed unless a right says so."""
 
 ALL = "*"
 
+
+def mark(text: str) -> str:
+    """Marks a description for the web UI's catalog: shown translated, kept in English here."""
+    return text
+
+
 PERMISSIONS: dict[str, str] = {
-    "points.read": "see devices, values and their history",
-    "settings.read": "see the installation's settings",
-    "settings.write": "change the installation's settings",
-    "secrets.manage": "enter or replace secrets (never read them back)",
-    "plugins.manage": "add, change and remove plugin instances",
-    "users.manage": "add, change and remove users and their rights",
-    "tokens.own": "create and revoke one's own API tokens",
-    "wall_displays.own": "make and revoke one's own wall displays, which stay logged in",
-    "audit.read": "read the audit log",
-    "intent.temporary.create": "ask for something for a while: warmer, a bath, a boost",
-    "intent.temporary.create.away": "say the house is away until a date",
-    "intent.temporary.create.guests": "say there are guests until a date",
-    "intent.handsoff.create": "stop Thermaestro changing the pump for up to 48 hours",
-    "intent.standing.write": "set what the household always wants: bands, hot water, limits",
-    "intent.levels.write": "add, change and remove levels",
-    "intent.ranking.write": "change what gives way first",
-    "intent.slider.write": "change how much comfort may give for savings",
-    "intent.any.end": "end what someone else asked for",
-    "plan.read": "see the plan and why",
-    "levers.control": "put levers off, in shadow or in control",
-    "device.write": "change a device's own settings directly, outside the levers",
+    "points.read": mark("see devices, values and their history"),
+    "settings.read": mark("see the installation's settings"),
+    "settings.write": mark("change the installation's settings"),
+    "secrets.manage": mark("enter or replace secrets (never read them back)"),
+    "plugins.manage": mark("add, change and remove plugin instances"),
+    "users.manage": mark("add, change and remove users and their rights"),
+    "tokens.own": mark("create and revoke one's own API tokens"),
+    "wall_displays.own": mark("make and revoke one's own wall displays, which stay logged in"),
+    "audit.read": mark("read the audit log"),
+    "intent.temporary.create": mark("make temporary requests: warmer, a bath, a boost"),
+    "intent.temporary.create.away": mark("say the house is away until a date"),
+    "intent.temporary.create.guests": mark("say there are guests until a date"),
+    "intent.handsoff.create": mark("pause control: Thermaestro changes nothing for up to 48 hours"),
+    "intent.standing.write": mark("set the permanent intents: comfort ranges, hot water, limits"),
+    "intent.levels.write": mark("add, change and remove presets"),
+    "intent.ranking.write": mark("change the priority order"),
+    "intent.slider.write": mark("change the cost/comfort balance"),
+    "intent.any.end": mark("end what someone else asked for"),
+    "plan.read": mark("see the plan and why"),
+    "levers.control": mark("switch controlled settings Off, to Shadow or to Active"),
+    "device.write": mark("change a device's settings directly, outside the controlled settings"),
 }
 
 MQTT_GROUP = "MQTT"

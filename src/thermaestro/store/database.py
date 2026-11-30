@@ -516,6 +516,18 @@ MIGRATIONS: tuple[str, ...] = (
     """,
     # 34: messages stored in their earlier wording, in the wording they have now
     REWORDING,
+    # 35: a decision's reason in parts, each a message and its values, so that every reader
+    # is told why in their own language; earlier rows have only the English text
+    """
+    CREATE TABLE IF NOT EXISTS planned_said (
+        planned INTEGER PRIMARY KEY REFERENCES planned (id) ON DELETE CASCADE,
+        said TEXT NOT NULL CHECK (json_valid(said))
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS act_said (
+        act INTEGER PRIMARY KEY REFERENCES acts (id) ON DELETE CASCADE,
+        said TEXT NOT NULL CHECK (json_valid(said))
+    ) STRICT;
+    """,
 )
 VERSION = len(MIGRATIONS)
 

@@ -398,6 +398,7 @@ async def test_the_plan_ahead_and_the_planners_side_by_side(tmp_path: Path) -> N
             "params": {"value": 1},
             "rank": 7,
             "why": "rules says",
+            "why_text": "rules says",  # a row stored with its English text only
             "driving": True,
         }
         assert beside["asked"][OFFSET]["optimizer"]["params"] == {"value": 2}
