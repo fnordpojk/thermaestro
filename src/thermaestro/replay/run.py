@@ -300,8 +300,7 @@ async def _load(db: Database, found: Export) -> None:
     header = found.header
 
     def write(t: Transaction) -> None:
-        # "setting" in exports made before the configuration was named `config`.
-        for item in [*found.records.get("config", []), *found.records.get("setting", [])]:
+        for item in found.records.get("config", []):
             if item["kind"] in CONFIGS:
                 t.execute(
                     "INSERT OR REPLACE INTO config (kind, id, body, updated) VALUES (?, ?, ?, ?)",

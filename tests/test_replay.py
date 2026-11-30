@@ -96,20 +96,6 @@ async def test_an_export_leaves_out_secrets_addresses_and_coordinates(tmp_path: 
     assert {"header", "described", "config", "history"} <= kinds
 
 
-async def test_an_export_made_before_config_was_named_still_replays(tmp_path: Path) -> None:
-    """Exports made earlier name each stored configuration a "setting": read the same."""
-    out = await recording(tmp_path)
-    older = tmp_path / "older.jsonl.gz"
-    with gzip.open(out, "rt", encoding="utf-8") as f, gzip.open(older, "wt") as g:
-        for line in f:
-            g.write(line.replace('"record":"config"', '"record":"setting"'))
-    with gzip.open(older, "rt", encoding="utf-8") as f:
-        assert '"record":"setting"' in f.read()
-    new = await replay(out, tmp_path / "new", labels=labels())
-    old = await replay(older, tmp_path / "old", labels=labels())
-    assert old["days"] == new["days"]
-
-
 async def test_the_tank_is_learned_on_replay_and_its_draws_scored(tmp_path: Path) -> None:
     out = await recording(tmp_path)
     summary = await replay(out, tmp_path / "replayed", labels=labels())
