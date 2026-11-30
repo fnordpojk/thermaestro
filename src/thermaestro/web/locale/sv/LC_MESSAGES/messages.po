@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Thermaestro 0.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-30 02:34+0100\n"
+"POT-Creation-Date: 2026-11-30 02:52+0100\n"
 "PO-Revision-Date: 2026-10-08 02:28+0200\n"
 "Last-Translator: \n"
 "Language: sv\n"
@@ -1470,6 +1470,18 @@ msgstr "Varmvatten som måste vara klart"
 
 msgid "Hot water that should be ready"
 msgstr "Varmvatten som bör vara klart"
+
+#, python-format
+msgid ""
+"Hot water used %(kwh)s kWh, costing %(cost)s %(currency)s: %(paid)s %(currency)s a "
+"kWh against the day's mean of %(mean)s (%(change)s %%)."
+msgstr ""
+"Varmvattnet använde %(kwh)s kWh och kostade %(cost)s %(currency)s: %(paid)s "
+"%(currency)s per kWh mot dygnets medelpris %(mean)s (%(change)s %%)."
+
+#, python-format
+msgid "Hot water used %(kwh)s kWh."
+msgstr "Varmvattnet använde %(kwh)s kWh."
 
 msgid "Hot water, the last week"
 msgstr "Varmvatten, den senaste veckan"

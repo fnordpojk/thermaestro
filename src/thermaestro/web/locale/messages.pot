@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-30 02:34+0100\n"
+"POT-Creation-Date: 2026-11-30 02:52+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1409,6 +1409,16 @@ msgid "Hot water that must be ready"
 msgstr ""
 
 msgid "Hot water that should be ready"
+msgstr ""
+
+#, python-format
+msgid ""
+"Hot water used %(kwh)s kWh, costing %(cost)s %(currency)s: %(paid)s "
+"%(currency)s a kWh against the day's mean of %(mean)s (%(change)s %%)."
+msgstr ""
+
+#, python-format
+msgid "Hot water used %(kwh)s kWh."
 msgstr ""
 
 msgid "Hot water, the last week"

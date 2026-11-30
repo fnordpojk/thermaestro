@@ -16,10 +16,12 @@ storage: its own charges are blocked while the plan charges it no sooner than an
 and the block is released once the plan charges it within the slot after, where the charge
 sensor is below the current mode's start, so the pump charges then (only with a
 cost/comfort balance and prices: otherwise the pump's built-in thermostat applies). Behind
-a gateway with no fail-safe timeout, as before: released when the plan charges whatever
-the charge sensor reads, and a block lasts three hours at most, as the rules, and then not
-again until the pump has charged. Near its minimum temperature every block is released,
-and below it a charge is started, whatever the plan.
+a gateway with no fail-safe timeout, as the rules: held only while the top is
+`HOLD_MARGIN` above its minimum temperature, released when the plan charges whatever the
+charge sensor reads, and a block lasts three hours at most, and then not again until the
+pump has charged. Near its minimum temperature every block is released, and below it a
+charge is started, whatever the plan. Nothing is blocked while the pump's periodic increase
+is off or set too far apart.
 
 **A pool** heats now where the plan heats it now: its start temperature set just above
 where it is; else it is left to the bottom of its temperature range, where the pump heats
@@ -41,6 +43,7 @@ from typing import Any
 
 from ..planner import reasons as R
 from ..planner.model import ADDITION_OFF_C, RANK_SLIDER, Decision, LeverState, part, said
+from ..planner.rules import HOLD_MARGIN
 from .problem import Plan, Problem
 
 AHEAD = 16
@@ -299,7 +302,8 @@ def _tanks(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
                 out.append(Decision(block.ref, "release", rank=1, **said(state.unsafe)))
             continue
         later = next((j for j, s in enumerate(share) if s >= CHARGE_SHARE), None)
-        safe = top is not None and (floor is None or top >= floor + FLOOR_MARGIN)
+        margin = FLOOR_MARGIN if block.deadman else HOLD_MARGIN
+        safe = top is not None and (floor is None or top >= floor + margin)
         if state.spent:
             # Blocked the longest: not again until the pump has charged.
             want = False

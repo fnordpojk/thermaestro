@@ -124,6 +124,17 @@ def test_a_block_held_the_longest_is_let_go_and_not_held_again_until_a_charge() 
     assert decide(planned([0.0] * 16), problem(tank()), now(tanks=spent)) == []
 
 
+def test_behind_plain_nibegw_a_block_keeps_the_wider_margin() -> None:
+    """4 °C above the minimum: behind the fail-safe timeout the plan's block is activated,
+    behind plain NibeGW, where nothing puts the start back, it isn't."""
+    nothing = planned([0.0] * 16)
+    low = {TANK: TankNow(44.0, 40.0, False)}
+    assert decide(nothing, problem(tank()), now(tanks=low)) == []
+    timed = {BLOCK.ref: replace(BLOCK, deadman=True), BOOST.ref: BOOST}
+    found = decide(nothing, problem(tank()), now(levers=timed, tanks=low))
+    assert [(d.lever, d.op) for d in found] == [(BLOCK.ref, "engage")]
+
+
 def test_near_its_floor_every_hold_goes_whatever_the_plan() -> None:
     held = now(
         levers={BLOCK.ref: replace(BLOCK, held=True), BOOST.ref: BOOST},

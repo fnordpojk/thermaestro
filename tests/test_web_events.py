@@ -1,6 +1,7 @@
 """Events on their page and over the API: the household's for the household, the house's
 workings only for those who may read the settings, each in its reader's language."""
 
+import html
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -36,6 +37,7 @@ DAY = {
     "temporary": [{"kind": "guests", "name": {"name_label": "Guests"}, "kwh": 38.2, "cost": 61.4}],
     "kwh": 52.0,
     "cost": 80.25,
+    "hot_water": {"kwh": 7.2, "cost": 15.84, "paid": 2.2, "mean": 2.5},
     "currency": "SEK",
     "writes": 12,
     "starts": 7,
@@ -152,6 +154,10 @@ async def test_the_day_before_summed_up(tmp_path: Path) -> None:
         page = (await client.get("/events")).text
         assert "The day before, 2026-10-16" in page
         assert "The pump used 52.0 kWh, costing 80.25 SEK." in page
+        assert (
+            "Hot water used 7.2 kWh, costing 15.84 SEK: 2.20 SEK a kWh against the day's mean"
+            " of 2.50 (\N{MINUS SIGN}12 %)."
+        ) in html.unescape(page)
         assert "Bath: missed (The hot water was 46.0 °C at its latest, short of 50.0 °C)" in page
         assert "Guests: 38.2 kWh while it ran, 61.40 SEK" in page
         assert "Living room was below its comfort range for 40 minutes." in page

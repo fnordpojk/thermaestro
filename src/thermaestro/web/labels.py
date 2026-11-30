@@ -484,6 +484,33 @@ ESTIMATED = {
 """How a summary's electricity was worked out, where no meter measured it."""
 
 
+def _hot_water(water: Mapping[str, object], currency: str) -> str:
+    """The hot water's line: its kWh, and where priced, what they cost and the price paid
+    per kWh against the day's mean, the difference in percent."""
+    kwh, cost = water.get("kwh"), water.get("cost")
+    paid, mean = water.get("paid"), water.get("mean")
+    used = i18n.number(float(kwh) if isinstance(kwh, int | float) else None)
+    if (
+        not isinstance(cost, int | float)
+        or not isinstance(paid, int | float)
+        or not isinstance(mean, int | float)
+        or not mean
+    ):
+        return i18n._("Hot water used %(kwh)s kWh.", kwh=used)
+    change = round((paid / mean - 1) * 100)
+    sign = "+" if change > 0 else "\N{MINUS SIGN}" if change < 0 else "\N{PLUS-MINUS SIGN}"
+    return i18n._(
+        "Hot water used %(kwh)s kWh, costing %(cost)s %(currency)s: %(paid)s %(currency)s a kWh"
+        " against the day's mean of %(mean)s (%(change)s %%).",
+        kwh=used,
+        cost=i18n.number(cost, 2),
+        currency=currency,
+        paid=i18n.number(paid, 2),
+        mean=i18n.number(mean, 2),
+        change=sign + i18n.number(abs(change), 0),
+    )
+
+
 def summary_lines(summary: Mapping[str, object]) -> list[str]:
     """A daily summary, a line each, in the current language: as the Events page shows it
     and a notification says it. The writes and the compressor's starts only where the
@@ -507,6 +534,9 @@ def summary_lines(summary: Mapping[str, object]) -> list[str]:
         estimated = ESTIMATED.get(str(s.get("energy_from")))
         if estimated is not None:
             out.append(i18n._(estimated))
+    water = s.get("hot_water")
+    if isinstance(water, Mapping):
+        out.append(_hot_water(water, currency))
     ended = _rows(s.get("ended"))
     for i in ended:
         state = str(i.get("state"))

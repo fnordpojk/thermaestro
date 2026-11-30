@@ -120,6 +120,7 @@ async def test_the_day_before_summed_up_at_seven(tmp_path: Path) -> None:
         assert made["kwh"] == pytest.approx(24.0, abs=0.1)
         assert made["energy_from"] == "meter"
         assert made["cost"] == pytest.approx(36.0, abs=0.2)
+        assert made["hot_water"] is None  # the pump's demand wasn't read
         [warmer] = made["temporary"]
         assert warmer["kind"] == "warmer"
         assert warmer["kwh"] == pytest.approx(2.0, abs=0.1)
@@ -189,6 +190,57 @@ async def test_without_a_meter_or_a_learned_draw_the_makers_figures(tmp_path: Pa
         assert made["energy_from"] == "maker"
         assert made["kwh"] == pytest.approx(3.0, abs=0.05)  # two hours' heating at 1.5 kW
         assert made["cost"] == pytest.approx(3.0, abs=0.05)  # all of it in the first half
+
+
+async def demanded(db: Database) -> None:
+    """The pump's demand: hot water from 02:00 to 04:00 and from 13:00 to 14:00, heating
+    between."""
+    spans = [(0, "heating"), (2, "dhw"), (4, "heating"), (13, "dhw"), (14, "heating")]
+    await db.run(
+        lambda t: t.executemany(
+            "INSERT INTO history (instance, point, t, value, text, quality)"
+            " VALUES ('pump', 'hp1/demand', ?, NULL, ?, 'good')",
+            [(at(h), text) for h, text in spans],
+        )
+    )
+
+
+async def test_the_hot_waters_price_against_the_days_mean(tmp_path: Path) -> None:
+    """Two kWh at 1 a kWh and one at 2: paid 1.33 a kWh against the day's mean of 1.5."""
+    async with await Database.open(tmp_path / "t.db") as db:
+        events = await house(db)
+        await demanded(db)
+        [made] = await summaries(db, events).due(MORNING, UTC)
+        water = made["hot_water"]
+        assert water["kwh"] == pytest.approx(3.0, abs=0.05)
+        assert water["cost"] == pytest.approx(4.0, abs=0.1)
+        assert water["paid"] == pytest.approx(4 / 3, abs=0.01)
+        assert water["mean"] == pytest.approx(1.5)
+
+
+async def test_the_hot_water_estimated_without_a_meter(tmp_path: Path) -> None:
+    """Without a meter, the compressor's hot-water draw while it ran on hot water: the
+    hour from 03:00 at 2 kW, at 1 a kWh."""
+    async with await Database.open(tmp_path / "t.db") as db:
+        events = await house(db)
+        await demanded(db)
+        await db.run(lambda t: t.execute("DELETE FROM settings WHERE kind = 'sensor'"))
+        rated = [Pump("pump:hp1", COMPRESSOR, {"heating": 1.5, "dhw": 2.0})]
+        [made] = await summaries(db, events, rated).due(MORNING, UTC)
+        assert made["kwh"] == pytest.approx(3.5, abs=0.05)
+        water = made["hot_water"]
+        assert (water["kwh"], water["cost"]) == pytest.approx((2.0, 2.0), abs=0.05)
+        assert water["paid"] == pytest.approx(1.0, abs=0.01)
+
+
+async def test_the_hot_water_without_prices(tmp_path: Path) -> None:
+    async with await Database.open(tmp_path / "t.db") as db:
+        events = await house(db)
+        await demanded(db)
+        [made] = await summaries(db, events, priced=unpublished).due(MORNING, UTC)
+        water = made["hot_water"]
+        assert water["kwh"] == pytest.approx(3.0, abs=0.05)
+        assert (water["cost"], water["paid"], water["mean"]) == (None, None, None)
 
 
 async def test_summaries_made_before_the_pump_was_known_are_made_again(tmp_path: Path) -> None:

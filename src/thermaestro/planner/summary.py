@@ -9,7 +9,10 @@ time:
   estimated for the time the compressor ran: from its learned draw, or until that is
   validated, from the maker's figures; and the auxiliary heater's power;
 - the day's electricity and cost, the writes Thermaestro asked for, and the compressor's
-  starts.
+  starts;
+- the hot water's share: the electricity while the pump's demand was hot water, what it
+  cost, and the price paid per kWh against the day's mean price. That price is what
+  Thermaestro controls; the kWh follow the hot-water mode and the household's use.
 
 What a temporary intent used is what the pump used while it ran, not what it used more than
 without it: that needs a baseline, the pump alone on the same days, which comes with
@@ -155,11 +158,12 @@ class Summaries:
         t0 = datetime.combine(day, time(0), zone).timestamp()
         t1 = datetime.combine(day + timedelta(days=1), time(0), zone).timestamp()
         slots = [t0 + SLOT_S * i for i in range(int((t1 - t0) // SLOT_S))]
-        kwh, energy_from = await self._kwh(slots)
+        kwh, dhw, energy_from = await self._kwh(slots)
         measured = energy_from is not None
         by_slot = {p.start.timestamp(): p.value for p in prices}
         cost = [k * by_slot[s] if s in by_slot else None for s, k in zip(slots, kwh, strict=True)]
         priced = [c for c in cost if c is not None]
+        day_prices = [by_slot[s] for s in slots if s in by_slot]
         ended, ran = await self._intents(t0, t1)
         layers = await self._db.all(PriceLayer)
         currency = next(
@@ -182,29 +186,41 @@ class Summaries:
             "kwh": round(sum(kwh), 1) if measured else None,
             "energy_from": energy_from,
             "cost": round(sum(priced), 2) if priced and measured else None,
+            "hot_water": _hot_water(slots, dhw, by_slot, day_prices) if measured else None,
             "currency": currency,
             "writes": await self._writes(t0, t1),
             "starts": await self._starts(t0, t1),
         }
 
-    async def _kwh(self, slots: list[float]) -> tuple[list[float], str | None]:
-        """What the pumps drew in each slot, kWh; and from what, the least sure where they
+    async def _kwh(self, slots: list[float]) -> tuple[list[float], list[float] | None, str | None]:
+        """What the pumps drew in each slot, kWh; of that, what went to hot water, None where
+        a pump's demand wasn't read that day; and from what, the least sure where they
         differ: `meter` (one on the pump's supply), `draw` (the compressor's learned draw
         for the time it ran), `maker` (the maker's figures for that time); None where a
         pump's electricity can't be determined at all."""
         out = [0.0] * len(slots)
+        dhw_out: list[float] | None = [0.0] * len(slots)
         if not slots:
-            return out, None
+            return out, None, None
         end = slots[-1] + SLOT_S
         meters = await pump_meters(self._db)
         found: list[str | None] = []
         for pump in self._pumps():
+            instance, path = split(pump.unit)
+            demand = await self._values.history(
+                Key(instance, f"{path}/demand"), slots[0] - 3600, end
+            )
+            if not demand:
+                dhw_out = None
             meter = meters.get(pump.unit)
             if meter is not None:
                 found.append("meter")
                 counter = Series(await self._values.history(meter, slots[0] - 3600, end))
                 for i, s in enumerate(slots):
-                    out[i] += counter_kwh(counter, s, s + SLOT_S) or 0.0
+                    used = counter_kwh(counter, s, s + SLOT_S) or 0.0
+                    out[i] += used
+                    if dhw_out is not None:
+                        dhw_out[i] += used * (held_mean(demand, s, s + SLOT_S, _charging) or 0.0)
                 continue
             learned = self._learnings.used(DRAW, pump.unit) if self._learnings else None
             draws, basis = (
@@ -216,23 +232,21 @@ class Summaries:
             found.append(basis)
             heating = float(draws.get("heating") or 0.0)
             dhw = float(draws.get("dhw") or heating)
-            instance, path = split(pump.unit)
             ran = await self._values.history(pump.compressor, slots[0] - 3600, end)
-            demand = await self._values.history(
-                Key(instance, f"{path}/demand"), slots[0] - 3600, end
-            )
             added = await self._values.history(
                 Key(instance, f"{path}/addition/power"), slots[0] - 3600, end
             )
             for i, s in enumerate(slots):
                 running = held_mean(ran, s, s + SLOT_S, _running) or 0.0
                 charging = held_mean(demand, s, s + SLOT_S, _charging) or 0.0
-                kw = running * ((1 - charging) * heating + charging * dhw)
-                kw += held_mean(added, s, s + SLOT_S) or 0.0
+                addition = held_mean(added, s, s + SLOT_S) or 0.0
+                kw = running * ((1 - charging) * heating + charging * dhw) + addition
                 out[i] += kw * SLOT_S / 3600
+                if dhw_out is not None:
+                    dhw_out[i] += (running * dhw + addition) * charging * SLOT_S / 3600
         if not found or None in found:
-            return out, None
-        return out, max(found, key=lambda b: ("meter", "draw", "maker").index(str(b)))
+            return out, None, None
+        return out, dhw_out, max(found, key=lambda b: ("meter", "draw", "maker").index(str(b)))
 
     async def _intents(
         self, t0: float, t1: float
@@ -296,6 +310,28 @@ class Summaries:
 
 def _charging(s: Any) -> float | None:
     return None if s.text is None else float(s.text == "dhw")
+
+
+def _hot_water(
+    slots: list[float],
+    dhw: list[float] | None,
+    by_slot: Mapping[float, float],
+    day_prices: list[float],
+) -> dict[str, Any] | None:
+    """The hot water's kWh, what they cost, the price paid per kWh, and the day's mean price;
+    None where the pump's demand wasn't read. The price paid only for kWh with a price, and
+    only where there were any."""
+    if dhw is None:
+        return None
+    paid = [(k, by_slot[s]) for s, k in zip(slots, dhw, strict=True) if s in by_slot]
+    kwh = sum(k for k, _ in paid)
+    cost = sum(k * p for k, p in paid)
+    return {
+        "kwh": round(sum(dhw), 2),
+        "cost": round(cost, 2) if paid else None,
+        "paid": round(cost / kwh, 3) if kwh > 0 else None,
+        "mean": round(sum(day_prices) / len(day_prices), 3) if day_prices else None,
+    }
 
 
 def _ended(intent: Intent) -> dict[str, Any]:

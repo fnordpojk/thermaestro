@@ -12,13 +12,14 @@
 - **Hot water, thermal storage:** the minimum temperature first (a block released, a charge
   started below it); a charge in the cheapest window before a deadline the tank won't make
   by itself, or at once when late. Otherwise, with a cost/comfort balance and prices, the
-  pump's own charges are blocked while the tank is well above its minimum temperature, and
-  released in a cheap hour where the charge sensor is below the current mode's start, so
-  the pump charges then. Behind a gateway with no fail-safe timeout, as before: blocked
-  only in expensive hours while the tank is well above its minimum temperature and no
-  deadline is near, three hours at most, then not again until it has charged. The pump's
-  periodic increase isn't the block's concern: the pump starts it on its own schedule, not
-  by the start temperature the block lowers.
+  pump's own charges are blocked while the tank's top is more than `FLOOR_MARGIN` above its
+  minimum temperature, and released in a cheap hour where the charge sensor is below the
+  current mode's start, so the pump charges then. Behind a gateway with no fail-safe
+  timeout: blocked only in expensive hours while the top is `HOLD_MARGIN` above its minimum
+  temperature and no deadline is near, three hours at most, then not again until it has
+  charged. The pump starts its periodic increase on its own schedule, not by the start
+  temperature the block lowers; but a blocked tank is heated through only by it, so nothing
+  is blocked while it is off or set more than `PERIODIC_MOST_DAYS` apart.
 - **The auxiliary heater, the pool:** as the household's policy says. The auxiliary heater
   is kept off by its stop temperature at -15 °C, no lower; a pool is steered by its start
   temperature, never switched off.
