@@ -42,7 +42,7 @@ from datetime import datetime, tzinfo
 from typing import Any
 
 from ..planner import reasons as R
-from ..planner.model import AUXILIARY_OFF_C, RANK_SLIDER, Decision, SettingState, part, said
+from ..planner.model import AUXILIARY_OFF_C, PRICE_RANK, Decision, SettingState, part, said
 from ..planner.rules import HOLD_MARGIN
 from .problem import Plan, Problem
 
@@ -116,7 +116,7 @@ class Now:
 
 def _price(now: Now) -> int:
     """Price's place in the priority order in force: the rank of what is decided by price."""
-    return now.ranks.get("price", RANK_SLIDER)
+    return now.ranks.get("price", PRICE_RANK)
 
 
 def _number(value: object, default: float = 0.0) -> float:

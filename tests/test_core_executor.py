@@ -18,7 +18,7 @@ from thermaestro.cap.messages import Describe, FailsafeTriggered, Op
 from thermaestro.cap.model import Ack, Promises, Value
 from thermaestro.core import AuditLog, Executor, Key, PluginHost, State, Values
 from thermaestro.core.events import Events
-from thermaestro.core.executor import _not_before, _Owed, left_changed
+from thermaestro.core.executor import _not_before, _Unrestored, left_changed
 from thermaestro.store import Control, Database, Plugin, SecretStore, SettingMode
 
 OFFSET = "dev:hp1/offset"
@@ -344,7 +344,7 @@ async def test_a_stop_releases_a_hold_left_to_no_one(
 
 
 async def beating(r: Rig, seconds: float, managed: frozenset[str] = frozenset({BLOCK})) -> None:
-    """The planner checking in, saying which holds it manages, for longer than the
+    """The planner sending its heartbeat, saying which blocks it manages, for longer than the
     watchdog's period."""
     async with asyncio.timeout(seconds + 1):
         for _ in range(round(seconds / 0.05)):
@@ -400,7 +400,7 @@ async def test_a_hold_left_under_the_failsafe_the_planner_doesnt_manage_is_put_b
     put back at once, without waiting for the watchdog."""
     device = covered()
     await left_under_the_failsafe(tmp_path, device)
-    # The watchdog's period far off: only checking in without it can put it back now.
+    # The watchdog's period far off: only a heartbeat without it can put it back now.
     async with rig(tmp_path, {BLOCK: "control"}, device, watchdog_s=60.0) as r:
         await asyncio.sleep(0.3)
         assert device.active == {"hp1/block"}  # waiting for the planner
@@ -1183,7 +1183,7 @@ async def test_how_the_write_path_stands(tmp_path: Path) -> None:
         }
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         r.executor.heartbeat()
-        assert r.executor.readiness()["planner"] == "checking in"
+        assert r.executor.readiness()["planner"] == "running"
         await r.host.stop()
         await until(
             lambda: (
@@ -1196,7 +1196,7 @@ async def test_how_the_write_path_stands(tmp_path: Path) -> None:
 # --- Changes whose fate isn't known ------------------------------------------------------
 
 
-async def test_a_change_whose_connection_ends_is_settled_by_the_next_reading(
+async def test_a_change_whose_connection_ends_is_resolved_by_the_next_reading(
     tmp_path: Path,
 ) -> None:
     """The plugin took the change, then its connection ended before it said so: not taken
@@ -1228,7 +1228,7 @@ async def test_a_change_whose_connection_ends_is_put_back_after_a_restart(
         assert r.executor.claims[OFFSET].drift is None
 
 
-async def test_a_restore_queued_and_never_done_stays_owed(tmp_path: Path) -> None:
+async def test_a_restore_queued_and_never_done_stays_unrestored(tmp_path: Path) -> None:
     """No answer in time isn't put back: the setting stays owed, and goes back once the
     device takes it."""
     async with rig(tmp_path, {OFFSET: "control"}, act_timeout_s=0.3) as r:
@@ -1246,7 +1246,7 @@ async def test_a_restore_queued_and_never_done_stays_owed(tmp_path: Path) -> Non
         assert not r.executor.claims[OFFSET].changed
 
 
-async def test_a_restore_done_but_unanswered_is_settled_by_reading(tmp_path: Path) -> None:
+async def test_a_restore_done_but_unanswered_is_resolved_by_reading(tmp_path: Path) -> None:
     """The device put it back and the answer was lost: owed until a reading shows it back,
     and not taken for someone else's change."""
     async with rig(tmp_path, {OFFSET: "control"}, act_timeout_s=0.3) as r:
@@ -1269,7 +1269,7 @@ async def test_a_restore_done_but_unanswered_is_settled_by_reading(tmp_path: Pat
         assert r.device.registers["x.fake.offset"] == -4
 
 
-async def test_someone_changing_a_setting_still_owed_lets_go_of_it(tmp_path: Path) -> None:
+async def test_someone_changing_a_setting_still_unrestored_lets_go_of_it(tmp_path: Path) -> None:
     """Put back by hand while Thermaestro couldn't: never written over, no longer owed."""
     async with rig(tmp_path, {OFFSET: "control"}) as r:
         events = r.executor.events = Events(r.db)
@@ -1306,10 +1306,10 @@ async def test_a_setting_on_another_device_by_now_is_let_go_not_put_back(tmp_pat
 
 async def test_a_retry_long_failing_waits_no_more_than_the_watchdog(tmp_path: Path) -> None:
     async with rig(tmp_path, {OFFSET: "control"}) as r:
-        r.executor._owed[OFFSET] = _Owed("stopping", tries=1024)
+        r.executor._unrestored[OFFSET] = _Unrestored("stopping", tries=1024)
         before = time.time() + r.clock[0]
         await r.executor._owe(OFFSET, "stopping", "its plugin isn't running")
-        assert r.executor._owed[OFFSET].due - before <= 0.3 + 0.05
+        assert r.executor._unrestored[OFFSET].due - before <= 0.3 + 0.05
 
 
 # --- A change in flight, and a value read before it ----------------------------------------
@@ -1334,7 +1334,7 @@ async def test_a_restore_right_after_a_lost_change_reads_the_device_afresh(
         assert r.executor.put_back([OFFSET])
 
 
-async def test_a_lost_change_with_no_way_to_the_device_stays_owed(tmp_path: Path) -> None:
+async def test_a_lost_change_with_no_way_to_the_device_stays_unrestored(tmp_path: Path) -> None:
     """Put back, or taken out of control, before anything says what became of it, with the
     plugin down: it stays in flight and owed, and a restart puts it back."""
     device = SettingDevice()

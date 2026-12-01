@@ -956,6 +956,24 @@ async def test_the_intents_words_and_the_auxiliary_heater_wherever_they_are_stor
         assert found["granted"] == [("intent.presets.write",)]
 
 
+async def test_the_optimizers_last_stage_is_closeness(tmp_path: Path) -> None:
+    """Migration 43: a stored plan's stage `slider` is `closeness`; the others stay."""
+    path = tmp_path / "thermaestro.db"
+    async with await Database.open(path):
+        pass
+    plan = {"ok": True, "stages": {"minimums": 0.0, "price": 1.5, "slider": 0.25}}
+    with closing(sqlite3.connect(path, autocommit=True)) as raw:
+        back(raw, 42)
+        raw.execute("INSERT INTO plans (t, driving, body) VALUES (1, 1, ?)", (json.dumps(plan),))
+    for _ in range(2):
+        with closing(sqlite3.connect(path, autocommit=True)) as raw:
+            back(raw, 42)
+        async with await Database.open(path) as db:
+            assert db.renamed["slider"] == "closeness"
+            body = await db.run(lambda t: t.execute("SELECT body FROM plans").fetchone()[0])
+        assert json.loads(body)["stages"] == {"minimums": 0.0, "price": 1.5, "closeness": 0.25}
+
+
 async def test_what_the_migrations_renamed_is_known_once(tmp_path: Path) -> None:
     """For the audit log: what was renamed on the start that ran the migrations, nothing on
     the next, and nothing for a database just made."""

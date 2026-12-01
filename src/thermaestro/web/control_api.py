@@ -250,13 +250,13 @@ async def plan_ahead(request: Request, who: Logged) -> dict[str, Any]:
     return await services(request).plan_ahead(who)
 
 
-@router.get("/plan/beside")
-@action("plan_beside.read")
-async def plan_beside(request: Request, who: Logged, days: int = 7) -> dict[str, Any]:
+@router.get("/plan/alongside")
+@action("plan_alongside.read")
+async def plan_alongside(request: Request, who: Logged, days: int = 7) -> dict[str, Any]:
     """The rules and the optimizer side by side: what each asked in the last slot, how
     many changes each asked in the last `days` (at most 30), and how the optimizer's
     predictions of the rooms came out."""
-    return await services(request).plan_beside(who, days)
+    return await services(request).plan_alongside(who, days)
 
 
 @router.get("/plan/changes")

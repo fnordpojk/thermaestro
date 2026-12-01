@@ -330,8 +330,8 @@ async def test_choosing_which_planner_drives(tmp_path: Path) -> None:
         assert back.status_code == 303
         assert (await r.db.get(Control) or Control()).planner == "rules"
         assert (await client.get("/api/v1/plan/ahead")).json() == {"at": None}
-        beside = (await client.get("/api/v1/plan/beside")).json()
-        assert (beside["asked"], beside["changes"], beside["came_out"]) == ({}, {}, {})
+        alongside = (await client.get("/api/v1/plan/alongside")).json()
+        assert (alongside["asked"], alongside["changes"], alongside["came_out"]) == ({}, {}, {})
         await form(client, "/", "/logout")
         household = await login(client, "kid")
         refused = await client.put(
@@ -394,9 +394,9 @@ async def test_the_plan_ahead_and_the_planners_side_by_side(tmp_path: Path) -> N
         await r.db.run(keep)
         ahead = (await client.get("/api/v1/plan/ahead")).json()
         assert (ahead["t0"], ahead["price"], ahead["driving"]) == (t, [0.5, None], False)
-        beside = (await client.get("/api/v1/plan/beside?days=3000")).json()
-        assert beside["days"] == 30  # at most a month back
-        assert beside["asked"][OFFSET]["rules"] == {
+        alongside = (await client.get("/api/v1/plan/alongside?days=3000")).json()
+        assert alongside["days"] == 30  # at most a month back
+        assert alongside["asked"][OFFSET]["rules"] == {
             "op": "set",
             "params": {"value": 1},
             "rank": 7,
@@ -404,7 +404,7 @@ async def test_the_plan_ahead_and_the_planners_side_by_side(tmp_path: Path) -> N
             "why_text": "rules says",  # a row stored with its English text only
             "driving": True,
         }
-        assert beside["asked"][OFFSET]["optimizer"]["params"] == {"value": 2}
+        assert alongside["asked"][OFFSET]["optimizer"]["params"] == {"value": 2}
         page = (await client.get("/plan")).text
         assert "Alongside the rules" in page
         assert "optimizer says" in page

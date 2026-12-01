@@ -52,7 +52,7 @@ from ..intents.entry import RESPONSE_H
 from . import reasons as R
 from .model import (
     AUXILIARY_OFF_C,
-    RANK_SLIDER,
+    PRICE_RANK,
     SLOT,
     Decision,
     Memory,
@@ -122,7 +122,7 @@ begins until the pump has charged. Where the fail-safe timeout covers the block,
 temperature is the limit."""
 QUIET_AHEAD_H = 48
 """How far ahead quiet hours are looked up, hours: as far as prices are known, and more."""
-TROUGH_SHARE = 0.25
+LOW_PRICE_SHARE = 0.25
 """A cheap hour: among this cheapest share of the known prices from `WINDOW` back to
 `WINDOW` ahead."""
 
@@ -171,14 +171,14 @@ def signal(prices: list[Price], now: datetime, half: timedelta = WINDOW) -> floa
     return max(-1.0, min(1.0, (median - current) / ((high - low) / 2)))
 
 
-def in_trough(prices: list[Price], now: datetime, half: timedelta = WINDOW) -> bool | None:
-    """Whether the price now is among the cheapest `TROUGH_SHARE` of the known prices from
+def in_low_price(prices: list[Price], now: datetime, half: timedelta = WINDOW) -> bool | None:
+    """Whether the price now is among the cheapest `LOW_PRICE_SHARE` of the known prices from
     `half` back to `half` ahead. None without enough prices."""
     current = price_at(prices, now)
     window = sorted(_window(prices, now, half))
     if current is None or len(window) < 8:
         return None
-    return current <= window[max(0, math.ceil(len(window) * TROUGH_SHARE) - 1)]
+    return current <= window[max(0, math.ceil(len(window) * LOW_PRICE_SHARE) - 1)]
 
 
 def rank_signal(prices: list[Price], now: datetime, half: timedelta = WINDOW) -> float | None:
@@ -284,7 +284,7 @@ def power_limit(sit: Situation) -> float | None:
 def _over_peak(sit: Situation, extra_kw: float = 0.0) -> bool:
     """Whether the house's load, and `extra_kw`, would be over its power limit; never in a
     cheap hour where the household placed the power limit below price."""
-    if _yields(sit, "power_peak") and in_trough(sit.prices, sit.now):
+    if _yields(sit, "power_peak") and in_low_price(sit.prices, sit.now):
         return False
     limit = power_limit(sit)
     return limit is not None and sit.house_kw is not None and sit.house_kw + extra_kw > limit
@@ -298,7 +298,7 @@ def _name(scope: str) -> str:
     return scope.removeprefix("room:").replace("-", " ").replace("_", " ")
 
 
-def _restore(setting: SettingState, why: Part, rank: int = RANK_SLIDER) -> list[Decision]:
+def _restore(setting: SettingState, why: Part, rank: int = PRICE_RANK) -> list[Decision]:
     return [Decision(setting.ref, "restore", rank=rank, **said(why))] if _changed(setting) else []
 
 
@@ -600,7 +600,7 @@ def hot_water(sit: Situation) -> list[Decision]:
         charge_s = sit.memory.charge_s.get(scope, CHARGE_S)
         periodic = next_periodic(sit.memory, scope, tank.periodic_days)
         need = None
-        cheap_now = bool(in_trough(sit.prices, sit.now))
+        cheap_now = bool(in_low_price(sit.prices, sit.now))
         for deadline in sit.deadlines:
             if deadline.scope not in (scope, "house") or deadline.t <= sit.now:
                 continue
@@ -725,7 +725,7 @@ def _hold(
     draw = sit.charge_kw if sit.charge_kw is not None else BOOST_KW
     ahead = charge_ahead(sit, tank, least, charge_s)
     if ahead is None:
-        timely = bool(in_trough(sit.prices, sit.now)) and not sit.away
+        timely = bool(in_low_price(sit.prices, sit.now)) and not sit.away
     else:
         timely = ahead[1] is not None and ahead[1] <= sit.now < ahead[1] + SLOT
     cheap = shifting and timely and room and not _quiet(sit) and not _over_peak(sit, draw)

@@ -56,7 +56,7 @@ def readiness(
     tasks = write["tasks_down"] + (1 if planning is not None and not planning["running"] else 0)
     age = planning["round_age_s"] if planning is not None else None
     ready = (
-        write["planner"] == "checking in"
+        write["planner"] == "running"
         and age is not None
         and age <= ROUND_S
         and not down

@@ -303,7 +303,7 @@ async def plan_page(request: Request, who: Logged) -> Response:
         changes=await s.recent_acts(who),
         scopes=s.intent_scopes(who),
         ranks=RANKS,
-        beside=await s.plan_beside(who),
+        alongside=await s.plan_alongside(who),
         decimal=i18n.decimal_symbol(),
         zone=i18n.zone_name(),
         formats=i18n.formats.get(),

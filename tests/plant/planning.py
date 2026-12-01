@@ -1,5 +1,5 @@
 """The planner on the plant: rooms with the plant's sensors, intents, prices, and the
-planner checking in every minute as the daemon runs it."""
+planner sending its heartbeat every minute as the daemon runs it."""
 
 import asyncio
 import json

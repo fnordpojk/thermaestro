@@ -158,7 +158,7 @@ TAKEN: frozenset[str] = frozenset(
 GONE = "the plugin's connection ended before it could be read back"
 LOST = "the plugin's connection ended before it said what became of it"
 UNKNOWN = "the plugin doesn't know what became of it"
-UNSETTLED = "what became of its last change isn't known yet"
+UNRESOLVED = "what became of its last change isn't known yet"
 ELSEWHERE = "the gateway's fail-safe timeout restored a value that isn't its baseline"
 
 AUTOMATIC = frozenset({"planner", "core", "mqtt"})
@@ -221,7 +221,7 @@ class Claim:
 
 
 @dataclass
-class _Owed:
+class _Unrestored:
     """A controlled setting that couldn't be restored, and when it is tried again."""
 
     why: str
@@ -264,17 +264,17 @@ class Executor:
         self._generation: dict[str, int] = {}
         self._writing: set[str] = set()
         self._beat: float | None = None
-        self.checked_in: float | None = None
+        self.last_heartbeat: float | None = None
         """When the planner last sent its heartbeat."""
         self._managed: frozenset[str] = frozenset()
         self._managed_seen: float | None = None
         """When the planner last looked at what there is, as it said which blocks it manages."""
         """The blocks the planner said it manages, at its last heartbeat (`manages`)."""
         self._renewed: dict[str, float] = {}
-        self._owed: dict[str, _Owed] = {}
+        self._unrestored: dict[str, _Unrestored] = {}
         self._loops: dict[str, asyncio.Task[None]] = {}
         """The loops the write path runs while it does, by name."""
-        self._unsettled: dict[str, float] = {}
+        self._unresolved: dict[str, float] = {}
         self._recovering: dict[str, object] = {}
         """Per controlled setting, the restore a fail-safe timeout may have made with another
         value, while it is still to be resolved and set back (`_after_put_back`): a newer
@@ -331,7 +331,7 @@ class Executor:
     def heartbeat(self) -> None:
         """The planner sends its heartbeat after each round. From the first, a planner not
         responding for `watchdog_s` has everything restored."""
-        self._beat = self.checked_in = self._clock()
+        self._beat = self.last_heartbeat = self._clock()
 
     def manages(self, refs: Collection[str], seen: float | None = None) -> None:
         """The blocks the planner manages, said with its heartbeat: a block left active under
@@ -345,18 +345,18 @@ class Executor:
 
     def readiness(self) -> dict[str, Any]:
         """How the write path stands: whether the planner sends its heartbeat (`not yet`,
-        `checking in`, or `offline` for over the watchdog's period), how many controlled
+        `running`, or `offline` for over the watchdog's period), how many controlled
         settings couldn't be restored, and how many changes are in flight, their fate not
         known yet."""
-        if self.checked_in is None:
+        if self.last_heartbeat is None:
             planner = "not yet"
-        elif self._clock() - self.checked_in > self._watchdog_s:
+        elif self._clock() - self.last_heartbeat > self._watchdog_s:
             planner = "offline"
         else:
-            planner = "checking in"
+            planner = "running"
         return {
             "planner": planner,
-            "not_put_back": len(self._owed),
+            "not_put_back": len(self._unrestored),
             "in_flight": sum(1 for c in self.claims.values() if c.pending is not None),
             "tasks_down": len(self.loops_down()),
         }
@@ -581,7 +581,7 @@ class Executor:
                 if other is not None:
                     await self._let_go(ref, other)
                     results[ref] = Result("refused", other)
-                    await self._paid(ref)
+                    await self._restored(ref)
                     continue
                 try:
                     if claim.active:
@@ -603,7 +603,7 @@ class Executor:
             if claim.changed and claim.drift is None:
                 await self._owe(ref, why, result.detail or result.outcome)
             else:
-                await self._paid(ref)
+                await self._restored(ref)
         if results:
             await self._audit.record(
                 "core",
@@ -692,10 +692,10 @@ class Executor:
             claim.active, claim.last, claim.last_t = False, None, None
         if claim.pending is not None:
             # Its fate first: a value read before it can't say whether it is back.
-            unsettled = await self._settle_now(ref, claim, setting)
-            if unsettled is not None:
+            unresolved = await self._resolve_now(ref, claim, setting)
+            if unresolved is not None:
                 return await self._record(
-                    ref, op, params, who, why, mode, Result("refused", unsettled)
+                    ref, op, params, who, why, mode, Result("refused", unresolved)
                 )
         if self._unchanged(claim, setting, op, params):
             return Result("unchanged")
@@ -729,7 +729,7 @@ class Executor:
         # Stored before it is sent: a process that stops before its fate is known still
         # knows the device may have taken it.
         claim.pending = {"op": op, "params": params}
-        self._unsettled.pop(ref, None)
+        self._unresolved.pop(ref, None)
         self._sent[ref] = self._clock()
         await self._save(claim)
         result = await self._send(ref, setting, op, params)
@@ -738,7 +738,7 @@ class Executor:
         )
         if unknown and _readable(setting, op):
             # A reading after now says what became of it (`_on_value`), or the next start.
-            self._unsettled[ref] = self._clock()
+            self._unresolved[ref] = self._clock()
         else:
             claim.pending = None
             if unknown:
@@ -746,9 +746,9 @@ class Executor:
             elif result.outcome in TAKEN:
                 self._took(claim, op, params, asked)
         await self._save(claim)
-        settled = claim.pending is None and result.outcome in TAKEN
-        if settled and not restoring and ref in self._owed:
-            await self._paid(ref)  # the planner has it again
+        resolved = claim.pending is None and result.outcome in TAKEN
+        if resolved and not restoring and ref in self._unrestored:
+            await self._restored(ref)  # the planner has it again
         return await self._record(ref, op, params, who, why, mode, result, found)
 
     async def _write(
@@ -1158,7 +1158,7 @@ class Executor:
         mine = _candidates(claim.pending, param, now)
         before = claim.last if claim.last is not None else claim.baseline
         claim.pending = None
-        self._unsettled.pop(ref, None)
+        self._unresolved.pop(ref, None)
         if mine is not None:
             claim.last = None if same(mine, claim.baseline, param) else mine
             claim.last_t = self._clock()
@@ -1168,7 +1168,7 @@ class Executor:
             return claim.drift
         return None
 
-    async def _settle_now(self, ref: str, claim: Claim, setting: ControlledSetting) -> str | None:
+    async def _resolve_now(self, ref: str, claim: Claim, setting: ControlledSetting) -> str | None:
         """Resolve a change in flight before acting on its controlled setting: by reading the
         device anew, since a value read before the change says nothing of it. Why it can't be
         yet (its plugin down, no fresh value), or None."""
@@ -1176,20 +1176,20 @@ class Executor:
         pending = claim.pending
         if not _readable(setting, pending["op"]):
             claim.pending = None
-            self._unsettled.pop(ref, None)
+            self._unresolved.pop(ref, None)
             self._assume(claim, pending["op"], pending["params"])
             await self._save(claim)
             return None
-        back = await self._read_since(ref, setting, self._unsettled.get(ref, self._born))
+        back = await self._read_since(ref, setting, self._unresolved.get(ref, self._born))
         # Meanwhile a reading the device pushed may have resolved it, or released it: that stands.
         if self.claims.get(ref) is not claim:
-            return UNSETTLED
+            return UNRESOLVED
         if claim.drift is not None:
             return claim.drift
         if claim.pending is not pending:
             return None
         if back is None:
-            return UNSETTLED
+            return UNRESOLVED
         param = setting.params.get("value")
         drift = self._settle(ref, claim, reading(back, param), param)
         if drift is not None:
@@ -1304,7 +1304,7 @@ class Executor:
             param = setting.params.get("value")
             now = reading(envelope, param)
             if claim.pending is not None:
-                since = self._unsettled.get(ref)
+                since = self._unresolved.get(ref)
                 if since is not None and observed > since:
                     drift = self._settle(ref, claim, now, param)
                     if drift is not None:
@@ -1386,11 +1386,11 @@ class Executor:
                     claim.last = None
                     claim.last_t = self._clock()
                     claim.pending = None
-                    self._unsettled.pop(ref, None)
+                    self._unresolved.pop(ref, None)
                     if put:
                         # Any of them may be what the device holds: a reading resolves which.
                         claim.pending = {"op": "set", "params": {"value": put[-1], "or": put}}
-                        self._unsettled[ref] = triggered
+                        self._unresolved[ref] = triggered
                         token = self._recovering[ref] = object()
                         self._spawn(self._after_put_back(ref, claim, token))
                     await self._save(claim)
@@ -1460,7 +1460,7 @@ class Executor:
         """A fail-safe timeout's restore that may have left a value of Thermaestro's own
         other than the baseline: once a fresh reading says which, the baseline is restored
         where it is that value. A baseline read means nothing is left to do, and someone
-        else's value is let be (`_settle_now`). A newer change sent meanwhile ends it: that
+        else's value is let be (`_resolve_now`). A newer change sent meanwhile ends it: that
         change stands, and is restored as any other."""
 
         def mine(ref: str) -> bool:
@@ -1478,8 +1478,8 @@ class Executor:
                         setting = self.setting(ref)
                         if setting is None:
                             continue
-                        why = await self._settle_now(ref, claim, setting)
-                        if why == UNSETTLED:
+                        why = await self._resolve_now(ref, claim, setting)
+                        if why == UNRESOLVED:
                             continue
                         if why is not None:
                             return  # someone else's: released
@@ -1601,7 +1601,7 @@ class Executor:
                 return None
             now = reading(back, param)
             pending, claim.pending = claim.pending, None
-            self._unsettled.pop(ref, None)
+            self._unresolved.pop(ref, None)
             if pending is not None and _candidates(pending, param, now) is not None:
                 claim.last = None if same(now, claim.baseline, param) else now
             if same(now, claim.baseline, param):
@@ -1641,10 +1641,10 @@ class Executor:
         whatever mode they are now, and with the planner stopped too."""
         while True:
             await asyncio.sleep(self._poll_s)
-            for ref, owed in list(self._owed.items()):
+            for ref, owed in list(self._unrestored.items()):
                 claim = self.claims.get(ref)
                 if claim is None or claim.drift is not None or not claim.changed:
-                    await self._paid(ref)
+                    await self._restored(ref)
                     continue
                 found = self._host.instances.get(split(ref)[0])
                 if found is None or found.state is not State.UP or self._clock() < owed.due:
@@ -1656,12 +1656,12 @@ class Executor:
 
     def _on_up(self, instance: str) -> None:
         """A plugin is back: what it still has to restore is tried at once."""
-        for ref, owed in self._owed.items():
+        for ref, owed in self._unrestored.items():
             if split(ref)[0] == instance:
                 owed.due = 0.0
 
     async def _owe(self, ref: str, why: str, detail: str) -> None:
-        owed = self._owed.setdefault(ref, _Owed(why))
+        owed = self._unrestored.setdefault(ref, _Unrestored(why))
         owed.tries += 1
         doublings = min(owed.tries - 1, RETRY_DOUBLINGS)
         owed.due = self._clock() + min(self._watchdog_s, RETRY_S * 2**doublings)
@@ -1673,9 +1673,9 @@ class Executor:
             what = Raise("setting.not_back", ref, NOT_BACK, args)
             await self.events.raise_(f"setting.not_back:{ref}", what)
 
-    async def _paid(self, ref: str) -> None:
+    async def _restored(self, ref: str) -> None:
         """A controlled setting pending restore is restored, taken again, or released."""
-        self._owed.pop(ref, None)
+        self._unrestored.pop(ref, None)
         if self.events is not None:
             await self.events.clear(f"setting.not_back:{ref}")
 
@@ -1687,7 +1687,7 @@ class Executor:
             for ref, claim in list(self.claims.items()):
                 if claim.mode != "control" or claim.drift is not None or not claim.changed:
                     continue
-                if ref in self._owed:  # its lease running out restores it
+                if ref in self._unrestored:  # its lease running out restores it
                     continue
                 setting = self.setting(ref)
                 if setting is None:

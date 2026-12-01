@@ -17,7 +17,7 @@ from ..intents import Capabilities, Deadline, InForce
 
 SLOT = timedelta(minutes=15)
 
-RANK_SLIDER = 8
+PRICE_RANK = 8
 """Price's rank in the default priority order, last; a decision for price takes price's
 place in the order in force (`InForce.rank("price")`)."""
 OFFSET_REACH = 3.0
@@ -363,7 +363,7 @@ class Decision:
     op: Op | str
     """An operation, or `restore`: restore it to its original value."""
     params: dict[str, Value] = field(default_factory=dict)
-    rank: int = RANK_SLIDER
+    rank: int = PRICE_RANK
     """What it serves: 1 a protection minimum, then the place in the priority order (2 to 6),
     7 price."""
     reason: str = ""

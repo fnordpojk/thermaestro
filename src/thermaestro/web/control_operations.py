@@ -543,7 +543,7 @@ class ControlOperations:
             **json.loads(body),
         }
 
-    async def plan_beside(self, caller: "Caller", days: int = 7) -> dict[str, Any]:
+    async def plan_alongside(self, caller: "Caller", days: int = 7) -> dict[str, Any]:
         """The two planners side by side: what each asked in the last slot planned, how many
         changes each asked in the last `days` (at most 30), and how the optimizer's
         predictions of the rooms came out, one, three and six hours ahead."""

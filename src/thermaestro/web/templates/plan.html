@@ -60,14 +60,14 @@
 </section>
 {% endif %}
 
-{% if beside and beside.asked %}
-<section id="beside">
+{% if alongside and alongside.asked %}
+<section id="alongside">
 <h2>{{ _("Alongside the rules") }}</h2>
 <p>{{ _("Both planners decide every slot; what each asked in the last one. The one driving is marked.") }}</p>
 <table>
   <thead><tr><th>{{ _("Setting") }}</th><th>{{ _("The rules") }}</th><th>{{ _("The optimizer") }}</th></tr></thead>
   <tbody>
-  {% for ref, by in beside.asked.items() %}
+  {% for ref, by in alongside.asked.items() %}
     <tr>
       <td>{{ ref | setting }}</td>
       {% for who in ("rules", "optimizer") %}{% set a = by.get(who) %}
@@ -77,11 +77,11 @@
   {% endfor %}
   </tbody>
 </table>
-<p>{{ _("Changes asked in the last %(days)s days: the rules %(rules)s, the optimizer %(optimizer)s.", days=beside.days, rules=beside.changes.get("rules", 0), optimizer=beside.changes.get("optimizer", 0)) }}</p>
-{% if beside.came_out %}
+<p>{{ _("Changes asked in the last %(days)s days: the rules %(rules)s, the optimizer %(optimizer)s.", days=alongside.days, rules=alongside.changes.get("rules", 0), optimizer=alongside.changes.get("optimizer", 0)) }}</p>
+{% if alongside.came_out %}
 <p>{{ _("How the optimizer's predictions of the rooms came out:") }}</p>
 <ul>
-{% for system, leads in beside.came_out.items() %}
+{% for system, leads in alongside.came_out.items() %}
   <li>{{ names.get(system, system) }}: {% for lead, m in leads.items() %}{{ _("%(hours)s h ahead, off by %(miss)s °C", hours=lead, miss=m.miss | num(2)) }}{% if not loop.last %}; {% endif %}{% endfor %}</li>
 {% endfor %}
 </ul>

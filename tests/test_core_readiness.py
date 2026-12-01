@@ -13,7 +13,7 @@ NOW = 2_000_000_000.0
 
 
 def executor(**kw: Any) -> Any:
-    state = {"planner": "checking in", "not_put_back": 0, "in_flight": 0, "tasks_down": 0}
+    state = {"planner": "running", "not_put_back": 0, "in_flight": 0, "tasks_down": 0}
     return SimpleNamespace(readiness=lambda: state | kw)
 
 
@@ -60,7 +60,7 @@ async def test_ready_only_with_everything_running(tmp_path: Path) -> None:
 
         assert ask() == {
             "ready": True,
-            "planner": "checking in",
+            "planner": "running",
             "round_age_s": 60,
             "devices_down": 0,
             "inputs_stale": 0,

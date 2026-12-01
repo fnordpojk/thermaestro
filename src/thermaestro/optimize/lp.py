@@ -58,7 +58,7 @@ MINIMUMS = "minimums"
 QUIET = "quiet"
 POOLS = "pools"
 PRICE = "price"
-SLIDER = "slider"
+CLOSENESS = "closeness"
 """The last stage: closeness to the middle of each comfort range."""
 TOLERANCE = 0.001
 """How far above its optimum a stage may be relaxed by the ones after, in its own unit
@@ -416,7 +416,7 @@ def _build(p: Problem, supply: dict[str, list[float]]) -> _Built:
         above = [sequence.index(n) for n in ("comfort_low", "must_deadlines") if n in sequence]
         sequence.insert(max(above, default=0) + 1, QUIET)
     built.stages = [Stage(name, stages[name], TOLERANCE) for name in sequence if name in stages]
-    built.stages.append(Stage(SLIDER, last, 0.0))
+    built.stages.append(Stage(CLOSENESS, last, 0.0))
     return built
 
 
@@ -479,7 +479,7 @@ def _read(p: Problem, b: _Built, s: Solved, seconds: float) -> Plan:
     out.cost = sum(
         k * SLOT_H * sl.price for k, sl in zip(out.kw, p.slots, strict=True) if sl.price is not None
     )
-    out.stages.pop(SLIDER, None)
+    out.stages.pop(CLOSENESS, None)
     out.stages.pop(PRICE, None)  # what it costs, not what falls short
     out.stages = {k: max(0.0, round(v, 6)) for k, v in out.stages.items()}
     return out

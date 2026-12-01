@@ -871,6 +871,15 @@ MIGRATIONS: tuple[str, ...] = (
             "intent.ranking.write": "intent.order.write",
         }
     ),
+    # 43: the optimizer's last stage is `closeness` (to a comfort range's middle)
+    """
+    UPDATE plans
+    SET body = json_remove(
+        json_set(body, '$.stages.closeness', json(json_extract(body, '$.stages.slider'))),
+        '$.stages.slider'
+    )
+    WHERE json_type(body, '$.stages.slider') IS NOT NULL;
+    """,
 )
 VERSION = len(MIGRATIONS)
 
@@ -911,6 +920,12 @@ RENAMED: dict[int, dict[str, str]] = {
         "floors": "minimums",
         "addition_policy": "auxiliary_policy",
         "addition": "auxiliary",
+    },
+    43: {
+        "slider": "closeness",
+        "/plan/beside": "/plan/alongside",
+        "plan_beside.read": "plan_alongside.read",
+        "checking in": "running",
     },
 }
 """What each renaming migration renamed, old name to new: the audit log, which is never
