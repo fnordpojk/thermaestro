@@ -433,13 +433,13 @@ async def test_the_control_page_switches_a_setting(tmp_path: Path) -> None:
 
 async def test_the_control_page_says_which_settings_the_gateway_puts_back(tmp_path: Path) -> None:
     device = SettingDevice()
-    device.transport = Promises(fate="exact", ack=Ack(means="accepted"), deadman="supported")
+    device.transport = Promises(fate="exact", ack=Ack(means="accepted"), failsafe="supported")
     async with site(tmp_path, device) as (_, _, client):
         await login(client, "admin")
         page = (await client.get("/setup/control")).text
         assert page.count("gateway restores this to its original value") == 7  # and the block
         rows = {
-            lv["setting"]: lv["deadman"] for lv in (await client.get("/api/v1/settings")).json()
+            lv["setting"]: lv["failsafe"] for lv in (await client.get("/api/v1/settings")).json()
         }
         assert rows[OFFSET] is True  # a setting
         assert rows["dev:hp1/block"] is True  # a hold

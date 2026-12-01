@@ -22,7 +22,7 @@ restarts. Where the route shows other clients' writes, each is reported as a
 Through the gateway protocol with a key, the gateway's fail-safe timeout is armed with each
 change of a controlled setting: should Thermaestro stop responding, the gateway restores it
 to its original value, if it still holds what Thermaestro wrote. What it did is passed on as
-`deadman.fired`.
+`failsafe.triggered`.
 """
 
 import asyncio
@@ -41,21 +41,21 @@ from thermaestro_gateway.protocol import (
     Armed,
     ArmRefusal,
     ArmResult,
-    Fired,
-    FiredOutcome,
     Origin,
     Stage,
+    Triggered,
+    TriggeredOutcome,
 )
 
 from .. import clock, durations
 from ..cap import Message, Send
 from ..cap.messages import (
     Act,
-    DeadmanFired,
     Describe,
     Described,
     DeviceEvent,
     Error,
+    FailsafeTriggered,
     Fate,
     FateStage,
     ForeignWrite,
@@ -118,7 +118,7 @@ STALE_CHECK_S = 15.0
 bringing are sent as stale, not left as they last were."""
 METER_SAVE_S = 60.0
 """How often the heat meters' counts are stored, at most, for a restart."""
-DEADMAN_RETRY_S = 30.0
+FAILSAFE_RETRY_S = 30.0
 """How soon a fail-safe timeout entry the gateway didn't confirm disarmed, or armed, is sent
 again: well within the shortest timeout (300 s), so an entry for a released value doesn't
 trigger, and one for the value the pump holds is there if Thermaestro stops responding."""
@@ -137,12 +137,12 @@ FATES: dict[WriteResult, FateStage] = {
     WriteResult.UNKNOWN: "unknown",
 }
 OUTCOMES: dict[int, Literal["put_back", "refused", "skipped", "no_answer"]] = {
-    FiredOutcome.PUT_BACK: "put_back",
-    FiredOutcome.REFUSED: "refused",
-    FiredOutcome.SKIPPED: "skipped",
-    FiredOutcome.NO_ANSWER: "no_answer",
+    TriggeredOutcome.PUT_BACK: "put_back",
+    TriggeredOutcome.REFUSED: "refused",
+    TriggeredOutcome.SKIPPED: "skipped",
+    TriggeredOutcome.NO_ANSWER: "no_answer",
 }
-"""A FIRED report's outcome, as the core is sent it."""
+"""A TRIGGERED report's outcome, as the core is sent it."""
 
 
 class Refused(Exception):
@@ -251,7 +251,7 @@ class NibePlugin:
         """Per entry, a fail-safe timeout report taken in and not yet both sent to the core
         and acknowledged: the controlled setting's `path`, the `register`, the `outcome`, the
         value `found`, what it may have restored (`put`) instead of the baseline, and when it
-        triggered (`fired`) and when it came in (`t`). Stored across restarts."""
+        triggered (`triggered`) and when it came in (`t`). Stored across restarts."""
         self.may_hold: dict[int, list[int]] = {}
         """Per entry, values to restore that it was armed with and the gateway didn't
         answer: until it confirms what it holds, it may restore any of them instead of the
@@ -270,8 +270,8 @@ class NibePlugin:
         self._granted = False
         """Whether the gateway granted the fail-safe timeout when the units were last
         described."""
-        self._deadman_lock = asyncio.Lock()
-        self._deadman_stops: list[Callable[[], None]] = []
+        self._failsafe_lock = asyncio.Lock()
+        self._failsafe_stops: list[Callable[[], None]] = []
         self._act_lock = asyncio.Lock()
         self._mine: Counter[bytes] = Counter()
         """The write requests this plugin has on their way, to tell other clients' apart."""
@@ -306,7 +306,7 @@ class NibePlugin:
             self._identified.set_exception(NotIdentified(f"can't reach {reached}: {e}"))
             raise
         stop = self._transport.observe(self._observed)
-        self._hook_deadman()
+        self._hook_failsafe()
         poller: asyncio.Task[None] | None = None
         try:
             await self._identify()
@@ -327,9 +327,9 @@ class NibePlugin:
             raise
         finally:
             stop()
-            for unhook in self._deadman_stops:
+            for unhook in self._failsafe_stops:
                 unhook()
-            self._deadman_stops = []
+            self._failsafe_stops = []
             try:
                 if poller is not None:
                     poller.cancel()
@@ -665,7 +665,7 @@ class NibePlugin:
             self._client_id = os.urandom(16)  # nothing stored: this run is a client of its own
             return
         data = await self._state.load()
-        kept_id = data.get("deadman_client")
+        kept_id = data.get("failsafe_client")
         try:
             self._client_id = bytes.fromhex(kept_id) if isinstance(kept_id, str) else b""
         except ValueError:
@@ -676,7 +676,7 @@ class NibePlugin:
             # Made once and stored before the gateway hears it: a restart is the same client,
             # whose entries the gateway still holds.
             self._client_id = os.urandom(16)
-            await self._state.save({**data, "deadman_client": self._client_id.hex()})
+            await self._state.save({**data, "failsafe_client": self._client_id.hex()})
         try:
             self._restored = {
                 int(register): ((int(m["words"][0]), int(m["words"][1])), float(m["idle"]))
@@ -695,7 +695,7 @@ class NibePlugin:
                 self.blocks[str(path)] = dict(hold)
             else:
                 log.error("the hold kept for %s can't be read: %r", path, hold)
-        armed = data.get("deadman", {})
+        armed = data.get("failsafe", {})
         fields = ("entry", "register", "expected", "back")
         for path, kept in armed.items() if isinstance(armed, dict) else ():
             entries = [kept] if isinstance(kept, dict) else kept  # an earlier version stored one
@@ -710,7 +710,7 @@ class NibePlugin:
                 self.armed[str(path)] = [{f: int(e[f]) for f in fields} for e in entries]
             else:
                 log.error("the fail-safe timeout stored for %s can't be read: %r", path, kept)
-        reported = data.get("deadman_reported", {})
+        reported = data.get("failsafe_reported", {})
         for entry, kept in reported.items() if isinstance(reported, dict) else ():
             if (
                 str(entry).isdigit()
@@ -729,12 +729,12 @@ class NibePlugin:
                     entry,
                     kept,
                 )
-        disarming = data.get("deadman_disarming", [])
+        disarming = data.get("failsafe_disarming", [])
         if isinstance(disarming, list) and all(isinstance(e, int) for e in disarming):
             self.disarming.update(disarming)
         else:
             log.error("the fail-safe entries stored to disarm can't be read: %r", disarming)
-        may_hold = data.get("deadman_may_hold", {})
+        may_hold = data.get("failsafe_may_hold", {})
         for entry, values in may_hold.items() if isinstance(may_hold, dict) else ():
             if (
                 str(entry).isdigit()
@@ -773,16 +773,16 @@ class NibePlugin:
                 if register in self._samples
             }
             data: dict[str, Any] = {
-                "deadman_client": self._client_id.hex(),
+                "failsafe_client": self._client_id.hex(),
                 "meters": meters,
                 "brine_kwh": round(self._extracted_kwh, 3),
                 "blocks": {path: dict(hold) for path, hold in self.blocks.items()},
-                "deadman": {path: [dict(k) for k in kept] for path, kept in self.armed.items()},
-                "deadman_reported": {
+                "failsafe": {path: [dict(k) for k in kept] for path, kept in self.armed.items()},
+                "failsafe_reported": {
                     str(entry): dict(kept) for entry, kept in self.reported.items()
                 },
-                "deadman_disarming": sorted(self.disarming),
-                "deadman_may_hold": {
+                "failsafe_disarming": sorted(self.disarming),
+                "failsafe_may_hold": {
                     str(entry): list(values) for entry, values in self.may_hold.items()
                 },
             }
@@ -1223,7 +1223,7 @@ class NibePlugin:
         """Whether the gateway's fail-safe timeout covers this pump's controlled settings:
         it sets how far the block lowers the start (`profile.block_start`)."""
         promises = self._transport.promises if self._transport else None
-        return bool(promises and promises.deadman)
+        return bool(promises and promises.failsafe)
 
     def _retired(self, layout: profile.Layout) -> list[profile.Spec]:
         """Controlled settings no longer offered, for releasing what an earlier version left
@@ -1438,8 +1438,8 @@ class NibePlugin:
         back = self._encoded(register, _register_value(spec, baseline))
         if register is None or back is None:
             raise Refused(f"{spec.path} can't be restored to {baseline!r}")
-        client = self._deadman_client()
-        async with self._deadman_lock:
+        client = self._failsafe_client()
+        async with self._failsafe_lock:
             entries = self.armed.get(spec.path, [])
             adopted = [k for k in entries if self._same_word(register, k["expected"], back)]
             moved = [k for k in entries if k not in adopted and k["back"] != back]
@@ -1465,28 +1465,30 @@ class NibePlugin:
 
     # --- the gateway's fail-safe timeout (docs/gateway-protocol.md §15) --------------------
 
-    def _deadman_client(self) -> TgwClient | None:
+    def _failsafe_client(self) -> TgwClient | None:
         """The gateway protocol with a key, its fail-safe timeout granted: the route that has
         one."""
         transport = self._transport
         if (
             isinstance(transport, TgwClient)
             and transport.psk is not None
-            and transport.deadman is not None
+            and transport.failsafe is not None
         ):
             return transport
         return None
 
-    def _hook_deadman(self) -> None:
+    def _hook_failsafe(self) -> None:
         """Over the protocol with a key, the gateway's fail-safe timeout is used in each
         session that grants it: also where it is granted only later (a gateway updated
         meanwhile, or without one when the plugin started)."""
         transport = self._transport
         if not isinstance(transport, TgwClient) or transport.psk is None:
             return
-        self._granted = transport.deadman is not None
-        self._deadman_stops = [
-            transport.on_fired(lambda report: self._spawn(self._take_fired(report, _now()))),
+        self._granted = transport.failsafe is not None
+        self._failsafe_stops = [
+            transport.on_triggered(
+                lambda report: self._spawn(self._take_triggered(report, _now()))
+            ),
             transport.on_session(self._new_session),
         ]
         if self._granted:
@@ -1497,7 +1499,7 @@ class NibePlugin:
         until it is armed again, and what it confirmed it may still restore until then.
         A fail-safe timeout granted now and not before, or the other way round, is described
         anew, so the core knows which settings it covers."""
-        granted = self._deadman_client() is not None
+        granted = self._failsafe_client() is not None
         if granted != self._granted:
             self._granted = granted
             log.info(
@@ -1526,10 +1528,10 @@ class NibePlugin:
         Refused when the gateway doesn't confirm it: on a route that has one, nothing is
         changed without it, also where an entry for the value is stored but not confirmed
         armed in this session."""
-        client = self._deadman_client()
+        client = self._failsafe_client()
         if client is None:
             return None
-        async with self._deadman_lock:
+        async with self._failsafe_lock:
             await self._flush_disarming(client)
             entries = self.armed.get(path, [])
             kept = next(
@@ -1614,8 +1616,8 @@ class NibePlugin:
         """An entry no controlled setting has, nor a report not yet acknowledged, nor one the
         gateway may still hold."""
         used = {k["entry"] for kept in self.armed.values() for k in kept}
-        used |= set(client.fired) | set(self.reported) | self.disarming
-        limit = client.deadman.entries if client.deadman is not None else 0
+        used |= set(client.triggered) | set(self.reported) | self.disarming
+        limit = client.failsafe.entries if client.failsafe is not None else 0
         return next((n for n in range(limit) if n not in used), None)
 
     def _drop(self, path: str, gone: list[dict[str, int]]) -> None:
@@ -1634,7 +1636,7 @@ class NibePlugin:
         if armed is None:
             return
         entry, new = armed
-        async with self._deadman_lock:
+        async with self._failsafe_lock:
             entries = self.armed.get(path, [])
             if result is WriteResult.ACCEPTED:
                 gone = [k for k in entries if k["entry"] != entry]
@@ -1645,14 +1647,14 @@ class NibePlugin:
             if not gone:
                 return
             self._drop(path, gone)
-            await self._retire(self._deadman_client(), [k["entry"] for k in gone])
+            await self._retire(self._failsafe_client(), [k["entry"] for k in gone])
 
     async def _disarm(self, path: str) -> None:
-        async with self._deadman_lock:
+        async with self._failsafe_lock:
             gone = self.armed.pop(path, None)
             if gone is None:
                 return
-            await self._retire(self._deadman_client(), [k["entry"] for k in gone])
+            await self._retire(self._failsafe_client(), [k["entry"] for k in gone])
 
     async def _retire(self, client: TgwClient | None, entries: Iterable[int]) -> None:
         """Entries no controlled setting has any more: disarmed at the gateway, and given to
@@ -1686,7 +1688,7 @@ class NibePlugin:
             for path, entries in self.armed.items()
             for k in entries
             if self._confirmed.get(k["entry"]) != _armed_as(k)
-            and k["entry"] not in client.fired
+            and k["entry"] not in client.triggered
             and k["entry"] not in self.reported
         ]
 
@@ -1697,14 +1699,14 @@ class NibePlugin:
 
     async def _mend_later(self) -> None:
         """Until the gateway holds what this plugin stores: what is left to disarm is
-        disarmed, and what isn't confirmed armed is armed, every `DEADMAN_RETRY_S`."""
+        disarmed, and what isn't confirmed armed is armed, every `FAILSAFE_RETRY_S`."""
         try:
             while True:
-                await asyncio.sleep(DEADMAN_RETRY_S)
-                client = self._deadman_client()
+                await asyncio.sleep(FAILSAFE_RETRY_S)
+                client = self._failsafe_client()
                 if client is None:
                     return
-                async with self._deadman_lock:
+                async with self._failsafe_lock:
                     await self._flush_disarming(client)
                     for path, kept in self._unarmed(client):
                         await self._send_arm(client, path, kept)
@@ -1759,20 +1761,20 @@ class NibePlugin:
     async def _rearm(self) -> None:
         """A new session: what this plugin armed is armed again (a gateway restarted
         without its state has forgotten it), and entries it doesn't know are disarmed."""
-        client = self._deadman_client()
-        if client is None or client.deadman is None:
+        client = self._failsafe_client()
+        if client is None or client.failsafe is None:
             return
-        grant = client.deadman
-        if grant.fired:
+        grant = client.failsafe
+        if grant.triggered:
             # Its reports first: an entry that triggered isn't armed again before it is reported.
             await client.reports_in()
-        async with self._deadman_lock:
-            if grant.fired == 0 and self.reported:
+        async with self._failsafe_lock:
+            if grant.triggered == 0 and self.reported:
                 # Nothing is waiting there: what was stored was sent and acknowledged.
                 self.reported.clear()
                 await self._save()
             await self._flush_disarming(client)
-            reported = set(client.fired)  # triggered: no longer armed there
+            reported = set(client.triggered)  # triggered: no longer armed there
             for path, entries in list(self.armed.items()):
                 for kept in entries:
                     if kept["entry"] not in reported:
@@ -1782,20 +1784,20 @@ class NibePlugin:
                 stray = [e for e in range(grant.entries) if e not in ours | reported]
                 await self._retire(client, stray)
 
-    async def _take_fired(self, report: Fired, arrived: datetime | None = None) -> None:
+    async def _take_triggered(self, report: Triggered, arrived: datetime | None = None) -> None:
         """The gateway triggered an entry while Thermaestro was offline, and its report
         `arrived`. What it says is stored until the core is notified and the gateway has been
         notified it was taken in, so a stop in between sends it again (`_tell`)."""
         arrived = arrived or _now()
         with contextlib.suppress(Exception):
             await asyncio.shield(self._identified)  # the setting's register, and the core's
-        async with self._deadman_lock:
+        async with self._failsafe_lock:
             if report.entry not in self.reported:
                 self._took_in(report, arrived)
                 await self._save()
         await self._tell(report.entry)
 
-    def _took_in(self, report: Fired, arrived: datetime) -> None:
+    def _took_in(self, report: Triggered, arrived: datetime) -> None:
         """A report for one of the controlled setting's entries. Restored, or someone else's
         value found, all its entries go, and a block is no longer activated. Found one of the
         setting's own values that another of its entries covers, it says nothing new. Refused
@@ -1838,8 +1840,8 @@ class NibePlugin:
                 # half-way may have left the entry's own one not the core's baseline.
                 values = (self._read_value_of(report.register, v) for v in [record["back"], *may])
                 put = list(dict.fromkeys(v for v in values if v is not None)) or None
-        client = self._deadman_client()
-        fired = self._fired_at(client, report)
+        client = self._failsafe_client()
+        triggered = self._triggered_at(client, report)
         self.reported[report.entry] = {
             "path": path,
             "register": report.register,
@@ -1848,7 +1850,7 @@ class NibePlugin:
             if outcome == "skipped"
             else None,
             "put": put,
-            "fired": None if fired is None else fired.isoformat(),
+            "triggered": None if triggered is None else triggered.isoformat(),
             "t": arrived.isoformat(),
         }
 
@@ -1857,21 +1859,21 @@ class NibePlugin:
         or unanswered entry is armed again; what is left to disarm is disarmed."""
         kept = self.reported.get(entry)
         if kept is not None and self._send_event is not None:
-            fired = kept.get("fired")
+            triggered = kept.get("triggered")
             await self._send_event(
-                DeadmanFired(
+                FailsafeTriggered(
                     t=datetime.fromisoformat(kept["t"]),
                     setting=kept["path"],
                     outcome=kept["outcome"],
                     found=kept.get("found"),
-                    fired=None if fired is None else datetime.fromisoformat(fired),
+                    triggered=None if triggered is None else datetime.fromisoformat(triggered),
                     put=kept.get("put"),
                 )
             )
-        client = self._deadman_client()
+        client = self._failsafe_client()
         if client is not None:
-            await client.ack_fired(entry)
-        async with self._deadman_lock:
+            await client.ack_triggered(entry)
+        async with self._failsafe_lock:
             if kept is not None:
                 self.reported.pop(entry, None)
                 await self._save()
@@ -1891,11 +1893,11 @@ class NibePlugin:
         return decoded.value
 
     @staticmethod
-    def _fired_at(client: TgwClient | None, report: Fired) -> datetime | None:
-        if client is None or not report.fired_us:
+    def _triggered_at(client: TgwClient | None, report: Triggered) -> datetime | None:
+        if client is None or not report.triggered_us:
             return None  # before the gateway restarted: when isn't known
         try:
-            local = client.local_time(report.fired_us)
+            local = client.local_time(report.triggered_us)
         except RuntimeError:
             return None
         return _now() - timedelta(seconds=max(0.0, clock.monotonic() - local))
@@ -1926,8 +1928,8 @@ class NibePlugin:
                     self._spawn(self._rearmed(path, kept["entry"]))
 
     async def _rearmed(self, path: str, entry: int) -> None:
-        client = self._deadman_client()
-        async with self._deadman_lock:
+        client = self._failsafe_client()
+        async with self._failsafe_lock:
             kept = next((k for k in self.armed.get(path, []) if k["entry"] == entry), None)
             if kept is None:
                 return
@@ -2064,7 +2066,7 @@ class NibePlugin:
                         value="yes" if promises and promises.sees_other_writers else "no",
                         known="reported",
                     ),
-                    deadman="supported" if promises and promises.deadman else "unsupported",
+                    failsafe="supported" if promises and promises.failsafe else "unsupported",
                 ),
             )
         ]

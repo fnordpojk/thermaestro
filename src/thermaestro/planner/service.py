@@ -770,7 +770,7 @@ class Planner:
         boosts = frozenset(
             i.scope
             for i in resolver.intents
-            if i.kind == "boost_now" and i.id in force.boost and i.id not in self.memory.fired
+            if i.kind == "boost_now" and i.id in force.boost and i.id not in self.memory.triggered
         )
         demand = self._value(self._pump_point("demand"))
         return Situation(
@@ -924,7 +924,7 @@ class Planner:
             covered = {
                 n.path
                 for n in instance.described.nodes
-                if n.transport is not None and n.transport.deadman == "supported"
+                if n.transport is not None and n.transport.failsafe == "supported"
             }
             for setting in instance.described.settings:
                 ref = f"{instance_id}:{setting.path}"
@@ -936,10 +936,10 @@ class Planner:
                 if claim is not None and claim.drift is not None:
                     continue
                 state = self._setting_state(instance_id, ref, setting, control)
-                deadman = (
+                failsafe = (
                     setting.kind in ("setting", "block") and setting.path.split("/")[0] in covered
                 )
-                out[ref] = replace(state, deadman=deadman, unmet=self._executor.unmet(ref))
+                out[ref] = replace(state, failsafe=failsafe, unmet=self._executor.unmet(ref))
         return out
 
     def _setting_state(
@@ -1168,7 +1168,7 @@ class Planner:
         if decision.op == "start" and result.outcome in ("awaiting_effect", "shadowed", "verified"):
             for intent in await self._intents.all():
                 if intent.kind == "boost_now" and decision.setting.startswith(f"{intent.scope}/"):
-                    self.memory.fired.setdefault(intent.id, now)
+                    self.memory.triggered.setdefault(intent.id, now)
         return Asked(decision, result.outcome, result.detail)
 
     async def _let_go(self, setting: str, at: datetime) -> None:
@@ -1248,12 +1248,12 @@ class Planner:
         for effect in list(self.memory.effects):
             await self._judge(effect, now, demand)
         for intent in await self._intents.all():
-            if intent.kind == "boost_now" and intent.id in self.memory.fired:
-                since = self.memory.fired[intent.id]
+            if intent.kind == "boost_now" and intent.id in self.memory.triggered:
+                since = self.memory.triggered[intent.id]
                 charged = self.memory.charging_since.get(intent.scope)
                 if demand != "dhw" and charged is not None and charged >= since:
                     await self._intents.report(intent.id, "met", "its charge has run")
-                    self.memory.fired.pop(intent.id, None)
+                    self.memory.triggered.pop(intent.id, None)
             elif intent.kind == "bath" and intent.state == "active":
                 by = next(
                     (c.at for e in intent.expectations for c in e.contexts if c.at is not None),
@@ -1287,7 +1287,7 @@ class Planner:
             if block is not None and block.active:
                 active_at = self.memory.active_since.setdefault(scope, sit.now)
                 # Only where nothing releases the block while Thermaestro is away.
-                if sit.now - active_at >= rules.BLOCK_MOST and not block.deadman:
+                if sit.now - active_at >= rules.BLOCK_MOST and not block.failsafe:
                     self.memory.spent.setdefault(scope, sit.now)
             else:
                 self.memory.active_since.pop(scope, None)

@@ -622,7 +622,7 @@ def _as_levers(t: sqlite3.Connection) -> None:
     effect = {"lever": REF, "reason": "r", "since": "2026-12-01T00:00:00+00:00", "wait_s": 60}
     t.execute(
         "INSERT INTO planner_memory (id, kept, body) VALUES (1, 1, ?)",
-        (json.dumps({"effects": [effect], "fired": {}}),),
+        (json.dumps({"effects": [effect], "triggered": {}}),),
     )
     t.execute("INSERT INTO group_permissions VALUES ('Household', 'levers.control')")
     t.execute("INSERT INTO users (id, name, password, created) VALUES (7, 'a', 'x', 1)")
@@ -701,7 +701,7 @@ async def test_levers_are_settings_wherever_they_are_stored(tmp_path: Path) -> N
         assert memory["effects"] == [
             {"setting": REF, "reason": "r", "since": "2026-12-01T00:00:00+00:00", "wait_s": 60}
         ]
-        assert memory["fired"] == {}
+        assert memory["triggered"] == {}
         assert found["granted"] == [("settings.control",)]
         assert json.loads(str(found["token"])) == ["plan.read", "settings.control"]
         assert found["indexes"] == [("acts_by_setting",)]
@@ -727,7 +727,8 @@ async def test_a_block_on_is_active(tmp_path: Path) -> None:
         with closing(sqlite3.connect(path, autocommit=True)) as raw:
             back(raw, ACTIVE - 1)
         async with await Database.open(path) as db:
-            assert db.renamed == {"held": "active", "held_since": "active_since"}
+            assert db.renamed["held"] == "active"
+            assert db.renamed["held_since"] == "active_since"
             claims = await db.run(
                 lambda t: t.execute("SELECT setting, active FROM claims").fetchall()
             )
@@ -736,6 +737,91 @@ async def test_a_block_on_is_active(tmp_path: Path) -> None:
             )
         assert claims == [(REF, 1)]
         assert json.loads(body) == {"active_since": since, "spent": {}}
+
+
+FAILSAFE = 41
+"""The migration that named the fail-safe timeout `failsafe`."""
+
+
+async def test_the_fail_safe_timeouts_names_wherever_they_are_stored(tmp_path: Path) -> None:
+    """Migration 41: the events it raised, the Nibe plugin's state, the planner's memory and
+    a described transport take the new names; what else they hold stays, and a second run
+    changes nothing."""
+    path = tmp_path / "thermaestro.db"
+    async with await Database.open(path):
+        pass
+    state = {
+        "data": {
+            "deadman_client": "00ff",
+            "deadman": {"hp1/dhw/block": [{"entry": 1}]},
+            "deadman_reported": {"3": {"path": "hp1/cs1/heating.offset", "fired": "2026-12-01"}},
+            "deadman_disarming": [4],
+            "deadman_may_hold": {"1": [450]},
+            "meters": {},
+        }
+    }
+    described = {
+        "type": "described",
+        "nodes": [
+            {"path": "hp1", "transport": {"fate": "exact", "deadman": "supported"}},
+            {"path": "hp1/dhw", "transport": None},
+        ],
+    }
+    with closing(sqlite3.connect(path, autocommit=True)) as raw:
+        back(raw, FAILSAFE - 1)
+        raw.execute(
+            "INSERT INTO events (key, kind, scope, audience, principal, message, args, raised,"
+            " changed, cleared) VALUES (?, 'setting.deadman', ?, 'house', NULL, 'm', '{}', 1, 1,"
+            " 1)",
+            (f"setting.deadman:{REF}", REF),
+        )
+        raw.execute(
+            "INSERT INTO config (kind, id, body, updated) VALUES ('plugin_state', 'pump', ?, '')",
+            (json.dumps(state),),
+        )
+        raw.execute(
+            "INSERT INTO planner_memory (id, kept, body) VALUES (1, 1, ?)",
+            (json.dumps({"fired": {"pump:hp1/dhw": "2026-12-01T00:00:00+00:00"}}),),
+        )
+        raw.execute(
+            "INSERT INTO described (instance, body, updated) VALUES ('pump', ?, 1)",
+            (json.dumps(described),),
+        )
+    for _ in range(2):
+        with closing(sqlite3.connect(path, autocommit=True)) as raw:
+            back(raw, FAILSAFE - 1)
+        async with await Database.open(path) as db:
+            assert db.renamed["deadman.fired"] == "failsafe.triggered"
+
+            def read(t: Transaction) -> tuple[object, ...]:
+                return (
+                    t.execute("SELECT key, kind FROM events").fetchone(),
+                    t.execute("SELECT body FROM config WHERE kind = 'plugin_state'").fetchone()[0],
+                    t.execute("SELECT body FROM planner_memory").fetchone()[0],
+                    t.execute("SELECT body FROM described").fetchone()[0],
+                )
+
+            event, kept, memory, body = await db.run(read)
+        assert event == (f"setting.failsafe:{REF}", "setting.failsafe")
+        assert json.loads(str(kept)) == {
+            "data": {
+                "failsafe_client": "00ff",
+                "failsafe": {"hp1/dhw/block": [{"entry": 1}]},
+                "failsafe_reported": {
+                    "3": {"path": "hp1/cs1/heating.offset", "triggered": "2026-12-01"}
+                },
+                "failsafe_disarming": [4],
+                "failsafe_may_hold": {"1": [450]},
+                "meters": {},
+            }
+        }
+        assert json.loads(str(memory)) == {
+            "triggered": {"pump:hp1/dhw": "2026-12-01T00:00:00+00:00"}
+        }
+        assert json.loads(str(body))["nodes"] == [
+            {"path": "hp1", "transport": {"fate": "exact", "failsafe": "supported"}},
+            {"path": "hp1/dhw", "transport": None},
+        ]
 
 
 async def test_what_the_migrations_renamed_is_known_once(tmp_path: Path) -> None:

@@ -55,10 +55,10 @@ class Entry:
 @dataclass(frozen=True, slots=True)
 class Outcome:
     entry: int
-    outcome: p.FiredOutcome
+    outcome: p.TriggeredOutcome
     register: int
     read: int = 0
-    fired_us: int = 0
+    triggered_us: int = 0
     kept_us: int = 0
     """When it was stored, on this boot's clock: a reboot counts its age from the boot."""
 
@@ -68,11 +68,11 @@ class Client:
     silence_us: int
     heard_us: int
     armed: dict[int, Entry] = field(default_factory=dict)
-    fired: dict[int, Outcome] = field(default_factory=dict)
+    triggered: dict[int, Outcome] = field(default_factory=dict)
 
     @property
     def holds(self) -> bool:
-        return bool(self.armed or self.fired)
+        return bool(self.armed or self.triggered)
 
 
 Submit = Callable[[object, p.Request, int], None]
@@ -87,7 +87,7 @@ class DeadMan:
         self._current: tuple[bytes, Entry] | None = None
         self._pending: tuple[int, str] | None = None
         """The request in flight for the current entry: its id, and "read" or "write"."""
-        self._just_fired: list[tuple[bytes, Outcome]] = []
+        self._just_triggered: list[tuple[bytes, Outcome]] = []
         self._next_id = FIRST_ID
         self._state = state
         self._dirty = False
@@ -108,7 +108,9 @@ class DeadMan:
         if known is None:
             unowned = self.clients.get(UNOWNED)
             if unowned is not None:
-                log.info("dead-man: the entries kept before clients were known are this one's")
+                log.info(
+                    "fail-safe timeout: the entries kept before clients were known are this one's"
+                )
                 known = self.clients[client] = self.clients.pop(UNOWNED)
                 if UNOWNED in self._firing:
                     self._firing.discard(UNOWNED)
@@ -119,7 +121,7 @@ class DeadMan:
                 # Stored as theirs: a reboot must not give them to whoever comes first then.
                 self._dirty = True
             elif self._holding(client) >= MAX_CLIENTS:
-                log.warning("dead-man: entries are held for %d other clients", MAX_CLIENTS)
+                log.warning("fail-safe timeout: entries are held for %d other clients", MAX_CLIENTS)
                 return None
             else:
                 known = self.clients[client] = Client(seconds * 1_000_000, now_us)
@@ -131,7 +133,7 @@ class DeadMan:
     def counts(self, client: bytes) -> tuple[int, int]:
         """What the gateway holds for `client`: entries armed, and reports not acknowledged."""
         known = self.clients.get(client)
-        return (len(known.armed), len(known.fired)) if known is not None else (0, 0)
+        return (len(known.armed), len(known.triggered)) if known is not None else (0, 0)
 
     def heard(self, client: bytes, now_us: int) -> None:
         """A session of `client` spoke: its timeout starts again, and a triggering of its
@@ -142,13 +144,13 @@ class DeadMan:
         known.heard_us = now_us
         if client in self._firing:
             left = [e for c, e in self._queue if c == client]
-            log.info("dead-man: the client is back, %d entries left armed", len(left))
+            log.info("fail-safe timeout: the client is back, %d entries left armed", len(left))
             self._firing.discard(client)
             self._queue = [(c, e) for c, e in self._queue if c != client]
 
     def arm(self, client: bytes, msg: p.Arm, entries: int, silence_s: int, now_us: int) -> p.Armed:
         """`entries` and `silence_s` as granted to the session."""
-        refusal = self._refusal(msg, entries) or self._fired(client, msg.entry)
+        refusal = self._refusal(msg, entries) or self._triggered(client, msg.entry)
         known = self.clients.get(client)
         if (
             refusal is None
@@ -179,7 +181,7 @@ class DeadMan:
         return p.Armed(entry=msg.entry, result=p.ArmResult.ARMED, id=msg.id)
 
     def disarm(self, client: bytes, entry: int, msg_id: int) -> p.Armed:
-        refusal = self._fired(client, entry)
+        refusal = self._triggered(client, entry)
         if refusal is not None:
             return p.Armed(entry=entry, result=p.ArmResult.REFUSED, detail=refusal, id=msg_id)
         known = self.clients.get(client)
@@ -187,20 +189,20 @@ class DeadMan:
             self._dirty = True
         return p.Armed(entry=entry, result=p.ArmResult.DISARMED, id=msg_id)
 
-    def _fired(self, client: bytes, entry: int) -> p.ArmRefusal | None:
+    def _triggered(self, client: bytes, entry: int) -> p.ArmRefusal | None:
         """An entry being triggered, or whose outcome isn't acknowledged, keeps its number: a
         report for it is then always for what the client armed last."""
         known = self.clients.get(client)
-        if known is not None and entry in known.fired:
-            return p.ArmRefusal.FIRED
+        if known is not None and entry in known.triggered:
+            return p.ArmRefusal.TRIGGERED
         current = self._current
         if current is not None and current[0] == client and current[1].number == entry:
-            return p.ArmRefusal.FIRED
+            return p.ArmRefusal.TRIGGERED
         return None
 
-    def ack_fired(self, client: bytes, entry: int, msg_id: int) -> p.Armed:
+    def ack_triggered(self, client: bytes, entry: int, msg_id: int) -> p.Armed:
         known = self.clients.get(client)
-        if known is not None and known.fired.pop(entry, None) is not None:
+        if known is not None and known.triggered.pop(entry, None) is not None:
             self._dirty = True
         return p.Armed(entry=entry, result=p.ArmResult.DISARMED, id=msg_id)
 
@@ -218,16 +220,16 @@ class DeadMan:
         self._queue = []
         self.save(now_us)
 
-    def reports(self, client: bytes, now_us: int) -> list[p.Fired]:
+    def reports(self, client: bytes, now_us: int) -> list[p.Triggered]:
         known = self.clients.get(client)
         if known is None:
             return []
-        return [_report(o, now_us) for o in sorted(known.fired.values(), key=lambda o: o.entry)]
+        return [_report(o, now_us) for o in sorted(known.triggered.values(), key=lambda o: o.entry)]
 
-    def just_fired(self, now_us: int) -> list[tuple[bytes, p.Fired]]:
+    def just_triggered(self, now_us: int) -> list[tuple[bytes, p.Triggered]]:
         """The entries that triggered since this was last asked, each with its client: sent
         to that client's sessions at once, as one may be back while an entry was under way."""
-        done, self._just_fired = self._just_fired, []
+        done, self._just_triggered = self._just_triggered, []
         return [(client, _report(o, now_us)) for client, o in done]
 
     def _holding(self, client: bytes) -> int:
@@ -261,7 +263,7 @@ class DeadMan:
                 and now_us - known.heard_us >= known.silence_us
             ):
                 log.warning(
-                    "dead-man: a client silent for %d s, putting %d back",
+                    "fail-safe timeout: a client offline for %d s, putting %d back",
                     known.silence_us // 10**6,
                     len(known.armed),
                 )
@@ -277,10 +279,12 @@ class DeadMan:
         """Drop the reports nobody acknowledged in time, then the clients holding nothing
         whose sessions have timed out."""
         for known in self.clients.values():
-            for entry, o in list(known.fired.items()):
+            for entry, o in list(known.triggered.items()):
                 if now_us - o.kept_us >= REPORT_KEPT_US:
-                    log.warning("dead-man: entry %d's report was never acknowledged", entry)
-                    del known.fired[entry]
+                    log.warning(
+                        "fail-safe timeout: entry %d's report was never acknowledged", entry
+                    )
+                    del known.triggered[entry]
                     self._dirty = True
         busy = {c for c, _ in self._queue} | self._firing
         if self._current is not None:
@@ -299,35 +303,40 @@ class DeadMan:
         entry, step = self._current[1], self._pending[1]
         if isinstance(message, p.Fate):
             if message.stage in (p.Stage.DROPPED, p.Stage.PUMP_NAK):
-                self._done(Outcome(entry.number, p.FiredOutcome.NO_ANSWER, entry.register), now_us)
+                self._done(
+                    Outcome(entry.number, p.TriggeredOutcome.NO_ANSWER, entry.register), now_us
+                )
             return
         if message.status != p.AnswerStatus.OK:
-            self._done(Outcome(entry.number, p.FiredOutcome.NO_ANSWER, entry.register), now_us)
+            self._done(Outcome(entry.number, p.TriggeredOutcome.NO_ANSWER, entry.register), now_us)
             return
         try:
             payload = nibe.parse_telegram(message.frame).payload
         except nibe.FrameError:
-            self._done(Outcome(entry.number, p.FiredOutcome.NO_ANSWER, entry.register), now_us)
+            self._done(Outcome(entry.number, p.TriggeredOutcome.NO_ANSWER, entry.register), now_us)
             return
         if step == "read":
             value = _value(payload, entry.width)
             if value is None or int.from_bytes(payload[:2], "little") != entry.register:
-                self._done(Outcome(entry.number, p.FiredOutcome.NO_ANSWER, entry.register), now_us)
+                self._done(
+                    Outcome(entry.number, p.TriggeredOutcome.NO_ANSWER, entry.register), now_us
+                )
             elif value == _restores(entry):
                 # Already restored: a triggering before a restart wrote it, or someone did.
                 self._done(
-                    Outcome(entry.number, p.FiredOutcome.PUT_BACK, entry.register, value), now_us
+                    Outcome(entry.number, p.TriggeredOutcome.PUT_BACK, entry.register, value),
+                    now_us,
                 )
             elif value != entry.expected & _mask(entry.width):
                 # Someone changed it while the client was offline: theirs stands.
                 self._done(
-                    Outcome(entry.number, p.FiredOutcome.SKIPPED, entry.register, value), now_us
+                    Outcome(entry.number, p.TriggeredOutcome.SKIPPED, entry.register, value), now_us
                 )
             else:
                 self._request(nibe.WRITE_TOKEN, entry.frame, "write", now_us)
         else:
             taken = bool(payload) and payload[0] == 1
-            outcome = p.FiredOutcome.PUT_BACK if taken else p.FiredOutcome.REFUSED
+            outcome = p.TriggeredOutcome.PUT_BACK if taken else p.TriggeredOutcome.REFUSED
             self._done(Outcome(entry.number, outcome, entry.register, entry.expected), now_us)
 
     def _next(self, now_us: int) -> None:
@@ -362,15 +371,18 @@ class DeadMan:
             return
         client = self._current[0]
         log.warning(
-            "dead-man: entry %d (%d): %s", outcome.entry, outcome.register, outcome.outcome.name
+            "fail-safe timeout: entry %d (%d): %s",
+            outcome.entry,
+            outcome.register,
+            outcome.outcome.name,
         )
         kept = Outcome(
             outcome.entry, outcome.outcome, outcome.register, outcome.read, now_us, now_us
         )
         known = self.clients.get(client)
         if known is not None:
-            known.fired[outcome.entry] = kept
-        self._just_fired.append((client, kept))
+            known.triggered[outcome.entry] = kept
+        self._just_triggered.append((client, kept))
         self._current = None
         self._pending = None
         self._dirty = True
@@ -394,14 +406,14 @@ class DeadMan:
                     "armed": [
                         {**asdict(e), "frame": e.frame.hex()} for e in self._kept(client, known)
                     ],
-                    "fired": [
+                    "triggered": [
                         {
                             "entry": o.entry,
                             "outcome": int(o.outcome),
                             "register": o.register,
                             "read": o.read,
                         }
-                        for o in known.fired.values()
+                        for o in known.triggered.values()
                     ],
                 }
                 for client, known in self.clients.items()
@@ -421,7 +433,9 @@ class DeadMan:
             finally:
                 os.close(directory)
         except OSError as e:
-            log.error("dead-man: the state file %s couldn't be written: %s", self._state, e)
+            log.error(
+                "fail-safe timeout: the state file %s couldn't be written: %s", self._state, e
+            )
             self._dirty = True
             return False
         return True
@@ -457,22 +471,22 @@ class DeadMan:
                         )
                         for e in c.get("armed", ())
                     }
-                    known.fired = {
+                    known.triggered = {
                         int(o["entry"]): Outcome(
                             int(o["entry"]),
-                            p.FiredOutcome(int(o["outcome"])),
+                            p.TriggeredOutcome(int(o["outcome"])),
                             int(o["register"]),
                             int(o["read"]),
                             0,
                             now_us,
                         )
-                        for o in c.get("fired", ())
+                        for o in c.get("triggered", ())
                     }
                     if known.holds:
                         self.clients[client] = known
                         self._dirty = self._dirty or client == UNOWNED  # saved in today's form
                 log.info(
-                    "dead-man: %d entries armed for %d clients from %s",
+                    "fail-safe timeout: %d entries armed for %d clients from %s",
                     sum(len(k.armed) for k in self.clients.values()),
                     len(self.clients),
                     path,
@@ -480,16 +494,16 @@ class DeadMan:
             except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
                 self.clients = {}
                 self._dirty = False
-                log.error("dead-man: the state file %s couldn't be read: %s", path, e)
+                log.error("fail-safe timeout: the state file %s couldn't be read: %s", path, e)
 
 
-def _report(o: Outcome, now_us: int) -> p.Fired:
-    return p.Fired(
+def _report(o: Outcome, now_us: int) -> p.Triggered:
+    return p.Triggered(
         entry=o.entry,
         outcome=o.outcome,
         register=o.register,
         read=o.read,
-        fired_us=o.fired_us,
+        triggered_us=o.triggered_us,
         gw_time_us=now_us,
     )
 

@@ -241,7 +241,7 @@ def test_health_on_its_interval() -> None:
     assert opt(health, p.Tag.FRAMES_OK).as_int() == 1234
     assert opt(health, p.Tag.CLIENTS).as_int() == 1
     assert opt(health, p.Tag.UPTIME_S).as_int() == 5
-    assert opt(health, p.Tag.BUS_STATE).as_int() == p.BusState.SILENT
+    assert opt(health, p.Tag.BUS_STATE).as_int() == p.BusState.OFFLINE
 
 
 def test_health_at_once_when_the_bus_wakes_up() -> None:

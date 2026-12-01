@@ -103,7 +103,7 @@ def situation(
         if settings is not None
         else {
             OFFSET: SettingState(OFFSET, "setting", -10, 10, 1, current=0, baseline=0),
-            BLOCK: SettingState(BLOCK, "block", deadman=True),
+            BLOCK: SettingState(BLOCK, "block", failsafe=True),
             BOOST: SettingState(BOOST, "one_shot"),
         },
         memory=memory or Memory(),
@@ -271,9 +271,9 @@ def test_a_deadline_is_charged_for_in_its_cheapest_window() -> None:
     early = rules.plan(situation([by], top=45.0, price=series))
     assert all(d.op != "start" for d in early)
     then = rules.plan(replace(situation([by], top=45.0, price=series), now=start))
-    fired = [d for d in then if d.op == "start"]
-    assert len(fired) == 1
-    assert "hot water 50 °C by 23:00: the cheapest time before it" in fired[0].reason
+    triggered = [d for d in then if d.op == "start"]
+    assert len(triggered) == 1
+    assert "hot water 50 °C by 23:00: the cheapest time before it" in triggered[0].reason
 
 
 def test_the_grid_companys_limit_holds_a_charge_back() -> None:
@@ -334,16 +334,16 @@ def test_the_periodic_increase_makes_a_charge_needless() -> None:
     assert all(d.op != "start" for d in rules.plan(situation([by], top=44.0, memory=memory)))
 
 
-def held(*, deadman: bool = True) -> dict[str, SettingState]:
+def held(*, failsafe: bool = True) -> dict[str, SettingState]:
     return {
-        BLOCK: SettingState(BLOCK, "block", active=True, deadman=deadman),
+        BLOCK: SettingState(BLOCK, "block", active=True, failsafe=failsafe),
         BOOST: SettingState(BOOST, "one_shot"),
     }
 
 
-def free(*, deadman: bool = True) -> dict[str, SettingState]:
+def free(*, failsafe: bool = True) -> dict[str, SettingState]:
     return {
-        BLOCK: SettingState(BLOCK, "block", deadman=deadman),
+        BLOCK: SettingState(BLOCK, "block", failsafe=failsafe),
         BOOST: SettingState(BOOST, "one_shot"),
     }
 
@@ -399,9 +399,9 @@ def test_behind_the_fail_safe_timeout_only_the_minimums_own_margin_counts() -> N
     # Thermaestro stops; behind plain NibeGW the 5 °C margin still applies.
     timeout = rules.plan(situation(intents, top=43.0, charge=42.5, settings=free()))
     assert block(timeout) == [("activate", RANK_SLIDER)]
-    plain = situation(intents, top=43.0, settings=free(deadman=False), price=expensive)
+    plain = situation(intents, top=43.0, settings=free(failsafe=False), price=expensive)
     assert block(rules.plan(plain)) == []
-    warmer = situation(intents, top=46.0, settings=free(deadman=False), price=expensive)
+    warmer = situation(intents, top=46.0, settings=free(failsafe=False), price=expensive)
     assert block(rules.plan(warmer)) == [("activate", RANK_SLIDER)]
 
 
@@ -483,15 +483,15 @@ def test_quiet_hours_ahead_from_the_intents() -> None:
     assert len(found) == 16  # two nights of eight hours
 
 
-@pytest.mark.parametrize(("strength", "fires"), [("should", False), ("must", True)])
-def test_a_should_times_charge_is_planned_outside_quiet_hours(strength: str, fires: bool) -> None:
+@pytest.mark.parametrize(("strength", "starts"), [("should", False), ("must", True)])
+def test_a_should_times_charge_is_planned_outside_quiet_hours(strength: str, starts: bool) -> None:
     """The cheapest window before 23:00 is 13:00. Quiet then, a `should` time's charge waits
     for the cheapest outside it; a `must` time's doesn't."""
     by = kinds.hot_water_by(TANK, [(50.0, (), time(23, 0))], strength=strength, **who())  # type: ignore[arg-type]
     at_one = replace(situation([by], top=45.0), now=NOW.replace(hour=13))
     assert [d.op for d in rules.plan(at_one) if d.setting == BOOST] == ["start"]
     quiet = replace(at_one, quiet_ahead=frozenset({NOW.replace(hour=13)}))
-    assert bool([d for d in rules.plan(quiet) if d.setting == BOOST]) is fires
+    assert bool([d for d in rules.plan(quiet) if d.setting == BOOST]) is starts
 
 
 FIRST_PRICE = (
@@ -633,16 +633,16 @@ def test_the_block_holds_whenever_the_periodic_increase_is_due(
     assert block(rules.plan(replace(sit, now=now))) == []
     free_ = periodic(situation(intents, charge=44.0, settings=free(), memory=memory), days=days)
     assert block(rules.plan(replace(free_, now=now))) == [("activate", RANK_SLIDER)]
-    # Behind a gateway without the dead-man too, in an expensive hour.
+    # Behind a gateway without the fail-safe timeout too, in an expensive hour.
     plain = situation(
-        intents, charge=44.0, settings=free(deadman=False), price=prices(cheap_now=False)
+        intents, charge=44.0, settings=free(failsafe=False), price=prices(cheap_now=False)
     )
     assert block(rules.plan(periodic(plain, days=days))) == [("activate", RANK_SLIDER)]
 
 
-def test_behind_a_gateway_without_a_dead_man_charges_are_held_off_in_expensive_hours_only() -> None:
+def test_behind_a_gateway_without_a_failsafe_charges_are_held_off_in_expensive_hours_only() -> None:
     intents = [floor(40.0), stance()]
-    plain = free(deadman=False)
+    plain = free(failsafe=False)
     expensive = rules.plan(
         situation(intents, top=48.0, charge=44.0, settings=plain, price=prices(cheap_now=False))
     )
@@ -653,28 +653,28 @@ def test_behind_a_gateway_without_a_dead_man_charges_are_held_off_in_expensive_h
     # Held, it is let go once prices ease.
     eased = situation(
         intents,
-        settings=held(deadman=False),
+        settings=held(failsafe=False),
         memory=Memory(blocked={TANK: True}),
         price=prices(cheap_now=True),
     )
     assert block(rules.plan(eased)) == [("release", RANK_SLIDER)]
 
 
-def test_behind_a_gateway_without_a_dead_man_a_hold_lasts_three_hours_at_most() -> None:
+def test_behind_a_gateway_without_a_failsafe_a_hold_lasts_three_hours_at_most() -> None:
     intents = [floor(40.0), stance()]
     spent = Memory(spent={TANK: NOW})
-    found = rules.plan(situation(intents, charge=44.0, settings=held(deadman=False), memory=spent))
+    found = rules.plan(situation(intents, charge=44.0, settings=held(failsafe=False), memory=spent))
     assert block(found) == [("release", 1)]
     assert "blocked long enough" in next(d.reason for d in found if d.setting == BLOCK)
-    again = situation(intents, charge=44.0, settings=free(deadman=False), memory=spent)
+    again = situation(intents, charge=44.0, settings=free(failsafe=False), memory=spent)
     assert block(rules.plan(again)) == []
     # The day's write budget spent: the limit is kept all the same.
     budget = situation(
-        intents, charge=44.0, settings=held(deadman=False), memory=spent, budget=(50, 50)
+        intents, charge=44.0, settings=held(failsafe=False), memory=spent, budget=(50, 50)
     )
     assert block(rules.plan(budget)) == [("release", 1)]
     # Behind it, the margin above the floor stays too: 5 °C, so 44 °C over a floor of 40 isn't.
-    near = situation(intents, top=44.0, charge=40.0, settings=free(deadman=False))
+    near = situation(intents, top=44.0, charge=40.0, settings=free(failsafe=False))
     assert block(rules.plan(near)) == []
 
 

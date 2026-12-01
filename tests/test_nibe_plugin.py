@@ -24,7 +24,7 @@ from thermaestro.nibe.transport.nibegw import PlainConfig
 from thermaestro.nibe.transport.tgw import TgwConfig
 from thermaestro.store import NibeGateway, SecretStore
 
-FAST_PLAIN = PlainConfig(resend_s=0.5, answer_s=0.5, silent_s=1.0, tick_s=0.05)
+FAST_PLAIN = PlainConfig(resend_s=0.5, answer_s=0.5, offline_s=1.0, tick_s=0.05)
 FAST_TGW = TgwConfig(
     hello_wait_s=0.3,
     fate_wait_s=0.5,
@@ -236,7 +236,7 @@ async def test_a_read_after_a_time_never_gives_an_older_value(
     point = "hp1/cs1/x.nibe.47011"
     async with running_plugin(p):
         await until(lambda: value(p, "cs1/x.nibe.47011")[1] == "good")
-        stocked.silent_reads = 1000  # the read fails
+        stocked.offline_reads = 1000  # the read fails
         asked = datetime.now(UTC)
         (found,) = await p._read_points(Read(id=1, points=(point,), after=asked))
     assert (found.value, found.quality) == (None, "unknown")
@@ -707,7 +707,7 @@ async def test_a_read_lost_while_identifying_is_asked_again(
     order of 32-bit values are still found."""
     stocked.registers.update({47302: 1, 40007: 250})
     stocked.lost.update({47302: 1, 40007: 1, 48852: 1})
-    once = PlainConfig(resend_s=2.0, answer_s=2.0, silent_s=5.0, tick_s=0.05)  # no resend
+    once = PlainConfig(resend_s=2.0, answer_s=2.0, offline_s=5.0, tick_s=0.05)  # no resend
     p = NibePlugin(
         config(gateway),
         transport_config={"plain_config": once},

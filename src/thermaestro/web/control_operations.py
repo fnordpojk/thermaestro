@@ -359,7 +359,7 @@ class ControlOperations:
             covered = {
                 n.path
                 for n in instance.described.nodes
-                if n.transport is not None and n.transport.deadman == "supported"
+                if n.transport is not None and n.transport.failsafe == "supported"
             }
             for setting in instance.described.settings:
                 ref = f"{instance_id}:{setting.path}"
@@ -391,7 +391,7 @@ class ControlOperations:
                         "last": claim.last if claim else None,
                         "active": claim.active if claim else False,
                         "drift": claim.drift if claim else None,
-                        "deadman": setting.kind in ("setting", "block")
+                        "failsafe": setting.kind in ("setting", "block")
                         and setting.path.split("/")[0] in covered,
                         "writes_today": used,
                         "budget": soft,

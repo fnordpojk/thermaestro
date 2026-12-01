@@ -168,7 +168,7 @@ class Promises(Model):
     sees_other_writers: Knowledge[Seen] = Knowledge[Seen]()
     budget: Knowledge[tuple[Window, ...]] = Knowledge[tuple[Window, ...]]()
     """Call limits shared by reads and writes; every window applies."""
-    deadman: Literal["supported", "unsupported"] = "unsupported"
+    failsafe: Literal["supported", "unsupported"] = "unsupported"
     """Whether the route can restore settings by itself if the core goes offline."""
 
 

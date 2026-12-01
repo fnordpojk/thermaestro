@@ -36,7 +36,7 @@ class Promises:
     """Whether other clients' requests show in the forwarded exchanges."""
     gateway_timestamps: bool
     """Whether event times come from the gateway's clock rather than arrival here."""
-    deadman: bool = False
+    failsafe: bool = False
     """Whether the gateway restores what was armed should this client stop responding."""
 
 

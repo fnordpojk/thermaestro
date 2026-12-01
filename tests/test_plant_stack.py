@@ -200,7 +200,7 @@ def test_accepted_but_not_kept(tmp_path: Path) -> None:
     run(s, body)
 
 
-def test_a_silent_planner_has_everything_put_back(tmp_path: Path) -> None:
+def test_a_offline_planner_has_everything_put_back(tmp_path: Path) -> None:
     s = scenario()
 
     async def body() -> None:

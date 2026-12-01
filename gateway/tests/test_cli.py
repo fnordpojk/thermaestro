@@ -67,7 +67,7 @@ def test_a_key_turns_the_plain_write_port_off(tmp_path: Path) -> None:
     assert plain.takes_plain_writes
 
 
-def test_a_state_file_for_the_deadman(tmp_path: Path) -> None:
+def test_a_state_file_for_the_failsafe(tmp_path: Path) -> None:
     assert parse(["/dev/ttyUSB0"])[0].state_file is None
-    config, _ = parse(["/dev/ttyUSB0", "--state-file", str(tmp_path / "deadman.json")])
-    assert config.state_file == tmp_path / "deadman.json"
+    config, _ = parse(["/dev/ttyUSB0", "--state-file", str(tmp_path / "failsafe.json")])
+    assert config.state_file == tmp_path / "failsafe.json"

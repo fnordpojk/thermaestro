@@ -12,7 +12,7 @@ from thermaestro_gateway.server import Gateway
 from thermaestro.nibe.transport.base import FateKind, Observed, ReadFailed, WriteResult
 from thermaestro.nibe.transport.nibegw import PlainClient, PlainConfig
 
-FAST = PlainConfig(resend_s=0.5, answer_s=0.5, silent_s=1.0, tick_s=0.05)
+FAST = PlainConfig(resend_s=0.5, answer_s=0.5, offline_s=1.0, tick_s=0.05)
 
 
 @pytest.fixture
@@ -95,7 +95,7 @@ async def test_waiting_for_quiet_doesnt_use_up_a_read_backs_timeout(
 
 
 async def test_a_read_that_is_never_answered_fails(client: PlainClient, pump: SimPump) -> None:
-    pump.silent_reads = 1000
+    pump.offline_reads = 1000
     with pytest.raises(ReadFailed):
         await client.read(47134, timeout=1.5)
 
@@ -142,7 +142,7 @@ async def test_a_closed_client_frees_its_port(gateway: Gateway) -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
         probe.bind(("0.0.0.0", 0))  # noqa: S104
         port = probe.getsockname()[1]
-    config = PlainConfig(resend_s=0.5, answer_s=0.5, silent_s=1.0, tick_s=0.05, local_port=port)
+    config = PlainConfig(resend_s=0.5, answer_s=0.5, offline_s=1.0, tick_s=0.05, local_port=port)
     c = PlainClient("127.0.0.1", gateway.ports["read"], gateway.ports["write"], config=config)
     await c.start()
     await c.close()

@@ -87,8 +87,8 @@ async def test_a_refused_read_never_becomes_a_value(transport: ModbusTransport) 
     assert transport.health().detail == {"reads": 1, "failed": 1}
 
 
-async def test_a_silent_pump(spump: SimSPump) -> None:
-    spump.silent = True
+async def test_a_offline_pump(spump: SimSPump) -> None:
+    spump.offline = True
     t = ModbusTransport("127.0.0.1", spump.port, timeout_s=0.3)
     await t.start()
     try:

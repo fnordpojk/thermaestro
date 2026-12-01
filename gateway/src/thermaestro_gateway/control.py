@@ -9,7 +9,7 @@ completed bus exchange becomes a FRAME for the sessions subscribed to it.
 With a pre-shared key, authentication comes before anything else: a sender without a
 session only ever hears `auth_required` or `auth_failed`, and every message of an
 authenticated session is signed with its session key, in both directions. Only then is
-the fail-safe timeout granted (deadman.py), and only to a session that says which client it
+the fail-safe timeout granted (failsafe.py), and only to a session that says which client it
 is: it may arm entries of that client's, and the timeout watched for is that client's.
 """
 
@@ -22,8 +22,8 @@ from pathlib import Path
 from thermaestro_gateway import nibe
 from thermaestro_gateway import protocol as p
 from thermaestro_gateway.bus import BusStats, Exchange
-from thermaestro_gateway.deadman import DeadMan
 from thermaestro_gateway.engine import Engine, Outgoing, Queued
+from thermaestro_gateway.failsafe import DeadMan
 
 Address = tuple[str, int]
 Datagram = tuple[Address, bytes]
@@ -56,7 +56,7 @@ class Settings:
     answer_timeout_ms: int = 5000
     timestamp_lag_max_us: int = 20_000
     started_us: int = 0
-    deadman_state: Path | None = None
+    failsafe_state: Path | None = None
     """Where the fail-safe timeout stores what is armed through a reboot; None: no fail-safe
     timeout."""
 
@@ -75,9 +75,9 @@ class Session:
     event_seq: int = 0
     loop_gap_max_ms: int = 0
     reply_prep_max_us: int = 0
-    deadman_entries: int = 0
+    failsafe_entries: int = 0
     """The fail-safe timeout's entries granted to it; 0 if it wasn't."""
-    deadman_s: int = 0
+    failsafe_s: int = 0
     """The timeout granted to it."""
     client: bytes = b""
     """The client it said it is (`CLIENT_ID`), whose entries it may arm."""
@@ -100,9 +100,9 @@ class Control:
         self._sessions: dict[Address, Session] = {}
         self._last_error_us: dict[Address, int] = {}
         self._bus_active = False
-        self.deadman = (
-            DeadMan(engine.submit, settings.started_us, state=settings.deadman_state)
-            if settings.psk is not None and settings.deadman_state is not None
+        self.failsafe = (
+            DeadMan(engine.submit, settings.started_us, state=settings.failsafe_state)
+            if settings.psk is not None and settings.failsafe_state is not None
             else None
         )
         """Only with a key, without which anyone could arm writes, and a state file, without
@@ -131,8 +131,8 @@ class Control:
             if refusal is not None:
                 return refusal
         session.expires_us = now_us + session.lease_us
-        if session.deadman_entries and self.deadman is not None:
-            self.deadman.heard(session.client, now_us)
+        if session.failsafe_entries and self.failsafe is not None:
+            self.failsafe.heard(session.client, now_us)
         out: list[Datagram] = []
         match msg:
             case p.Keepalive():
@@ -148,8 +148,8 @@ class Control:
             case p.Cancel():
                 if not self.engine.cancel(session, msg.id, now_us):
                     out += self._error(addr, session, p.ErrorCode.UNKNOWN_REQUEST, msg.id, now_us)
-            case p.Arm() | p.Disarm() | p.AckFired():
-                out.append(self._send(session, self._deadman(session, msg, now_us)))
+            case p.Arm() | p.Disarm() | p.AckTriggered():
+                out.append(self._send(session, self._failsafe(session, msg, now_us)))
             case _:
                 out += self._error(addr, session, p.ErrorCode.UNKNOWN_TYPE, msg.id, now_us)
         return out + self._flush(now_us)
@@ -238,7 +238,7 @@ class Control:
         features = (
             BASE_FEATURES
             | (p.Feature.AUTH if s.psk else 0)
-            | (p.Feature.DEADMAN if self.deadman is not None else 0)
+            | (p.Feature.FAILSAFE if self.failsafe is not None else 0)
         )
         options = [
             p.Option.u32(p.Tag.BOOT_ID, s.boot_id),
@@ -266,35 +266,35 @@ class Control:
             p.Option.u16(p.Tag.LEASE_S, lease_s),
             p.Option.u16(p.Tag.HEALTH_INTERVAL_S, health_s),
         ]
-        reports: list[p.Fired] = []
-        deadman = p.find(msg.options, p.Tag.DEADMAN)
+        reports: list[p.Triggered] = []
+        failsafe = p.find(msg.options, p.Tag.FAILSAFE)
         client = p.find(msg.options, p.Tag.CLIENT_ID)
-        dm = self.deadman
+        dm = self.failsafe
         if (
-            deadman is not None
+            failsafe is not None
             and client is not None
             and session.key is not None
             and dm is not None
         ):
-            asked_s, asked_entries, _, _ = deadman.unpack()
+            asked_s, asked_entries, _, _ = failsafe.unpack()
             granted = dm.grant(client.value, asked_s, asked_entries, now_us)
             if granted is not None:
                 seconds, entries = granted
-                session.deadman_entries = entries
-                session.deadman_s = seconds
+                session.failsafe_entries = entries
+                session.failsafe_s = seconds
                 session.client = client.value
                 dm.heard(client.value, now_us)
-                armed, fired = dm.counts(client.value)
-                options.append(p.Option.pack(p.Tag.DEADMAN, seconds, entries, armed, fired))
+                armed, triggered = dm.counts(client.value)
+                options.append(p.Option.pack(p.Tag.FAILSAFE, seconds, entries, armed, triggered))
                 reports = dm.reports(client.value, now_us)
         self._sessions[addr] = session
         welcome = p.Welcome(id=msg.id, gw_time_us=now_us, options=tuple(options))
         return [self._send(session, welcome), *(self._send(session, r) for r in reports)]
 
-    def _deadman(
-        self, session: Session, msg: p.Arm | p.Disarm | p.AckFired, now_us: int
+    def _failsafe(
+        self, session: Session, msg: p.Arm | p.Disarm | p.AckTriggered, now_us: int
     ) -> p.Armed:
-        if not session.deadman_entries or self.deadman is None:
+        if not session.failsafe_entries or self.failsafe is None:
             answer = p.Armed(
                 entry=msg.entry,
                 result=p.ArmResult.REFUSED,
@@ -302,13 +302,13 @@ class Control:
                 id=msg.id,
             )
         elif isinstance(msg, p.Arm):
-            answer = self.deadman.arm(
-                session.client, msg, session.deadman_entries, session.deadman_s, now_us
+            answer = self.failsafe.arm(
+                session.client, msg, session.failsafe_entries, session.failsafe_s, now_us
             )
         elif isinstance(msg, p.Disarm):
-            answer = self.deadman.disarm(session.client, msg.entry, msg.id)
+            answer = self.failsafe.disarm(session.client, msg.entry, msg.id)
         else:
-            answer = self.deadman.ack_fired(session.client, msg.entry, msg.id)
+            answer = self.failsafe.ack_triggered(session.client, msg.entry, msg.id)
         return dataclasses.replace(answer, gw_time_us=now_us)
 
     # --- events out ----------------------------------------------------------------------
@@ -341,8 +341,8 @@ class Control:
 
     def tick(self, now_us: int) -> list[Datagram]:
         self.engine.tick(now_us)
-        if self.deadman is not None:
-            self.deadman.tick(now_us)
+        if self.failsafe is not None:
+            self.failsafe.tick(now_us)
         for session in [s for s in self._sessions.values() if s.expires_us <= now_us]:
             self._end(session)
         last = self.bus_stats.last_byte_us
@@ -363,8 +363,8 @@ class Control:
     def shutdown(self, now_us: int) -> list[Datagram]:
         """The gateway is stopping: report the queued requests as dropped. The fail-safe
         timeout stores what it hasn't triggered yet, for after the restart."""
-        if self.deadman is not None:
-            self.deadman.stop(now_us)
+        if self.failsafe is not None:
+            self.failsafe.stop(now_us)
         self.engine.shutdown(now_us)
         return self._flush(now_us)
 
@@ -395,7 +395,7 @@ class Control:
             u32(p.Tag.BOOT_ID, self.settings.boot_id),
             u32(p.Tag.UPTIME_S, self._uptime_s(now_us)),
             p.Option.u8(
-                p.Tag.BUS_STATE, p.BusState.ACTIVE if self._bus_active else p.BusState.SILENT
+                p.Tag.BUS_STATE, p.BusState.ACTIVE if self._bus_active else p.BusState.OFFLINE
             ),
         ]
         if b.last_byte_us is not None:
@@ -443,16 +443,16 @@ class Control:
         # is left.
         while items := self.engine.take_outbox():
             for item in items:
-                if self.deadman is not None and item.client is self.deadman:
-                    self.deadman.on_message(item.message, now_us)
+                if self.failsafe is not None and item.client is self.failsafe:
+                    self.failsafe.on_message(item.message, now_us)
                     continue
                 session = self._session_of(item)
                 if session is not None:
                     out.append(self._send(session, item.message))
-        if self.deadman is not None:
-            for client, report in self.deadman.just_fired(now_us):
+        if self.failsafe is not None:
+            for client, report in self.failsafe.just_triggered(now_us):
                 for session in self._sessions.values():
-                    if session.deadman_entries and session.client == client:
+                    if session.failsafe_entries and session.client == client:
                         out.append(self._send(session, report))
         return out
 

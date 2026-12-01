@@ -1,6 +1,6 @@
 """The executor after a restart, and putting back when it doesn't go as it should: what a
 read after the restart says, a change in flight on a setting that can't be read, a hold
-whose move fails, a baseline the dead-man can't be told, the watchdog's event."""
+whose move fails, a baseline the fail-safe timeout can't be told, the watchdog's event."""
 
 import asyncio
 import contextlib
@@ -123,9 +123,9 @@ async def test_a_hold_that_cant_be_released_to_move_stays_where_it_is(tmp_path: 
         assert r.executor.claims[BLOCK].active
 
 
-async def test_a_baseline_the_dead_man_cant_be_told_of_isnt_taken(tmp_path: Path) -> None:
+async def test_a_baseline_the_failsafe_cant_be_told_of_isnt_taken(tmp_path: Path) -> None:
     """No answer from its plugin in time, or its plugin down: the baseline stays as it was,
-    so the dead-man and the executor put back the same."""
+    so the fail-safe timeout and the executor put back the same."""
     async with rig(tmp_path, {OFFSET: "control"}, covered(), act_timeout_s=0.3) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         r.device.unanswered.add("hp1/offset")

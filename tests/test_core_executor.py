@@ -14,7 +14,7 @@ from settingfake import SettingDevice
 
 import thermaestro.core.executor as executor_module
 from thermaestro.cap import Closed, Message, Send
-from thermaestro.cap.messages import DeadmanFired, Describe, Op
+from thermaestro.cap.messages import Describe, FailsafeTriggered, Op
 from thermaestro.cap.model import Ack, Promises, Value
 from thermaestro.core import AuditLog, Executor, Key, PluginHost, State, Values
 from thermaestro.core.events import Events
@@ -308,11 +308,11 @@ async def test_restore_puts_everything_back(tmp_path: Path) -> None:
 
 def covered() -> SettingDevice:
     device = SettingDevice()
-    device.transport = Promises(fate="exact", ack=Ack(means="accepted"), deadman="supported")
+    device.transport = Promises(fate="exact", ack=Ack(means="accepted"), failsafe="supported")
     return device
 
 
-async def test_a_stop_leaves_a_hold_the_dead_man_covers_activated(tmp_path: Path) -> None:
+async def test_a_stop_leaves_a_hold_the_failsafe_covers_activated(tmp_path: Path) -> None:
     device = covered()
     async with rig(tmp_path, {OFFSET: "control", BLOCK: "control"}, device) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
@@ -325,14 +325,14 @@ async def test_a_stop_leaves_a_hold_the_dead_man_covers_activated(tmp_path: Path
         assert r.executor.claims[BLOCK].active
         [left] = [e for e in audited(r) if e["what"] == "setting.left"]
         assert left["why"] == "Thermaestro is stopping"
-        assert left["details"] == {"settings": [BLOCK], "to": "dead-man"}
+        assert left["details"] == {"settings": [BLOCK], "to": "failsafe"}
 
 
 @pytest.mark.parametrize(("device", "managed"), [(SettingDevice, {BLOCK}), (covered, set())])
 async def test_a_stop_releases_a_hold_left_to_no_one(
     tmp_path: Path, device: Callable[[], SettingDevice], managed: set[str]
 ) -> None:
-    """No dead-man covers it, or the planner doesn't manage it (one offered only to be
+    """No fail-safe timeout covers it, or the planner doesn't manage it (one offered only to be
     released, say): put back as Thermaestro stops."""
     async with rig(tmp_path, {BLOCK: "control"}, device()) as r:
         await r.executor.act(BLOCK, "activate", who="planner")
@@ -359,7 +359,7 @@ def restored(r: Rig) -> bool:
     return any(e["what"] == "setting.restore" for e in audited(r))
 
 
-async def left_under_the_dead_man(tmp_path: Path, device: SettingDevice) -> None:
+async def left_under_the_failsafe(tmp_path: Path, device: SettingDevice) -> None:
     """The block engaged, the planner managing it, and Thermaestro stopped: left engaged."""
     async with rig(tmp_path, {BLOCK: "control"}, device) as r:
         await r.executor.act(BLOCK, "activate", who="planner")
@@ -368,11 +368,11 @@ async def left_under_the_dead_man(tmp_path: Path, device: SettingDevice) -> None
     assert device.active == {"hp1/block"}
 
 
-async def test_a_hold_left_under_the_dead_man_is_the_planners_after_a_restart(
+async def test_a_hold_left_under_the_failsafe_is_the_planners_after_a_restart(
     tmp_path: Path,
 ) -> None:
     device = covered()
-    await left_under_the_dead_man(tmp_path, device)
+    await left_under_the_failsafe(tmp_path, device)
     async with rig(tmp_path, {BLOCK: "control"}, device) as r:
         await beating(r, 0.8)
         assert device.active == {"hp1/block"}
@@ -381,11 +381,11 @@ async def test_a_hold_left_under_the_dead_man_is_the_planners_after_a_restart(
         assert [a.op for a in device.acts] == ["activate"]  # nothing sent since
 
 
-async def test_a_hold_left_under_the_dead_man_no_planner_takes_over_is_put_back(
+async def test_a_hold_left_under_the_failsafe_no_planner_takes_over_is_put_back(
     tmp_path: Path,
 ) -> None:
     device = covered()
-    await left_under_the_dead_man(tmp_path, device)
+    await left_under_the_failsafe(tmp_path, device)
     async with rig(tmp_path, {BLOCK: "control"}, device) as r:
         await until(lambda: device.active == set() and restored(r))
         [restore] = [e for e in audited(r) if e["what"] == "setting.restore"]
@@ -393,13 +393,13 @@ async def test_a_hold_left_under_the_dead_man_no_planner_takes_over_is_put_back(
         assert not r.executor.claims[BLOCK].active
 
 
-async def test_a_hold_left_under_the_dead_man_the_planner_doesnt_manage_is_put_back(
+async def test_a_hold_left_under_the_failsafe_the_planner_doesnt_manage_is_put_back(
     tmp_path: Path,
 ) -> None:
     """The planner checks in, managing other holds: this one isn't its to keep, so it is
     put back at once, without waiting for the watchdog."""
     device = covered()
-    await left_under_the_dead_man(tmp_path, device)
+    await left_under_the_failsafe(tmp_path, device)
     # The watchdog's period far off: only checking in without it can put it back now.
     async with rig(tmp_path, {BLOCK: "control"}, device, watchdog_s=60.0) as r:
         await asyncio.sleep(0.3)
@@ -420,7 +420,7 @@ async def test_a_check_in_from_before_the_plugin_came_up_doesnt_put_a_hold_back(
     couldn't see the hold's tank: the hold waits for a look taken since. One naming it
     keeps it; one without it puts it back."""
     device = covered()
-    await left_under_the_dead_man(tmp_path, device)
+    await left_under_the_failsafe(tmp_path, device)
     async with rig(tmp_path, {BLOCK: "control"}, device, watchdog_s=60.0) as r:
         r.executor.manages(set(), seen=0.0)  # looked before anything was up
         r.executor.heartbeat()
@@ -446,7 +446,7 @@ async def test_a_look_taken_once_the_plugin_is_up_counts_before_the_hold_is_look
     left engaged looked at: the look came after the plugin was up, so the hold is put back
     at once, not after the watchdog's period."""
     device = covered()
-    await left_under_the_dead_man(tmp_path, device)
+    await left_under_the_failsafe(tmp_path, device)
     async with rig(tmp_path, {BLOCK: "control"}, device, watchdog_s=60.0) as r:
         up = r.host.instances["dev"].up_since
         assert up is not None
@@ -513,36 +513,36 @@ async def test_a_change_someone_else_made_lets_go_of_the_setting(tmp_path: Path)
 
 
 async def test_a_setting_is_sent_with_its_baseline(tmp_path: Path) -> None:
-    """For a dead-man in the route: what it would put back."""
+    """For a fail-safe timeout in the route: what it would put back."""
     async with rig(tmp_path, {OFFSET: "control", BLOCK: "control"}) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         await r.executor.act(BLOCK, "activate", who="planner")
         assert [(a.op, a.baseline) for a in r.device.acts] == [("set", -4), ("activate", None)]
 
 
-def fired(
+def triggered(
     outcome: str, found: Value | None = None, put: Value | list[Value] | None = None
-) -> DeadmanFired:
+) -> FailsafeTriggered:
     report = {"t": datetime.now(UTC), "setting": "hp1/offset", "outcome": outcome, "found": found}
     if put is not None:
         report["put"] = put
-    return DeadmanFired.model_validate(report)
+    return FailsafeTriggered.model_validate(report)
 
 
 async def test_a_gateways_put_back_isnt_taken_for_someone_elses(tmp_path: Path) -> None:
-    """While Thermaestro was silent, the gateway put the offset back. Its reading came
+    """While Thermaestro was offline, the gateway put the offset back. Its reading came
     before the report and let go of the setting; the report takes that back."""
     async with rig(tmp_path, {OFFSET: "control"}) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         await asyncio.sleep(0.1)
         await r.device.someone_writes("x.fake.offset", -4, tell=False)  # the gateway
         await until(lambda: r.executor.claims[OFFSET].drift is not None)
-        r.executor._on_event("dev", fired("put_back"))
+        r.executor._on_event("dev", triggered("put_back"))
         await until(lambda: r.executor.claims[OFFSET].drift is None)
         assert not r.executor.claims[OFFSET].changed
         await until(
             lambda: any(
-                e["what"] == "setting.deadman" and e["outcome"] == "put_back" for e in audited(r)
+                e["what"] == "setting.failsafe" and e["outcome"] == "put_back" for e in audited(r)
             )
         )
         r.clock[0] += 901
@@ -553,7 +553,7 @@ async def test_a_gateways_put_back_isnt_taken_for_someone_elses(tmp_path: Path) 
 async def test_a_gateways_put_back_told_before_its_reading(tmp_path: Path) -> None:
     async with rig(tmp_path, {OFFSET: "control"}) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
-        r.executor._on_event("dev", fired("put_back"))
+        r.executor._on_event("dev", triggered("put_back"))
         await until(lambda: not r.executor.claims[OFFSET].changed)
         await r.device.someone_writes("x.fake.offset", -4, tell=False)
         await asyncio.sleep(0.3)
@@ -578,7 +578,7 @@ async def test_a_refused_baseline_the_gateway_put_back_is_set_back_to_the_baseli
         else:
             device.quiet = True  # the report comes before any reading
             device.registers["x.fake.offset"] = 1
-        r.executor._on_event("dev", fired("put_back", put=1))
+        r.executor._on_event("dev", triggered("put_back", put=1))
         device.quiet = False
         await until(lambda: device.registers["x.fake.offset"] == -4)
         await until(lambda: not r.executor.claims[OFFSET].changed)
@@ -602,11 +602,11 @@ async def test_a_put_back_that_may_not_be_the_baseline_is_read_first(
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         device.quiet = True
         device.registers["x.fake.offset"] = found
-        r.executor._on_event("dev", fired("put_back", put=1))
+        r.executor._on_event("dev", triggered("put_back", put=1))
         claim = r.executor.claims[OFFSET]
         await until(
             lambda: (
-                claim.pending is None and any(e["what"] == "setting.deadman" for e in audited(r))
+                claim.pending is None and any(e["what"] == "setting.failsafe" for e in audited(r))
             )
         )
         await asyncio.sleep(0.2)
@@ -622,7 +622,7 @@ async def test_a_put_back_that_may_not_be_the_baseline_is_read_first(
 async def test_a_put_back_names_every_value_it_may_have_written(
     tmp_path: Path, put: Value | list[Value], written: bool
 ) -> None:
-    """The route names every value its dead-man may have written, its entry's own among
+    """The route names every value its fail-safe timeout may have written, its entry's own among
     them, which an edit stopped half-way may have left other than the core's baseline:
     any that isn't the baseline is read for, and set back; only the baseline is a plain
     put-back. One value alone, as protocol 0.9 sent it, is taken as before."""
@@ -631,9 +631,9 @@ async def test_a_put_back_names_every_value_it_may_have_written(
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         device.quiet = True
         device.registers["x.fake.offset"] = 1 if written else -4
-        r.executor._on_event("dev", fired("put_back", put=put))
+        r.executor._on_event("dev", triggered("put_back", put=put))
         device.quiet = False
-        await until(lambda: any(e["what"] == "setting.deadman" for e in audited(r)))
+        await until(lambda: any(e["what"] == "setting.failsafe" for e in audited(r)))
         await until(lambda: not r.executor.claims[OFFSET].changed)
         await asyncio.sleep(0.2)
         assert device.registers["x.fake.offset"] == -4
@@ -652,8 +652,8 @@ async def test_a_newer_change_ends_the_recovery_of_a_put_back(
         device.registers["x.fake.offset"] = 1  # the gateway put back a refused baseline
         if overlap:
             r.executor._poll_s = 0.5  # the recovery waits: the change comes first
-        r.executor._on_event("dev", fired("put_back", put=1))
-        await until(lambda: any(e["what"] == "setting.deadman" for e in audited(r)))
+        r.executor._on_event("dev", triggered("put_back", put=1))
+        await until(lambda: any(e["what"] == "setting.failsafe" for e in audited(r)))
         if not overlap:
             await until(lambda: device.registers["x.fake.offset"] == -4)
         newer = await r.executor.act(OFFSET, "set", {"value": 3}, who="planner")
@@ -693,8 +693,8 @@ async def test_a_put_back_that_may_not_be_the_baseline_outlives_a_restart(
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         device.registers["x.fake.offset"] = 1
         device.stale["x.fake.offset"] = 1  # only a reading from before: nothing settles it
-        r.executor._on_event("dev", fired("put_back", put=put))
-        await until(lambda: any(e["what"] == "setting.deadman" for e in audited(r)))
+        r.executor._on_event("dev", triggered("put_back", put=put))
+        await until(lambda: any(e["what"] == "setting.failsafe" for e in audited(r)))
         await asyncio.sleep(0.2)
         values = put if isinstance(put, list) else [put]
         pending = {"op": "set", "params": {"value": values[-1], "or": values}}
@@ -715,11 +715,11 @@ async def test_a_put_back_told_as_the_plugin_comes_up_is_heard(tmp_path: Path) -
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         await r.executor.stop()  # no restore: as if the process died
     device.registers["x.fake.offset"] = -4  # the gateway
-    device.told = [fired("put_back")]
+    device.told = [triggered("put_back")]
     async with rig(tmp_path, {OFFSET: "control"}, device) as r:
-        await until(lambda: any(e["what"] == "setting.deadman" for e in audited(r)))
+        await until(lambda: any(e["what"] == "setting.failsafe" for e in audited(r)))
         assert not r.executor.claims[OFFSET].changed
-        told = [e for e in audited(r) if e["what"] == "setting.deadman"]
+        told = [e for e in audited(r) if e["what"] == "setting.failsafe"]
         assert [e["outcome"] for e in told] == ["put_back"]
         assert len(device.acts) == 1  # nothing written
 
@@ -749,7 +749,7 @@ async def test_a_put_back_told_before_the_setting_is_described_is_still_read_for
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         await r.executor.stop()  # no restore: as if the process died
     device.registers["x.fake.offset"] = found  # a refused baseline, put back by the gateway
-    device.told = [fired("put_back", put=put)]
+    device.told = [triggered("put_back", put=put)]
     async with rig(tmp_path, {OFFSET: "control"}, device) as r:
         await until(lambda: device.registers["x.fake.offset"] == -4)
         await until(lambda: not r.executor.claims[OFFSET].changed)
@@ -759,7 +759,7 @@ async def test_a_put_back_told_before_the_setting_is_described_is_still_read_for
 async def test_a_value_the_gateway_found_and_left_lets_go(tmp_path: Path) -> None:
     async with rig(tmp_path, {OFFSET: "control"}) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
-        r.executor._on_event("dev", fired("skipped", 0))
+        r.executor._on_event("dev", triggered("skipped", 0))
         await until(lambda: r.executor.claims[OFFSET].drift is not None)
         assert (
             r.executor.claims[OFFSET].drift == "while Thermaestro was offline, it was changed to 0"
@@ -773,7 +773,7 @@ async def test_a_report_from_before_a_newer_change_leaves_it(tmp_path: Path, fat
     back."""
     device = SettingDevice()
     async with rig(tmp_path, {OFFSET: "control"}, device, act_timeout_s=0.5) as r:
-        report = fired("put_back")  # taken in now, before the change
+        report = triggered("put_back")  # taken in now, before the change
         await asyncio.sleep(0.01)
         if fate == "in_flight":
             device.quiet = True  # no reading settles it meanwhile
@@ -781,7 +781,7 @@ async def test_a_report_from_before_a_newer_change_leaves_it(tmp_path: Path, fat
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         device.unanswered.clear()
         r.executor._on_event("dev", report)
-        await until(lambda: any(e["what"] == "setting.deadman" for e in audited(r)))
+        await until(lambda: any(e["what"] == "setting.failsafe" for e in audited(r)))
         claim = r.executor.claims[OFFSET]
         assert claim.changed
         assert (claim.last, claim.pending) == (
@@ -793,11 +793,11 @@ async def test_a_report_from_before_a_newer_change_leaves_it(tmp_path: Path, fat
         assert device.registers["x.fake.offset"] == -4
 
 
-async def test_a_baseline_chosen_anew_reaches_the_dead_man(tmp_path: Path) -> None:
-    """In a route with a dead-man, a baseline chosen while the setting is changed is told to
-    the plugin first; one it can't be told is not taken."""
+async def test_a_baseline_chosen_anew_reaches_the_failsafe(tmp_path: Path) -> None:
+    """In a route with a fail-safe timeout, a baseline chosen while the setting is changed is
+    told to the plugin first; one it can't be told is not taken."""
     device = SettingDevice()
-    device.transport = Promises(fate="exact", ack=Ack(means="accepted"), deadman="supported")
+    device.transport = Promises(fate="exact", ack=Ack(means="accepted"), failsafe="supported")
     async with rig(tmp_path, {OFFSET: "control"}, device) as r:
         assert await r.executor.set_baseline(OFFSET, 0, who="anna") is None
         assert device.acts == []  # as found: nothing armed
@@ -894,7 +894,7 @@ async def test_what_was_left_changed_and_forgetting(tmp_path: Path) -> None:
             assert [setting for (setting,) in raw.execute("SELECT setting FROM claims")] == [BLOCK]
 
 
-async def test_a_silent_planner_has_everything_put_back(tmp_path: Path) -> None:
+async def test_a_offline_planner_has_everything_put_back(tmp_path: Path) -> None:
     async with rig(tmp_path, {OFFSET: "control"}) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         r.executor.heartbeat()
@@ -1188,7 +1188,7 @@ async def test_how_the_write_path_stands(tmp_path: Path) -> None:
         await until(
             lambda: (
                 r.executor.readiness()
-                == {"planner": "silent", "not_put_back": 1, "in_flight": 0, "tasks_down": 0}
+                == {"planner": "offline", "not_put_back": 1, "in_flight": 0, "tasks_down": 0}
             )
         )
 

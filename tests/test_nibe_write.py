@@ -15,14 +15,14 @@ from typing import Any
 import pytest
 from simpump import TEST_PSK, OtherClient, SimPump
 from test_nibe_plugin import FAST_PLAIN, FAST_TGW, PUMP, config, until
-from thermaestro_gateway.deadman import Client as DeadManClient
-from thermaestro_gateway.deadman import Outcome
+from thermaestro_gateway.failsafe import Client as DeadManClient
+from thermaestro_gateway.failsafe import Outcome
 from thermaestro_gateway.protocol import Arm, Armed, ArmRefusal, ArmResult, Request
 from thermaestro_gateway.server import Config, Gateway, now_us
 
 from thermaestro import clock
 from thermaestro.cap import Link, Message, Send, pair, serve
-from thermaestro.cap.messages import DeadmanFired, Described, Fate, ForeignWrite, Op
+from thermaestro.cap.messages import Described, FailsafeTriggered, Fate, ForeignWrite, Op
 from thermaestro.cap.model import Knowledge, Value
 from thermaestro.core import Core, Key, run
 from thermaestro.core.executor import left_changed
@@ -210,7 +210,7 @@ async def routed(
             write_port=0,
             control_port=0,
             psk=TEST_PSK if protocol else None,
-            state_file=tmp_path / "deadman.json" if protocol else None,
+            state_file=tmp_path / "failsafe.json" if protocol else None,
         )
     )
     await gateway.start()
@@ -286,7 +286,7 @@ async def act_from(
 
 
 def armed(gateway: Gateway) -> list[tuple[int, int, int]]:
-    """What the gateway's dead-man holds armed: each register, the word it expects there,
+    """What the gateway's fail-safe timeout holds armed: each register, the word it expects there,
     and the value its write puts back."""
     return sorted(
         (e.register, e.expected, int.from_bytes(e.frame[5:9], "little"))
@@ -296,15 +296,15 @@ def armed(gateway: Gateway) -> list[tuple[int, int, int]]:
 
 
 def clients(gateway: Gateway) -> list[DeadManClient]:
-    """The clients the gateway's dead-man holds for: here, Thermaestro alone."""
-    held = gateway.control.deadman
+    """The clients the gateway's fail-safe timeout holds for: here, Thermaestro alone."""
+    held = gateway.control.failsafe
     assert held is not None
     return list(held.clients.values())
 
 
-def fired(gateway: Gateway) -> dict[int, Outcome]:
-    """What the gateway's dead-man fired and holds unacknowledged."""
-    return {n: o for c in clients(gateway) for n, o in c.fired.items()}
+def triggered(gateway: Gateway) -> dict[int, Outcome]:
+    """What the gateway's fail-safe timeout triggered and holds unacknowledged."""
+    return {n: o for c in clients(gateway) for n, o in c.triggered.items()}
 
 
 def set_silence(gateway: Gateway, us: int) -> None:
@@ -317,7 +317,7 @@ async def test_a_restart_is_the_same_client_to_the_gateway(
 ) -> None:
     """The plugin's client id is made once and kept with its state: after a restart, the
     entries the gateway holds are still its own, not another client's."""
-    held = gateway_with_psk.control.deadman
+    held = gateway_with_psk.control.failsafe
     assert held is not None
     async with await Database.open(tmp_path / "db.sqlite") as db:
         state = PluginStore(db, "pump")
@@ -326,7 +326,7 @@ async def test_a_restart_is_the_same_client_to_the_gateway(
             fate = await act_from(link, "cs1/heating.offset", "set", {"value": 3}, -4)
             assert fate.stage == "device_accepted"
         (first,) = held.clients
-        assert (await state.load())["deadman_client"] == first.hex()
+        assert (await state.load())["failsafe_client"] == first.hex()
         again = await over_the_protocol(gateway_with_psk, tmp_path, state)
         async with served(again) as link:
             fate = await act_from(link, "cs1/heating.offset", "set", {"value": 5}, -4)
@@ -335,7 +335,7 @@ async def test_a_restart_is_the_same_client_to_the_gateway(
         assert armed(gateway_with_psk) == [(47011, 5, 0xFFFF_FFFC)]
 
 
-async def test_each_change_arms_the_gateways_dead_man(
+async def test_each_change_arms_the_gateways_failsafe(
     stocked: SimPump, gateway_with_psk: Gateway, tmp_path: Path
 ) -> None:
     """Over the protocol with a key, a setting changed and a hold engaged are armed, to be
@@ -345,7 +345,7 @@ async def test_each_change_arms_the_gateways_dead_man(
         described = await link.describe(timeout=5)
         unit = next(n for n in described.nodes if n.path == "hp1")
         assert unit.transport is not None
-        assert unit.transport.deadman == "supported"
+        assert unit.transport.failsafe == "supported"
         offset = await act_from(link, "cs1/heating.offset", "set", {"value": 3}, -4)
         assert offset.stage == "device_accepted"
         assert (await act(link, "dhw/block", "activate")).stage == "device_accepted"
@@ -357,7 +357,7 @@ async def test_each_change_arms_the_gateways_dead_man(
     assert p.armed == {}
 
 
-async def test_a_change_the_pump_refused_leaves_the_dead_man_as_it_was(
+async def test_a_change_the_pump_refused_leaves_the_failsafe_as_it_was(
     stocked: SimPump, gateway_with_psk: Gateway, tmp_path: Path
 ) -> None:
     p = await over_the_protocol(gateway_with_psk, tmp_path)
@@ -374,7 +374,7 @@ async def test_a_change_the_pump_refused_leaves_the_dead_man_as_it_was(
 @pytest.mark.parametrize(
     ("meanwhile", "outcome", "found"), [(None, "put_back", None), (1, "skipped", 1)]
 )
-async def test_the_gateway_puts_back_what_a_silent_thermaestro_left(
+async def test_the_gateway_puts_back_what_a_offline_thermaestro_left(
     stocked: SimPump,
     gateway_with_psk: Gateway,
     tmp_path: Path,
@@ -382,10 +382,10 @@ async def test_the_gateway_puts_back_what_a_silent_thermaestro_left(
     outcome: str,
     found: int | None,
 ) -> None:
-    """Thermaestro changes the offset and goes silent: the gateway puts it back as found,
+    """Thermaestro changes the offset and goes offline: the gateway puts it back as found,
     or leaves a value someone set meanwhile. Started again, the plugin tells the core what
     the gateway did, and the gateway forgets its report."""
-    held = gateway_with_psk.control.deadman
+    held = gateway_with_psk.control.failsafe
     assert held is not None
     async with await Database.open(tmp_path / "db.sqlite") as db:
         state = PluginStore(db, "pump")
@@ -397,24 +397,24 @@ async def test_the_gateway_puts_back_what_a_silent_thermaestro_left(
         if meanwhile is not None:
             stocked.registers[47011] = meanwhile  # the pump's menu
         set_silence(gateway_with_psk, 200_000)  # the silence, shortened
-        await until(lambda: bool(fired(gateway_with_psk)), 10)
+        await until(lambda: bool(triggered(gateway_with_psk)), 10)
         assert signed(stocked.registers[47011]) == (-4 if meanwhile is None else meanwhile)
         events: list[object] = []
         again = await over_the_protocol(gateway_with_psk, tmp_path, state)
         async with served(again, events) as link:
-            await until(lambda: any(isinstance(e, DeadmanFired) for e in events), 10)
-            await until(lambda: not fired(gateway_with_psk))
-        told = next(e for e in events if isinstance(e, DeadmanFired))
+            await until(lambda: any(isinstance(e, FailsafeTriggered) for e in events), 10)
+            await until(lambda: not triggered(gateway_with_psk))
+        told = next(e for e in events if isinstance(e, FailsafeTriggered))
         assert (told.setting, told.outcome, told.found) == (
             "hp1/cs1/heating.offset",
             outcome,
             found,
         )
-        assert told.fired is not None
+        assert told.triggered is not None
         assert again.armed == {}
 
 
-async def test_a_fired_entry_isnt_armed_again_before_its_report_comes(
+async def test_a_triggered_entry_isnt_armed_again_before_its_report_comes(
     stocked: SimPump,
     gateway_with_psk: Gateway,
     tmp_path: Path,
@@ -422,7 +422,7 @@ async def test_a_fired_entry_isnt_armed_again_before_its_report_comes(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The reports a WELCOME announces may come a while after it. The gateway refuses an
-    entry that fired until its report is acknowledged, so the plugin waits for them before
+    entry that triggered until its report is acknowledged, so the plugin waits for them before
     it arms again what it keeps."""
     async with await Database.open(tmp_path / "db.sqlite") as db:
         state = PluginStore(db, "pump")
@@ -432,18 +432,18 @@ async def test_a_fired_entry_isnt_armed_again_before_its_report_comes(
                 "device_accepted"
             )
         set_silence(gateway_with_psk, 200_000)  # the silence, shortened
-        await until(lambda: bool(fired(gateway_with_psk)), 10)
-        on_fired = TgwClient._on_fired
+        await until(lambda: bool(triggered(gateway_with_psk)), 10)
+        on_triggered = TgwClient._on_triggered
 
         def late(client: TgwClient, report: Any) -> None:
-            asyncio.get_running_loop().call_later(0.5, on_fired, client, report)
+            asyncio.get_running_loop().call_later(0.5, on_triggered, client, report)
 
-        monkeypatch.setattr(TgwClient, "_on_fired", late)
+        monkeypatch.setattr(TgwClient, "_on_triggered", late)
         events: list[object] = []
         again = await over_the_protocol(gateway_with_psk, tmp_path, state)
         async with served(again, events):
-            await until(lambda: any(isinstance(e, DeadmanFired) for e in events), 10)
-            await until(lambda: not fired(gateway_with_psk))
+            await until(lambda: any(isinstance(e, FailsafeTriggered) for e in events), 10)
+            await until(lambda: not triggered(gateway_with_psk))
             client = again._transport
             assert isinstance(client, TgwClient)
             assert await client.reports_in()
@@ -459,7 +459,7 @@ async def silenced_with_the_block_activated(
     await activate()
     assert stocked.registers[47044] == TIMED
     set_silence(gateway, 200_000)  # the silence, shortened
-    await until(lambda: bool(fired(gateway)), 10)
+    await until(lambda: bool(triggered(gateway)), 10)
     assert stocked.registers[47044] == 450
     return len(stocked.taken_writes)
 
@@ -481,7 +481,7 @@ async def test_a_block_the_gateway_put_back_is_released_with_nothing_written(
         events: list[object] = []
         again = await over_the_protocol(gateway_with_psk, tmp_path, state)
         async with served(again, events) as link:
-            await until(lambda: any(isinstance(e, DeadmanFired) for e in events), 10)
+            await until(lambda: any(isinstance(e, FailsafeTriggered) for e in events), 10)
             released = await act(link, "dhw/block", "release")
             assert released.stage == "device_accepted", released.detail
             assert (await act(link, "dhw/block", "release")).stage != "device_accepted"  # once
@@ -556,7 +556,7 @@ async def test_a_killed_rigs_block_the_gateway_put_back_is_found_so_by_restore(
     audit = [
         json.loads(line) for line in (state / "audit" / "audit.jsonl").read_text().splitlines()
     ]
-    told = [e["outcome"] for e in audit if e["what"] == "setting.deadman"]
+    told = [e["outcome"] for e in audit if e["what"] == "setting.failsafe"]
     assert told == ["put_back"]
 
 
@@ -564,7 +564,7 @@ async def test_a_negative_byte_is_armed_as_the_pump_gives_it(
     stocked: SimPump, gateway_with_psk: Gateway, tmp_path: Path
 ) -> None:
     """A pump may give -2 in an 8-bit register as 0x00FE rather than 0xFFFE: the gateway
-    compares words, so the dead-man is armed again with the pump's own."""
+    compares words, so the fail-safe timeout is armed again with the pump's own."""
     p = await over_the_protocol(gateway_with_psk, tmp_path)
     async with served(p) as link:
         assert (await act_from(link, "cs1/heating.offset", "set", {"value": -2}, -4)).stage == (
@@ -584,7 +584,7 @@ async def test_a_change_cut_off_before_its_write_is_still_put_back(
     until the write is known to be taken. Cut off between the two, the gateway puts the
     setting back as found from whichever it holds, and the core is told just that: the
     other entry, finding Thermaestro's own earlier value, says nothing new."""
-    held = gateway_with_psk.control.deadman
+    held = gateway_with_psk.control.failsafe
     assert held is not None
     async with await Database.open(tmp_path / "db.sqlite") as db:
         state = PluginStore(db, "pump")
@@ -606,42 +606,42 @@ async def test_a_change_cut_off_before_its_write_is_still_put_back(
                 act_from(link, "cs1/heating.offset", "set", {"value": 7}, -4)
             )
             await asyncio.wait_for(reached.wait(), 10)
-            # The new entry is the lower: it fires first and finds 5, not its 7.
+            # The new entry is the lower: it triggers first and finds 5, not its 7.
             assert sorted(n for c in clients(gateway_with_psk) for n in c.armed) == [0, 1]
             assert armed(gateway_with_psk) == [(47011, 5, 0xFFFF_FFFC), (47011, 7, 0xFFFF_FFFC)]
             changing.cancel()
             await asyncio.gather(changing, return_exceptions=True)
         assert signed(stocked.registers[47011]) == 5
         set_silence(gateway_with_psk, 200_000)
-        await until(lambda: len(fired(gateway_with_psk)) == 2, 10)
+        await until(lambda: len(triggered(gateway_with_psk)) == 2, 10)
         assert signed(stocked.registers[47011]) == -4
         events: list[object] = []
         again = await over_the_protocol(gateway_with_psk, tmp_path, state)
         async with served(again, events) as link:
-            await until(lambda: not fired(gateway_with_psk), 10)
+            await until(lambda: not triggered(gateway_with_psk), 10)
             await asyncio.sleep(0.3)
-        told = [(e.outcome, e.found) for e in events if isinstance(e, DeadmanFired)]
+        told = [(e.outcome, e.found) for e in events if isinstance(e, FailsafeTriggered)]
         assert told == [("put_back", None)]
         assert again.armed == {}
 
 
 @pytest.mark.parametrize("arming", ["refused", "no_answer", "no_entry_left"])
-async def test_a_change_the_dead_man_isnt_armed_for_isnt_made(
+async def test_a_change_the_failsafe_isnt_armed_for_isnt_made(
     stocked: SimPump,
     gateway_with_psk: Gateway,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     arming: str,
 ) -> None:
-    """On a route with a dead-man, a change it doesn't confirm is armed for isn't written:
+    """On a route with a fail-safe timeout, a change it doesn't confirm is armed for isn't written:
     the gateway refused it, didn't answer, or has no entry left."""
     p = await over_the_protocol(gateway_with_psk, tmp_path)
     async with served(p) as link:
         client = p._transport
         assert isinstance(client, TgwClient)
-        assert client.deadman is not None
+        assert client.failsafe is not None
         if arming == "no_entry_left":
-            client.deadman = dataclasses.replace(client.deadman, entries=1)
+            client.failsafe = dataclasses.replace(client.failsafe, entries=1)
             other = await act_from(link, "addition/stop_temp", "set", {"value": -10}, 5)
             assert other.stage == "device_accepted"
         else:
@@ -665,7 +665,7 @@ async def test_a_report_outlives_a_stop_before_the_core_was_told(
 ) -> None:
     """The plugin stops after taking a report in and before the core heard it: the gateway
     keeps the report, and the plugin started again still knows whose it is."""
-    held = gateway_with_psk.control.deadman
+    held = gateway_with_psk.control.failsafe
     assert held is not None
     async with await Database.open(tmp_path / "db.sqlite") as db:
         state = PluginStore(db, "pump")
@@ -675,13 +675,13 @@ async def test_a_report_outlives_a_stop_before_the_core_was_told(
                 "device_accepted"
             )
         set_silence(gateway_with_psk, 200_000)
-        await until(lambda: bool(fired(gateway_with_psk)), 10)
+        await until(lambda: bool(triggered(gateway_with_psk)), 10)
         stopping = await over_the_protocol(gateway_with_psk, tmp_path, state)
         reached = asyncio.Event()
 
         def until_told(send: Send) -> Send:
             async def sending(message: Message) -> None:
-                if isinstance(message, DeadmanFired):
+                if isinstance(message, FailsafeTriggered):
                     reached.set()
                     await asyncio.Event().wait()  # it stops before the core hears
                 await send(message)
@@ -692,17 +692,17 @@ async def test_a_report_outlives_a_stop_before_the_core_was_told(
         monkeypatch.setattr(stopping, "events", lambda send: events_of(until_told(send)))
         async with served(stopping):
             await asyncio.wait_for(reached.wait(), 10)
-        assert fired(gateway_with_psk)  # not acknowledged
+        assert triggered(gateway_with_psk)  # not acknowledged
         events: list[object] = []
         again = await over_the_protocol(gateway_with_psk, tmp_path, state)
         async with served(again, events):
-            await until(lambda: not fired(gateway_with_psk), 10)
-        told = [(e.setting, e.outcome) for e in events if isinstance(e, DeadmanFired)]
+            await until(lambda: not triggered(gateway_with_psk), 10)
+        told = [(e.setting, e.outcome) for e in events if isinstance(e, FailsafeTriggered)]
         assert told == [("hp1/cs1/heating.offset", "put_back")]
         assert again.reported == {}
 
 
-async def test_a_baseline_chosen_anew_is_what_the_dead_man_puts_back(
+async def test_a_baseline_chosen_anew_is_what_the_failsafe_puts_back(
     stocked: SimPump, gateway_with_psk: Gateway, tmp_path: Path
 ) -> None:
     """Nothing is written: the entry is armed again to put back the new baseline, and
@@ -725,12 +725,12 @@ async def test_a_baseline_chosen_anew_is_what_the_dead_man_puts_back(
     assert p.armed == {}
 
 
-async def test_a_dead_man_kept_by_an_earlier_version_is_read(tmp_path: Path) -> None:
+async def test_a_failsafe_kept_by_an_earlier_version_is_read(tmp_path: Path) -> None:
     """It kept one entry per setting, not a list."""
     async with await Database.open(tmp_path / "db.sqlite") as db:
         state = PluginStore(db, "pump")
         kept = {"entry": 2, "register": 47011, "expected": 3, "back": 0xFFFF_FFFC}
-        await state.save({"deadman": {"hp1/cs1/heating.offset": kept}})
+        await state.save({"failsafe": {"hp1/cs1/heating.offset": kept}})
         p = NibePlugin(NibeGateway(host="127.0.0.1"), state=state)
         await p._restore()
     assert p.armed == {"hp1/cs1/heating.offset": [kept]}
@@ -748,18 +748,18 @@ async def test_what_was_kept_and_cant_be_read_is_left_out(
         state = PluginStore(db, "pump")
         await state.save(
             {
-                "deadman_client": "not hex",
+                "failsafe_client": "not hex",
                 "meters": {"40000": {"words": [1], "idle": 0.0}},
                 "blocks": {"hp1/dhw/block": hold, "hp1/pool1/block": {"register": "47044"}},
-                "deadman": {"hp1/cs1/heating.offset": [entry], "hp1/addition/stop_temp": []},
-                "deadman_reported": {"0": {"path": "hp1/cs1/heating.offset"}},
-                "deadman_disarming": "3",
-                "deadman_may_hold": {"1": []},
+                "failsafe": {"hp1/cs1/heating.offset": [entry], "hp1/addition/stop_temp": []},
+                "failsafe_reported": {"0": {"path": "hp1/cs1/heating.offset"}},
+                "failsafe_disarming": "3",
+                "failsafe_may_hold": {"1": []},
             }
         )
         p = NibePlugin(NibeGateway(host="127.0.0.1"), state=state)
         await p._restore()
-        assert (await state.load())["deadman_client"] == p._client_id.hex()
+        assert (await state.load())["failsafe_client"] == p._client_id.hex()
     assert len(p._client_id) == 16
     assert p._restored == {}
     assert p.blocks == {"hp1/dhw/block": hold}
@@ -781,7 +781,7 @@ async def test_a_number_still_owed_a_report_isnt_given_to_a_new_value(
     """The gateway puts the offset back from one of the setting's entries while the other is
     still under way as Thermaestro returns. A change made before the core is told gets a
     number of its own: clearing up the old entries leaves it armed."""
-    held = gateway_with_psk.control.deadman
+    held = gateway_with_psk.control.failsafe
     assert held is not None
     async with await Database.open(tmp_path / "db.sqlite") as db:
         state = PluginStore(db, "pump")
@@ -804,7 +804,7 @@ async def test_a_number_still_owed_a_report_isnt_given_to_a_new_value(
 
         held._submit = stall_entry_1
         set_silence(gateway_with_psk, 200_000)
-        await until(lambda: 0 in fired(gateway_with_psk) and bool(stalled), 10)
+        await until(lambda: 0 in triggered(gateway_with_psk) and bool(stalled), 10)
         set_silence(gateway_with_psk, 900_000_000)
         assert signed(stocked.registers[47011]) == -4
         again = await over_the_protocol(gateway_with_psk, tmp_path, state)
@@ -812,7 +812,7 @@ async def test_a_number_still_owed_a_report_isnt_given_to_a_new_value(
 
         def until_delivered(send: Send) -> Send:
             async def sending(message: Message) -> None:
-                if isinstance(message, DeadmanFired) and not deliver.is_set():
+                if isinstance(message, FailsafeTriggered) and not deliver.is_set():
                     reached.set()
                     await deliver.wait()
                 await send(message)
@@ -828,12 +828,12 @@ async def test_a_number_still_owed_a_report_isnt_given_to_a_new_value(
             assert fate.stage == "device_accepted"
             for client, request in stalled:  # entry 1 finds 7, not its 5, and leaves it
                 submit(client, request, now_us())
-            await until(lambda: 1 not in fired(gateway_with_psk) and not held._current, 10)
+            await until(lambda: 1 not in triggered(gateway_with_psk) and not held._current, 10)
             deliver.set()
-            await until(lambda: not fired(gateway_with_psk), 10)
+            await until(lambda: not triggered(gateway_with_psk), 10)
             await asyncio.sleep(0.3)
             assert armed(gateway_with_psk) == [(47011, 7, 0xFFFF_FFFC)]
-        told = [(e.setting, e.outcome) for e in events if isinstance(e, DeadmanFired)]
+        told = [(e.setting, e.outcome) for e in events if isinstance(e, FailsafeTriggered)]
         assert told == [("hp1/cs1/heating.offset", "put_back")]
         set_silence(gateway_with_psk, 200_000)
         await until(lambda: signed(stocked.registers[47011]) == -4, 10)
@@ -845,8 +845,8 @@ async def test_an_entry_kept_but_not_armed_in_this_session_is_armed_before_a_cha
     """The gateway restarted without its state, and arming the entries kept failed: a change
     to a value one of them is for is armed first, and not made while it can't be. They are
     armed again soon, the gateway answering."""
-    monkeypatch.setattr(plugin_module, "DEADMAN_RETRY_S", 0.2)
-    held = gateway_with_psk.control.deadman
+    monkeypatch.setattr(plugin_module, "FAILSAFE_RETRY_S", 0.2)
+    held = gateway_with_psk.control.failsafe
     assert held is not None
     async with await Database.open(tmp_path / "db.sqlite") as db:
         state = PluginStore(db, "pump")
@@ -926,8 +926,8 @@ async def test_a_refused_baseline_the_gateway_may_hold_is_told_with_its_put_back
     the refused baseline. Its put-back names that value besides its own, for the core to read
     which it was. Answering again before its silence, the gateway holds the old baseline, and the
     put-back is told as one."""
-    monkeypatch.setattr(plugin_module, "DEADMAN_RETRY_S", 0.2)
-    held = gateway_with_psk.control.deadman
+    monkeypatch.setattr(plugin_module, "FAILSAFE_RETRY_S", 0.2)
+    held = gateway_with_psk.control.failsafe
     assert held is not None
     async with await Database.open(tmp_path / "db.sqlite") as db:
         state = PluginStore(db, "pump")
@@ -955,13 +955,13 @@ async def test_a_refused_baseline_the_gateway_may_hold_is_told_with_its_put_back
                 await until(lambda: armed(gateway_with_psk) == [(47011, 3, 0xFFFF_FFFC)], 5)
                 await until(lambda: not p.may_hold)
         set_silence(gateway_with_psk, 200_000)
-        await until(lambda: bool(fired(gateway_with_psk)), 10)
+        await until(lambda: bool(triggered(gateway_with_psk)), 10)
         assert signed(stocked.registers[47011]) == (-4 if answering else 1)
         events: list[object] = []
         again = await over_the_protocol(gateway_with_psk, tmp_path, state)
         async with served(again, events):
-            await until(lambda: any(isinstance(e, DeadmanFired) for e in events), 10)
-        told = next(e for e in events if isinstance(e, DeadmanFired))
+            await until(lambda: any(isinstance(e, FailsafeTriggered) for e in events), 10)
+        told = next(e for e in events if isinstance(e, FailsafeTriggered))
         assert (told.outcome, told.put) == ("put_back", [-4] if answering else [-4, 1])
         assert again.may_hold == {}
 
@@ -972,7 +972,7 @@ async def test_a_stop_while_an_arming_is_answered_still_knows_what_the_gateway_m
     """Thermaestro stops after a baseline chosen anew reached the gateway, before its answer
     came: the entry kept says the new one, which the core never took. What the gateway may
     hold was kept before it was sent, so its put-back names both, for the core to read."""
-    held = gateway_with_psk.control.deadman
+    held = gateway_with_psk.control.failsafe
     assert held is not None
     async with await Database.open(tmp_path / "db.sqlite") as db:
         state = PluginStore(db, "pump")
@@ -998,42 +998,42 @@ async def test_a_stop_while_an_arming_is_answered_still_knows_what_the_gateway_m
             choosing.cancel()
             await asyncio.gather(choosing, return_exceptions=True)
         set_silence(gateway_with_psk, 200_000)
-        await until(lambda: bool(fired(gateway_with_psk)), 10)
+        await until(lambda: bool(triggered(gateway_with_psk)), 10)
         assert signed(stocked.registers[47011]) == 1
         events: list[object] = []
         again = await over_the_protocol(gateway_with_psk, tmp_path, state)
         async with served(again, events):
-            await until(lambda: any(isinstance(e, DeadmanFired) for e in events), 10)
-        told = next(e for e in events if isinstance(e, DeadmanFired))
+            await until(lambda: any(isinstance(e, FailsafeTriggered) for e in events), 10)
+        told = next(e for e in events if isinstance(e, FailsafeTriggered))
         assert (told.outcome, told.put) == ("put_back", [1, -4])
 
 
-async def test_a_dead_man_granted_later_is_used_from_then_on(
+async def test_a_failsafe_granted_later_is_used_from_then_on(
     stocked: SimPump, gateway_with_psk: Gateway, tmp_path: Path
 ) -> None:
-    """The gateway had no dead-man when the plugin started (one updated meanwhile): granted
+    """The gateway had no fail-safe timeout when the plugin started (one updated meanwhile): granted
     in a later session, the unit is described anew as covered, and from then on what is
     changed is armed, and armed again in each new session."""
-    held = gateway_with_psk.control.deadman
+    held = gateway_with_psk.control.failsafe
     assert held is not None
-    gateway_with_psk.control.deadman = None  # not yet
+    gateway_with_psk.control.failsafe = None  # not yet
     events: list[object] = []
     p = await over_the_protocol(gateway_with_psk, tmp_path)
     async with served(p, events) as link:
         described = await link.describe(timeout=5)
         unit = next(n for n in described.nodes if n.path == "hp1")
         assert unit.transport is not None
-        assert unit.transport.deadman == "unsupported"
+        assert unit.transport.failsafe == "unsupported"
         client = p._transport
         assert isinstance(client, TgwClient)
-        gateway_with_psk.control.deadman = held  # the gateway updated
+        gateway_with_psk.control.failsafe = held  # the gateway updated
         client._lose_session("the gateway restarted", gone=True)
 
         def covered() -> bool:
             return any(
                 isinstance(e, Described)
                 and any(
-                    n.path == "hp1" and n.transport and n.transport.deadman == "supported"
+                    n.path == "hp1" and n.transport and n.transport.failsafe == "supported"
                     for n in e.nodes
                 )
                 for e in events
@@ -1054,7 +1054,7 @@ async def test_a_disarm_the_gateway_didnt_confirm_is_sent_again(
 ) -> None:
     """An entry for a value replaced stays armed at the gateway while its disarm isn't
     confirmed; it is sent again, so the entry can't put back over a value someone sets."""
-    monkeypatch.setattr(plugin_module, "DEADMAN_RETRY_S", 0.2)
+    monkeypatch.setattr(plugin_module, "FAILSAFE_RETRY_S", 0.2)
     p = await over_the_protocol(gateway_with_psk, tmp_path)
     async with served(p) as link:
         assert (await act_from(link, "cs1/heating.offset", "set", {"value": 3}, -4)).stage == (
@@ -1127,7 +1127,7 @@ async def test_a_baseline_chosen_between_sessions_reaches_the_gateway_in_the_nex
     baseline: int,
     after: list[tuple[int, int, int]],
 ) -> None:
-    """Chosen while no session grants the dead-man, nothing is sent: once one does, the
+    """Chosen while no session grants the fail-safe timeout, nothing is sent: once one does, the
     entry is armed to put back the new baseline, or disarmed where the setting is at it."""
     p = await over_the_protocol(gateway_with_psk, tmp_path)
     async with served(p) as link:
@@ -1136,7 +1136,7 @@ async def test_a_baseline_chosen_between_sessions_reaches_the_gateway_in_the_nex
         )
         client = p._transport
         assert isinstance(client, TgwClient)
-        client.deadman = None  # between sessions
+        client.failsafe = None  # between sessions
         chosen = await act(link, "cs1/heating.offset", "baseline", {"value": baseline})
         assert chosen.stage == "device_accepted"
         assert armed(gateway_with_psk) == [(47011, 3, 0xFFFF_FFFC)]
@@ -1159,15 +1159,15 @@ async def test_a_put_back_the_pump_refused_is_armed_again_once_told(
             )
         stocked.refuse.add(47011)
         set_silence(gateway_with_psk, 200_000)
-        await until(lambda: bool(fired(gateway_with_psk)), 10)
+        await until(lambda: bool(triggered(gateway_with_psk)), 10)
         set_silence(gateway_with_psk, 900_000_000)
         assert signed(stocked.registers[47011]) == 3
         events: list[object] = []
         again = await over_the_protocol(gateway_with_psk, tmp_path, state)
         async with served(again, events):
-            await until(lambda: not fired(gateway_with_psk), 10)
+            await until(lambda: not triggered(gateway_with_psk), 10)
             await until(lambda: armed(gateway_with_psk) == [(47011, 3, 0xFFFF_FFFC)], 10)
-        told = [(e.setting, e.outcome) for e in events if isinstance(e, DeadmanFired)]
+        told = [(e.setting, e.outcome) for e in events if isinstance(e, FailsafeTriggered)]
         assert told == [("hp1/cs1/heating.offset", "refused")]
 
 
@@ -1183,7 +1183,7 @@ async def test_entries_the_gateway_holds_and_the_plugin_doesnt_know_are_disarmed
             assert (await act_from(link, "cs1/heating.offset", "set", {"value": 3}, -4)).stage == (
                 "device_accepted"
             )
-        await state.save({**(await state.load()), "deadman": {}})
+        await state.save({**(await state.load()), "failsafe": {}})
         again = await over_the_protocol(gateway_with_psk, tmp_path, state)
         async with served(again):
             await until(lambda: not armed(gateway_with_psk), 10)
@@ -1194,7 +1194,7 @@ async def test_a_report_the_gateway_was_told_of_isnt_told_again(
     stocked: SimPump, gateway_with_psk: Gateway, tmp_path: Path
 ) -> None:
     """Stopped after telling the gateway a report was taken in, before that was kept: the
-    gateway holds nothing fired, so the report kept is let go, not told the core twice."""
+    gateway holds nothing triggered, so the report kept is let go, not told the core twice."""
     async with await Database.open(tmp_path / "db.sqlite") as db:
         state = PluginStore(db, "pump")
         report = {
@@ -1203,13 +1203,13 @@ async def test_a_report_the_gateway_was_told_of_isnt_told_again(
             "outcome": "put_back",
             "t": "2026-11-22T12:00:00+00:00",
         }
-        await state.save({"deadman_reported": {"0": report}})
+        await state.save({"failsafe_reported": {"0": report}})
         events: list[object] = []
         p = await over_the_protocol(gateway_with_psk, tmp_path, state)
         async with served(p, events):
             await until(lambda: not p.reported, 10)
-        assert (await state.load())["deadman_reported"] == {}
-    assert not [e for e in events if isinstance(e, DeadmanFired)]
+        assert (await state.load())["failsafe_reported"] == {}
+    assert not [e for e in events if isinstance(e, FailsafeTriggered)]
 
 
 async def test_what_isnt_sent(stocked: SimPump, gateway: Gateway) -> None:
@@ -1385,7 +1385,7 @@ async def test_a_stray_block_that_cant_be_put_back_stops_the_next(
     assert p.blocks == {"hp1/dhw/block": {"register": 47044, "value": 45.0, "mode": 1}}
 
 
-async def test_a_block_the_dead_man_isnt_armed_for_keeps_nothing(
+async def test_a_block_the_failsafe_isnt_armed_for_keeps_nothing(
     stocked: SimPump, gateway_with_psk: Gateway, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     p = await over_the_protocol(gateway_with_psk, tmp_path)
@@ -1405,7 +1405,7 @@ async def test_a_block_the_dead_man_isnt_armed_for_keeps_nothing(
     assert stocked.registers[47044] == 450
 
 
-async def test_a_block_activated_again_the_dead_man_wont_arm_stays_as_it_was(
+async def test_a_block_activated_again_the_failsafe_wont_arm_stays_as_it_was(
     stocked: SimPump, gateway_with_psk: Gateway, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Still engaged, its entry not confirmed in this session (the gateway restarted, say),
@@ -1521,7 +1521,7 @@ async def keyed_and_plain(stocked: SimPump, tmp_path: Path) -> AsyncIterator[Gat
             control_port=0,
             psk=TEST_PSK,
             plain_writes=True,
-            state_file=tmp_path / "deadman.json",
+            state_file=tmp_path / "failsafe.json",
         )
     )
     await gateway.start()
@@ -1544,7 +1544,7 @@ async def test_another_clients_value_ends_a_hold_and_disarms_its_entries(
     """Someone else's start temperature written while the block holds: the hold is over and
     the gateway no longer holds its entry, so a silence never writes over that value, and a
     person may write the register again. The hold's own value, or the one its release puts
-    back (a dead-man's put-back, told by its report), leaves both as they were."""
+    back (a fail-safe timeout's put-back, told by its report), leaves both as they were."""
     gateway = keyed_and_plain
     p = await over_the_protocol(gateway, tmp_path)
     events: list[object] = []

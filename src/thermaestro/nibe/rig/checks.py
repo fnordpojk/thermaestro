@@ -243,8 +243,8 @@ async def boost(bench: Bench, o: Options) -> None:
     if not await _no_charge_running(bench, o):
         return
     top = bench.value("dhw/temp.top")
-    fired = await bench.act(path, "start", why="the pump test tool: one extra charge")
-    if fired.outcome not in FINE or not bench.write:
+    triggered = await bench.act(path, "start", why="the pump test tool: one extra charge")
+    if triggered.outcome not in FINE or not bench.write:
         return
     took = await bench.watch(lambda: _charging(bench), minutes=EFFECT_S / 60, show=HOT_WATER)
     if took is None:

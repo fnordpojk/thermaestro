@@ -135,7 +135,7 @@ class SimPump:
     """Registers whose writes the pump accepts but doesn't keep, as some settings are."""
     log_set: list[int] = field(default_factory=list)
     log_set_interval_s: float = 0.5
-    silent_reads: int = 0
+    offline_reads: int = 0
     """How many of the next read requests it takes get no answer."""
     lost: Counter[int] = field(default_factory=Counter)
     """Per register, how many of its next read requests get no answer, as if lost."""
@@ -248,8 +248,8 @@ class SimPump:
         register = int.from_bytes(frame[3:5], "little")
         if command == nibe.READ_TOKEN and frame[1] == nibe.READ_TOKEN:
             self.taken_reads.append(register)
-            if self.silent_reads:
-                self.silent_reads -= 1
+            if self.offline_reads:
+                self.offline_reads -= 1
             elif self.lost[register] > 0:
                 self.lost[register] -= 1
             elif register not in self.absent:

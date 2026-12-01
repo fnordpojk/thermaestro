@@ -58,7 +58,7 @@
     {% if lv.active %}· {{ _("activated now") }}{% elif lv.last is not none %}· {{ _("set to %(value)s", value=lv.last) }}{% endif %}
     {% endif %}
   </p>
-  {% if lv.deadman %}<p class="hint">{{ _("If Thermaestro stops responding for 15 minutes, the pump's gateway restores this to its original value.") }}</p>{% endif %}
+  {% if lv.failsafe %}<p class="hint">{{ _("If Thermaestro stops responding for 15 minutes, the pump's gateway restores this to its original value.") }}</p>{% endif %}
   {% if lv.drift %}
   <p class="notice">{{ _("Released after a change made elsewhere: %(why)s. Thermaestro doesn't write over it.", why=lv.drift) }}</p>
   {% if can("settings.control") %}

@@ -882,7 +882,7 @@ class Optimizer:
             block = sit.settings.get(f"{scope}/block")
             # Thermal storage only where the fail-safe timeout covers the block; behind a
             # plain gateway, as before.
-            battery = block is not None and block.deadman
+            battery = block is not None and block.failsafe
             tanks[scope] = settings.TankNow(
                 tank.top,
                 floor.low if floor is not None else None,

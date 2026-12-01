@@ -32,20 +32,23 @@ from .model import (
 )
 
 PROTOCOL = "thermaestro-cap"
-VERSION = "0.11"
+VERSION = "0.12"
 """0.2 added the capability register: `Described.provider` and the forecast fields of
 `SeriesInfo`, announced by the `forecast` feature. 0.3 added `write`, a person's change of
 one of the device's built-in settings, which a plugin offers with the `write` feature. 0.4
 added a node's `rating`, what its maker documents about it. 0.5 added `notify.targets` and
 `notify`, a notification for a person, which a plugin offers with the `notify` feature.
 0.6 added a climate system's `offset_step_k` to a rating. 0.7 added an act's `baseline`,
-for a route's fail-safe timeout, and `deadman.fired`, what it did. 0.8 added the `baseline`
-op, a setting's baseline chosen anew for that fail-safe timeout. 0.9 added `deadman.fired`'s
-`put`, what the fail-safe timeout may have restored in place of the baseline. 0.10 made `put`
-a list of every value it may have written, its entry's own included. Up to 0.10, older peers
-still talked to newer ones. 0.11 renamed what was a lever to a setting (`Described.settings`,
-an act's `setting`), the kinds `hold` and `trigger` to `block` and `one_shot`, and the ops
-`engage` and `fire` to `activate` and `start`: a peer older than 0.11 no longer talks to it."""
+for a route's fail-safe timeout, and the message saying what it did. 0.8 added the
+`baseline` op, a setting's baseline chosen anew for that fail-safe timeout. 0.9 added that
+message's `put`, what the fail-safe timeout may have restored in place of the baseline. 0.10
+made `put` a list of every value it may have written, its entry's own included. Up to 0.10,
+older peers still talked to newer ones. 0.11 renamed what was a lever to a setting
+(`Described.settings`, an act's `setting`), the kinds `hold` and `trigger` to `block` and
+`one_shot`, and the ops `engage` and `fire` to `activate` and `start`. 0.12 renamed the
+fail-safe timeout's names: a transport's `deadman` to `failsafe`, the message `deadman.fired`
+to `failsafe.triggered` and its `fired` to `triggered`. A peer older than the version it talks
+to no longer talks to it since 0.11."""
 FEATURES = ("subscribe", "forecast", "write", "notify")
 """What this side of the protocol understands."""
 
@@ -265,19 +268,19 @@ class ForeignWrite(Model):
     detail: str | None = None
 
 
-class DeadmanFired(Model):
+class FailsafeTriggered(Model):
     """While the core was offline, the route's fail-safe timeout triggered for a controlled
     setting (protocol 0.7): restored it to its original value, found someone else's value
     there and left it, or couldn't. Sent once."""
 
-    type: Literal["deadman.fired"] = "deadman.fired"
+    type: Literal["failsafe.triggered"] = "failsafe.triggered"
     t: AwareDatetime
     """When the route's report came in: the timeout triggered before it."""
     setting: Path
     outcome: Literal["put_back", "refused", "skipped", "no_answer"]
     found: Value | None = None
     """For `skipped`, the value found in place of what Thermaestro set."""
-    fired: AwareDatetime | None = None
+    triggered: AwareDatetime | None = None
     """When it triggered, where the route knows."""
     put: list[Value] | Value | None = None
     """For `put_back`, every value the fail-safe timeout may have written (protocol 0.10;
@@ -371,7 +374,7 @@ Message = Annotated[
     | Health
     | DeviceEvent
     | ForeignWrite
-    | DeadmanFired
+    | FailsafeTriggered
     | SeriesGet
     | SeriesData
     | SeriesSubscribe
@@ -413,7 +416,7 @@ TO_CORE = frozenset(
         "health",
         "device_event",
         "foreign_write",
-        "deadman.fired",
+        "failsafe.triggered",
         "series.data",
         "series.update",
         "rules",

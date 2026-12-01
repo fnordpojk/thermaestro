@@ -103,7 +103,7 @@ class Gateway:
                 sources=config.sources,
                 acknowledged=config.acknowledged,
                 started_us=now_us(),
-                deadman_state=config.state_file,
+                failsafe_state=config.state_file,
             ),
         )
         self.ports: dict[str, int] = {}

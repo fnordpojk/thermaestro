@@ -115,6 +115,81 @@ stored: columns, operations, kinds, event kinds and keys, and the bodies that na
 subquery's result is wrapped in `json()`: under SQLite 3.54 it reaches `json_set` as plain
 text, which would store an array as a string."""
 
+FAILSAFE_RENAMING = """
+    UPDATE events SET kind = 'setting.failsafe' WHERE kind = 'setting.deadman';
+    UPDATE events SET key = 'setting.failsafe:' || substr(key, 17)
+    WHERE key LIKE 'setting.deadman:%';
+    UPDATE config
+    SET body = json_remove(
+        json_set(body, '$.data.failsafe_client', json_extract(body, '$.data.deadman_client')),
+        '$.data.deadman_client'
+    )
+    WHERE kind = 'plugin_state' AND json_type(body, '$.data.deadman_client') IS NOT NULL;
+    UPDATE config
+    SET body = json_remove(
+        json_set(body, '$.data.failsafe', json(json_extract(body, '$.data.deadman'))),
+        '$.data.deadman'
+    )
+    WHERE kind = 'plugin_state' AND json_type(body, '$.data.deadman') IS NOT NULL;
+    UPDATE config
+    SET body = json_remove(
+        json_set(body, '$.data.failsafe_reported', json((
+            SELECT json_group_object(item.key, json(
+                CASE WHEN json_type(item.value, '$.fired') IS NULL
+                THEN item.value
+                ELSE json_remove(
+                    json_set(item.value, '$.triggered', json_extract(item.value, '$.fired')),
+                    '$.fired'
+                ) END))
+            FROM json_each(body, '$.data.deadman_reported') AS item
+        ))),
+        '$.data.deadman_reported'
+    )
+    WHERE kind = 'plugin_state' AND json_type(body, '$.data.deadman_reported') = 'object';
+    UPDATE config
+    SET body = json_remove(
+        json_set(
+            body, '$.data.failsafe_disarming', json(json_extract(body, '$.data.deadman_disarming'))
+        ),
+        '$.data.deadman_disarming'
+    )
+    WHERE kind = 'plugin_state' AND json_type(body, '$.data.deadman_disarming') IS NOT NULL;
+    UPDATE config
+    SET body = json_remove(
+        json_set(
+            body, '$.data.failsafe_may_hold', json(json_extract(body, '$.data.deadman_may_hold'))
+        ),
+        '$.data.deadman_may_hold'
+    )
+    WHERE kind = 'plugin_state' AND json_type(body, '$.data.deadman_may_hold') IS NOT NULL;
+    UPDATE planner_memory
+    SET body = json_remove(
+        json_set(body, '$.triggered', json(json_extract(body, '$.fired'))), '$.fired'
+    )
+    WHERE json_type(body, '$.fired') IS NOT NULL;
+    UPDATE described
+    SET body = json_set(body, '$.nodes', json((
+        SELECT json_group_array(json(CASE WHEN json_type(node.value, '$.transport.deadman') IS NULL
+            THEN node.value
+            ELSE json_remove(
+                json_set(
+                    node.value,
+                    '$.transport.failsafe',
+                    json_extract(node.value, '$.transport.deadman')
+                ),
+                '$.transport.deadman'
+            ) END))
+        FROM json_each(body, '$.nodes') AS node
+    )))
+    WHERE json_type(body, '$.nodes') = 'array' AND EXISTS (
+        SELECT 1 FROM json_each(body, '$.nodes') AS node
+        WHERE json_type(node.value, '$.transport.deadman') IS NOT NULL
+    );
+    """
+"""Migration 41: the fail-safe timeout's names, `deadman` to `failsafe` and `fired` to
+`triggered`, wherever they are stored: the events it raised, the Nibe plugin's state, the
+planner's memory of one-shot settings started, a described transport."""
+
 
 def renamed_rights(names: dict[str, str]) -> str:
     """SQL that renames rights wherever they are granted: to groups, to users, in API
@@ -677,6 +752,8 @@ MIGRATIONS: tuple[str, ...] = (
     )
     WHERE json_type(body, '$.held_since') IS NOT NULL;
     """,
+    # 41: the fail-safe timeout is `failsafe`, and what it did `triggered`
+    FAILSAFE_RENAMING,
 )
 VERSION = len(MIGRATIONS)
 
@@ -695,6 +772,13 @@ RENAMED: dict[int, dict[str, str]] = {
         "fire": "start",
     },
     40: {"held": "active", "held_since": "active_since"},
+    41: {
+        "deadman": "failsafe",
+        "deadman.fired": "failsafe.triggered",
+        "setting.deadman": "setting.failsafe",
+        "fired": "triggered",
+        "silent": "offline",
+    },
 }
 """What each renaming migration renamed, old name to new: the audit log, which is never
 rewritten, gets one entry with these on the start where they run, so its older entries can

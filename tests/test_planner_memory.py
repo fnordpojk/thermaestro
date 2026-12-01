@@ -33,7 +33,7 @@ def remembered() -> Memory:
         blocked_since={TANK: NOW - timedelta(hours=2)},
         active_since={TANK: NOW - timedelta(hours=2)},
         spent={f"{TANK}2": NOW - timedelta(hours=1)},
-        fired={"in-boost": NOW - timedelta(minutes=5)},
+        triggered={"in-boost": NOW - timedelta(minutes=5)},
         charging_since={TANK: NOW - timedelta(minutes=4), f"{TANK}#on": NOW},
         drift={CS: 0.4},
     )
@@ -61,7 +61,7 @@ async def test_after_a_long_stop_the_price_holds_are_over(tmp_path: Path) -> Non
         assert kept.periodic == remembered().periodic
         assert kept.charge_s == {TANK: 846.0}
         assert kept.drift == {CS: 0.4}
-        assert kept.fired == remembered().fired  # a boost asked for isn't asked for again
+        assert kept.triggered == remembered().triggered  # a boost asked for isn't asked for again
         # A block held through the stop counts its time from before it: let go once it has
         # held the longest, not held that long again.
         assert (kept.active_since, kept.spent) == (remembered().active_since, remembered().spent)

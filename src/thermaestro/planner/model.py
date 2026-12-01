@@ -81,7 +81,7 @@ class SettingState:
     active: bool = False
     hold_until: datetime | None = None
     """Until when a new value would be refused: the least time between two changes."""
-    deadman: bool = False
+    failsafe: bool = False
     """Whether the gateway's fail-safe timeout restores it should Thermaestro go offline."""
     unmet: tuple[str, ...] = ()
     """Its preconditions the device shows don't hold, such as the pump's built-in room control
@@ -163,7 +163,7 @@ class Memory:
     spent: dict[str, datetime] = field(default_factory=dict)
     """Per tank: when its block had been active the longest. No new block until a charge is
     observed."""
-    fired: dict[str, datetime] = field(default_factory=dict)
+    triggered: dict[str, datetime] = field(default_factory=dict)
     """Boost-now intents whose charge was asked for, by id: so a restart doesn't ask again."""
     charging_since: dict[str, datetime] = field(default_factory=dict)
     """Per tank: since when the pump has been charging it, as observed."""
@@ -193,7 +193,7 @@ class Memory:
             "blocked_since": {k: v.isoformat() for k, v in self.blocked_since.items()},
             "active_since": {k: v.isoformat() for k, v in self.active_since.items()},
             "spent": {k: v.isoformat() for k, v in self.spent.items()},
-            "fired": {k: v.isoformat() for k, v in self.fired.items()},
+            "triggered": {k: v.isoformat() for k, v in self.triggered.items()},
             "charging_since": {k: v.isoformat() for k, v in self.charging_since.items()},
             "drift": self.drift,
             "watch": self.watch,
@@ -233,7 +233,9 @@ class Memory:
                 k: datetime.fromisoformat(v) for k, v in (body.get("active_since") or {}).items()
             },
             spent={k: datetime.fromisoformat(v) for k, v in (body.get("spent") or {}).items()},
-            fired={k: datetime.fromisoformat(v) for k, v in (body.get("fired") or {}).items()},
+            triggered={
+                k: datetime.fromisoformat(v) for k, v in (body.get("triggered") or {}).items()
+            },
             charging_since={
                 k: datetime.fromisoformat(v) for k, v in (body.get("charging_since") or {}).items()
             }

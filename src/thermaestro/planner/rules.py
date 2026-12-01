@@ -647,7 +647,7 @@ def hot_water(sit: Situation) -> list[Decision]:
             if block.active:
                 out.append(Decision(block.ref, "release", rank=1, **said(unsafe)))
             continue
-        if block.deadman:
+        if block.failsafe:
             out += _hold(sit, scope, tank, block, least, need, boosting, charge_s)
         else:
             out += _hold_capped(sit, scope, tank, block, least, need, boosting, charge_s)

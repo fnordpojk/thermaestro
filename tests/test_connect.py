@@ -35,7 +35,7 @@ async def plain_only(pump: SimPump) -> AsyncIterator[Gateway]:
 
 
 @pytest.fixture
-def silent_port() -> Iterator[int]:
+def offline_port() -> Iterator[int]:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.bind(("127.0.0.1", 0))
         yield s.getsockname()[1]
@@ -63,10 +63,10 @@ async def test_the_protocol_when_the_gateway_speaks_it(gateway: Gateway) -> None
         await transport.close()
 
 
-async def test_plain_nibegw_when_the_control_port_is_silent(
-    plain_only: Gateway, silent_port: int
+async def test_plain_nibegw_when_the_control_port_is_offline(
+    plain_only: Gateway, offline_port: int
 ) -> None:
-    transport = await connect(config(plain_only, silent_port), tgw_config=TGW, plain_config=PLAIN)
+    transport = await connect(config(plain_only, offline_port), tgw_config=TGW, plain_config=PLAIN)
     try:
         assert isinstance(transport, PlainClient)
         assert (await transport.read(47134, timeout=5)).data[:2] == b"\x1e\x00"
@@ -74,11 +74,13 @@ async def test_plain_nibegw_when_the_control_port_is_silent(
         await transport.close()
 
 
-async def test_never_plain_when_a_key_is_configured(plain_only: Gateway, silent_port: int) -> None:
+async def test_never_plain_when_a_key_is_configured(plain_only: Gateway, offline_port: int) -> None:
     # Stop and report: the plain ports are unauthenticated (spec §13).
     with pytest.raises(HandshakeFailed) as failed:
-        await connect(config(plain_only, silent_port, TEST_PSK), tgw_config=TGW, plain_config=PLAIN)
-    assert failed.value.issue is HandshakeIssue.SILENT
+        await connect(
+            config(plain_only, offline_port, TEST_PSK), tgw_config=TGW, plain_config=PLAIN
+        )
+    assert failed.value.issue is HandshakeIssue.OFFLINE
 
 
 async def test_plain_nibegw_when_the_gateway_speaks_another_version(plain_only: Gateway) -> None:

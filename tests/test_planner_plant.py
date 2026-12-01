@@ -95,7 +95,7 @@ def simulated(
     hindsight: bool = False,
     more: Callable[[], list[Intent]] | None = None,
     unproved: Sequence[tuple[str, str]] = (),
-    deadman: bool = False,
+    failsafe: bool = False,
 ) -> tuple[Sim, Intended]:
     """Run the planner on the plant for `days`; the sim, and the planner's intended writes.
     As in a house: each day's draws differ, and the prices are those published by then,
@@ -110,7 +110,7 @@ def simulated(
     s = replace(s, varied=True)
 
     async def body() -> tuple[Sim, Intended]:
-        sim = Sim(s, path, settings or LEVERS, record=record, replay=replay, deadman=deadman)
+        sim = Sim(s, path, settings or LEVERS, record=record, replay=replay, failsafe=failsafe)
         async with running(sim):
             series = day_ahead(
                 s.seed, s.start_time, days, spike=spike, negative=negative, history_days=28
@@ -237,20 +237,20 @@ def longest_hold(writes: Intended) -> float:
 
 
 @pytest.mark.parametrize("optimizer", BOTH)
-@pytest.mark.parametrize("deadman", [False, True], ids=["plain", "deadman"])
+@pytest.mark.parametrize("failsafe", [False, True], ids=["plain", "failsafe"])
 def test_the_tank_charges_in_cheap_hours_and_keeps_its_floor(
-    tmp_path: Path, deadman: bool, optimizer: bool
+    tmp_path: Path, failsafe: bool, optimizer: bool
 ) -> None:
     """The pump's own charges held off by the block and let go in cheap hours: the floor
-    holds, and only where the gateway's dead-man covers the block does a hold outlast three
+    holds, and only where the gateway's fail-safe timeout covers the block does a hold outlast three
     hours."""
     s = draw(9, emitter="radiators")
-    sim, writes = simulated(tmp_path, s, 2.0, price=True, deadman=deadman, optimizer=optimizer)
+    sim, writes = simulated(tmp_path, s, 2.0, price=True, failsafe=failsafe, optimizer=optimizer)
     assert floor_holds(sim, s.start_time)
     longest = longest_hold(writes)
     # Three hours from when the block was first seen held, give or take the slots the
     # planner sees it in.
-    if deadman:
+    if failsafe:
         assert longest > 4 * 3600
     else:
         assert 0 < longest <= 3.5 * 3600

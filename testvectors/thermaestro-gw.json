@@ -421,7 +421,7 @@
       }
     },
     {
-      "name": "HELLO asking for the dead-man: 15 minutes, 16 entries, as client c0..cf",
+      "name": "HELLO asking for the fail-safe timeout: 15 minutes, 16 entries, as client c0..cf",
       "hex": "5447000501001f00040000000000000000000000000006001000c0c1c2c3c4c5c6c7c8c9cacbcccdcecf010805008403100000",
       "message": {
         "type": "HELLO",
@@ -447,7 +447,7 @@
       }
     },
     {
-      "name": "WELCOME granting the dead-man, 2 entries armed and 1 fired unreported",
+      "name": "WELCOME granting the fail-safe timeout, 2 entries armed and 1 triggered unreported",
       "hex": "544700058100130004000000bc02000000000000000505010400ff000000010805008403100201",
       "message": {
         "type": "WELCOME",
@@ -509,10 +509,10 @@
       }
     },
     {
-      "name": "ACK_FIRED entry 3",
+      "name": "ACK_TRIGGERED entry 3",
       "hex": "544700052200010034000000000000000000000003",
       "message": {
-        "type": "ACK_FIRED",
+        "type": "ACK_TRIGGERED",
         "ver_major": 0,
         "ver_minor": 5,
         "flags": 0,
@@ -597,10 +597,10 @@
       }
     },
     {
-      "name": "FIRED: entry 0 put back",
+      "name": "TRIGGERED: entry 0 put back",
       "hex": "5447000593001000000000008033023b000000000001a3b7feff00000070383900000000",
       "message": {
-        "type": "FIRED",
+        "type": "TRIGGERED",
         "ver_major": 0,
         "ver_minor": 5,
         "flags": 0,
@@ -611,16 +611,16 @@
           "outcome": 1,
           "register": 47011,
           "read": 65534,
-          "fired_us": 960000000
+          "triggered_us": 960000000
         },
         "options": []
       }
     },
     {
-      "name": "FIRED: entry 3 skipped, someone set 47044 to 45.0 \u00b0C",
+      "name": "TRIGGERED: entry 3 skipped, someone set 47044 to 45.0 \u00b0C",
       "hex": "544700059300100000000000e02e0000000000000303c4b7c20100000000000000000000",
       "message": {
-        "type": "FIRED",
+        "type": "TRIGGERED",
         "ver_major": 0,
         "ver_minor": 5,
         "flags": 0,
@@ -631,7 +631,7 @@
           "outcome": 3,
           "register": 47044,
           "read": 450,
-          "fired_us": 0
+          "triggered_us": 0
         },
         "options": []
       }
@@ -735,7 +735,7 @@
       "error": "malformed"
     },
     {
-      "name": "DEADMAN option with the wrong length",
+      "name": "FAILSAFE option with the wrong length",
       "hex": "54470005010008000100000000000000000000000000010802008403",
       "error": "malformed"
     },

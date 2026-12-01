@@ -55,7 +55,7 @@ _Outcome = Callable[[WriteResult, str, float | None], WriteOutcome]
 
 
 class HandshakeIssue(Enum):
-    SILENT = "no answer to HELLO"
+    OFFLINE = "no answer to HELLO"
     VERSION = "the gateway speaks another version of the protocol"
     AUTH_REQUIRED = "the gateway requires a key, and none is configured"
     AUTH_FAILED = "the gateway refused the key"
@@ -88,26 +88,26 @@ class TgwConfig:
     rehello_s: float = 5.0
     tick_s: float = 1.0
     subscribe: p.Subscription = p.Subscription.FRAMES_ALL | p.Subscription.HEALTH
-    deadman_s: int = 900
+    failsafe_s: int = 900
     """The timeout after which the gateway restores what was armed (spec §15), asked for
     with a key."""
-    deadman_entries: int = 16
-    deadman_wait_s: float = 1.0
-    """No ARMED this long after an ARM, DISARM or ACK_FIRED: it is sent again."""
-    deadman_tries: int = 3
+    failsafe_entries: int = 16
+    failsafe_wait_s: float = 1.0
+    """No ARMED this long after an ARM, DISARM or ACK_TRIGGERED: it is sent again."""
+    failsafe_tries: int = 3
     reports_wait_s: float = 2.0
-    """How long a new session waits for the FIRED reports its WELCOME announced."""
+    """How long a new session waits for the TRIGGERED reports its WELCOME announced."""
 
 
 @dataclass(frozen=True, slots=True)
-class DeadmanGrant:
+class FailsafeGrant:
     """The fail-safe timeout as the gateway granted it in WELCOME (spec §15)."""
 
     seconds: int
     entries: int
     armed: int
     """The entries it held armed then."""
-    fired: int
+    triggered: int
     """The entries that had triggered, not yet acknowledged."""
 
 
@@ -244,15 +244,15 @@ class TgwClient:
         self._last_tx = 0.0
         self._last_health: float | None = None
         self._last_event_id = 0
-        self.deadman: DeadmanGrant | None = None
+        self.failsafe: FailsafeGrant | None = None
         """The fail-safe timeout granted to this session; None without one."""
         self._armed: dict[int, asyncio.Future[p.Armed]] = {}
-        self.fired: dict[int, p.Fired] = {}
-        """FIRED reports not yet acknowledged, by entry."""
+        self.triggered: dict[int, p.Triggered] = {}
+        """TRIGGERED reports not yet acknowledged, by entry."""
         self._reported: set[int] = set()
         """The entries reported in this session."""
         self._reports_in = asyncio.Event()
-        self._fired_listeners: list[Callable[[p.Fired], None]] = []
+        self._triggered_listeners: list[Callable[[p.Triggered], None]] = []
         self._session_listeners: list[Callable[[], None]] = []
 
     @property
@@ -261,7 +261,7 @@ class TgwClient:
             fate=FateKind.EXACT,
             sees_other_writers=True,
             gateway_timestamps=True,
-            deadman=self.deadman is not None,
+            failsafe=self.failsafe is not None,
         )
 
     # --- the session ---------------------------------------------------------------------
@@ -312,7 +312,7 @@ class TgwClient:
                 options.append(p.Option(p.Tag.CLIENT_ID, self.client_id))
             options.append(
                 p.Option.pack(
-                    p.Tag.DEADMAN, self.config.deadman_s, self.config.deadman_entries, 0, 0
+                    p.Tag.FAILSAFE, self.config.failsafe_s, self.config.failsafe_entries, 0, 0
                 )
             )
         loop = asyncio.get_running_loop()
@@ -323,7 +323,7 @@ class TgwClient:
             hello = p.Hello(id=hello_id, options=tuple(options))
             self._send_raw(p.encode(hello, key=self.psk, seq=1) if self.psk else p.encode(hello))
             try:
-                # The answer is taken in as it comes (`_welcome`): the FIRED reports right
+                # The answer is taken in as it comes (`_welcome`): the TRIGGERED reports right
                 # behind a WELCOME then find the session set up.
                 await asyncio.wait_for(waiter, self.config.hello_wait_s)
             except TimeoutError:
@@ -333,7 +333,7 @@ class TgwClient:
             for listener in list(self._session_listeners):
                 listener()
             return
-        raise HandshakeFailed(HandshakeIssue.SILENT, f"{self.host}:{self.control_port}")
+        raise HandshakeFailed(HandshakeIssue.OFFLINE, f"{self.host}:{self.control_port}")
 
     def _welcome(self, hello: tuple[int, bytes | None, asyncio.Future[None]], data: bytes) -> None:
         try:
@@ -386,12 +386,12 @@ class TgwClient:
         self._lag_s = (lag.as_int() / 1e6 if lag else 0.0) + DELIVERY_S
         self._last_health = t
         self._last_event_id = 0
-        deadman = p.find(msg.options, p.Tag.DEADMAN) if key is not None else None
-        self.deadman = DeadmanGrant(*deadman.unpack()) if deadman is not None else None
-        self.fired = {}  # the gateway reports again what is still unacknowledged
+        failsafe = p.find(msg.options, p.Tag.FAILSAFE) if key is not None else None
+        self.failsafe = FailsafeGrant(*failsafe.unpack()) if failsafe is not None else None
+        self.triggered = {}  # the gateway reports again what is still unacknowledged
         self._reported = set()
         self._reports_in = asyncio.Event()
-        if self.deadman is None or self.deadman.fired == 0:
+        if self.failsafe is None or self.failsafe.triggered == 0:
             self._reports_in.set()
         self._up.set()
         log.info(
@@ -611,7 +611,7 @@ class TgwClient:
         """Have the gateway restore `register` with `frame` should this client stop
         responding, provided it still holds `expected`. The gateway's answer; None without a
         session granted the fail-safe timeout, or without an answer."""
-        return await self._deadman(
+        return await self._failsafe(
             lambda id: p.Arm(
                 entry=entry,
                 width=width,
@@ -623,36 +623,36 @@ class TgwClient:
         )
 
     async def disarm(self, entry: int) -> p.Armed | None:
-        return await self._deadman(lambda id: p.Disarm(entry=entry, id=id))
+        return await self._failsafe(lambda id: p.Disarm(entry=entry, id=id))
 
-    async def ack_fired(self, entry: int) -> p.Armed | None:
-        """A FIRED report taken in: the gateway forgets it."""
-        self.fired.pop(entry, None)
-        return await self._deadman(lambda id: p.AckFired(entry=entry, id=id))
+    async def ack_triggered(self, entry: int) -> p.Armed | None:
+        """A TRIGGERED report taken in: the gateway forgets it."""
+        self.triggered.pop(entry, None)
+        return await self._failsafe(lambda id: p.AckTriggered(entry=entry, id=id))
 
-    async def _deadman(self, message: Callable[[int], p.Message]) -> p.Armed | None:
+    async def _failsafe(self, message: Callable[[int], p.Message]) -> p.Armed | None:
         loop = asyncio.get_running_loop()
-        for _ in range(self.config.deadman_tries):
-            if not self._up.is_set() or self.deadman is None:
+        for _ in range(self.config.failsafe_tries):
+            if not self._up.is_set() or self.failsafe is None:
                 return None
             id = self._new_id()
             waiter: asyncio.Future[p.Armed] = loop.create_future()
             self._armed[id] = waiter
             try:
                 self._send(message(id))
-                return await asyncio.wait_for(waiter, self.config.deadman_wait_s)
+                return await asyncio.wait_for(waiter, self.config.failsafe_wait_s)
             except TimeoutError:
                 continue  # the message or its answer was lost: each is safe to send again
             finally:
                 self._armed.pop(id, None)
         return None
 
-    def on_fired(self, callback: Callable[[p.Fired], None]) -> Callable[[], None]:
-        """Each FIRED report, those not yet acknowledged first."""
-        self._fired_listeners.append(callback)
-        for report in list(self.fired.values()):
+    def on_triggered(self, callback: Callable[[p.Triggered], None]) -> Callable[[], None]:
+        """Each TRIGGERED report, those not yet acknowledged first."""
+        self._triggered_listeners.append(callback)
+        for report in list(self.triggered.values()):
             callback(report)
-        return lambda: self._fired_listeners.remove(callback)
+        return lambda: self._triggered_listeners.remove(callback)
 
     def local_time(self, gw_time_us: int) -> float:
         """A time on the gateway's clock, in this side's monotonic time (spec §9). Raises
@@ -665,19 +665,19 @@ class TgwClient:
         return lambda: self._session_listeners.remove(callback)
 
     async def reports_in(self) -> bool:
-        """Wait, a little, for every FIRED report the session's WELCOME announced: an entry
-        that triggered is refused (`FIRED`) until its report is acknowledged. Whether they all
+        """Wait, a little, for every TRIGGERED report the session's WELCOME announced: an entry
+        that triggered is refused (`TRIGGERED`) until its report is acknowledged. Whether they all
         came."""
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(self._reports_in.wait(), self.config.reports_wait_s)
         return self._reports_in.is_set()
 
-    def _on_fired(self, msg: p.Fired) -> None:
+    def _on_triggered(self, msg: p.Triggered) -> None:
         self._reported.add(msg.entry)
-        if self.deadman is not None and len(self._reported) >= self.deadman.fired:
+        if self.failsafe is not None and len(self._reported) >= self.failsafe.triggered:
             self._reports_in.set()
-        self.fired[msg.entry] = msg
-        for listener in list(self._fired_listeners):
+        self.triggered[msg.entry] = msg
+        for listener in list(self._triggered_listeners):
             listener(msg)
 
     # --- what the gateway sends ----------------------------------------------------------
@@ -746,8 +746,8 @@ class TgwClient:
                 waiter = self._armed.get(msg.id)
                 if waiter is not None and not waiter.done():
                     waiter.set_result(msg)
-            case p.Fired():
-                self._on_fired(msg)
+            case p.Triggered():
+                self._on_triggered(msg)
             case _:
                 self.counters["unexpected_messages"] += 1
 

@@ -132,7 +132,7 @@ def test_behind_plain_nibegw_a_block_keeps_the_wider_margin() -> None:
     nothing = planned([0.0] * 16)
     low = {TANK: TankNow(44.0, 40.0, False)}
     assert decide(nothing, problem(tank()), now(tanks=low)) == []
-    timed = {BLOCK.ref: replace(BLOCK, deadman=True), BOOST.ref: BOOST}
+    timed = {BLOCK.ref: replace(BLOCK, failsafe=True), BOOST.ref: BOOST}
     found = decide(nothing, problem(tank()), now(settings=timed, tanks=low))
     assert [(d.setting, d.op) for d in found] == [(BLOCK.ref, "activate")]
 
@@ -146,7 +146,7 @@ def test_near_its_floor_every_hold_goes_whatever_the_plan() -> None:
     assert [(d.op, d.rank) for d in found] == [("release", 1), ("start", 1)]
 
 
-def test_a_boost_asked_for_now_is_fired_whatever_the_plan() -> None:
+def test_a_boost_asked_for_now_is_triggered_whatever_the_plan() -> None:
     """The plan charges only for deadlines; a boost now, asked by the household, is carried
     out at once, a hold on the pump's charges let go for it."""
     held = now(

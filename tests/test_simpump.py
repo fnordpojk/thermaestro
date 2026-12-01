@@ -14,7 +14,7 @@ from thermaestro.nibe.transport.base import Observed, ReadFailed, WriteResult
 from thermaestro.nibe.transport.nibegw import PlainClient, PlainConfig
 from thermaestro.nibe.transport.tgw import TgwClient, TgwConfig
 
-FAST = PlainConfig(resend_s=0.5, answer_s=0.5, silent_s=1.0, tick_s=0.05)
+FAST = PlainConfig(resend_s=0.5, answer_s=0.5, offline_s=1.0, tick_s=0.05)
 
 
 @pytest.fixture
@@ -86,7 +86,7 @@ async def test_product_information_and_0x6e(client: PlainClient, pump: SimPump) 
     assert after.telegram.payload == b"\x01"
 
 
-async def test_a_register_the_pump_lacks_can_stay_silent(
+async def test_a_register_the_pump_lacks_can_stay_offline(
     client: PlainClient, pump: SimPump
 ) -> None:
     pump.absent.add(43290)

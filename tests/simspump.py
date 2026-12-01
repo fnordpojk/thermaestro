@@ -36,7 +36,7 @@ class SimSPump:
     identification: dict[int, bytes] | None = None
     requests: list[Request] = field(default_factory=list)
     writes: list[bytes] = field(default_factory=list)
-    silent: bool = False
+    offline: bool = False
     """Takes connections and answers nothing, like a pump whose Modbus is off."""
     _server: asyncio.Server | None = None
 
@@ -66,7 +66,7 @@ class SimSPump:
                 head = await reader.readexactly(7)
                 transaction, protocol, length, unit = struct.unpack(">HHHB", head)
                 pdu = await reader.readexactly(length - 1)
-                if self.silent or protocol != 0:
+                if self.offline or protocol != 0:
                     continue
                 answer = self._answer(unit, pdu)
                 writer.write(struct.pack(">HHHB", transaction, 0, len(answer) + 1, unit) + answer)

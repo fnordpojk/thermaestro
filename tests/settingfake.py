@@ -178,7 +178,7 @@ class SettingDevice:
         """Whether a read is answered only after a fresh push on every subscription."""
         self.told: list[Message] = []
         """Sent as soon as it is up, once: what a plugin tells of its own accord, such as
-        what a dead-man did while the core was silent."""
+        what a fail-safe timeout did while the core was offline."""
         self._subscriptions: dict[int, tuple[Send, tuple[str, ...]]] = {}
         self.read_after: list[datetime] = []
         """The `after` of each read asked for one."""

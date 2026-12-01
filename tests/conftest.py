@@ -52,9 +52,9 @@ async def gateway(pump: SimPump) -> AsyncIterator[Gateway]:
 
 @pytest.fixture
 async def gateway_with_psk(pump: SimPump, tmp_path: Path) -> AsyncIterator[Gateway]:
-    """With a key, and a state file for the dead-man, which it is offered only with."""
+    """With a key, and a state file for the fail-safe timeout, which it is offered only with."""
     (tmp_path / "gateway").mkdir()
-    gateway = await _gateway(pump, TEST_PSK, tmp_path / "gateway" / "deadman.json")
+    gateway = await _gateway(pump, TEST_PSK, tmp_path / "gateway" / "failsafe.json")
     yield gateway
     await pump.stop()
     await gateway.close()

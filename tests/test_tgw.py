@@ -8,13 +8,13 @@ from simpump import TEST_PSK as PSK
 from simpump import SimPump
 from thermaestro_gateway import nibe
 from thermaestro_gateway import protocol as p
-from thermaestro_gateway.deadman import Client, Outcome
+from thermaestro_gateway.failsafe import Client, Outcome
 from thermaestro_gateway.protocol import Origin, Stage
 from thermaestro_gateway.server import Config, Gateway
 
 from thermaestro.nibe.transport.base import FateKind, Observed, ReadFailed, WriteResult
 from thermaestro.nibe.transport.tgw import (
-    DeadmanGrant,
+    FailsafeGrant,
     GatewayClock,
     HandshakeFailed,
     HandshakeIssue,
@@ -113,7 +113,7 @@ async def test_a_read_back_isnt_given_a_read_taken_before_the_write(
 
 
 async def test_a_read_that_is_never_answered_fails(client: TgwClient, pump: SimPump) -> None:
-    pump.silent_reads = 1000
+    pump.offline_reads = 1000
     with pytest.raises(ReadFailed):
         await client.read(47134, timeout=1.5)
 
@@ -151,19 +151,19 @@ async def until(condition: Callable[[], object], seconds: float = 3.0) -> None:
             await asyncio.sleep(0.01)
 
 
-async def test_with_a_key_the_dead_man_is_asked_for_and_granted(keyed: TgwClient) -> None:
-    assert keyed.deadman == DeadmanGrant(seconds=900, entries=16, armed=0, fired=0)
-    assert keyed.promises.deadman
+async def test_with_a_key_the_failsafe_is_asked_for_and_granted(keyed: TgwClient) -> None:
+    assert keyed.failsafe == FailsafeGrant(seconds=900, entries=16, armed=0, triggered=0)
+    assert keyed.promises.failsafe
 
 
-async def test_without_a_key_there_is_no_dead_man(client: TgwClient) -> None:
-    assert client.deadman is None
-    assert not client.promises.deadman
+async def test_without_a_key_there_is_no_failsafe(client: TgwClient) -> None:
+    assert client.failsafe is None
+    assert not client.promises.failsafe
     assert await client.arm(0, 2, 47011, 0xFFFE, nibe.write_request(47011, 0xFFFC)) is None
 
 
 async def test_arming_and_disarming(keyed: TgwClient, gateway_with_psk: Gateway) -> None:
-    held = gateway_with_psk.control.deadman
+    held = gateway_with_psk.control.failsafe
     assert held is not None
     back = nibe.write_request(47011, 0xFFFC)
     armed = await keyed.arm(0, 2, 47011, 0xFFFE, back)
@@ -182,31 +182,31 @@ async def test_arming_and_disarming(keyed: TgwClient, gateway_with_psk: Gateway)
     assert held.clients[CLIENT].armed == {}
 
 
-async def test_a_fired_report_waits_until_it_is_acknowledged(gateway_with_psk: Gateway) -> None:
+async def test_a_triggered_report_waits_until_it_is_acknowledged(gateway_with_psk: Gateway) -> None:
     """The gateway reports what it put back right after WELCOME; a listener that comes
     later still hears it, and once acknowledged, the gateway forgets it."""
-    held = gateway_with_psk.control.deadman
+    held = gateway_with_psk.control.failsafe
     assert held is not None
     held.clients[CLIENT] = Client(900_000_000, 0)
-    held.clients[CLIENT].fired[3] = Outcome(3, p.FiredOutcome.PUT_BACK, 47011, 0xFFFC)
+    held.clients[CLIENT].triggered[3] = Outcome(3, p.TriggeredOutcome.PUT_BACK, 47011, 0xFFFC)
     c = client_for(gateway_with_psk, PSK)
     await c.start()
     try:
-        assert c.deadman is not None
-        assert c.deadman.fired == 1
-        heard: list[p.Fired] = []
-        c.on_fired(heard.append)
+        assert c.failsafe is not None
+        assert c.failsafe.triggered == 1
+        heard: list[p.Triggered] = []
+        c.on_triggered(heard.append)
         await until(lambda: heard)
         assert (heard[0].entry, heard[0].outcome, heard[0].register) == (
             3,
-            p.FiredOutcome.PUT_BACK,
+            p.TriggeredOutcome.PUT_BACK,
             47011,
         )
-        acknowledged = await c.ack_fired(3)
+        acknowledged = await c.ack_triggered(3)
         assert acknowledged is not None
         assert acknowledged.result == p.ArmResult.DISARMED
-        assert held.clients[CLIENT].fired == {}
-        assert c.fired == {}
+        assert held.clients[CLIENT].triggered == {}
+        assert c.triggered == {}
     finally:
         await c.close()
 
@@ -216,7 +216,7 @@ async def test_a_new_session_is_told(keyed: TgwClient) -> None:
     keyed.on_session(lambda: sessions.append(None))
     keyed._lose_session("a test", gone=False)
     await until(lambda: sessions)
-    assert keyed.deadman is not None
+    assert keyed.failsafe is not None
 
 
 @pytest.mark.parametrize(
@@ -248,7 +248,7 @@ async def test_silence() -> None:
         with pytest.raises(HandshakeFailed) as failed:
             await c.start()
         await c.close()
-    assert failed.value.issue is HandshakeIssue.SILENT
+    assert failed.value.issue is HandshakeIssue.OFFLINE
 
 
 async def test_a_gateway_restart_starts_a_new_session(

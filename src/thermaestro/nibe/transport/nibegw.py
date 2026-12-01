@@ -63,7 +63,7 @@ class PlainConfig:
     answer_s: float = 5.0
     """Longer than the pump takes to answer (~1 s): a 0x6A or 0x6C this late was lost, and
     a register quiet this long has no request left unanswered."""
-    silent_s: float = 10.0
+    offline_s: float = 10.0
     """No datagram for this long: the gateway isn't sending to this client."""
     keepalive_s: float = 60.0
     """esphome-nibe forgets a client after 120 s without a request; one comes before that."""
@@ -389,7 +389,7 @@ class PlainClient:
         while True:
             await asyncio.sleep(self.config.tick_s)
             now = clock.monotonic()
-            if self._last_rx is not None and now - self._last_rx > self.config.silent_s:
+            if self._last_rx is not None and now - self._last_rx > self.config.offline_s:
                 self._receiving_since = None
             if now - self._last_tx >= self.config.keepalive_s:
                 self._send(nibe.read_request(self.config.keepalive_register), self.read_port)

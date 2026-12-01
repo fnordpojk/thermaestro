@@ -61,7 +61,7 @@ from .. import clock as clocks
 from ..cap import Closed, Message, vocabulary
 from ..cap.client import CapError, Link
 from ..cap.defaults import assume
-from ..cap.messages import DeadmanFired, Described, ForeignWrite, Op
+from ..cap.messages import Described, FailsafeTriggered, ForeignWrite, Op
 from ..cap.model import ControlledSetting, Envelope, Param, Value
 from ..store import Control, Database, SettingMode, Transaction
 from .audit import AuditLog
@@ -103,7 +103,7 @@ device, which may take this long."""
 NOT_BACK = mark(
     "%(setting)s couldn't be restored to its original value (%(why)s): it is tried again"
 )
-FIRED = {
+TRIGGERED = {
     "put_back": mark(
         "While Thermaestro was offline, the gateway restored %(setting)s to its original value"
     ),
@@ -345,13 +345,13 @@ class Executor:
 
     def readiness(self) -> dict[str, Any]:
         """How the write path stands: whether the planner sends its heartbeat (`not yet`,
-        `checking in`, or `silent` for over the watchdog's period), how many controlled
+        `checking in`, or `offline` for over the watchdog's period), how many controlled
         settings couldn't be restored, and how many changes are in flight, their fate not
         known yet."""
         if self.checked_in is None:
             planner = "not yet"
         elif self._clock() - self.checked_in > self._watchdog_s:
-            planner = "silent"
+            planner = "offline"
         else:
             planner = "checking in"
         return {
@@ -451,7 +451,7 @@ class Executor:
             return False
         unit = path.split("/")[0]
         return any(
-            n.path == unit and n.transport is not None and n.transport.deadman == "supported"
+            n.path == unit and n.transport is not None and n.transport.failsafe == "supported"
             for n in found.described.nodes
         )
 
@@ -631,7 +631,7 @@ class Executor:
         results = await self.restore(why, still=still)
         if left:
             await self._audit.record(
-                "core", "setting.left", why=why, details={"settings": left, "to": "dead-man"}
+                "core", "setting.left", why=why, details={"settings": left, "to": "failsafe"}
             )
         return results
 
@@ -1320,8 +1320,8 @@ class Executor:
                 self._spawn(self._let_go(ref, f"it reads {now}, not {claim.last} as set"))
 
     def _on_event(self, instance: str, message: Message) -> None:
-        if isinstance(message, DeadmanFired):
-            self._spawn(self._fired(f"{instance}:{message.setting}", message))
+        if isinstance(message, FailsafeTriggered):
+            self._spawn(self._triggered(f"{instance}:{message.setting}", message))
             return
         if not self._started:
             return
@@ -1341,7 +1341,7 @@ class Executor:
             if setting is not None and claim.changed and message.datapoint in setting.touches:
                 self._spawn(self._let_go(ref, f"another client wrote {message.datapoint}"))
 
-    async def _fired(self, ref: str, message: DeadmanFired) -> None:
+    async def _triggered(self, ref: str, message: FailsafeTriggered) -> None:
         """A fail-safe timeout in the controlled setting's route triggered while Thermaestro
         was offline. Restored, the setting is as found: a reading of its baseline isn't
         someone else's change, and one that came first and released the setting is taken
@@ -1361,8 +1361,8 @@ class Executor:
             await self._described(ref)
         async with self._lock(ref):
             claim = self.claims.get(ref)
-            fired = (message.fired or message.t).timestamp()
-            if claim is not None and self._changed_since(ref, claim) > fired:
+            triggered = (message.triggered or message.t).timestamp()
+            if claim is not None and self._changed_since(ref, claim) > triggered:
                 log.info(
                     "%s: a fail-safe timeout report from before its latest change: ignored",
                     ref,
@@ -1390,7 +1390,7 @@ class Executor:
                     if put:
                         # Any of them may be what the device holds: a reading resolves which.
                         claim.pending = {"op": "set", "params": {"value": put[-1], "or": put}}
-                        self._unsettled[ref] = fired
+                        self._unsettled[ref] = triggered
                         token = self._recovering[ref] = object()
                         self._spawn(self._after_put_back(ref, claim, token))
                     await self._save(claim)
@@ -1400,13 +1400,16 @@ class Executor:
         args = {"setting": ref, "found": message.found}
         await self._audit.record(
             "core",
-            "setting.deadman",
+            "setting.failsafe",
             outcome=message.outcome,
-            details={**args, "fired": message.fired.isoformat() if message.fired else None},
+            details={
+                **args,
+                "triggered": message.triggered.isoformat() if message.triggered else None,
+            },
         )
         if self.events is not None:
-            what = Raise("setting.deadman", ref, FIRED[message.outcome], args)
-            await self.events.moment(f"setting.deadman:{ref}", what)
+            what = Raise("setting.failsafe", ref, TRIGGERED[message.outcome], args)
+            await self.events.moment(f"setting.failsafe:{ref}", what)
 
     async def _described(self, ref: str) -> None:
         """Until the controlled setting is described, for at most `DESCRIBED_S`."""

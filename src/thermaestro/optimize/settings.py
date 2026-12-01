@@ -281,7 +281,7 @@ def _tanks(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
         first = min(upcoming, key=lambda d: d.slot) if upcoming else None
         rank = first.rank if first is not None else _price(now)
         charge = bool(share) and share[0] >= CHARGE_SHARE
-        fired = False
+        triggered = False
         # A charge is started only for a deadline: for price, the pump's own charges are
         # blocked and released, and the rooms keep the compressor meanwhile.
         if charge and boost is not None and not state.charging and first is not None:
@@ -299,15 +299,15 @@ def _tanks(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
                 if block is not None and block.active:
                     out.append(Decision(block.ref, "release", rank=rank, **planned_charge))
                 out.append(Decision(boost.ref, "start", rank=rank, **planned_charge))
-                fired = True
-        if block is None or fired:
+                triggered = True
+        if block is None or triggered:
             continue
         if state.unsafe is not None:
             if block.active:
                 out.append(Decision(block.ref, "release", rank=1, **said(state.unsafe)))
             continue
         later = next((j for j, s in enumerate(share) if s >= CHARGE_SHARE), None)
-        margin = FLOOR_MARGIN if block.deadman else HOLD_MARGIN
+        margin = FLOOR_MARGIN if block.failsafe else HOLD_MARGIN
         safe = top is not None and (floor is None or top >= floor + margin)
         if state.spent:
             # Blocked the longest: not again until the pump has charged.

@@ -49,7 +49,7 @@ class Scripted(asyncio.DatagramProtocol):
     boot: int = 0x1234
     welcoming: bool = True
     granted: tuple[p.Option, ...] = ()
-    """More options in WELCOME: a subscription, a dead-man."""
+    """More options in WELCOME: a subscription, a fail-safe timeout."""
     psk: bytes | None = None
     key: bytes | None = None
     seq: int = 1
@@ -567,8 +567,8 @@ async def test_a_lease_with_no_health_ends_the_session(gateway: Scripted) -> Non
 @pytest.fixture
 async def keyed(gateway: Scripted) -> AsyncIterator[TgwClient]:
     gateway.psk = PSK
-    gateway.granted = (p.Option.pack(p.Tag.DEADMAN, 900, 16, 0, 1),)
-    c = connect(gateway, PSK, replace(CONFIG, deadman_wait_s=0.1, reports_wait_s=0.2))
+    gateway.granted = (p.Option.pack(p.Tag.FAILSAFE, 900, 16, 0, 1),)
+    c = connect(gateway, PSK, replace(CONFIG, failsafe_wait_s=0.1, reports_wait_s=0.2))
     await c.start()
     try:
         yield c
@@ -591,20 +591,22 @@ async def test_a_signed_session_takes_only_what_is_signed_anew(
     assert keyed.health().up
 
 
-async def test_the_dead_man_unanswered_and_its_reports_awaited(
+async def test_the_failsafe_unanswered_and_its_reports_awaited(
     keyed: TgwClient, gateway: Scripted
 ) -> None:
-    assert keyed.deadman is not None
-    assert keyed.deadman.fired == 1
+    assert keyed.failsafe is not None
+    assert keyed.failsafe.triggered == 1
     assert not await keyed.reports_in()  # announced in WELCOME, never sent
     back = nibe.write_request(REGISTER, 1)
     assert await keyed.arm(0, 2, REGISTER, 2, back) is None
-    assert gateway.arms == keyed.config.deadman_tries
-    report = p.Fired(entry=3, outcome=p.FiredOutcome.PUT_BACK, register=REGISTER, fired_us=0)
+    assert gateway.arms == keyed.config.failsafe_tries
+    report = p.Triggered(
+        entry=3, outcome=p.TriggeredOutcome.PUT_BACK, register=REGISTER, triggered_us=0
+    )
     gateway.send(report)
-    await until(lambda: keyed.fired)
-    heard: list[p.Fired] = []
-    keyed.on_fired(heard.append)  # told at once of what came before it listened
+    await until(lambda: keyed.triggered)
+    heard: list[p.Triggered] = []
+    keyed.on_triggered(heard.append)  # told at once of what came before it listened
     assert [r.entry for r in heard] == [3]
     assert await keyed.reports_in()
 

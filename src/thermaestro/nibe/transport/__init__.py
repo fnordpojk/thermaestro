@@ -17,7 +17,7 @@ from thermaestro.nibe.transport.tgw import HandshakeFailed, HandshakeIssue, TgwC
 
 log = logging.getLogger(__name__)
 
-FALLBACK = frozenset((HandshakeIssue.SILENT, HandshakeIssue.VERSION))
+FALLBACK = frozenset((HandshakeIssue.OFFLINE, HandshakeIssue.VERSION))
 
 
 @dataclass(frozen=True, slots=True)

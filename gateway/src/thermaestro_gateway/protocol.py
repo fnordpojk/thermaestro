@@ -35,12 +35,12 @@ class MessageType(IntEnum):
     CANCEL = 0x11
     ARM = 0x20
     DISARM = 0x21
-    ACK_FIRED = 0x22
+    ACK_TRIGGERED = 0x22
     WELCOME = 0x81
     FATE = 0x90
     ANSWER = 0x91
     ARMED = 0x92
-    FIRED = 0x93
+    TRIGGERED = 0x93
     FRAME = 0xA0
     HEALTH = 0xB0
     ERROR = 0xE0
@@ -116,12 +116,12 @@ class ArmRefusal(IntEnum):
     INVALID_FRAME = 3
     REGISTER_MISMATCH = 4
     BAD_WIDTH = 5
-    FIRED = 6
+    TRIGGERED = 6
     NO_ROOM = 7
     NOT_KEPT = 8
 
 
-class FiredOutcome(IntEnum):
+class TriggeredOutcome(IntEnum):
     PUT_BACK = 1
     REFUSED = 2
     SKIPPED = 3
@@ -129,7 +129,7 @@ class FiredOutcome(IntEnum):
 
 
 class BusState(IntEnum):
-    SILENT = 0
+    OFFLINE = 0
     ACTIVE = 1
 
 
@@ -147,7 +147,7 @@ class Feature(IntFlag):
     PRIORITY = 1 << 4
     TTL = 1 << 5
     AUTH = 1 << 6
-    DEADMAN = 1 << 7
+    FAILSAFE = 1 << 7
 
 
 class RequestFlag(IntFlag):
@@ -202,7 +202,7 @@ class Tag(IntEnum):
     REPLAYS_REJECTED = 0x0317
     WIFI_RSSI = 0x0318
     FREE_HEAP = 0x0319
-    DEADMAN = 0x0801
+    FAILSAFE = 0x0801
 
 
 @dataclass(frozen=True, slots=True)
@@ -244,7 +244,7 @@ _SPECS: dict[int, _Spec] = {
     Tag.CLIENTS: _U8,
     Tag.QUEUE_DEPTH: _Spec("HBB", repeatable=True),
     Tag.WIFI_RSSI: _Spec("b"),
-    Tag.DEADMAN: _Spec("HBBB"),
+    Tag.FAILSAFE: _Spec("HBBB"),
 }
 for _tag in Tag:
     _SPECS.setdefault(_tag, _U32)  # the remaining HEALTH counters
@@ -432,8 +432,8 @@ class Disarm:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class AckFired:
-    TYPE: ClassVar[MessageType] = MessageType.ACK_FIRED
+class AckTriggered:
+    TYPE: ClassVar[MessageType] = MessageType.ACK_TRIGGERED
     entry: int
     id: int = 0
     gw_time_us: int = 0
@@ -483,14 +483,14 @@ class Armed:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class Fired:
-    TYPE: ClassVar[MessageType] = MessageType.FIRED
+class Triggered:
+    TYPE: ClassVar[MessageType] = MessageType.TRIGGERED
     entry: int
     outcome: int
     register: int
     read: int = 0
     """The value found, for a skipped entry."""
-    fired_us: int
+    triggered_us: int
     """The gateway's clock when it triggered; 0 when that was before a reboot."""
     id: int = 0
     gw_time_us: int = 0
@@ -537,12 +537,12 @@ Message = (
     | Cancel
     | Arm
     | Disarm
-    | AckFired
+    | AckTriggered
     | Welcome
     | Fate
     | Answer
     | Armed
-    | Fired
+    | Triggered
     | Frame
     | Health
     | Error
@@ -559,12 +559,12 @@ MESSAGE_CLASSES: dict[MessageType, type[Message]] = {
         Cancel,
         Arm,
         Disarm,
-        AckFired,
+        AckTriggered,
         Welcome,
         Fate,
         Answer,
         Armed,
-        Fired,
+        Triggered,
         Frame,
         Health,
         Error,
@@ -616,13 +616,13 @@ def _core(msg: Message) -> bytes:
         case Arm():
             head = struct.pack("<BBHI", msg.entry, msg.width, msg.register, msg.expected)
             return head + _with_length(msg.frame)
-        case Disarm() | AckFired():
+        case Disarm() | AckTriggered():
             return struct.pack("<B", msg.entry)
         case Armed():
             return struct.pack("<BBH", msg.entry, msg.result, msg.detail)
-        case Fired():
+        case Triggered():
             return struct.pack(
-                "<BBHIQ", msg.entry, msg.outcome, msg.register, msg.read, msg.fired_us
+                "<BBHIQ", msg.entry, msg.outcome, msg.register, msg.read, msg.triggered_us
             )
         case Error():
             return struct.pack("<H", msg.code)
@@ -809,9 +809,9 @@ def _parse_body(msg_type: MessageType, data: bytes, msg_id: int, gw_time_us: int
         case MessageType.DISARM:
             (entry,) = b.fixed("B")
             return Disarm(entry=entry, id=msg_id, gw_time_us=gw_time_us, options=b.options())
-        case MessageType.ACK_FIRED:
+        case MessageType.ACK_TRIGGERED:
             (entry,) = b.fixed("B")
-            return AckFired(entry=entry, id=msg_id, gw_time_us=gw_time_us, options=b.options())
+            return AckTriggered(entry=entry, id=msg_id, gw_time_us=gw_time_us, options=b.options())
         case MessageType.ARMED:
             entry, result, detail = b.fixed("BBH")
             return Armed(
@@ -822,14 +822,14 @@ def _parse_body(msg_type: MessageType, data: bytes, msg_id: int, gw_time_us: int
                 gw_time_us=gw_time_us,
                 options=b.options(),
             )
-        case MessageType.FIRED:
-            entry, outcome, register, read, fired_us = b.fixed("BBHIQ")
-            return Fired(
+        case MessageType.TRIGGERED:
+            entry, outcome, register, read, triggered_us = b.fixed("BBHIQ")
+            return Triggered(
                 entry=entry,
                 outcome=outcome,
                 register=register,
                 read=read,
-                fired_us=fired_us,
+                triggered_us=triggered_us,
                 id=msg_id,
                 gw_time_us=gw_time_us,
                 options=b.options(),
