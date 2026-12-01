@@ -26,7 +26,7 @@ from pydantic import TypeAdapter
 from .. import durations
 from . import vocabulary
 from .carrier import Closed, Endpoint
-from .client import CapError, Link, UnexpectedReply
+from .client import CapError, Link, UnexpectedReply, VersionMismatch
 from .messages import (
     FINAL_STAGES,
     PROTOCOL,
@@ -129,6 +129,9 @@ class _Suite:
         except (CapError, UnexpectedReply) as e:
             self.findings.append(Finding(name, f"answered with {e}"))
             return False
+        except VersionMismatch as e:
+            self.findings.append(Finding(name, str(e)))
+            return False
         except Closed:
             self.findings.append(Finding(name, "the plugin closed the connection"))
             return False
@@ -152,6 +155,8 @@ class _Suite:
         except CapError as e:
             _require(e.code == "version", f"error code {e.code!r} for version {wrong}")
             return
+        except VersionMismatch as e:  # answered hello in its own version, not with an error
+            raise _Problem(f"accepted version {wrong}: {e}") from None
         raise _Problem(f"accepted version {wrong} ({reply.type})")
 
     async def describe(self, link: Link) -> None:

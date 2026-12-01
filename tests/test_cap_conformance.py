@@ -12,8 +12,10 @@ from pathlib import Path
 import pytest
 from capfake import FakePump
 
-from thermaestro.cap import Endpoint, pair, serve
+from thermaestro.cap import VERSION, Closed, Endpoint, pair, serve
+from thermaestro.cap import plugin as cap_plugin
 from thermaestro.cap.conformance import Finding, Try, run
+from thermaestro.cap.messages import PROTOCOL, Hello
 from thermaestro.cap.sockets import OnPlugin, listen_tcp, listen_unix
 
 FAKE = Path(__file__).parent / "capfake.py"
@@ -101,6 +103,63 @@ async def test_the_suite_notices(flaw: str, check: str) -> None:
         for task in pump.leaked:
             task.cancel()
     assert [f.check for f in findings] == [check], findings
+
+
+async def test_a_plugin_of_another_version_is_a_finding() -> None:
+    """A plugin answering `hello` in an older version: one finding, at once, not an
+    exception, nor a wait for a timeout."""
+    core, plugin = pair()
+    major, minor = VERSION.split(".")
+    older = f"{major}.{int(minor) - 1}"
+
+    async def old_plugin() -> None:
+        hello = await plugin.receive()
+        assert isinstance(hello, Hello)
+        await plugin.send(
+            Hello(
+                id=hello.id,
+                protocol=PROTOCOL,
+                version=older,
+                role="plugin",
+                plugin="old",
+                plugin_version="1.0",
+            )
+        )
+        with contextlib.suppress(Closed):
+            while True:
+                await plugin.receive()
+
+    task = asyncio.create_task(old_plugin())
+    try:
+        findings = await asyncio.wait_for(run(core, timeout_s=3.0, quiet_s=0.3), 2)
+    finally:
+        await plugin.close()
+        await task
+    assert findings == [
+        Finding("hello", f"plugin old speaks {PROTOCOL} {older}, the core {PROTOCOL} {VERSION}")
+    ]
+
+
+async def test_a_plugin_accepting_another_version_is_a_finding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One that answers `hello` in its own version whatever the core speaks."""
+
+    def accepts_any(hello: Hello, pump: FakePump) -> Hello:
+        return Hello(
+            id=hello.id,
+            protocol=PROTOCOL,
+            version=VERSION,
+            role="plugin",
+            plugin=pump.name,
+            plugin_version=pump.version,
+            features=pump.features,
+        )
+
+    monkeypatch.setattr(cap_plugin, "answer_hello", accepts_any)
+    findings = await in_process(FakePump())
+    assert [f.check for f in findings] == ["hello.version"]
+    assert findings[0].problem.startswith("accepted version ")
 
 
 async def test_the_command_checks_a_plugin_in_another_process(short_dir: Path) -> None:
