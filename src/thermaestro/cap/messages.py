@@ -49,21 +49,18 @@ older peers still talked to newer ones. 0.11 renamed what was a lever to a setti
 fail-safe timeout's names: a transport's `deadman` to `failsafe`, the message `deadman.fired`
 to `failsafe.triggered` and its `fired` to `triggered`. 0.13 renamed the node kind `addition`
 to `auxiliary`, and its points and settings with it (`auxiliary/power`, `auxiliary.stop_temp`).
-A peer older than the version it talks to no longer talks to it since 0.11."""
+Since 0.11 each version renamed what the one before it sends, so a peer talks only to one of
+the same version, and the other is told so at `hello`."""
 FEATURES = ("subscribe", "forecast", "write", "notify")
 """What this side of the protocol understands."""
 
 RequestId = Annotated[int, Field(ge=0)]
 
 
-def major(version: str) -> str:
-    return version.split(".", 1)[0]
-
-
 class Hello(Model):
     """Opens a connection: the core says it first, and the plugin answers with its own.
-    Major versions must match; minor differences are handled by `features`, of which the
-    core uses only those both list."""
+    Versions must be the same (`VERSION`'s note says why); what else each side understands
+    is in `features`, of which the core uses only those both list."""
 
     type: Literal["hello"] = "hello"
     id: RequestId

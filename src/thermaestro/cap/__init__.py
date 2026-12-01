@@ -7,7 +7,7 @@ any plugin can move out of process unchanged.
 """
 
 from .carrier import BadLine, Closed, Endpoint, pair
-from .client import CapError, Link, Subscription, UnexpectedReply
+from .client import CapError, Link, Subscription, UnexpectedReply, VersionMismatch
 from .defaults import Assumed, assume
 from .messages import MESSAGES, PROTOCOL, VERSION, Message
 from .plugin import Plugin, Send, serve
@@ -27,6 +27,7 @@ __all__ = [
     "Send",
     "Subscription",
     "UnexpectedReply",
+    "VersionMismatch",
     "assume",
     "pair",
     "serve",

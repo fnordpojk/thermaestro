@@ -196,7 +196,7 @@ The test suite fails if the checked-in copy differs from the types.
 
 ### Versions
 
-The protocol is `thermaestro-cap`, version `0.13`. The core says `hello` first, and the plugin answers with its own, naming itself (`plugin`, matching `^[a-z0-9_]+$`) and its version. Major versions must match; a plugin answers a different major version with error `version`. `0.11` renamed what was a lever to a setting (`Described.settings`, an act's `setting`), the kinds `hold` and `trigger` to `block` and `one_shot`, and the ops `engage` and `fire` to `activate` and `start`; `0.12` renamed a transport's `deadman` to `failsafe`, the message `deadman.fired` to `failsafe.triggered` and its `fired` to `triggered`; `0.13` renamed the node kind `addition` to `auxiliary`, and its points and settings with it. A plugin older than this core's version no longer talks to it. Up to `0.10`, a plugin speaking an older minor version still talked to a newer core: `0.2` added the provider description and the forecast fields of `SeriesInfo`, `0.3` the `write` message, offered with the `write` feature, `0.4` a node's `rating`, `0.5` the `notify.targets` and `notify` messages, offered with the `notify` feature, `0.6` a climate system's `offset_step_k` in its rating, `0.7` an act's `baseline` and the message saying what a fail-safe timeout did, for a route with one, `0.8` the `baseline` op, a baseline chosen anew for that fail-safe timeout, `0.9` that message's `put`, what the fail-safe timeout may have restored in place of the baseline, and `0.10` `put` as a list of every value it may have written, its entry's own included; a single value, as `0.9` sends it, is still taken.
+The protocol is `thermaestro-cap`, version `0.13`. The core says `hello` first, and the plugin answers with its own, naming itself (`plugin`, matching `^[a-z0-9_]+$`) and its version. The versions must be the same: a plugin answers another version with error `version`, and the core refuses a plugin that answers with another. `0.11` renamed what was a lever to a setting (`Described.settings`, an act's `setting`), the kinds `hold` and `trigger` to `block` and `one_shot`, and the ops `engage` and `fire` to `activate` and `start`; `0.12` renamed a transport's `deadman` to `failsafe`, the message `deadman.fired` to `failsafe.triggered` and its `fired` to `triggered`; `0.13` renamed the node kind `addition` to `auxiliary`, and its points and settings with it. Since `0.11` each version renamed what the one before it sends, so a plugin and a core talk only at the same version. Up to `0.10`, a plugin speaking an older minor version still talked to a newer core: `0.2` added the provider description and the forecast fields of `SeriesInfo`, `0.3` the `write` message, offered with the `write` feature, `0.4` a node's `rating`, `0.5` the `notify.targets` and `notify` messages, offered with the `notify` feature, `0.6` a climate system's `offset_step_k` in its rating, `0.7` an act's `baseline` and the message saying what a fail-safe timeout did, for a route with one, `0.8` the `baseline` op, a baseline chosen anew for that fail-safe timeout, `0.9` that message's `put`, what the fail-safe timeout may have restored in place of the baseline, and `0.10` `put` as a list of every value it may have written, its entry's own included; a single value, as `0.9` sends it, is still taken.
 
 ## Running a plugin
 
@@ -214,7 +214,7 @@ class Plugin(Protocol):
 
 It is run with `serve(endpoint, plugin)`, which:
 
-- answers `hello`, checking the protocol and major version;
+- answers `hello`, checking the protocol and version;
 - answers lines that aren't messages, and messages meant for the core, with `error`;
 - runs each other request as its own task with `handle`, so a slow answer holds up nothing else;
 - cancels a subscription's task on `unsubscribe`;
@@ -297,7 +297,7 @@ A plugin for a device is larger, since it describes nodes, points and controlled
 
 [`cap/conformance.py`](../src/thermaestro/cap/conformance.py) plays the core against a plugin and lists what doesn't conform. It checks:
 
-- `hello`, and that a wrong major version is refused with error `version`;
+- `hello`, and that another version is refused with error `version`;
 - that the answer to `describe` is complete and the tree is sound: every node's parent is described, every unit has an identity, no path appears twice, every point and controlled setting is on a described node, standard names are used correctly with their units and on the right node kinds, other names are under the plugin's own namespace, and every controlled setting's `verify` point is described;
 - `read` of every point, with the described units; a read of an unknown point answers quality `unknown`; a read with `after` returns no value observed before that time;
 - an `act` on an unknown controlled setting ends with fate `dropped` and a reason;

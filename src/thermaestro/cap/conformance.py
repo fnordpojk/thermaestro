@@ -43,7 +43,6 @@ from .messages import (
     SeriesGet,
     Update,
     Values,
-    major,
 )
 from .model import Value
 
@@ -141,11 +140,13 @@ class _Suite:
         hello = await link.hello(timeout=self.timeout_s)
         _require(hello.role == "plugin", f"role {hello.role!r}, not 'plugin'")
         _require(hello.protocol == PROTOCOL, f"protocol {hello.protocol!r}")
-        _require(major(hello.version) == major(VERSION), f"version {hello.version}")
+        _require(hello.version == VERSION, f"version {hello.version}")
         self.plugin = hello.plugin or ""  # a plugin's hello always names it
 
     async def wrong_version(self, link: Link) -> None:
-        wrong = f"{int(major(VERSION)) + 1}.0"
+        """Another minor version is refused too: since 0.11 each renamed what came before."""
+        major, minor = VERSION.split(".")
+        wrong = f"{major}.{int(minor) + 1}"
         try:
             reply = await link.hello(version=wrong, timeout=self.timeout_s)
         except CapError as e:

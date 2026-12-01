@@ -58,6 +58,10 @@ class CapError(Exception):
         self.detail = error.detail
 
 
+class VersionMismatch(Exception):
+    """The plugin answered `hello` speaking another version of the protocol."""
+
+
 class UnexpectedReply(Exception):
     """The plugin answered a request with a message that doesn't answer it."""
 
@@ -118,7 +122,13 @@ class Link:
             ),
             timeout,
         )
-        return _expect(Hello, "hello", reply)
+        found = _expect(Hello, "hello", reply)
+        if found.protocol != PROTOCOL or found.version != version:
+            raise VersionMismatch(
+                f"plugin {found.plugin or '?'} speaks {found.protocol} {found.version},"
+                f" the core {PROTOCOL} {version}"
+            )
+        return found
 
     async def describe(self, *, timeout: float = TIMEOUT_S) -> Described:
         reply = await self.request(Describe(id=self.next_id()), timeout)

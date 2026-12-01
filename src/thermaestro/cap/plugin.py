@@ -23,7 +23,6 @@ from .messages import (
     SeriesSubscribe,
     Subscribe,
     Unsubscribe,
-    major,
 )
 
 log = logging.getLogger(__name__)
@@ -50,11 +49,11 @@ class Plugin(Protocol):
 
 
 def answer_hello(hello: Hello, plugin: Plugin) -> Message:
-    if hello.protocol != PROTOCOL or major(hello.version) != major(VERSION):
+    if hello.protocol != PROTOCOL or hello.version != VERSION:
         return Error(
             id=hello.id,
             code="version",
-            detail=f"this plugin speaks {PROTOCOL} {VERSION}",
+            detail=f"this plugin speaks {PROTOCOL} {VERSION}, not {hello.protocol} {hello.version}",
         )
     return Hello(
         id=hello.id,

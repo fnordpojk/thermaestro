@@ -1174,7 +1174,7 @@
     },
     "Hello": {
       "additionalProperties": false,
-      "description": "Opens a connection: the core says it first, and the plugin answers with its own.\nMajor versions must match; minor differences are handled by `features`, of which the\ncore uses only those both list.",
+      "description": "Opens a connection: the core says it first, and the plugin answers with its own.\nVersions must be the same (`VERSION`'s note says why); what else each side understands\nis in `features`, of which the core uses only those both list.",
       "properties": {
         "type": {
           "const": "hello",
