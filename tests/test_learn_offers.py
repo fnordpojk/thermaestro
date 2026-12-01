@@ -122,11 +122,11 @@ async def site(tmp_path: Path) -> AsyncIterator[tuple[Learning, Intents, httpx.A
 async def test_an_offer_is_asked_for_or_turned_down(tmp_path: Path) -> None:
     async with site(tmp_path) as (learning, intents, client):
         week = week_with({d: (7, 3.0) for d in range(5)} | {5: (9, 2.0), 6: (9, 2.0)})
-        unproved = Learned(name="tank.demand", scope=TANK, kind="model", value=week.to_value())
-        await learning.learnings.put(unproved)
+        unvalidated = Learned(name="tank.demand", scope=TANK, kind="model", value=week.to_value())
+        await learning.learnings.put(unvalidated)
         headers = await login(client, "admin")
         assert (await client.get("/api/v1/learned")).json()["offers"] == []  # not proved
-        await learning.learnings.put(unproved.model_copy(update={"state": "proved"}))
+        await learning.learnings.put(unvalidated.model_copy(update={"state": "validated"}))
         found = (await client.get("/api/v1/learned")).json()["offers"]
         assert [o["by"] for o in found] == ["07:00", "09:00"]
         assert "Hot water at 50 °C by" in found[0]["text"]
@@ -209,7 +209,11 @@ async def test_the_pages_show_the_offer_and_the_profile(tmp_path: Path) -> None:
         week = week_with({d: (7, 3.0) for d in range(5)})
         await learning.learnings.put(
             Learned(
-                name="tank.demand", scope=TANK, kind="model", value=week.to_value(), state="proved"
+                name="tank.demand",
+                scope=TANK,
+                kind="model",
+                value=week.to_value(),
+                state="validated",
             )
         )
         await login(client, "admin")

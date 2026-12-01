@@ -118,7 +118,7 @@ def line(rows: Sequence[Row], now: float | None = None) -> Timeline:
     return Timeline(tuple(starts), tuple(states))
 
 
-def weigh(
+def assess(
     draws: Sequence[float],
     read: Sequence[tuple[float, float]],
     start: float,
@@ -256,7 +256,7 @@ async def history(
             for n in range((last_day - first_day).days + 1)
         ]
         quiet = await _quiet(intents)
-        before = weigh(draws, read, start, live_from, quiet, available, midnights)
+        before = assess(draws, read, start, live_from, quiet, available, midnights)
     return [*before, *live]
 
 

@@ -16,7 +16,7 @@ from thermaestro.intents import kinds
 from thermaestro.intents.calendar import Calendar
 from thermaestro.intents.resolve import Resolver
 from thermaestro.learn import Learned, Learnings, drawn, occupied, records
-from thermaestro.learn.hotwater import DRAWS, LOSS, HotWater, TankKeys, judged_at, planned
+from thermaestro.learn.hotwater import DRAWS, LOSS, HotWater, TankKeys, evaluated_at, planned
 from thermaestro.learn.records import DAY_KIND, DRAW, TANK_DAY, DrawSeen, Gap, TankDay
 from thermaestro.planner.optimizer import Optimizer
 from thermaestro.store import Database
@@ -189,17 +189,17 @@ def test_the_version_that_scores_best_is_kept() -> None:
     assert (found.recent, found.by_class) == (False, False)
 
 
-def test_it_is_judged_by_its_quantile_loss_against_the_others() -> None:
+def test_it_is_evaluated_by_its_quantile_loss_against_the_others() -> None:
     near = [moment([5.0] * 16, [5.5] * 16, [3.0] * 16) for _ in range(7)]
     found = drawn.score(near)
-    assert found.proved
-    assert found.why == drawn.PROVED
+    assert found.validated
+    assert found.why == drawn.VALIDATED
     assert (found.args["within"], found.args["blocks"]) == (7 * 16, 7 * 16)
     assert found.args["within_home"] == 1.0
     assert found.args["days_home"] == 7
     # A line far too high: always within, but it costs more than a guess a little low.
     high = [moment([5.0] * 16, [50.0] * 16, [4.0] * 16) for _ in range(7)]
-    assert not drawn.score(high).proved
+    assert not drawn.score(high).validated
     assert drawn.score(near[:6]).why == drawn.FEW
 
 
@@ -291,7 +291,7 @@ async def test_the_learner_proves_it_where_the_household_comes_and_goes(
     learnings, _ = await learned(db, tmp_path)
     found = learnings.get(DRAWS, TANK)
     assert found is not None
-    assert (found.state, found.why) == ("proved", drawn.PROVED), found.args
+    assert (found.state, found.why) == ("validated", drawn.VALIDATED), found.args
     assert int(found.args["days_away"]) >= 2
     kinds = {k.day: k.kind for _, k in await records.read(db, TANK, DAY_KIND)}
     assert [kinds[day(n)] for n in (19, 20, 22, 23, 24)] == [
@@ -303,7 +303,7 @@ async def test_the_learner_proves_it_where_the_household_comes_and_goes(
     ]
 
 
-def test_a_midnight_is_judged_with_what_was_concluded_by_then() -> None:
+def test_a_midnight_is_evaluated_with_what_was_concluded_by_then() -> None:
     """Away for three days, nothing drawn; later, nobody home concluded at 10:00 from twelve
     quiet hours, dated from 22:00 the evening before: at that midnight it wasn't known, so
     the line was two days at home's, not two days away's."""
@@ -322,14 +322,14 @@ def test_a_midnight_is_judged_with_what_was_concluded_by_then() -> None:
         (at(4), at(4), "home"),
         (at(7, 10), at(6, 22), "away"),
     ]
-    found = judged_at(day(7), "away", read, issued, rows, UTC, lambda d: False)
+    found = evaluated_at(day(7), "away", read, issued, rows, UTC, lambda d: False)
     assert found.kind == "away"
     assert found.guesses["plain"][-1] >= 2 * 9.0
-    later = judged_at(day(8), "away", read, issued, rows, UTC, lambda d: False)
+    later = evaluated_at(day(8), "away", read, issued, rows, UTC, lambda d: False)
     assert later.guesses["plain"][-1] == 0.0  # by then it was known: two days away
 
 
-def test_a_midnight_is_judged_only_with_what_was_known_then() -> None:
+def test_a_midnight_is_evaluated_only_with_what_was_known_then() -> None:
     """Nothing first known after the midnight changes a guess made at it: the day just
     ended (read only after midnight), the week as it stood once it had learned from that
     day or later, what was concluded later, and the two days judged themselves."""
@@ -339,8 +339,8 @@ def test_a_midnight_is_judged_only_with_what_was_known_then() -> None:
         d: (week, [0.25] * 24) for d in read
     }
     rows: list[occupied.Row] = [(day_at(0), day_at(0), "home")]
-    judged = day(10)
-    found = judged_at(judged, "home", read, issued, rows, UTC, lambda d: False)
+    evaluated = day(10)
+    found = evaluated_at(evaluated, "home", read, issued, rows, UTC, lambda d: False)
     assert set(found.guesses) == {*drawn.MODELS, *drawn.OTHERS}
     later = dict(read)
     for n in (9, 10, 11):  # the day just ended, and the two judged
@@ -349,7 +349,7 @@ def test_a_midnight_is_judged_only_with_what_was_known_then() -> None:
     for n in (10, 11):  # the week once it had learned from the day just ended, and later
         later_issued[day(n)] = ([1.25] * 48, [1.25] * 24)
     later_rows = [*rows, (day_at(10, 1), day_at(8), "away")]
-    changed = judged_at(judged, "home", later, later_issued, later_rows, UTC, lambda d: False)
+    changed = evaluated_at(evaluated, "home", later, later_issued, later_rows, UTC, lambda d: False)
     assert changed.guesses == found.guesses
     assert changed.actual != found.actual
 
@@ -405,11 +405,11 @@ async def test_another_tanks_gap_changes_no_guess_made_before_it_was_known(
         for t in (day_at(n, h) for n in home for h in (8, 20))
     ]
     host = cast(Any, SimpleNamespace(instances={"dev": with_tank("hp1"), "dev2": with_tank("hp2")}))
-    judged: list[Sequence[drawn.Moment]] = []
+    evaluated: list[Sequence[drawn.Moment]] = []
     score = drawn.score
 
     def kept_score(moments: Sequence[drawn.Moment]) -> drawn.Scored:
-        judged.append(moments)
+        evaluated.append(moments)
         return score(moments)
 
     monkeypatch.setattr(drawn, "score", kept_score)
@@ -419,10 +419,10 @@ async def test_another_tanks_gap_changes_no_guess_made_before_it_was_known(
         await learnings.load()
         tank = HotWater(store, Values(store), host, learnings, lambda k: True)
         first, _ = tank.tanks()
-        judged.clear()
+        evaluated.clear()
         await tank._by_kind(first, Calendar(UTC), day_at(16, 1) + minute * 60)
-        assert set(judged[-1][-1].guesses) == {*drawn.MODELS, *drawn.OTHERS}
-        return [m.guesses for m in judged[-1]]
+        assert set(evaluated[-1][-1].guesses) == {*drawn.MODELS, *drawn.OTHERS}
+        return [m.guesses for m in evaluated[-1]]
 
     async with await Database.open(tmp_path / "gap.db") as gap:
         first = [*(kept(n) for n in range(16)), *seen]
@@ -439,7 +439,7 @@ async def test_another_tanks_gap_changes_no_guess_made_before_it_was_known(
 async def test_the_plan_gets_the_line_for_who_is_home(db: Database, tmp_path: Path) -> None:
     await recorded(db)
     learnings, now = await learned(db, tmp_path)
-    await learnings.put(Learned(name=LOSS, scope=TANK, kind="model", value=0.01, state="proved"))
+    await learnings.put(Learned(name=LOSS, scope=TANK, kind="model", value=0.01, state="validated"))
     start = datetime.fromtimestamp(now, UTC)
     calendar = Calendar(UTC)
     home = await planned(db, learnings, TANK, calendar, lambda d: 1.0, start, nobody(start, "home"))
@@ -464,7 +464,7 @@ async def test_the_tank_plans_a_day_at_home_after_a_return_ahead(
     as at home, with its shower, not as another day away."""
     await recorded(db)
     learnings, now = await learned(db, tmp_path)
-    await learnings.put(Learned(name=LOSS, scope=TANK, kind="model", value=0.01, state="proved"))
+    await learnings.put(Learned(name=LOSS, scope=TANK, kind="model", value=0.01, state="validated"))
     start = datetime.fromtimestamp(now, UTC) + timedelta(hours=11)
     back = start + timedelta(hours=30)
     request = kinds.away(back, {}, principal="u:1", created=start - timedelta(days=5))
@@ -525,7 +525,7 @@ async def test_a_household_that_draws_more_now_is_followed(db: Database, tmp_pat
     assert found is not None
     assert isinstance(found.value, dict)
     assert found.value["recent"] == 1.0, found.args
-    await learnings.put(Learned(name=LOSS, scope=TANK, kind="model", value=0.01, state="proved"))
+    await learnings.put(Learned(name=LOSS, scope=TANK, kind="model", value=0.01, state="validated"))
     start = datetime.fromtimestamp(now, UTC)
     planned_now = await planned(
         db, learnings, TANK, Calendar(UTC), lambda d: 1.0, start, nobody(start, "home")
@@ -534,7 +534,7 @@ async def test_a_household_that_draws_more_now_is_followed(db: Database, tmp_pat
     assert sum(planned_now[1]) == pytest.approx(2 * 10.0)
 
 
-async def test_until_proved_the_plan_keeps_the_week(db: Database, tmp_path: Path) -> None:
+async def test_until_validated_the_plan_keeps_the_week(db: Database, tmp_path: Path) -> None:
     learnings = Learnings(db, AuditLog(tmp_path / "audit"))
     await learnings.load()
     start = datetime(2026, 11, 9, tzinfo=UTC)

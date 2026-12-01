@@ -119,7 +119,7 @@ async def learned(tmp_path: Path, rating: Rating | None) -> Learnings:
         await learnings.load()
         draws = {p: round(statistics.median(v), 3) for p, v in truth["drawn"].items()}
         await learnings.put(
-            Learned(name=DRAW, scope="dev:hp1", kind="model", value=draws, state="proved")
+            Learned(name=DRAW, scope="dev:hp1", kind="model", value=draws, state="validated")
         )
         # As in the core: the tank first, so the charges a draw ran into are known.
         await HotWater(db, Values(db), host(rating), learnings, lambda key: True).run(truth["end"])
@@ -187,7 +187,7 @@ async def test_the_brine_and_the_cop_are_learned_from_the_plant(tmp_path: Path) 
     assert brine is not None
     assert dhw is not None
     assert heating is not None
-    assert (brine.state, dhw.state, heating.state) == ("proved", "proved", "proved")
+    assert (brine.state, dhw.state, heating.state) == ("validated", "validated", "validated")
     # The plant's brine: 0.3 l/s, 1200 W/K. The tank's heat is reckoned from the mean of
     # its two sensors, while the plant heats its lower part more: a little short.
     assert brine.value == pytest.approx(1200, rel=0.15)
@@ -201,7 +201,7 @@ async def test_the_brine_and_the_cop_are_learned_from_the_plant(tmp_path: Path) 
     assert heating.starting == pytest.approx(0.502, abs=0.001)
 
 
-async def test_without_documented_figures_it_is_judged_against_what_is_seen(
+async def test_without_documented_figures_it_is_evaluated_against_what_is_seen(
     tmp_path: Path,
 ) -> None:
     learnings = await learned(tmp_path, None)
@@ -216,16 +216,16 @@ async def test_without_the_tanks_volume_it_says_so(tmp_path: Path) -> None:
         learnings = Learnings(db, AuditLog(tmp_path / "audit"))
         await learnings.load()
         await learnings.put(
-            Learned(name=DRAW, scope="dev:hp1", kind="model", value={"dhw": 1.5}, state="proved")
+            Learned(name=DRAW, scope="dev:hp1", kind="model", value={"dhw": 1.5}, state="validated")
         )
         found = host(RATED)
         found.instances["dev"].described.nodes[1].rating = None
         efficiency = Efficiency(db, Values(db), found, learnings, lambda key: True)
-        await efficiency._judge(next(efficiency.pumps()), Rated(), 2e9, 0.5, 0.47)
+        await efficiency._evaluate(next(efficiency.pumps()), Rated(), 2e9, 0.5, 0.47)
         dhw = learnings.get(DHW, "dev:hp1")
         assert dhw is not None
         assert dhw.why == c.NO_VOLUME
-        await efficiency._judge(
+        await efficiency._evaluate(
             next(efficiency.pumps()), Rated(liters={"dev:hp1/dhw": 180.0}), 2e9, 0.5, 0.47
         )
         dhw = learnings.get(DHW, "dev:hp1")
@@ -279,7 +279,7 @@ async def test_a_pump_without_brine_or_tank_has_its_hours_read(tmp_path: Path) -
         await learnings.load()
         draws = {p: round(statistics.median(v), 3) for p, v in truth["drawn"].items()}
         await learnings.put(
-            Learned(name=DRAW, scope="dev:hp1", kind="model", value=draws, state="proved")
+            Learned(name=DRAW, scope="dev:hp1", kind="model", value=draws, state="validated")
         )
         efficiency = Efficiency(db, Values(db), air_source(RATED), learnings, lambda key: True)
         await efficiency.run(truth["end"])
@@ -345,7 +345,7 @@ async def test_an_entered_brine_flow_gives_the_brine_and_heating(tmp_path: Path)
         await learnings.load()
         await learnings.put(
             Learned(
-                name=DRAW, scope="dev:hp1", kind="model", value={"heating": 1.4}, state="proved"
+                name=DRAW, scope="dev:hp1", kind="model", value={"heating": 1.4}, state="validated"
             )
         )
         found = host(RATED)
@@ -368,7 +368,7 @@ async def test_an_entered_brine_flow_gives_the_brine_and_heating(tmp_path: Path)
             )
             hours.append(records.row(records.COP_HOUR, now - (i + 1) * 3600, run))
         await db.run(lambda t: records.keep(t, "dev:hp1", hours))
-        await efficiency._judge(keys, Rated(), now, 0.5, 0.47)
+        await efficiency._evaluate(keys, Rated(), now, 0.5, 0.47)
         brine = learnings.get(BRINE, "dev:hp1")
         assert brine is not None
         assert (brine.kind, brine.why) == ("observed", c.ENTERED)
@@ -388,7 +388,7 @@ async def test_a_brine_pump_changing_speed_is_followed_hour_by_hour(tmp_path: Pa
         await learnings.load()
         await learnings.put(
             Learned(
-                name=DRAW, scope="dev:hp1", kind="model", value={"heating": 1.4}, state="proved"
+                name=DRAW, scope="dev:hp1", kind="model", value={"heating": 1.4}, state="validated"
             )
         )
         found = host(RATED)
@@ -409,7 +409,7 @@ async def test_a_brine_pump_changing_speed_is_followed_hour_by_hour(tmp_path: Pa
             )
             rows.append(records.row(records.COP_HOUR, now - (i + 1) * 3600, run))
         await db.run(lambda t: records.keep(t, "dev:hp1", rows))
-        await efficiency._judge(next(efficiency.pumps()), Rated(), now, 0.5, 0.47)
+        await efficiency._evaluate(next(efficiency.pumps()), Rated(), now, 0.5, 0.47)
         heating = learnings.get(HEATING, "dev:hp1")
         assert heating is not None
         assert heating.value == pytest.approx((1.4 + 3.52) / 1.4 / c.carnot(38.0, 5.0), abs=1e-3)
@@ -448,7 +448,7 @@ async def test_the_estimate_from_an_entered_flow_is_read_from_the_history(
         await learnings.load()
         draws = {p: round(statistics.median(v), 3) for p, v in truth["drawn"].items()}
         await learnings.put(
-            Learned(name=DRAW, scope="dev:hp1", kind="model", value=draws, state="proved")
+            Learned(name=DRAW, scope="dev:hp1", kind="model", value=draws, state="validated")
         )
         found = host(RATED)
         found.instances["dev"].described.points.append(SimpleNamespace(path=point))

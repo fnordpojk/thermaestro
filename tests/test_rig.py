@@ -184,7 +184,7 @@ def test_block(tmp_path: Path) -> None:
     assert r.step("the start temperature (47044) reads 35.0").passed is True
     assert r.step("the start temperature (47044) is back at 45").passed is True
     assert r.step("a charge started").what.endswith("after the release")
-    assert r.report.judged is True
+    assert r.report.evaluated is True
     assert r.plant.registers[47044] == s16(45.0)
     assert written(r.bus) == [(47044, s16(35.0)), (47044, s16(45.0))]
     assert r.report.evidence is not None
@@ -222,7 +222,7 @@ def test_boost(tmp_path: Path) -> None:
     assert r.step("a charge started").passed is True
     assert r.step("the charge ended").passed is True
     assert written(r.bus) == [(48132, 4)]
-    assert r.report.judged is True
+    assert r.report.evaluated is True
 
 
 def cold(s: Scenario) -> Scenario:
@@ -437,7 +437,7 @@ def test_periodic(tmp_path: Path) -> None:
     assert r.step("activate dhw/block").outcome == "awaiting_effect"
     ran = r.step("the periodic increase ran while the block was active")
     assert ran.passed is True
-    assert r.report.judged is True
+    assert r.report.evaluated is True
     assert r.plant.registers[47044] == s16(45.0)
     assert written(r.bus) == [(47044, s16(35.0)), (47044, s16(45.0))]
 

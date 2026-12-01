@@ -33,7 +33,7 @@ from dataclasses import dataclass
 
 from .house import Hour, minimize
 from .model import mark
-from .validate import Verdict, held_out, unjudged
+from .validate import Verdict, held_out, unevaluated
 
 HEATING_LEAST = 0.5
 HELD_LEAST = 12
@@ -44,7 +44,7 @@ DOCUMENTED = mark(
     "What a step of the offset does as the maker documents it, %(step)s K: the offset"
     " hasn't moved enough to learn it."
 )
-FEW = unjudged(mark("%(hours)s usable hours of %(least)s."))
+FEW = unevaluated(mark("%(hours)s usable hours of %(least)s."))
 LEAST = 48
 
 
@@ -121,7 +121,7 @@ def fit(
     return Response(found[0], found[1], found[2], len(rows)), None, {}
 
 
-def judge(
+def evaluate(
     hours: Sequence[Hour], test_from: float, step: float | None = None
 ) -> tuple[Response | None, Verdict | None, str | None, dict[str, float | int | str]]:
     """Fit on the hours before `test_from`, test on those after against the curve alone
@@ -325,7 +325,7 @@ def _ahead(
     return water
 
 
-def judge_water(
+def evaluate_water(
     hours: Sequence[Hour], test_from: float
 ) -> tuple[Water | None, Verdict | None, str | None, dict[str, float | int | str]]:
     """Fit on the hours before `test_from`; from each hour after, follow the water six hours

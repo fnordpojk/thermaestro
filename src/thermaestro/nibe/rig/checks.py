@@ -218,7 +218,7 @@ async def block(bench: Bench, o: Options) -> None:
         summary = "The pump didn't charge while the start was lowered" + (
             ", and charged once it was restored." if after is not None else "."
         )
-    await bench.judge(summary)
+    await bench.evaluate(summary)
 
 
 def _started_anyway(bench: Bench) -> None:
@@ -250,7 +250,7 @@ async def boost(bench: Bench, o: Options) -> None:
     if took is None:
         bench.step(f"no charge within {durations.text(EFFECT_S)}", "not observed", passed=False)
         await bench.act(path, "cancel", why="the pump test tool: no charge came")
-        await bench.judge("No charge started.")
+        await bench.evaluate("No charge started.")
         return
     bench.step(f"a charge started {durations.text(took)} after", "observed", passed=True)
     ended = await bench.watch(lambda: not _charging(bench), minutes=o.minutes, show=HOT_WATER)
@@ -268,7 +268,7 @@ async def boost(bench: Bench, o: Options) -> None:
         )
     flag = await bench.fresh(f"dhw/x.nibe.{profile.BOOST}")
     bench.step(f"{profile.BOOST} reads {flag} afterward", "observed")
-    await bench.judge(f"One extra charge: the top from {top} to {after} °C.")
+    await bench.evaluate(f"One extra charge: the top from {top} to {after} °C.")
 
 
 # --- auxiliary -------------------------------------------------------------------------------
@@ -346,7 +346,9 @@ async def auxiliary(bench: Bench, o: Options) -> None:
         bench.step(
             f"the auxiliary heater ran again {durations.text(again)} after the restore", "observed"
         )
-    await bench.judge(f"The auxiliary heater with {what} at {target:g}, then at {found:g} again.")
+    await bench.evaluate(
+        f"The auxiliary heater with {what} at {target:g}, then at {found:g} again."
+    )
 
 
 # --- pool -----------------------------------------------------------------------------------
@@ -378,7 +380,7 @@ async def pool(bench: Bench, o: Options) -> None:
         if result.outcome not in FINE:
             return
         await bench.put_back([path])
-    await bench.judge(f"{node}'s start and stop, each changed and restored.")
+    await bench.evaluate(f"{node}'s start and stop, each changed and restored.")
 
 
 # --- periodic -------------------------------------------------------------------------------
@@ -528,7 +530,7 @@ async def periodic(bench: Bench, o: Options) -> None:
                 "The block kept the periodic increase from running; it ran once the block was"
                 " released."
             )
-    await bench.judge(summary)
+    await bench.evaluate(summary)
 
 
 class _Increase:

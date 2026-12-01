@@ -42,7 +42,7 @@ from .model import Learned, State, mark
 from .records import HouseDay, HouseHour
 from .store import Learnings
 from .tank import bounds, first_day
-from .validate import unjudged
+from .validate import unevaluated
 
 if TYPE_CHECKING:
     from ..core.weather import Weather
@@ -85,8 +85,8 @@ TAU_START = {"poorly_insulated": 20.0, "average": 40.0, "well_insulated": 70.0, 
 """A start for the house's time constant, hours, from setup's answer, until it is learned."""
 
 NOT_FITTED = mark("Not fitted yet.")
-TESTING = unjudged(mark("Evaluated once there are two more days to test it on."))
-HOUSE_TESTING = unjudged(mark("Evaluated once there is a week more to test it on."))
+TESTING = unevaluated(mark("Evaluated once there are two more days to test it on."))
+HOUSE_TESTING = unevaluated(mark("Evaluated once there is a week more to test it on."))
 FROZEN = mark(
     "The pump's heating stop has heating off: the learned value stays as it is until it heats."
 )
@@ -251,7 +251,7 @@ class Heating:
             read = True
         # Fitted again only with a new day: it takes seconds.
         if read or self._learnings.get(MODEL, keys.scope) is None:
-            await self._judge(keys, home, now, bool(rooms), zone)
+            await self._evaluate(keys, home, now, bool(rooms), zone)
 
     async def _day(
         self,
@@ -401,7 +401,7 @@ class Heating:
                     found.append(s.t)
         return found
 
-    async def _judge(
+    async def _evaluate(
         self, keys: SystemKeys, home: Home, now: float, rooms: bool, zone: tzinfo
     ) -> None:
         days = await records.read(self._db, keys.scope, records.HOUSE_DAY, now - DAYS * 86_400)
@@ -431,7 +431,7 @@ class Heating:
             for name in (MODEL, TAU, RESPONSE, HOUSEHOLD):
                 found = self._learnings.get(name, keys.scope)
                 # Only what was validated stays in use; anything else waits as it is.
-                if found is not None and found.value is not None and found.state == "proved":
+                if found is not None and found.value is not None and found.state == "validated":
                     update = {"state": "frozen", "why": FROZEN, "args": {}}
                     await self._learnings.put(found.model_copy(update=update))
             return
@@ -449,7 +449,7 @@ class Heating:
         if whole is None:
             for name in (MODEL, TAU, RESPONSE):
                 found = self._learnings.get(name, keys.scope)
-                if found is not None and found.state in ("proved", "frozen"):
+                if found is not None and found.state in ("validated", "frozen"):
                     # Too few hours yet since heating came back: what was validated stays in
                     # use until there are enough to evaluate it again.
                     continue
@@ -469,7 +469,7 @@ class Heating:
                     )
                 )
             return
-        state: State = "proved" if verdict is not None and verdict.proved else "learning"
+        state: State = "validated" if verdict is not None and verdict.validated else "learning"
         reason = verdict.why if verdict is not None else HOUSE_TESTING
         reason_args: dict[str, float | int | str] = dict(verdict.args) if verdict else {}
         values: dict[str, Any] = {
@@ -494,13 +494,15 @@ class Heating:
                 )
             )
 
-    async def _household(self, scope: str, judged: house.Judged, hours: list[house.Hour]) -> None:
+    async def _household(
+        self, scope: str, evaluated: house.Evaluated, hours: list[house.Hour]
+    ) -> None:
         """The house with internal heat gains, stored alongside the model as it is."""
-        whole, verdict, why, args = judged
+        whole, verdict, why, args = evaluated
         found = self._learnings.get(HOUSEHOLD, scope)
         away = house.away_hours(house.labeled(hours))
         if whole is None:
-            if found is not None and found.state in ("proved", "frozen"):
+            if found is not None and found.state in ("validated", "frozen"):
                 return  # as the model as it is: what was validated stays until evaluated again
             await self._learnings.put(
                 Learned(
@@ -522,7 +524,7 @@ class Heating:
                 scope=scope,
                 kind="model",
                 value=whole.as_value(),
-                state="proved" if verdict is not None and verdict.proved else "learning",
+                state="validated" if verdict is not None and verdict.validated else "learning",
                 why=verdict.why if verdict is not None else HOUSE_TESTING,
                 args=dict(verdict.args) if verdict is not None else {},
                 n=whole.rows,
@@ -536,7 +538,7 @@ class Heating:
         """How the supply follows the outdoor temperature and the offset, and the water;
         what a step does as documented (`step`) where the offset hasn't moved enough."""
         await self._water(scope, hours, now)
-        found, verdict, why, args = pump.judge(hours, now - pump.TEST_HOURS * 3600, step)
+        found, verdict, why, args = pump.evaluate(hours, now - pump.TEST_HOURS * 3600, step)
         before = self._learnings.get(PUMP, scope)
         if found is None:
             if before is not None and before.value is not None:
@@ -545,7 +547,7 @@ class Heating:
                 Learned(name=PUMP, scope=scope, kind="model", state="learning", why=why, args=args)
             )
             return
-        state: State = "proved" if verdict is not None and verdict.proved else "learning"
+        state: State = "validated" if verdict is not None and verdict.validated else "learning"
         why = verdict.why if verdict is not None else TESTING
         args = dict(verdict.args) if verdict is not None else {}
         if found.documented:
@@ -566,7 +568,7 @@ class Heating:
 
     async def _water(self, scope: str, hours: list[house.Hour], now: float) -> None:
         found, verdict, why, args = await asyncio.to_thread(
-            pump.judge_water, hours, now - pump.TEST_HOURS * 3600
+            pump.evaluate_water, hours, now - pump.TEST_HOURS * 3600
         )
         before = self._learnings.get(WATER, scope)
         if found is None:
@@ -576,7 +578,7 @@ class Heating:
                 Learned(name=WATER, scope=scope, kind="model", state="learning", why=why, args=args)
             )
             return
-        state: State = "proved" if verdict is not None and verdict.proved else "learning"
+        state: State = "validated" if verdict is not None and verdict.validated else "learning"
         await self._learnings.put(
             Learned(
                 name=WATER,

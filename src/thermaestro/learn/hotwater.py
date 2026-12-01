@@ -42,7 +42,7 @@ from .records import (
     TankDay,
 )
 from .store import Learnings
-from .validate import unjudged
+from .validate import unevaluated
 
 if TYPE_CHECKING:
     from ..intents import Intents
@@ -56,17 +56,17 @@ DRAWS = "tank.draws"
 """What will be drawn by kind of day (`learn.drawn`): planned with instead of the week once
 it has beaten it."""
 CEILING = "tank.ceiling"
-JUDGED_DAYS = 14
+EVALUATED_DAYS = 14
 """The days the demand's validation looks back over."""
 LOSS_DAYS = 13
 LOSS_TEST_S = 2 * 86_400.0
 """The standing loss is evaluated on the last two days, fitted on the days before."""
 
 NOT_USABLE = mark("Not learned: %(what)s isn't usable on this pump yet.")
-LEARNING = unjudged(
+LEARNING = unevaluated(
     mark("Days learned from: %(days)s. Evaluated once each weekday has been observed.")
 )
-LOSS_LEARNING = unjudged(mark("Evaluated once there are two days to test it on."))
+LOSS_LEARNING = unevaluated(mark("Evaluated once there are two days to test it on."))
 CEILING_WHY = mark(
     "The highest the top has reached at the end of a charge, the periodic increase left out."
 )
@@ -159,14 +159,14 @@ class HotWater:
         while tank.bounds(day, zone)[1] <= end:
             await self._read(keys, day, calendar, season)
             day += timedelta(days=1)
-        await self._judge(keys, now)
+        await self._evaluate(keys, now)
         await self._by_kind(keys, calendar, now)
 
     async def _by_kind(self, keys: TankKeys, calendar: Calendar, now: float) -> None:
         """Each day's kind as known now, stored for the planner; and the line by kind of day
         evaluated as at each midnight of the days before (`learn.drawn`)."""
         zone = calendar.zone
-        since = now - (drawn.POOL_DAYS + drawn.JUDGED_DAYS + 2) * 86_400
+        since = now - (drawn.POOL_DAYS + drawn.EVALUATED_DAYS + 2) * 86_400
         found = [d for _, d in await self.days(keys.scope, since) if isinstance(d, TankDay)]
         if not found:
             return
@@ -188,10 +188,10 @@ class HotWater:
         ]
         await self._db.run(lambda t: records.keep(t, keys.scope, kept))
         moments = []
-        for back in range(drawn.JUDGED_DAYS, 1, -1):
+        for back in range(drawn.EVALUATED_DAYS, 1, -1):
             day = today - timedelta(days=back)
             if day in read and day + timedelta(days=1) in read:
-                moments.append(judged_at(day, kinds[day], read, issued, rows, zone, free))
+                moments.append(evaluated_at(day, kinds[day], read, issued, rows, zone, free))
         scored = drawn.score(moments)
         await self._learnings.put(
             Learned(
@@ -202,7 +202,7 @@ class HotWater:
                     "by_class": 1.0 if scored.by_class else 0.0,
                     "recent": 1.0 if scored.recent else 0.0,
                 },
-                state="proved" if scored.proved else "learning",
+                state="validated" if scored.validated else "learning",
                 why=scored.why,
                 args=scored.args,
                 n=len(moments),
@@ -288,20 +288,20 @@ class HotWater:
         ]
         await self._db.run(lambda t: records.keep(t, keys.scope, rows))
 
-    async def _judge(self, keys: TankKeys, now: float) -> None:
+    async def _evaluate(self, keys: TankKeys, now: float) -> None:
         """The demand's validation from the days stored; the standing loss fitted and
         evaluated; the ceiling."""
-        days = await self.days(keys.scope, now - JUDGED_DAYS * 86_400)
-        judged = [
+        days = await self.days(keys.scope, now - EVALUATED_DAYS * 86_400)
+        evaluated = [
             (d.predicted, d.baseline, d.hourly)
             for _, d in days
             if isinstance(d, TankDay) and d.predicted is not None and d.baseline is not None
         ]
         learned = self._learnings.get(DEMAND, keys.scope)
         if learned is not None and learned.value is not None:
-            if judged:
-                verdict = tank.judge(judged)
-                state = "proved" if verdict.proved else "learning"
+            if evaluated:
+                verdict = tank.evaluate(evaluated)
+                state = "validated" if verdict.validated else "learning"
                 why, args = verdict.why, verdict.args
             else:
                 state, why, args = "learning", LEARNING, {"days": learned.n}
@@ -323,12 +323,12 @@ class HotWater:
         k_all = tank.loss_rate(hours)
         if k_all is None:
             return
-        verdict = tank.judge_loss(train, test)
+        verdict = tank.evaluate_loss(train, test)
         state: State = "learning"
         why: str | None = LOSS_LEARNING
         args: dict[str, float | int | str] = {}
         if verdict is not None:
-            state = "proved" if verdict.proved else "learning"
+            state = "validated" if verdict.validated else "learning"
             why, args = verdict.why, verdict.args
         before = self._learnings.get(LOSS, keys.scope)
         await self._learnings.put(
@@ -448,7 +448,7 @@ def expected(
     return float(loss), drawn
 
 
-def judged_at(
+def evaluated_at(
     day: date,
     kind: "occupied.DayLabel",
     read: dict[date, tuple[float, ...]],

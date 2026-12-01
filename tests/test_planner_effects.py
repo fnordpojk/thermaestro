@@ -49,22 +49,22 @@ def reads(p: Planner, point: str, value: Value, at: datetime = NOW) -> None:
     )
 
 
-def judged(tmp_path: Path) -> list[dict[str, Any]]:
+def evaluated(tmp_path: Path) -> list[dict[str, Any]]:
     lines = (tmp_path / "audit").glob("*")
     entries = [json.loads(line) for f in lines for line in f.read_text().splitlines()]
     return [e for e in entries if e["what"] == "setting.effect"]
 
 
-async def test_a_block_is_judged_by_the_charge_it_holds_off(tmp_path: Path) -> None:
+async def test_a_block_is_evaluated_by_the_charge_it_holds_off(tmp_path: Path) -> None:
     async with await Database.open(tmp_path / "t.db") as db:
         p = planner(db, tmp_path)
         reads(p, "hp1/demand", "idle")
         reads(p, "hp1/dhw/temp.charge", 55.3)
         p.memory.effects = [Effect(BLOCK, "held off until a cheap hour", NOW, 900.0, "none")]
         await p._follow_up(NOW + timedelta(minutes=10))
-        assert judged(tmp_path) == []  # not yet its time
+        assert evaluated(tmp_path) == []  # not yet its time
         await p._follow_up(NOW + timedelta(minutes=16))
-        [entry] = judged(tmp_path)
+        [entry] = evaluated(tmp_path)
         assert entry["outcome"] == "ok"
         assert entry["details"]["expects"] == "none"
         assert p.memory.effects == []
@@ -77,7 +77,7 @@ async def test_a_charge_under_a_block_is_said_with_the_charge_sensor(tmp_path: P
         reads(p, "hp1/dhw/temp.charge", 34.8)
         p.memory.effects = [Effect(BLOCK, "held off until a cheap hour", NOW, 900.0, "none")]
         await p._follow_up(NOW + timedelta(minutes=5))
-        [entry] = judged(tmp_path)
+        [entry] = evaluated(tmp_path)
         assert entry["outcome"] == "charged"
         assert entry["details"]["charge_sensor"] == 34.8
 
@@ -89,10 +89,10 @@ async def test_a_charge_that_ran_between_rounds_is_seen(tmp_path: Path) -> None:
         p.memory.effects = [Effect(BLOCK, "held off until a cheap hour", NOW, 900.0, "none")]
         p.memory.charging_since[TANK] = NOW + timedelta(minutes=3)
         await p._follow_up(NOW + timedelta(minutes=15))
-        assert [e["outcome"] for e in judged(tmp_path)] == ["charged"]
+        assert [e["outcome"] for e in evaluated(tmp_path)] == ["charged"]
 
 
-async def test_a_boost_is_judged_by_the_charge_it_starts(tmp_path: Path) -> None:
+async def test_a_boost_is_evaluated_by_the_charge_it_starts(tmp_path: Path) -> None:
     async with await Database.open(tmp_path / "t.db") as db:
         p = planner(db, tmp_path)
         reads(p, "hp1/demand", "idle")
@@ -101,7 +101,7 @@ async def test_a_boost_is_judged_by_the_charge_it_starts(tmp_path: Path) -> None
         reads(p, "hp1/demand", "dhw")
         p.memory.effects = [Effect(BOOST, "boost now, as asked", NOW, 900.0)]
         await p._follow_up(NOW + timedelta(minutes=2))
-        assert [e["outcome"] for e in judged(tmp_path)] == ["failed", "ok"]
+        assert [e["outcome"] for e in evaluated(tmp_path)] == ["failed", "ok"]
 
 
 class Acting:
@@ -155,12 +155,12 @@ async def test_a_release_ends_what_the_activation_waited_for(tmp_path: Path, op:
         await p._ask(Decision(BLOCK, "activate", {}, 1, "held off until a cheap hour"), NOW)
         await p._ask(Decision(BLOCK, op, {}, 1, "a cheap hour"), NOW + timedelta(minutes=1))
         assert p.memory.effects == []
-        [entry] = judged(tmp_path)
+        [entry] = evaluated(tmp_path)
         assert (entry["outcome"], entry["why"]) == ("ok", "held off until a cheap hour")
         assert (entry["details"]["released"], entry["details"]["after_s"]) == (True, 60)
         reads(p, "hp1/demand", "dhw")
         await p._follow_up(NOW + timedelta(minutes=2))
-        assert len(judged(tmp_path)) == 1
+        assert len(evaluated(tmp_path)) == 1
 
 
 @pytest.mark.parametrize("op", ["release", "restore"])
@@ -187,10 +187,10 @@ async def test_a_release_not_taken_leaves_the_activation_waiting(
         await p._ask(Decision(BLOCK, "activate", {}, 1, "held off until a cheap hour"), NOW)
         await p._ask(Decision(BLOCK, op, {}, 1, "a cheap hour"), NOW + timedelta(minutes=1))
         assert [e.expects for e in p.memory.effects] == ["none"]
-        assert judged(tmp_path) == []
+        assert evaluated(tmp_path) == []
         reads(p, "hp1/demand", "dhw")
         await p._follow_up(NOW + timedelta(minutes=2))
-        assert [e["outcome"] for e in judged(tmp_path)] == ["charged"]
+        assert [e["outcome"] for e in evaluated(tmp_path)] == ["charged"]
 
 
 @pytest.mark.parametrize(("started", "outcome"), [(1, "ok"), (2, "ok"), (0.5, "charged")])
@@ -210,7 +210,7 @@ async def test_a_charge_is_put_down_to_the_block_only_if_it_started_before_the_r
         acting.meanwhile.append(lambda: reads(p, "hp1/demand", "dhw", at))
         await p._ask(Decision(BLOCK, "release", {}, 1, "a cheap hour"), NOW + timedelta(minutes=1))
         assert p.memory.effects == []
-        assert [e["outcome"] for e in judged(tmp_path)] == [outcome]
+        assert [e["outcome"] for e in evaluated(tmp_path)] == [outcome]
 
 
 async def test_a_charge_that_ran_once_the_release_was_asked_is_the_releases(
@@ -227,7 +227,7 @@ async def test_a_charge_that_ran_once_the_release_was_asked_is_the_releases(
         ran = NOW + timedelta(minutes=2)
         acting.meanwhile.append(lambda: p.memory.charging_since.__setitem__(TANK, ran))
         await p._ask(Decision(BLOCK, "release", {}, 1, "a cheap hour"), NOW + timedelta(minutes=1))
-        assert [e["outcome"] for e in judged(tmp_path)] == ["ok"]
+        assert [e["outcome"] for e in evaluated(tmp_path)] == ["ok"]
 
 
 @pytest.mark.parametrize("op", ["release", "restore"])
@@ -261,7 +261,7 @@ async def test_a_charge_while_the_release_waits_to_be_taken_is_the_blocks(
             acting.meanwhile.append(lambda: reads(p, "hp1/demand", "dhw", at))
         await p._ask(Decision(BLOCK, op, {}, 1, "a cheap hour"), NOW + timedelta(minutes=1))
         assert p.memory.effects == []
-        assert [e["outcome"] for e in judged(tmp_path)] == [outcome]
+        assert [e["outcome"] for e in evaluated(tmp_path)] == [outcome]
 
 
 def test_what_is_expected_is_kept_through_a_restart() -> None:

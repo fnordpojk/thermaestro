@@ -8,7 +8,7 @@ from .. import clock
 from ..core.audit import AuditLog
 from ..store import Database, Transaction
 from .model import Learned, Number, key, mark
-from .validate import UNJUDGED
+from .validate import UNEVALUATED
 
 KEPT_PROOF = mark(
     "Validated when last evaluated, %(seen)s; too little data since to evaluate it again."
@@ -29,10 +29,10 @@ def _proof_stands(now: Learned, before: Learned) -> bool:
     """A model validated before (and still so while frozen), now only not evaluated for too
     little to evaluate it by, and learned from the same inputs."""
     return (
-        before.state in ("proved", "frozen")
+        before.state in ("validated", "frozen")
         and now.kind == "model"
         and now.state == "learning"
-        and now.why in UNJUDGED
+        and now.why in UNEVALUATED
         and now.fingerprint == before.fingerprint
     )
 
@@ -50,7 +50,7 @@ class Learnings:
 
         self._kept = await self._db.run(read)
         for found in list(self._kept.values()):
-            if found.why == KEPT_PROOF and found.proved is None:
+            if found.why == KEPT_PROOF and found.validated is None:
                 # Stored by an earlier version, which used values added since (migration 31
                 # does this on upgrade; a row written so afterward is set aside here).
                 await self._write(
@@ -81,8 +81,8 @@ class Learnings:
             kept = kept.model_copy(
                 update={
                     "value": kept.value if kept.value is not None else before.value,
-                    "proved": before.proved if before.proved is not None else before.value,
-                    "state": "proved",
+                    "validated": before.validated if before.validated is not None else before.value,
+                    "state": "validated",
                     "why": KEPT_PROOF,
                     "args": {"seen": seen if seen is not None else clock.time()},
                     "n": max(kept.n, before.n),
@@ -91,9 +91,9 @@ class Learnings:
             )
         elif before is not None and kept.state == "frozen":
             # Frozen isn't evaluated: what was in use stays in use.
-            kept = kept.model_copy(update={"proved": before.proved})
+            kept = kept.model_copy(update={"validated": before.validated})
         else:
-            kept = kept.model_copy(update={"proved": None})  # evaluated now, or not validated
+            kept = kept.model_copy(update={"validated": None})  # evaluated now, or not validated
         await self._write(kept)
         return kept
 
@@ -104,7 +104,7 @@ class Learnings:
         kept = before.model_copy(
             update={
                 "value": None,
-                "proved": None,
+                "validated": None,
                 "state": "starting",
                 "why": mark("Started over."),
                 "args": {},

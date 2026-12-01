@@ -120,7 +120,7 @@ def shorts(watched: Watched, problem: Problem, plan: Plan) -> list[Short]:
     return sorted(found.values(), key=lambda s: (s.t, s.intent))
 
 
-def judge(
+def evaluate(
     watched: Watched,
     problem: Problem,
     plan: Plan,

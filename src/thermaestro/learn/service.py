@@ -32,8 +32,8 @@ from .inputs import (
     Verdict,
     counts_with_compressor,
     draws_with_compressor,
+    evaluate,
     follows_demand,
-    judge,
     runs_and_stops,
     warmer_when_heating,
     warms_in_charges,
@@ -192,16 +192,16 @@ class Learning:
             found = []
             meters = await pump_meters(self._db)
             for key, expect, context in self._inputs(meters):
-                judged = await judge(key, expect, recorded, context, now)
-                found.append(_kept_proof(judged, self.checks.get(key)))
+                evaluated = await evaluate(key, expect, recorded, context, now)
+                found.append(_kept_proof(evaluated, self.checks.get(key)))
             # A plugin not described yet (starting, or its device unreachable) can't be
             # evaluated now: what was found of it remains valid until it can.
             unseen = {
                 id for id, instance in self._host.instances.items() if instance.described is None
             }
-            judged_now = {Key(c.instance, c.point) for c in found}
+            evaluated_now = {Key(c.instance, c.point) for c in found}
             found += [
-                c for k, c in self.checks.items() if k.instance in unseen and k not in judged_now
+                c for k, c in self.checks.items() if k.instance in unseen and k not in evaluated_now
             ]
             await self._db.run(lambda t: _keep(t, found))
             self.checks = {Key(c.instance, c.point): c for c in found}

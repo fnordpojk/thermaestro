@@ -98,7 +98,7 @@ def test_it_beats_the_model_as_it_is_where_the_household_comes_and_goes() -> Non
     assert before is not None
     assert found is not None
     assert verdict is not None
-    assert verdict.proved, verdict
+    assert verdict.validated, verdict
     assert verdict.why == h.OVER
     args = verdict.args
     assert float(args["away"]) < float(args["away_current"])
@@ -122,17 +122,17 @@ def test_a_household_that_adds_nothing_doesnt_replace_the_model() -> None:
     hours = household(eta=0.0)
     _, (_, verdict, _, _) = h.contest(hours, hours[-48].t)
     assert verdict is not None
-    assert not verdict.proved
+    assert not verdict.validated
     assert verdict.why == h.NOT_OVER
 
 
-def test_without_time_away_in_the_hours_tested_it_isnt_judged() -> None:
+def test_without_time_away_in_the_hours_tested_it_isnt_evaluated() -> None:
     """Out only in the first days: learned, but not judged until a test has time away."""
     hours = household(away=lambda k: k < 120 and at_work(k))
     _, (found, verdict, _, _) = h.contest(hours, hours[-48].t)
     assert found is not None
     assert verdict is not None
-    assert (verdict.proved, verdict.why) == (False, h.FEW_AWAY)
+    assert (verdict.validated, verdict.why) == (False, h.FEW_AWAY)
 
 
 # --- the learner ------------------------------------------------------------------------
@@ -191,13 +191,13 @@ async def concluded(db: Database, hours: list[h.Hour]) -> None:
     )
 
 
-async def judged(db: Database, tmp_path: Path, now: float) -> Learnings:
+async def evaluated(db: Database, tmp_path: Path, now: float) -> Learnings:
     learnings = Learnings(db, AuditLog(tmp_path / "audit"))
     await learnings.load()
     point = Key("dev", "hp1/cs1/supply.temp")
     keys = SystemKeys(SCOPE, point, point, [], point, point, [])
     learner = Heating(db, Values(db), cast(Any, None), learnings, lambda key: True)
-    await learner._judge(keys, Home(), now, True, UTC)
+    await learner._evaluate(keys, Home(), now, True, UTC)
     return learnings
 
 
@@ -209,10 +209,10 @@ async def test_the_learner_keeps_the_households_model_beside_the_other(
     hours = household(hours=14 * 24)
     await kept(db, hours)
     await concluded(db, hours)
-    learnings = await judged(db, tmp_path, hours[-1].t + 3600)
+    learnings = await evaluated(db, tmp_path, hours[-1].t + 3600)
     found = learnings.get(HOUSEHOLD, SCOPE)
     assert found is not None
-    assert (found.state, found.why) == ("proved", h.OVER), found.args
+    assert (found.state, found.why) == ("validated", h.OVER), found.args
     assert isinstance(found.value, dict)
     assert "eta" in found.value
     model = learnings.get(MODEL, SCOPE)
@@ -221,7 +221,7 @@ async def test_the_learner_keeps_the_households_model_beside_the_other(
     assert "eta" not in model.value
 
 
-async def test_weekday_absences_are_judged_on_a_weekend_with_airings(
+async def test_weekday_absences_are_evaluated_on_a_weekend_with_airings(
     db: Database, tmp_path: Path
 ) -> None:
     """Out at work and school on weekdays only, a room aired twice a day: judged on a
@@ -235,15 +235,15 @@ async def test_weekday_absences_are_judged_on_a_weekend_with_airings(
     aired = frozenset(k for k in range(len(hours)) if k % 24 in (7, 19))
     await kept(db, hours, aired)
     await concluded(db, hours)
-    learnings = await judged(db, tmp_path, hours[-1].t + 3600)
+    learnings = await evaluated(db, tmp_path, hours[-1].t + 3600)
     for name in (MODEL, HOUSEHOLD):
         found = learnings.get(name, SCOPE)
         assert found is not None
-        assert found.state == "proved", (name, found.why, found.args)
+        assert found.state == "validated", (name, found.why, found.args)
     seen = [dataclasses.replace(x, skip="airing") if k in aired else x for k, x in enumerate(hours)]
     _, (_, two_days, _, _) = h.contest(seen, hours[-48].t)
     assert two_days is not None
-    assert not two_days.proved
+    assert not two_days.validated
 
 
 async def test_without_occupancy_the_learner_learns_no_household(
@@ -252,7 +252,7 @@ async def test_without_occupancy_the_learner_learns_no_household(
     """Nothing concluded and no draws kept: no hour is known, so nothing is claimed."""
     hours = household(hours=10 * 24)
     await kept(db, hours)
-    learnings = await judged(db, tmp_path, hours[-1].t + 3600)
+    learnings = await evaluated(db, tmp_path, hours[-1].t + 3600)
     found = learnings.get(HOUSEHOLD, SCOPE)
     assert found is not None
     assert (found.state, found.value, found.why) == ("learning", None, h.NO_AWAY)
@@ -284,13 +284,13 @@ async def test_the_replay_reports_the_house_by_whether_anyone_was_home(
         hot_water=SimpleNamespace(tanks=list),
         usable=lambda key: True,
     )
-    judged = Conditions(db, cast(Any, learning), cast(Any, None), cast(Any, None))
+    evaluated = Conditions(db, cast(Any, learning), cast(Any, None), cast(Any, None))
     as_is = h.Fit(0.3, 0.1, 0.02, 0.0, 0.7, 0.25, 3, 0, 0.0)
     theirs = h.Fit(0.3, 0.1, 0.02, 0.0, 0.5, 0.25, 3, 0, 0.0, 0.4, True)
     days = sorted({datetime.fromtimestamp(x.t, UTC).date() for x in hours})[1:]
     for d in days:
-        judged._house[d] = {SCOPE: (as_is, theirs)}
-    found = await judged._houses(await occupied_timeline(db, hours), days, hours[0].t)
+        evaluated._house[d] = {SCOPE: (as_is, theirs)}
+    found = await evaluated._houses(await occupied_timeline(db, hours), days, hours[0].t)
     away, home = found[SCOPE]["away"], found[SCOPE]["home"]
     assert away["both"] == away["hours"] > 0
     assert away["household"] < 0.01  # the house itself
@@ -333,21 +333,23 @@ async def test_an_away_request_holds_until_its_end_then_home(db: Database, tmp_p
     assert ahead == (0.0,) * 10 + (1.0,) * (HORIZON_H - 10)
 
 
-async def test_the_household_model_is_planned_with_once_proved(
+async def test_the_household_model_is_planned_with_once_validated(
     db: Database, tmp_path: Path
 ) -> None:
     """Learned but not proved, the model as it is is planned with; proved, it is."""
     learnings = Learnings(db, AuditLog(tmp_path / "audit"))
     as_is = h.Fit(0.3, 0.1, 0.02, 0.0, 0.5, 0.25, 3, 0, 0.1).as_value()
     theirs = h.Fit(0.3, 0.1, 0.02, 0.0, 0.1, 0.25, 3, 0, 0.1, 0.4, True).as_value()
-    await learnings.put(Learned(name=MODEL, scope=SCOPE, kind="model", value=as_is, state="proved"))
+    await learnings.put(
+        Learned(name=MODEL, scope=SCOPE, kind="model", value=as_is, state="validated")
+    )
     await learnings.put(
         Learned(name=HOUSEHOLD, scope=SCOPE, kind="model", value=theirs, state="learning")
     )
     opt = optimizer(learnings, "home")
     assert opt.house_model(SCOPE) == as_is
     await learnings.put(
-        Learned(name=HOUSEHOLD, scope=SCOPE, kind="model", value=theirs, state="proved")
+        Learned(name=HOUSEHOLD, scope=SCOPE, kind="model", value=theirs, state="validated")
     )
     assert opt.house_model(SCOPE) == theirs
     assert h.Fit.from_value(theirs).household

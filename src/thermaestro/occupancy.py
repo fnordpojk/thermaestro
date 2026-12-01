@@ -74,7 +74,7 @@ HOME_ARMED = frozenset({"armed_home", "armed_night"})
 SOMEONE = frozenset({"disarmed", "triggered", "pending", "disarming"})
 """Alarm states that say someone is there: a disarm, or the alarm going off."""
 
-WEIGHING = mark("Weighing whether anyone is home")
+ASSESSING = mark("Weighing whether anyone is home")
 
 State = Literal["home", "away", "unknown"]
 Source = Literal["alarm", "presence", "draws"]
@@ -191,7 +191,7 @@ class Occupancy:
             try:
                 await self.tick()
             except Exception as e:  # noqa: BLE001 - logged and raised as an event
-                failures.failed("occupancy", WEIGHING, e, logger=log)
+                failures.failed("occupancy", ASSESSING, e, logger=log)
             else:
                 failures.worked("occupancy")
             await asyncio.sleep(TICK_S)
@@ -222,7 +222,7 @@ class Occupancy:
                 self._presence_at[envelope.point] = t
                 self._pending.append(Activity(t, "presence"))
         except Exception as e:  # noqa: BLE001 - logged and raised as an event, never into a sensor
-            failures.failed("occupancy", WEIGHING, e, logger=log)
+            failures.failed("occupancy", ASSESSING, e, logger=log)
 
     def _alarm(self) -> tuple[str | None, float | None, SourceState]:
         """The alarm's state word, since when, and whether it is known. With several alarms,

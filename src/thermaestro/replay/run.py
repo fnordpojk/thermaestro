@@ -210,22 +210,22 @@ async def replay(
                 intents=intents,
                 clock=timer.time,
             )
-            weighed = Weighing(db, values, hub, occupancy, timer, start)
-            judged = Conditions(db, learning, intents, occupancy)
+            assessed = Assessing(db, values, hub, occupancy, timer, start)
+            evaluated = Conditions(db, learning, intents, occupancy)
             if every:
-                await judged.before(every[0])
+                await evaluated.before(every[0])
             timeline = (out / "learned.jsonl").open("w", encoding="utf-8")
             with timeline:
                 for day in every:
                     now = datetime.combine(day + timedelta(days=1), datetime.min.time(), zone)
-                    await weighed.until(now.timestamp() + AFTER_S)
+                    await assessed.until(now.timestamp() + AFTER_S)
                     timer.t = now.timestamp() + AFTER_S
                     await _feed(db, timer.t)
                     await values.prune(raw_days, History().aggregate_days, now=timer.t)
                     values.latest = await _latest(db, units)
                     await learning.check_inputs()
                     await learning.learn()
-                    await judged.before(day + timedelta(days=1))
+                    await evaluated.before(day + timedelta(days=1))
                     for x in learning.learnings.all():
                         timeline.write(
                             json.dumps(
@@ -282,7 +282,7 @@ async def replay(
                 "coverage": coverage,
                 "occupancy": concluded,
                 "conditions": {d.isoformat(): seen.day(d, zone) for d in every},
-                "by_condition": await judged.report(timer.t, start, every),
+                "by_condition": await evaluated.report(timer.t, start, every),
             }
             (out / "conditions.json").write_text(
                 json.dumps(summary["by_condition"], indent=1), encoding="utf-8"
@@ -414,7 +414,7 @@ def _iso(t: float | None) -> str | None:
     return None if t is None else datetime.fromtimestamp(t, UTC).isoformat()
 
 
-class Weighing:
+class Assessing:
     """Whether anyone is home, evaluated minute by minute on the replay's clock, with the
     history fed as it was recorded, presence turning on given as it came, and the alarm's
     and presence sensors' last values as the core held them."""

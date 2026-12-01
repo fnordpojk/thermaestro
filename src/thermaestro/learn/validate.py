@@ -5,7 +5,7 @@ model that can't be evaluated yet isn't used either.
 A validation remains valid until a test with enough to evaluate by fails: too little since to
 evaluate it again (warm days the compressor hardly ran, days nobody was home) keeps it
 validated (`store.Learnings.put`). Each message saying there is too little to evaluate a
-model by is marked with `unjudged`."""
+model by is marked with `unevaluated`."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -17,18 +17,18 @@ MARGIN = 0.10
 LEAST = 24
 """How many held-out comparisons a verdict needs."""
 
-UNJUDGED: set[str] = set()
+UNEVALUATED: set[str] = set()
 """The messages saying a model couldn't be evaluated: too little to evaluate it by."""
 
 
-def unjudged(message: str) -> str:
+def unevaluated(message: str) -> str:
     """Marks `message` as saying there is too little to evaluate a model by."""
-    UNJUDGED.add(message)
+    UNEVALUATED.add(message)
     return message
 
 
-FEW = unjudged(mark("%(n)s of %(least)s comparisons so far."))
-PROVED = mark("Off by %(error)s on average where a simple guess is off by %(baseline)s.")
+FEW = unevaluated(mark("%(n)s of %(least)s comparisons so far."))
+VALIDATED = mark("Off by %(error)s on average where a simple guess is off by %(baseline)s.")
 NOT_BETTER = mark(
     "Off by %(error)s on average, not clearly better than a simple guess, off by %(baseline)s."
 )
@@ -36,7 +36,7 @@ NOT_BETTER = mark(
 
 @dataclass(frozen=True, slots=True)
 class Verdict:
-    proved: bool
+    validated: bool
     error: float | None
     """The model's mean absolute error on the held-out data."""
     baseline: float | None
@@ -66,5 +66,5 @@ def held_out(
     base = sum(abs(b - a) for _, b, a in rows) / len(rows)
     args: dict[str, float | int | str] = {"error": round(error, 3), "baseline": round(base, 3)}
     if error <= base * (1 - margin):
-        return Verdict(True, error, base, len(rows), PROVED, args)
+        return Verdict(True, error, base, len(rows), VALIDATED, args)
     return Verdict(False, error, base, len(rows), NOT_BETTER, args)

@@ -29,7 +29,7 @@ from ..core.values import Sample
 from .inputs import Span, spans
 from .model import mark
 from .tank import Series
-from .validate import Verdict, held_out, unjudged
+from .validate import Verdict, held_out, unevaluated
 
 WINDOW_S = 300.0
 """How long each mean, before and after an edge, runs."""
@@ -45,7 +45,7 @@ GUESS_KW = 2.0
 """What the planner reckoned a hot-water charge draws, until this is learned."""
 TEST_S = 2 * 86_400.0
 
-FEW = unjudged(
+FEW = unevaluated(
     mark("%(steps)s steps of the house's power observed at the compressor's starts and stops.")
 )
 
@@ -133,7 +133,7 @@ def draws(found: Sequence[Step]) -> dict[str, float]:
     return out
 
 
-def judge(found: Sequence[Step], test_from: float) -> Verdict:
+def evaluate(found: Sequence[Step], test_from: float) -> Verdict:
     """The draws learned before `test_from`, against the guess they replace, on the steps
     since."""
     learned = draws([s for s in found if s.t < test_from])

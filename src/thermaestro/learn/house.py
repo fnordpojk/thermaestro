@@ -50,7 +50,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
 from .model import mark
-from .validate import LEAST, MARGIN, Verdict, held_out, unjudged
+from .validate import LEAST, MARGIN, Verdict, held_out, unevaluated
 
 LAGS = (1, 2, 3, 4, 6, 8, 12, 18, 24)
 """The responses tried, hours."""
@@ -83,7 +83,7 @@ is right by construction, and the steadier the control, the higher the bar. The 
 chosen by what the model is given, never by what the room did: chosen so, the guess would
 miss by construction instead."""
 
-FEW = unjudged(mark("%(hours)s usable hours of %(least)s."))
+FEW = unevaluated(mark("%(hours)s usable hours of %(least)s."))
 NARROW = mark("The outdoor temperature has hardly changed: a spread of %(spread)s °C.")
 STILL = mark("The rooms have hardly moved: nothing to learn the house from yet.")
 TOGETHER = mark(
@@ -99,10 +99,10 @@ AWAY_TESTED = 6
 """Held-out comparisons with time away the household's model needs to be evaluated."""
 HOUSEHOLD_MOST_C = 5.0
 """How much warmer a household may keep its rooms, °C: more isn't internal heat gains."""
-NO_AWAY = unjudged(
+NO_AWAY = unevaluated(
     mark("%(hours)s hours with nobody home to learn the household's heat from, of %(least)s.")
 )
-FEW_AWAY = unjudged(
+FEW_AWAY = unevaluated(
     mark("%(n)s held-out comparisons with time away so far, of %(least)s, to evaluate it by.")
 )
 IMPLAUSIBLE_HOUSEHOLD = mark(
@@ -461,7 +461,7 @@ def fit(hours: Sequence[Hour], household: bool = False) -> Found:
     return best, None, {}
 
 
-Judged = tuple[Fit | None, Verdict | None, str | None, dict[str, float | int | str]]
+Evaluated = tuple[Fit | None, Verdict | None, str | None, dict[str, float | int | str]]
 
 
 def inputs_moved(window: Sequence[Hour]) -> bool:
@@ -474,13 +474,13 @@ def inputs_moved(window: Sequence[Hour]) -> bool:
     return False
 
 
-def judge(hours: Sequence[Hour], test_from: float) -> Judged:
+def evaluate(hours: Sequence[Hour], test_from: float) -> Evaluated:
     """Fit on the hours before `test_from`, and test on those after; then fit on all."""
-    return _judged(hours, test_from)[0]
+    return _evaluated(hours, test_from)[0]
 
 
-def _judged(hours: Sequence[Hour], test_from: float) -> tuple[Judged, Fit | None]:
-    """`judge`, and the fit it tested."""
+def _evaluated(hours: Sequence[Hour], test_from: float) -> tuple[Evaluated, Fit | None]:
+    """`evaluate`, and the fit it tested."""
     train = [h for h in hours if h.t < test_from]
     trained, why, args = fit(train)
     verdict = None
@@ -505,13 +505,13 @@ def _judged(hours: Sequence[Hour], test_from: float) -> tuple[Judged, Fit | None
     return (whole, verdict, None, {}), trained
 
 
-def contest(hours: Sequence[Hour], test_from: float) -> tuple[Judged, Judged]:
-    """The model as it is, evaluated as `judge` evaluates it; and the household's, fitted on the
+def contest(hours: Sequence[Hour], test_from: float) -> tuple[Evaluated, Evaluated]:
+    """The model as it is, evaluated as `evaluate` evaluates it; and the household's, fitted on the
     hours whose occupancy is known before `test_from` and evaluated on the same held-out hours
     against both a simple guess and the model as it is. It is validated only where it beats
     both, the model as it is by the margin, with time away among those hours: home and away
     are given apart."""
-    current, trained = _judged(hours, test_from)
+    current, trained = _evaluated(hours, test_from)
     known = labeled(hours)
     challenger, why, args = fit([h for h in known if h.t < test_from], household=True)
     verdict = None
@@ -552,7 +552,7 @@ def _versus(
     if len(rows) >= LEAST and tested < AWAY_TESTED:
         return Verdict(False, None, None, len(rows), FEW_AWAY, {"n": tested, "least": AWAY_TESTED})
     verdict = held_out([r[0] for r in rows], [r[2] for r in rows], [r[3] for r in rows])
-    if not verdict.proved or current is None:
+    if not verdict.validated or current is None:
         return verdict
 
     def miss(i: int, away: bool | None = None) -> float | None:

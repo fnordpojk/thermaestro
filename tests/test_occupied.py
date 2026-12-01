@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from thermaestro.learn import records
-from thermaestro.learn.occupied import Row, Timeline, history, line, timeline, weigh
+from thermaestro.learn.occupied import Row, Timeline, assess, history, line, timeline
 from thermaestro.learn.records import DRAW, TANK_DAY, DrawSeen, Gap, TankDay
 from thermaestro.occupancy import QUIET_ONE_S, State
 from thermaestro.store import Database
@@ -151,7 +151,7 @@ def test_a_day_with_a_waking_hour_not_known_is_not_known() -> None:
 # --- before occupancy was weighed live -------------------------------------------------------
 
 
-async def test_the_kept_draws_are_weighed_as_a_house_with_one_source(db: Database) -> None:
+async def test_the_kept_draws_are_assessed_as_a_house_with_one_source(db: Database) -> None:
     """Home from a draw; away once the tank was read and quiet for a day, from the last draw;
     home again at the next."""
     draws = [at(0, 7), at(0, 19), at(1, 8), at(4, 8), at(4, 20), at(5, 8), at(5, 20)]
@@ -228,9 +228,9 @@ async def test_an_absence_concluded_late_in_a_day_is_known_once_that_day_was_rea
 def test_a_gap_is_dated_and_known_from_its_first_moment_not_read() -> None:
     """No step spans where reading stops or starts again, wherever that is."""
     read = [(0.0, 1000.0), (5000.0, 99_999.0)]
-    rows = weigh([10.0], read, 0.0, 9000.0, lambda t: False, lambda t: t + 1)
+    rows = assess([10.0], read, 0.0, 9000.0, lambda t: False, lambda t: t + 1)
     assert rows == [(11.0, 10.0, "home"), (1001.0, 1000.0, "unknown")]
-    later = weigh([], read, 0.0, 99_999.0, lambda t: False, lambda t: t)
+    later = assess([], read, 0.0, 99_999.0, lambda t: False, lambda t: t)
     assert later[-1] == (5000.0 + QUIET_ONE_S, 5000.0, "away")
 
 

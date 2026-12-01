@@ -4,7 +4,7 @@ Two kinds:
 - **observed**: a figure taken as observed, such as how long the tank's charges take. It is
   used from the first observation on, as the rules always have;
 - **model**: a learned model's value, which drives no decision until it has beaten a
-  simple baseline on data it wasn't fitted on (`proved`). Until then the starting value
+  simple baseline on data it wasn't fitted on (`validated`). Until then the starting value
   (a setup answer or a seed) remains in use.
 
 The household can start a value over, or pin a number it knows better. A pinned number is
@@ -15,7 +15,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-State = Literal["starting", "learning", "proved", "frozen", "rejected"]
+State = Literal["starting", "learning", "validated", "frozen", "rejected"]
 """- starting: nothing learned yet; the starting value remains in use.
 - learning: learned from too little, or not yet validated.
 - proved: beat its baseline on held-out data, so it is used.
@@ -54,7 +54,7 @@ class Learned(BaseModel):
     """A number the household set instead."""
     fingerprint: str | None = None
     """What it was learned from (sensors, answers): a change there starts it over."""
-    proved: Number | None = None
+    validated: Number | None = None
     """The value last validated, in use while there has been too little since to evaluate
     the newest (`value`) by. None where `value` is itself what was evaluated."""
 
@@ -71,8 +71,8 @@ class Learned(BaseModel):
         since (a purpose, a weekday) hasn't been."""
         if self.pinned is not None:
             return self.pinned
-        if self.kind == "observed" or self.state in ("proved", "frozen"):
-            found = self.proved if self.proved is not None else self.value
+        if self.kind == "observed" or self.state in ("validated", "frozen"):
+            found = self.validated if self.validated is not None else self.value
             return found if found is not None else self.starting
         return self.starting
 

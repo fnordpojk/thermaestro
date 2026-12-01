@@ -67,13 +67,13 @@ def _fit(scenario: Scenario) -> dict[tuple[str, str], object]:
     # Each judged as a pump judges it: fitted on the hours before its last few, tested on
     # them. Only what proves itself is taught.
     end = seen.hours[-1].t + 3600
-    fit, house_verdict, _, _ = house.judge(seen.hours, end - house.TEST_HOURS * 3600)
-    water, water_verdict, _, _ = pump.judge_water(seen.hours, end - pump.TEST_HOURS * 3600)
+    fit, house_verdict, _, _ = house.evaluate(seen.hours, end - house.TEST_HOURS * 3600)
+    water, water_verdict, _, _ = pump.evaluate_water(seen.hours, end - pump.TEST_HOURS * 3600)
     pairs = emitter_pairs(seen)
-    found, emitters_verdict = emitters.judge(pairs, end - emitters.TEST_HOURS * 3600)
+    found, emitters_verdict = emitters.evaluate(pairs, end - emitters.TEST_HOURS * 3600)
     verdicts = (house_verdict, water_verdict, emitters_verdict)
-    proved = all(v is not None and v.proved for v in verdicts)
-    if proved and fit is not None and water is not None and found is not None and seen.drawn_kw:
+    validated = all(v is not None and v.validated for v in verdicts)
+    if validated and fit is not None and water is not None and found is not None and seen.drawn_kw:
         k, c = found
         out |= {
             (MODEL, SYSTEM): fit.as_value(),
@@ -127,7 +127,7 @@ async def teach(
         found[(DEMAND, TANK)] = week.to_value()
     for (name, scope), value in found.items():
         await learnings.put(
-            Learned(name=name, scope=scope, kind="model", value=value, state="proved")
+            Learned(name=name, scope=scope, kind="model", value=value, state="validated")
         )
 
 

@@ -59,7 +59,7 @@ from ..optimize import plan as solve
 from ..store import Control, Database, Location, PriceLayer, Transaction, Vat
 from . import answers, rules
 from . import optimizer as optimizing
-from .assurance import Finding, judge
+from .assurance import Finding, evaluate
 from .model import (
     FRESH_S,
     OFFSET_REACH,
@@ -91,7 +91,7 @@ READING_AHEAD = mark("Reading the temperature forecast for heating ahead")
 PRICING = mark("Working out the prices")
 EXPLAIN_BUDGET_S = 30.0
 """The longest evaluating the intents in a plan may take, its solves again included."""
-JUDGE = ThreadPoolExecutor(max_workers=1, thread_name_prefix="thermaestro-judge")
+EVALUATE = ThreadPoolExecutor(max_workers=1, thread_name_prefix="thermaestro-evaluate")
 """Evaluated one plan at a time, on a thread of its own, apart from the plans' solves."""
 
 READY_S = 300.0
@@ -519,12 +519,12 @@ class Planner:
         watched = optimized.watched
         loop = asyncio.get_running_loop()
         self._judging = loop.run_in_executor(
-            JUDGE, judge, watched, optimized.problem, optimized.plan, sit.zone, again
+            EVALUATE, evaluate, watched, optimized.problem, optimized.plan, sit.zone, again
         )
         self._judging.add_done_callback(retrieved)
         async with asyncio.timeout(EXPLAIN_BUDGET_S):
             found: dict[str, Finding] = await asyncio.shield(self._judging)
-        judged = {d.by for d in watched.deadlines} | {
+        evaluated = {d.by for d in watched.deadlines} | {
             i for goal in watched.rooms.values() for hour in goal.by for i in hour
         }
         for intent in await self._intents.all():
@@ -533,7 +533,7 @@ class Planner:
             key = f"intent.state:{intent.id}"
             finding = found.get(intent.id)
             if finding is None:
-                if intent.id not in judged:
+                if intent.id not in evaluated:
                     continue  # not in this plan (its rooms airing or stale): as it stands
                 if intent.state != "active":
                     await self._intents.report(intent.id, "active")
@@ -1191,9 +1191,9 @@ class Planner:
             demand = None  # started as the release took effect
         for effect in list(self.memory.effects):
             if effect.setting == setting and effect.expects == "none":
-                await self._judge(effect, at, demand, released=True)
+                await self._evaluate(effect, at, demand, released=True)
 
-    async def _judge(
+    async def _evaluate(
         self, effect: Effect, now: datetime, demand: object, *, released: bool = False
     ) -> None:
         """Evaluate an effect, once its time has come, or something was observed; a block's at
@@ -1250,7 +1250,7 @@ class Planner:
         temperature."""
         demand = self._value(self._pump_point("demand"))
         for effect in list(self.memory.effects):
-            await self._judge(effect, now, demand)
+            await self._evaluate(effect, now, demand)
         for intent in await self._intents.all():
             if intent.kind == "boost_now" and intent.id in self.memory.triggered:
                 since = self.memory.triggered[intent.id]

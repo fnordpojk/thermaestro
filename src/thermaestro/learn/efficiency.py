@@ -175,7 +175,7 @@ class Efficiency:
         while tank.bounds(day, zone)[1] <= now - 3600:
             await self._read(keys, day, zone)
             day += timedelta(days=1)
-        await self._judge(keys, rated, now, heating_start, dhw_start)
+        await self._evaluate(keys, rated, now, heating_start, dhw_start)
 
     def _readable(self, keys: PumpKeys) -> bool:
         """Whether its runs can be read: the compressor, the demand and its source (the
@@ -255,7 +255,7 @@ class Efficiency:
                 t += 3600
         await self._db.run(lambda tr: records.keep(tr, keys.scope, rows))
 
-    async def _judge(
+    async def _evaluate(
         self,
         keys: PumpKeys,
         rated: Rated,
@@ -314,11 +314,11 @@ class Efficiency:
                     await self._put(BRINE, keys.scope, None, None, "learning", cop.NO_VOLUME, {}, 0)
             else:
                 share = cop.learn_dhw(charges, liters, dhw_kw)
-                verdict = cop.judge_dhw(charges, liters, dhw_kw, dhw_start)
+                verdict = cop.evaluate_dhw(charges, liters, dhw_kw, dhw_start)
                 await self._verdict(DHW, keys.scope, share, dhw_start, verdict, len(charges))
                 if learn_brine:
                     w_k = cop.learn_brine(charges, liters, dhw_kw)
-                    verdict = cop.judge_brine(charges, liters, dhw_kw, dhw_start)
+                    verdict = cop.evaluate_brine(charges, liters, dhw_kw, dhw_start)
                     await self._verdict(BRINE, keys.scope, w_k, None, verdict, len(charges))
         brine = self._learnings.used(BRINE, keys.scope)
         if not brined:
@@ -335,7 +335,7 @@ class Efficiency:
             )
         else:
             share = cop.learn_heating(hours, brine, heat_kw)
-            verdict = cop.judge_heating(hours, brine, heat_kw, heating_start)
+            verdict = cop.evaluate_heating(hours, brine, heat_kw, heating_start)
             await self._verdict(HEATING, keys.scope, share, heating_start, verdict, len(hours))
 
     async def _verdict(
@@ -351,7 +351,7 @@ class Efficiency:
             args: dict[str, float | int | str] = {"seen": n, "least": cop.WARM}
             await self._put(name, scope, None, starting, "learning", cop.FEW, args, n)
             return
-        state: State = "proved" if verdict.proved else "learning"
+        state: State = "validated" if verdict.validated else "learning"
         await self._put(name, scope, value, starting, state, verdict.why, dict(verdict.args), n)
 
     async def _put(

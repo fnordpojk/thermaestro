@@ -880,6 +880,16 @@ MIGRATIONS: tuple[str, ...] = (
     )
     WHERE json_type(body, '$.stages.slider') IS NOT NULL;
     """,
+    # 44: a learned value that beat its baseline is `validated`, no longer `proved`
+    """
+    UPDATE learned SET body = json_set(body, '$.state', 'validated')
+    WHERE json_extract(body, '$.state') = 'proved';
+    UPDATE learned
+    SET body = json_remove(
+        json_set(body, '$.validated', json(json_extract(body, '$.proved'))), '$.proved'
+    )
+    WHERE json_type(body, '$.proved') IS NOT NULL;
+    """,
 )
 VERSION = len(MIGRATIONS)
 
@@ -927,6 +937,7 @@ RENAMED: dict[int, dict[str, str]] = {
         "plan_beside.read": "plan_alongside.read",
         "checking in": "running",
     },
+    44: {"proved": "validated", "judged": "evaluated"},
 }
 """What each renaming migration renamed, old name to new: the audit log, which is never
 rewritten, gets one entry with these on the start where they run, so its older entries can

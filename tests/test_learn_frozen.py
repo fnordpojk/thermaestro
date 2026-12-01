@@ -14,7 +14,7 @@ def model(state: str) -> Learned:
     )
 
 
-def test_a_frozen_model_is_used_as_it_was_proved() -> None:
+def test_a_frozen_model_is_used_as_it_was_validated() -> None:
     assert model("frozen").used == {"alpha": 0.1}
-    assert model("proved").used == {"alpha": 0.1}
+    assert model("validated").used == {"alpha": 0.1}
     assert model("learning").used is None

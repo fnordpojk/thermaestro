@@ -64,10 +64,10 @@ def test_a_known_house_is_found_again() -> None:
 
 def test_a_known_house_proves_itself() -> None:
     hours = known()
-    fit, verdict, _, _ = h.judge(hours, hours[-48].t)
+    fit, verdict, _, _ = h.evaluate(hours, hours[-48].t)
     assert fit is not None
     assert verdict is not None
-    assert verdict.proved, verdict
+    assert verdict.validated, verdict
 
 
 def test_only_hours_whose_inputs_moved_are_compared() -> None:
@@ -87,7 +87,7 @@ def test_only_hours_whose_inputs_moved_are_compared() -> None:
         else x
         for i, x in enumerate(hours)
     ]
-    _, verdict, _, _ = h.judge(steady, steady[-48].t)
+    _, verdict, _, _ = h.evaluate(steady, steady[-48].t)
     assert verdict is not None
     assert (verdict.n, verdict.why) == (0, FEW_COMPARISONS)
 
@@ -179,10 +179,10 @@ def plant_hours(seed: int = 4, days: int = 12) -> tuple[Any, list[h.Hour]]:
 
 def test_the_simulated_house_is_learned_and_proves_itself() -> None:
     scenario, hours = plant_hours()
-    fit, verdict, why, _ = h.judge(hours, hours[-48].t)
+    fit, verdict, why, _ = h.evaluate(hours, hours[-48].t)
     assert fit is not None, why
     assert verdict is not None
-    assert verdict.proved, verdict
+    assert verdict.validated, verdict
     house = scenario.houses[0]
     tau = (house.c_air_j_k + house.c_mass_j_k) / house.ua_w_k / 3600
     assert fit.tau_h is not None
@@ -191,10 +191,10 @@ def test_the_simulated_house_is_learned_and_proves_itself() -> None:
 
 def test_the_pumps_curve_is_learned_and_proves_itself() -> None:
     scenario, hours = plant_hours()
-    found, verdict, why, _ = pump.judge(hours, hours[-pump.TEST_HOURS].t)
+    found, verdict, why, _ = pump.evaluate(hours, hours[-pump.TEST_HOURS].t)
     assert found is not None, why
     assert verdict is not None
-    assert verdict.proved, verdict
+    assert verdict.validated, verdict
     curve = curve_for(scenario.houses[0])
     assert found.c1 == pytest.approx(-(0.09 * curve + 0.06), rel=0.5)
     assert found.c2 == pytest.approx(1 + 0.15 * curve, rel=0.5)
@@ -239,7 +239,7 @@ def test_colder_weather_ahead_raises_the_offset_now() -> None:
     assert pump.lead(curve, 0.0, 0.4, 3) == 0
 
 
-async def test_the_planner_leads_only_a_proved_curve_without_a_room_sensor(
+async def test_the_planner_leads_only_a_validated_curve_without_a_room_sensor(
     tmp_path: Path,
 ) -> None:
     async def forecast(quantity: str, start: datetime, end: datetime) -> Forecast:
@@ -276,7 +276,7 @@ async def test_the_planner_leads_only_a_proved_curve_without_a_room_sensor(
         assert await planner._leads(caps, now, 0.0) == {}  # not proved yet
         for scope in ("dev:hp1/cs1", "dev:hp1/cs2"):
             await learnings.put(
-                Learned(name=PUMP, scope=scope, kind="model", value=curve, state="proved")
+                Learned(name=PUMP, scope=scope, kind="model", value=curve, state="validated")
             )
         found = await planner._leads(caps, now, 0.0)
         assert list(found) == ["dev:hp1/cs1"]  # the other has a room sensor
@@ -286,12 +286,12 @@ async def test_the_planner_leads_only_a_proved_curve_without_a_room_sensor(
         # A forecast that runs a degree warm, once that is proved, is taken a degree down.
         warm = {"1": 1.0, "6": 1.0, "24": 1.0, "48": 1.0}
         await learnings.put(
-            Learned(name=BIAS, scope="met:temperature", kind="model", value=warm, state="proved")
+            Learned(name=BIAS, scope="met:temperature", kind="model", value=warm, state="validated")
         )
         assert (await planner._leads(caps, now, 0.0))["dev:hp1/cs1"][1] == -9.0
 
 
-def test_the_response_used_is_learned_once_proved() -> None:
+def test_the_response_used_is_learned_once_validated() -> None:
     sit = cast(
         Any, SimpleNamespace(response_h={"dev:hp1/cs1": 2.0}, caps=SimpleNamespace(emitters={}))
     )
@@ -399,7 +399,7 @@ async def test_a_system_without_a_room_sensor_learns_its_pumps_curve(tmp_path: P
         await heating.run(hours[-1].t + 3600)
         curve = learnings.get(PUMP, "dev:hp1/cs1")
         assert curve is not None
-        assert curve.state == "proved", curve
+        assert curve.state == "validated", curve
         model = learnings.get(MODEL, "dev:hp1/cs1")
         assert model is not None
         assert model.args == {"what": "a room temperature in this climate system"}
@@ -460,10 +460,10 @@ def test_an_offset_that_never_moved_takes_the_documented_step() -> None:
     assert found.c0 == pytest.approx(30.0)
     assert found.c1 == pytest.approx(-0.5)
     assert found.c2 == 2.5
-    judged, verdict, _, _ = pump.judge(hours, hours[-pump.TEST_HOURS].t, step=2.5)
-    assert judged is not None
+    evaluated, verdict, _, _ = pump.evaluate(hours, hours[-pump.TEST_HOURS].t, step=2.5)
+    assert evaluated is not None
     assert verdict is not None
-    assert verdict.proved, verdict
+    assert verdict.validated, verdict
 
 
 async def test_an_hour_without_the_outdoor_reference_takes_the_pumps_sensor(

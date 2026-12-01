@@ -99,7 +99,7 @@ class Report:
     timeline: list[dict[str, Any]] = field(default_factory=list)
     judging: bool = False
     """Whether the check asks a person "as expected?"."""
-    judged: bool | None = None
+    evaluated: bool | None = None
     """The answer."""
     settings: tuple[str, ...] = ()
     written: int = 0
@@ -107,7 +107,7 @@ class Report:
 
     @property
     def failed(self) -> bool:
-        return self.judged is False or any(s.passed is False for s in self.steps)
+        return self.evaluated is False or any(s.passed is False for s in self.steps)
 
     @property
     def evidence(self) -> dict[str, Any] | None:
@@ -117,7 +117,7 @@ class Report:
         acted = [s for s in self.steps if s.outcome in TAKEN]
         if not self.wrote or self.failed or not acted or self.check == "restore":
             return None
-        if self.judging and self.judged is not True:
+        if self.judging and self.evaluated is not True:
             return None
         return {
             "settings": list(self.settings),
@@ -139,7 +139,7 @@ class Report:
             "options": self.options,
             "settings": list(self.settings),
             "steps": [asdict(s) for s in self.steps],
-            "judged": self.judged,
+            "evaluated": self.evaluated,
             "evidence": self.evidence,
             "timeline": self.timeline,
         }
@@ -208,7 +208,7 @@ class Bench:
         self.steps: list[Step] = []
         self.timeline: list[dict[str, Any]] = []
         self.judging = False
-        self.judged: bool | None = None
+        self.evaluated: bool | None = None
         self.plugin: NibePlugin | None = None
         self._plugins: list[NibePlugin] = []
         """Each plugin started, a restart's too: what each sent the pump."""
@@ -554,11 +554,11 @@ class Bench:
         self.step(question, {True: "yes", False: "no", None: "not answered"}[answer], quiet=True)
         return answer
 
-    async def judge(self, summary: str) -> None:
+    async def evaluate(self, summary: str) -> None:
         """Ask the person whether the pump did what was expected, where a person must evaluate."""
         self.say(summary)
         self.judging = True
-        self.judged = await self.ask("Did the pump do what you expected?")
+        self.evaluated = await self.ask("Did the pump do what you expected?")
 
     def report(self, check: str, options: Options, settings: Sequence[str]) -> Report:
         return Report(
@@ -570,7 +570,7 @@ class Bench:
             steps=self.steps,
             timeline=self.timeline,
             judging=self.judging,
-            judged=self.judged,
+            evaluated=self.evaluated,
             settings=tuple(f"{profile.UNIT}/{p}" for p in settings),
             written=sum(p.writes_sent for p in self._plugins),
         )

@@ -160,7 +160,7 @@ class Energy:
             day += timedelta(days=1)
             read = True
         if read or self._learnings.get(DRAW, keys.scope) is None:
-            await self._judge(keys.scope, now)
+            await self._evaluate(keys.scope, now)
 
     async def _read(
         self,
@@ -239,7 +239,7 @@ class Energy:
         ]
         await self._db.run(lambda t: records.keep(t, keys.scope, rows))
 
-    async def _judge(self, scope: str, now: float) -> None:
+    async def _evaluate(self, scope: str, now: float) -> None:
         since_ = now - STEP_DAYS * 86_400
         steps = [
             electric.Step(t, s.edge, s.purpose, s.kw)
@@ -254,8 +254,8 @@ class Energy:
         before = self._learnings.get(DRAW, scope)
         since = before.since if before and before.since else (found[0].t if found else None)
         if draws:
-            verdict = electric.judge(found, now - electric.TEST_S)
-            state: State = "proved" if verdict.proved else "learning"
+            verdict = electric.evaluate(found, now - electric.TEST_S)
+            state: State = "validated" if verdict.validated else "learning"
             await self._learnings.put(
                 Learned(
                     name=DRAW,

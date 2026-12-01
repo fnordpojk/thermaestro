@@ -37,7 +37,7 @@ from datetime import date, datetime, timedelta, tzinfo
 
 from .model import mark
 from .occupied import DayLabel
-from .validate import MARGIN, unjudged
+from .validate import MARGIN, unevaluated
 
 Q = 0.9
 """The line's quantile: nine in ten."""
@@ -49,14 +49,14 @@ POOL_DAYS = 56
 """How far back the past days are taken from."""
 RECENT_DAYS = 14
 """How far back the recent version takes them from, where that has enough of a kind."""
-JUDGED_DAYS = 14
-LEAST_JUDGED = 7
+EVALUATED_DAYS = 14
+LEAST_EVALUATED = 7
 COMBINATIONS = 1024
 """At most this many combinations of past days are weighted; more are sampled, the same way
 each time."""
 
-FEW = unjudged(mark("%(n)s days evaluated so far, of %(least)s."))
-PROVED = mark(
+FEW = unevaluated(mark("%(n)s days evaluated so far, of %(least)s."))
+VALIDATED = mark(
     "Its line misses by %(loss)s where the best other guess misses by %(other)s; drawn"
     " within it in %(within)s of %(blocks)s blocks, over %(days)s days."
 )
@@ -200,7 +200,7 @@ class Moment:
 
 @dataclass(frozen=True, slots=True)
 class Scored:
-    proved: bool
+    validated: bool
     by_class: bool
     why: str
     args: dict[str, float | int | str]
@@ -221,8 +221,8 @@ def score(moments: Sequence[Moment]) -> Scored:
     """The line against the others, on the moments every one of them had a guess for: the
     version that scores best, the plain one where none scores better."""
     common = [m for m in moments if all(g in m.guesses for g in (*MODELS, *OTHERS))]
-    if len(common) < LEAST_JUDGED:
-        return Scored(False, False, FEW, {"n": len(common), "least": LEAST_JUDGED})
+    if len(common) < LEAST_EVALUATED:
+        return Scored(False, False, FEW, {"n": len(common), "least": LEAST_EVALUATED})
 
     def loss(name: str) -> float:
         found = [
@@ -247,8 +247,8 @@ def score(moments: Sequence[Moment]) -> Scored:
         mine_kind = [w for k, w in within if k == kind]
         args[f"within_{kind}"] = round(sum(mine_kind) / len(mine_kind), 2)
         args[f"days_{kind}"] = sum(1 for m in common if m.kind == kind)
-    proved = mine <= other * (1 - MARGIN)
-    return Scored(proved, by_class, PROVED if proved else NOT_BETTER, args, recent)
+    validated = mine <= other * (1 - MARGIN)
+    return Scored(validated, by_class, VALIDATED if validated else NOT_BETTER, args, recent)
 
 
 def others(

@@ -94,7 +94,7 @@ def simulated(
     optimizer: bool = False,
     hindsight: bool = False,
     more: Callable[[], list[Intent]] | None = None,
-    unproved: Sequence[tuple[str, str]] = (),
+    unvalidated: Sequence[tuple[str, str]] = (),
     failsafe: bool = False,
 ) -> tuple[Sim, Intended]:
     """Run the planner on the plant for `days`; the sim, and the planner's intended writes.
@@ -102,7 +102,7 @@ def simulated(
     estimated beyond. `optimizer`: what the learners would have made of the house is known,
     the forecast is off as a provider's is, and the optimizer drives. `hindsight`: the
     optimizer, told the truth: the weather as it comes, every price, each day's draws.
-    `more`: intents of the household's besides, made as the run starts. `unproved`: learned
+    `more`: intents of the household's besides, made as the run starts. `unvalidated`: learned
     values, by name and scope, started over, so not proved."""
 
     path.mkdir(parents=True, exist_ok=True)
@@ -133,7 +133,7 @@ def simulated(
                     await teach(learnings, s, when)
                 else:
                     await teach(learnings, s)
-                for name, scope in unproved:
+                for name, scope in unvalidated:
                     taught = learnings.get(name, scope)
                     assert taught is not None, (name, scope)
                     await learnings.start_over(taught.key, "user:test")
@@ -516,7 +516,7 @@ def drove(path: Path, setting: str) -> set[str]:
     return asyncio.run(read())
 
 
-def test_proved_models_are_what_the_optimizer_plans_with(tmp_path: Path) -> None:
+def test_validated_models_are_what_the_optimizer_plans_with(tmp_path: Path) -> None:
     """With the house, the tank and the pump proved, every plan covers the heating and the
     hot water, leaves nothing to the rules, and is what drives them."""
     s = draw(3, emitter="radiators")
@@ -533,11 +533,11 @@ def test_proved_models_are_what_the_optimizer_plans_with(tmp_path: Path) -> None
     assert drove(tmp_path, f"{TANK}/block") <= {"optimizer"}
 
 
-def test_a_house_model_not_proved_is_left_to_the_rules_and_says_why(tmp_path: Path) -> None:
+def test_a_house_model_not_validated_is_left_to_the_rules_and_says_why(tmp_path: Path) -> None:
     """The house model started over: the heating isn't planned with it, the plans say why,
     and the rules drive the offset; the hot water, proved, is still the optimizer's."""
     s = draw(3, emitter="radiators")
-    simulated(tmp_path, s, 0.25, optimizer=True, unproved=[(MODEL, CS)])
+    simulated(tmp_path, s, 0.25, optimizer=True, unvalidated=[(MODEL, CS)])
     kept = plans(tmp_path)
     assert kept
     for body in kept:

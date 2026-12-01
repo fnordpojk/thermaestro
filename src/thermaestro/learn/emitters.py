@@ -37,7 +37,7 @@ from .model import Learned, State, mark
 from .pump import _solve
 from .records import HouseHour
 from .store import Learnings
-from .validate import held_out, unjudged
+from .validate import held_out, unevaluated
 
 EMITTERS = "house.emitter_kw_k"
 STORED = "house.emitter_kwh_k"
@@ -49,7 +49,7 @@ WARMER_LEAST = 0.5
 IDLE = 0.02
 """An hour the compressor heated less than this share of counts as no heat at all."""
 
-FEW = unjudged(mark("%(hours)s hours of heating with the heat known, of %(least)s."))
+FEW = unevaluated(mark("%(hours)s hours of heating with the heat known, of %(least)s."))
 SEVERAL = mark("Not learned: the pump heats several climate systems, and its heat can't be split.")
 NO_COP = mark("Learned once the compressor's draw and COP are known.")
 
@@ -76,7 +76,7 @@ def fit(pairs: Sequence[Pair]) -> tuple[float, float] | None:
     return (k, 0.0) if k > 0 else None
 
 
-def judge(pairs: Sequence[Pair], test_from: float) -> tuple[tuple[float, float] | None, Any]:
+def evaluate(pairs: Sequence[Pair], test_from: float) -> tuple[tuple[float, float] | None, Any]:
     train = [p for p in pairs if p.t < test_from and p.warmer >= WARMER_LEAST]
     test = [p for p in pairs if p.t >= test_from and p.warmer >= WARMER_LEAST]
     found = fit(train)
@@ -159,12 +159,12 @@ class Emitters:
             else:
                 continue  # it heated a little: too little for its heat to be known
             pairs.append(Pair(t, h.water - h.room, heat, h.water - before.water))
-        found, verdict = judge(pairs, now - TEST_HOURS * 3600)
+        found, verdict = evaluate(pairs, now - TEST_HOURS * 3600)
         if found is None:
             kept = sum(1 for p in pairs if p.warmer >= WARMER_LEAST)
             await self._put(scope, None, "learning", FEW, {"hours": kept, "least": LEAST}, kept)
             return
-        state: State = "proved" if verdict is not None and verdict.proved else "learning"
+        state: State = "validated" if verdict is not None and verdict.validated else "learning"
         why = verdict.why if verdict is not None else None
         args = dict(verdict.args) if verdict is not None else {}
         k, c = found

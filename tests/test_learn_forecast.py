@@ -48,9 +48,9 @@ def test_in_between_lead_times_by_straight_lines() -> None:
     assert f.at({}, 12) == 0.0
 
 
-def test_a_bias_is_proved_only_where_taking_it_off_helps() -> None:
-    assert f.judge(rows(bias=2.0, noise=0.3), NOW - 7 * DAY).proved
-    assert not f.judge(rows(bias=0.0, noise=0.5), NOW - 7 * DAY).proved  # nothing to take off
+def test_a_bias_is_validated_only_where_taking_it_off_helps() -> None:
+    assert f.evaluate(rows(bias=2.0, noise=0.3), NOW - 7 * DAY).validated
+    assert not f.evaluate(rows(bias=0.0, noise=0.5), NOW - 7 * DAY).validated  # nothing to take off
 
 
 async def put(db: Database, found: list[f.Row], source: str = "met") -> None:
@@ -75,7 +75,7 @@ async def test_learned_from_what_weather_keeps(tmp_path: Path) -> None:
         await f.Forecasts(db, learnings).run(NOW)
         met = learnings.get(f.BIAS, "met:temperature")
         assert met is not None
-        assert met.state == "proved"
+        assert met.state == "validated"
         assert f.correction(learnings, "met", 48) == pytest.approx(2.0, abs=0.1)
         assert f.correction(learnings, "met", 12) == pytest.approx(0.5, abs=0.1)
         smhi = learnings.get(f.BIAS, "smhi:temperature")

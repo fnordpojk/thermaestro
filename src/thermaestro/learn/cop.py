@@ -36,7 +36,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from .model import mark
-from .validate import Verdict, held_out, unjudged
+from .validate import Verdict, held_out, unevaluated
 
 KELVIN = 273.15
 LIFT_LEAST = 5.0
@@ -51,7 +51,7 @@ WARM = 5
 LEAST = 8
 """Comparisons a verdict needs: a charge with no draw near it may come once a day."""
 
-FEW = unjudged(mark("%(seen)s of %(least)s charges or hours observed to learn from."))
+FEW = unevaluated(mark("%(seen)s of %(least)s charges or hours observed to learn from."))
 NO_DRAW = mark("Learned once the compressor's draw has been validated.")
 NO_VOLUME = mark("Learned once the tank's volume is known: enter it under House.")
 NO_BRINE = mark("Learned once the brine's heat per kelvin has been validated.")
@@ -206,7 +206,7 @@ def _rolling[T](
     return held_out(predicted, base, seen, least=LEAST)
 
 
-def judge_dhw(
+def evaluate_dhw(
     charges: Sequence[Run], liters: float, draw_kw: float, documented: float | None
 ) -> Verdict:
     """Hot water's share predicting each charge's COP, against the documented share (or
@@ -226,7 +226,7 @@ def judge_dhw(
     )
 
 
-def judge_brine(
+def evaluate_brine(
     charges: Sequence[Run], liters: float, draw_kw: float, documented: float | None
 ) -> Verdict:
     """The brine predicting each charge's heat from its electricity and the brine's drop,
@@ -246,7 +246,7 @@ def judge_brine(
     )
 
 
-def judge_heating(
+def evaluate_heating(
     hours: Sequence[Run], w_k: float, draw_kw: float, documented: float | None
 ) -> Verdict:
     """Heating's share predicting each hour's heat from the ground, against the documented

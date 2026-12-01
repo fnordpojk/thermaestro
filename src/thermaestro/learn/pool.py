@@ -34,7 +34,7 @@ from .pump import _solve
 from .records import PoolDay, PoolHour
 from .store import Learnings
 from .tank import bounds, first_day
-from .validate import held_out, unjudged
+from .validate import held_out, unevaluated
 
 log = logging.getLogger(__name__)
 LEARNING_POOL = mark("Learning a pool")
@@ -47,7 +47,7 @@ HEATED_LEAST = 6
 """Hours the compressor heated the pool, at least, among them."""
 TEST_HOURS = 96
 
-FEW = unjudged(mark("%(hours)s hours of %(least)s to learn the pool from."))
+FEW = unevaluated(mark("%(hours)s hours of %(least)s to learn the pool from."))
 UNHEATED = mark("The pool hasn't been heated enough to learn how fast it warms.")
 MISSING = mark("Not learned: %(what)s isn't usable on this pump yet.")
 WHAT = {
@@ -108,7 +108,7 @@ def fit(hours: Sequence[Hour]) -> tuple[Fit | None, str | None, dict[str, float 
     return Fit(found[0], found[1], len(rows)), None, {}
 
 
-def judge(
+def evaluate(
     hours: Sequence[Hour], test_from: float
 ) -> tuple[Fit | None, Any, str | None, dict[str, float | int | str]]:
     train = [h for h in hours if h.t < test_from]
@@ -226,7 +226,7 @@ class Pools:
             day += timedelta(days=1)
             read = True
         if read or self._learnings.get(POOL, keys.scope) is None:
-            await self._judge(keys.scope, now)
+            await self._evaluate(keys.scope, now)
 
     async def _day(
         self, keys: PoolKeys, outdoor: Key, compressor: Key, day: date, zone: Any
@@ -253,14 +253,14 @@ class Pools:
         ]
         return [Hour(start + i * 3600, pool[i], out[i], shares[i]) for i in range(count)]
 
-    async def _judge(self, scope: str, now: float) -> None:
+    async def _evaluate(self, scope: str, now: float) -> None:
         since = now - DAYS * 86_400
 
         days = await records.read(self._db, scope, records.POOL_DAY, since)
         hours = [_hour(h) for _, day in days for h in day.hours]
         if not hours:
             return
-        whole, verdict, why, args = judge(hours, now - TEST_HOURS * 3600)
+        whole, verdict, why, args = evaluate(hours, now - TEST_HOURS * 3600)
         before = self._learnings.get(POOL, scope)
         if whole is None:
             if before is not None and before.value is not None:
@@ -269,7 +269,7 @@ class Pools:
                 Learned(name=POOL, scope=scope, kind="model", state="learning", why=why, args=args)
             )
             return
-        state: State = "proved" if verdict is not None and verdict.proved else "learning"
+        state: State = "validated" if verdict is not None and verdict.validated else "learning"
         await self._learnings.put(
             Learned(
                 name=POOL,

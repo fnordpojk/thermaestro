@@ -19,8 +19,8 @@ from thermaestro.learn.inputs import (
     Expect,
     Recorded,
     draws_with_compressor,
+    evaluate,
     follows_demand,
-    judge,
     runs_and_stops,
     warmer_when_heating,
     warms_in_charges,
@@ -100,10 +100,10 @@ def test_a_model_must_beat_its_baseline() -> None:
     actual = [20.0 + (i % 3) * 0.1 for i in range(30)]
     close = [a + 0.05 for a in actual]
     flat = [20.1] * 30
-    assert held_out(close, flat, actual).proved
-    assert not held_out(flat, close, actual).proved
+    assert held_out(close, flat, actual).validated
+    assert not held_out(flat, close, actual).validated
     few = held_out(close[:5], flat[:5], actual[:5])
-    assert not few.proved
+    assert not few.validated
     assert (few.why, few.args) == ("%(n)s of %(least)s comparisons so far.", {"n": 5, "least": 24})
 
 
@@ -151,10 +151,10 @@ async def test_learned_values_are_kept_and_the_household_has_the_last_word(
     ]
 
 
-def test_a_model_is_used_only_once_proved() -> None:
+def test_a_model_is_used_only_once_validated() -> None:
     model = Learned(name="house.ua", scope="dev:hp1/cs1", kind="model", value=0.2, starting=0.25)
     assert model.used == 0.25
-    assert model.model_copy(update={"state": "proved"}).used == 0.2
+    assert model.model_copy(update={"state": "validated"}).used == 0.2
     assert model.model_copy(update={"pinned": 0.3}).used == 0.3
 
 
@@ -211,7 +211,7 @@ def runs_with(t: float) -> str:
     return "stopped" if hourly_pattern(t) == "idle" else "running"
 
 
-async def judged(
+async def evaluated(
     point: list[Sample],
     expect: Expect | None = None,
     *,
@@ -221,36 +221,38 @@ async def judged(
 ) -> tuple[str, str, dict[str, Any]]:
     recorded = Kept({POINT: point, DEMAND: every(300, demand), COMPRESSOR: every(300, compressor)})
     context = Context(DEMAND, COMPRESSOR, (POINT, 0.001) if house else None)
-    found = await judge(POINT, expect or Expect(), recorded, context, END)
+    found = await evaluate(POINT, expect or Expect(), recorded, context, END)
     return found.verdict, found.why, dict(found.args)
 
 
 async def test_the_basics() -> None:
-    assert (await judged([]))[0:2] == ("not_yet", "Nothing recorded in the last week.")
-    short = await judged(every(300, lambda t: t % 7, since=END - 5 * H))
+    assert (await evaluated([]))[0:2] == ("not_yet", "Nothing recorded in the last week.")
+    short = await evaluated(every(300, lambda t: t % 7, since=END - 5 * H))
     assert short == ("not_yet", "Recorded for %(span)s; a day is needed.", {"span": "5 h"})
-    zero = await judged(every(300, lambda t: 0.0))
+    zero = await evaluated(every(300, lambda t: 0.0))
     assert zero[:2] == ("not_usable", "Always 0 in the last week: an answer of 0 says nothing.")
-    stuck = await judged(every(300, lambda t: 348.3))
+    stuck = await evaluated(every(300, lambda t: 348.3))
     assert stuck == ("not_usable", "Always %(value)s in the last week.", {"value": 348.3})
-    bad = await judged([s(START + i * 600, None, q="not_connected") for i in range(300)])
+    bad = await evaluated([s(START + i * 600, None, q="not_connected") for i in range(300)])
     assert bad[0] == "not_usable"
     assert bad[2] == {"qualities": "not_connected"}
-    moving = await judged(every(300, lambda t: 20 + (t % 1000) / 1000))
+    moving = await evaluated(every(300, lambda t: 20 + (t % 1000) / 1000))
     assert moving[0] == "usable"
-    still = await judged(every(300, lambda t: 21.0), Expect(moves=False))
+    still = await evaluated(every(300, lambda t: 21.0), Expect(moves=False))
     assert still[0] == "usable"  # a setting, which isn't expected to move
 
 
 async def test_the_compressor_runs_only_with_a_demand() -> None:
     expect = Expect(relation=follows_demand)
     point = every(300, runs_with)
-    assert (await judged(point, expect))[0] == "usable"
+    assert (await evaluated(point, expect))[0] == "usable"
     always = every(300, lambda t: "running" if t % 600 < 300 else "stopped")
-    found = await judged(always, expect)
+    found = await evaluated(always, expect)
     assert found[0] == "not_usable"
     assert found[2] == {"share": 33}  # half of each idle third
-    never = await judged(every(300, lambda t: "stopped" if t % 600 < 300 else "starting"), expect)
+    never = await evaluated(
+        every(300, lambda t: "stopped" if t % 600 < 300 else "starting"), expect
+    )
     assert never[:2] == ("not_yet", "The compressor wasn't observed running in the last week.")
 
 
@@ -261,11 +263,11 @@ async def test_the_tank_warms_in_charges() -> None:
         minute = (t % H) / 60
         return 45.0 + min(minute, 20) * 0.5 - max(0.0, minute - 20) * 0.25
 
-    assert (await judged(every(60, warming), expect))[0] == "usable"
-    flat = await judged(every(60, lambda t: 50.0 + (t % 120) / 1000), expect)
+    assert (await evaluated(every(60, warming), expect))[0] == "usable"
+    flat = await evaluated(every(60, lambda t: 50.0 + (t % 120) / 1000), expect)
     assert flat[0] == "not_usable"
     assert flat[1] == "Rose in %(warmed)s of %(charges)s hot-water charges."
-    none = await judged(every(60, warming), expect, demand=lambda t: "heating")
+    none = await evaluated(every(60, warming), expect, demand=lambda t: "heating")
     assert none[:2] == ("not_yet", "No hot-water charge observed in the last week.")
     # As the pump's plugin marks the charge sensor: transitional for a while after a charge
     # starts, while tank-bottom water passes it. The charge counts from the reading before.
@@ -273,7 +275,7 @@ async def test_the_tank_warms_in_charges() -> None:
         s(x.t, x.value, q="transitional" if (x.t % H) / 60 < 5 else "good")
         for x in every(60, warming)
     ]
-    assert (await judged(settling, expect))[0] == "usable"
+    assert (await evaluated(settling, expect))[0] == "usable"
 
 
 async def test_the_supply_is_warmer_while_the_compressor_heats() -> None:
@@ -282,8 +284,8 @@ async def test_the_supply_is_warmer_while_the_compressor_heats() -> None:
     def supply(t: float) -> float:
         return {"dhw": 50.0, "heating": 35.0, "idle": 28.0}[hourly_pattern(t)] + (t % 60) / 100
 
-    assert (await judged(every(60, supply), expect))[0] == "usable"
-    same = await judged(every(60, lambda t: 30.0 + (t % 7) / 100), expect)
+    assert (await evaluated(every(60, supply), expect))[0] == "usable"
+    same = await evaluated(every(60, lambda t: 30.0 + (t % 7) / 100), expect)
     assert same[0] == "not_usable"
     assert same[2] == {"kelvin": 0.0}
 
@@ -294,22 +296,22 @@ async def test_the_house_draws_more_while_the_compressor_runs() -> None:
     def watts(t: float) -> float:
         return (2400.0 if runs_with(t) == "running" else 600.0) + t % 50
 
-    assert (await judged(every(60, watts), expect, house=True))[0] == "usable"
-    flat = await judged(every(60, lambda t: 600.0 + t % 50), expect, house=True)
+    assert (await evaluated(every(60, watts), expect, house=True))[0] == "usable"
+    flat = await evaluated(every(60, lambda t: 600.0 + t % 50), expect, house=True)
     assert flat[0] == "not_usable"
 
 
 async def test_the_auxiliary_is_seen_before_it_counts() -> None:
     expect = Expect(moves=False, relation=runs_and_stops)
-    off = await judged(every(300, lambda t: 0.0), expect)
+    off = await evaluated(every(300, lambda t: 0.0), expect)
     assert off[:2] == ("not_yet", "The auxiliary heater wasn't observed running in the last week.")
-    stuck = await judged(every(300, lambda t: 3.0), expect)
+    stuck = await evaluated(every(300, lambda t: 3.0), expect)
     assert stuck[:2] == ("not_usable", "Never 0 in the last week: never observed off.")
-    runs = await judged(every(300, lambda t: 3.0 if t % DAY < H else 0.0), expect)
+    runs = await evaluated(every(300, lambda t: 3.0 if t % DAY < H else 0.0), expect)
     assert runs[0] == "usable"
 
 
-async def test_the_inputs_are_found_judged_and_kept(
+async def test_the_inputs_are_found_evaluated_and_kept(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     audit = AuditLog(tmp_path / "audit")
@@ -413,7 +415,7 @@ async def test_a_learner_failing_stops_none_after_it(tmp_path: Path) -> None:
         assert [str(e) for e in failed.value.exceptions] == ["a learner broke"]
 
 
-def test_a_charges_loss_is_added_as_known_when_judged() -> None:
+def test_a_charges_loss_is_added_as_known_when_evaluated() -> None:
     """The tank's standing loss during a charge is added when the COP is worked out, so a
     loss learned after the charge was read still counts."""
     from thermaestro.learn.efficiency import rise

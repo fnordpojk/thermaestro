@@ -111,9 +111,9 @@ async def test_the_meter_is_checked_against_the_compressor(tmp_path: Path) -> No
     context = Context(compressor=STATE)
     assert await counts_with_compressor(series["meter"], Kept(), context) is None  # usable
     flat = [Sample(s.t, 12.0, None, "good") for s in series["meter"]]
-    judged = await counts_with_compressor(flat, Kept(), context)
-    assert judged is not None
-    assert judged[0] == "not_usable"
+    evaluated = await counts_with_compressor(flat, Kept(), context)
+    assert evaluated is not None
+    assert evaluated[0] == "not_usable"
 
 
 def host() -> Any:

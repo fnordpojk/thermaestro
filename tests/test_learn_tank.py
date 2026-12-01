@@ -91,9 +91,9 @@ def test_the_standing_loss_is_tested_against_a_guess_built_the_same_way() -> Non
         return 0.02 * height + _small_draws(i)
 
     train, test = _hours(fall, 200), _hours(fall, 48, start=200)
-    verdict = t.judge_loss(train, test)
+    verdict = t.evaluate_loss(train, test)
     assert verdict is not None
-    assert verdict.proved, verdict
+    assert verdict.validated, verdict
     # Against the median fall, as it was tested before, a loss this real couldn't pass.
     median = sorted(m0 - m1 for _, _, m0, m1 in train)[len(train) // 2]
     k = t.loss_rate(train) or 0.0
@@ -102,17 +102,17 @@ def test_the_standing_loss_is_tested_against_a_guess_built_the_same_way() -> Non
         [median] * len(test),
         [m0 - m1 for _, _, m0, m1 in test],
     )
-    assert not before.proved
+    assert not before.validated
 
 
 def test_a_fall_the_tanks_height_doesnt_explain_isnt_validated() -> None:
     def fall(i: int, height: float) -> float:
         return 0.6 + _small_draws(i)
 
-    verdict = t.judge_loss(_hours(fall, 200), _hours(fall, 48, start=200))
+    verdict = t.evaluate_loss(_hours(fall, 200), _hours(fall, 48, start=200))
     assert verdict is not None
-    assert not verdict.proved
-    assert t.judge_loss(_hours(fall, 10), _hours(fall, 48, start=10)) is None  # too few
+    assert not verdict.validated
+    assert t.evaluate_loss(_hours(fall, 10), _hours(fall, 48, start=10)) is None  # too few
 
 
 def test_the_draws_are_found_where_they_were() -> None:
@@ -204,9 +204,9 @@ def test_the_cold_water_follows_the_seasons() -> None:
 
 
 def test_a_proof_is_kept_through_a_quiet_week() -> None:
-    proved = Check("dev", "hp1/auxiliary/power", "usable", "Behaved as it should.", 100.0)
+    validated = Check("dev", "hp1/auxiliary/power", "usable", "Behaved as it should.", 100.0)
     quiet = Check("dev", "hp1/auxiliary/power", "not_yet", "Not seen.", 200.0)
-    kept = _kept_proof(quiet, proved)
+    kept = _kept_proof(quiet, validated)
     assert (kept.verdict, kept.why, kept.args) == ("usable", KEPT, {"seen": 100.0})
     later = _kept_proof(Check("dev", "hp1/auxiliary/power", "not_yet", "x", 300.0), kept)
     assert later.args == {"seen": 100.0}  # still when it was last seen
@@ -214,7 +214,7 @@ def test_a_proof_is_kept_through_a_quiet_week() -> None:
     assert _kept_proof(wrong, kept).verdict == "not_usable"
 
 
-def test_the_rules_use_the_tank_once_it_has_proved_itself() -> None:
+def test_the_rules_use_the_tank_once_it_has_validated_itself() -> None:
     now = datetime(2026, 1, 12, 5, 30, tzinfo=UTC)
     then = now + timedelta(hours=2)
     guessed = Tank("dev:hp1/dhw", 50.0, 45.0)
@@ -283,8 +283,8 @@ async def test_the_tank_is_learned_day_by_day_and_kept(tmp_path: Path) -> None:
         calendar = SimpleNamespace(weekday=lambda d: d.weekday(), zone=UTC_ZONE)
         start = datetime.fromtimestamp(end, UTC)
         assert expected(learnings, "dev:hp1/dhw", cast(Any, calendar), lambda d: 1.0, start) is None
-        proved = week.model_copy(update={"state": "proved"})
-        await learnings.put(proved)
+        validated = week.model_copy(update={"state": "validated"})
+        await learnings.put(validated)
         await learnings.pin(loss.key, 0.007, "user:admin")
         found = expected(learnings, "dev:hp1/dhw", cast(Any, calendar), lambda d: 1.0, start)
         assert found is not None
@@ -482,7 +482,7 @@ async def test_the_ceiling_tells_the_periodic_increase_by_its_own_stop(tmp_path:
         assert found.value == 55.6
 
 
-def test_the_week_is_judged_by_the_hours_around_a_draw() -> None:
+def test_the_week_is_evaluated_by_the_hours_around_a_draw() -> None:
     """A shower the week puts at 07 that comes at 06 or 08 is missed hour by hour, but is
     where the plan needs it: drawn by 09."""
     predicted = [0.0] * 24
@@ -493,6 +493,6 @@ def test_the_week_is_judged_by_the_hours_around_a_draw() -> None:
         actual = [0.0] * 24
         actual[6 if i % 2 else 8] = 3.0
         days.append((predicted, flat, actual))
-    verdict = t.judge(days)
-    assert verdict.proved, verdict
+    verdict = t.evaluate(days)
+    assert verdict.validated, verdict
     assert verdict.n == 7 * 8

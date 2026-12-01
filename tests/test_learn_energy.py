@@ -73,8 +73,8 @@ def test_the_draw_is_found_through_the_households_load() -> None:
 
 def test_the_draw_proves_itself_against_the_guess() -> None:
     _, truth = recorded()
-    verdict = e.judge(found_steps(), truth["end"] - e.TEST_S)
-    assert verdict.proved, verdict
+    verdict = e.evaluate(found_steps(), truth["end"] - e.TEST_S)
+    assert verdict.validated, verdict
 
 
 def test_the_starts_are_counted() -> None:
@@ -158,7 +158,7 @@ async def test_the_compressor_is_learned_day_by_day_and_kept(tmp_path: Path) -> 
         # Used for a charge only once proved.
         await learnings.put(found.model_copy(update={"state": "learning"}))
         assert charge_kw(learnings) is None
-        await learnings.put(found.model_copy(update={"state": "proved"}))
+        await learnings.put(found.model_copy(update={"state": "validated"}))
         assert charge_kw(learnings) == found.value["dhw"]
 
 

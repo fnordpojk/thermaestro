@@ -476,7 +476,7 @@ async def test_a_proof_an_earlier_version_kept_is_judged_again(tmp_path: Path) -
     one, pinned, tau = (found[k] for k, _, _ in rows)
     assert (one["state"], one["why"], one["args"]) == ("learning", SET_ASIDE, {})
     assert (pinned["state"], pinned["pinned"]) == ("learning", 2.5)
-    assert (tau["state"], tau["why"]) == ("proved", "proved")
+    assert (tau["state"], tau["why"]) == ("validated", "proved")  # its reason as stored
 
 
 async def test_the_cost_comfort_balance_becomes_prices_switch(tmp_path: Path) -> None:
@@ -972,6 +972,31 @@ async def test_the_optimizers_last_stage_is_closeness(tmp_path: Path) -> None:
             assert db.renamed["slider"] == "closeness"
             body = await db.run(lambda t: t.execute("SELECT body FROM plans").fetchone()[0])
         assert json.loads(body)["stages"] == {"minimums": 0.0, "price": 1.5, "closeness": 0.25}
+
+
+async def test_a_validated_value_is_validated(tmp_path: Path) -> None:
+    """Migration 44: a learned value's state `proved` is `validated`, its `proved` value its
+    `validated`; the others stay, and a second run changes nothing."""
+    path = tmp_path / "thermaestro.db"
+    async with await Database.open(path):
+        pass
+    rows = [
+        ("a@x", json.dumps({"name": "a", "state": "proved", "value": 2.0, "proved": 1.9})),
+        ("b@x", json.dumps({"name": "b", "state": "learning", "value": 3.0})),
+    ]
+    with closing(sqlite3.connect(path, autocommit=True)) as raw:
+        back(raw, 43)
+        raw.executemany("INSERT INTO learned (key, body, updated) VALUES (?, ?, 1)", rows)
+    for _ in range(2):
+        with closing(sqlite3.connect(path, autocommit=True)) as raw:
+            back(raw, 43)
+        async with await Database.open(path) as db:
+            assert db.renamed["proved"] == "validated"
+            found = await db.run(
+                lambda t: {k: json.loads(b) for k, b in t.execute("SELECT key, body FROM learned")}
+            )
+        assert found["a@x"] == {"name": "a", "state": "validated", "value": 2.0, "validated": 1.9}
+        assert found["b@x"] == {"name": "b", "state": "learning", "value": 3.0}
 
 
 async def test_what_the_migrations_renamed_is_known_once(tmp_path: Path) -> None:

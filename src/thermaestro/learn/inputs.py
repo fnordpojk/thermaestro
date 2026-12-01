@@ -72,8 +72,8 @@ class Recorded:
         return self._read[key]
 
 
-Judged = tuple[Verdict, str, Args]
-Relation = Callable[[list[Sample], Recorded, Context], Awaitable[Judged | None]]
+Evaluated = tuple[Verdict, str, Args]
+Relation = Callable[[list[Sample], Recorded, Context], Awaitable[Evaluated | None]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,7 +85,7 @@ class Expect:
 USABLE = mark("Behaved as it should in the last week.")
 
 
-async def judge(
+async def evaluate(
     key: Key, expect: Expect, recorded: Recorded, context: Context, now: float
 ) -> Check:
     samples = await recorded.get(key)
@@ -97,7 +97,7 @@ async def judge(
     return Check(key.instance, key.point, verdict, why, now, args)
 
 
-def _basics(samples: Sequence[Sample], moves: bool, end: float) -> Judged:
+def _basics(samples: Sequence[Sample], moves: bool, end: float) -> Evaluated:
     if not samples:
         return "not_yet", mark("Nothing recorded in the last week."), {}
     span = end - samples[0].t
@@ -128,7 +128,7 @@ def _basics(samples: Sequence[Sample], moves: bool, end: float) -> Judged:
 
 async def follows_demand(
     samples: list[Sample], recorded: Recorded, context: Context
-) -> Judged | None:
+) -> Evaluated | None:
     """The compressor runs only while there is a demand: hot water, heating, a pool."""
     if context.demand is None:
         return None
@@ -146,7 +146,7 @@ async def follows_demand(
 
 async def warms_in_charges(
     samples: list[Sample], recorded: Recorded, context: Context
-) -> Judged | None:
+) -> Evaluated | None:
     """A hot-water tank's temperatures rise while the compressor charges it."""
     if context.demand is None:
         return None
@@ -174,7 +174,7 @@ async def warms_in_charges(
 
 async def warmer_when_heating(
     samples: list[Sample], recorded: Recorded, context: Context
-) -> Judged | None:
+) -> Evaluated | None:
     """The supply is warmer while the compressor heats the house than while it is idle."""
     if context.demand is None or context.compressor is None:
         return None
@@ -197,7 +197,7 @@ async def warmer_when_heating(
 
 async def draws_with_compressor(
     samples: list[Sample], recorded: Recorded, context: Context
-) -> Judged | None:
+) -> Evaluated | None:
     """The house draws more while the compressor runs."""
     if context.compressor is None or context.house is None:
         return None
@@ -218,7 +218,7 @@ async def draws_with_compressor(
 
 async def runs_and_stops(
     samples: list[Sample], recorded: Recorded, context: Context
-) -> Judged | None:
+) -> Evaluated | None:
     """The auxiliary heater's power: 0 while it is off, more while it runs. Not running in a
     week is nothing wrong; it just hasn't been observed."""
     good = [s.value for s in samples if s.quality == "good" and s.value is not None]
@@ -318,7 +318,7 @@ def _held(samples: Sequence[Sample], end: float) -> Iterable[tuple[float, float,
 
 async def counts_with_compressor(
     samples: list[Sample], recorded: Recorded, context: Context
-) -> Judged | None:
+) -> Evaluated | None:
     """A meter on a pump's supply counts faster while the compressor runs than while it
     is idle."""
     if context.compressor is None:

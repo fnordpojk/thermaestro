@@ -96,12 +96,12 @@ MARGIN_LEAST, MARGIN_MOST = 0.25, 0.75
 """The margin kept inside each comfort range, °C: twice the house model's own mean miss six hours
 ahead, within these."""
 
-WATER_UNPROVED = mark("how its water follows the offset hasn't been validated")
-POOL_UNPROVED = mark("how it warms and cools hasn't been validated")
+WATER_UNVALIDATED = mark("how its water follows the offset hasn't been validated")
+POOL_UNVALIDATED = mark("how it warms and cools hasn't been validated")
 NO_COP = mark("its COP or the compressor's draw isn't known")
-HOUSE_UNPROVED = mark("its house model hasn't been validated")
+HOUSE_UNVALIDATED = mark("its house model hasn't been validated")
 NO_OFFSET = mark("its offset isn't a controlled setting in use")
-TANK_UNPROVED = mark("its standing loss and its week haven't been validated")
+TANK_UNVALIDATED = mark("its standing loss and its week haven't been validated")
 NO_VOLUME = mark("its volume isn't known")
 NO_COMFORT_RANGE = mark("it has no comfort range")
 NO_TANK_LEVER = mark("neither its block nor its boost is a controlled setting in use")
@@ -110,7 +110,7 @@ NO_ROOM = mark("no room in it has a fresh temperature")
 NO_DRAW = mark("the compressor's draw isn't known")
 HEATING_OFF = mark("the pump's heating stop has heating off")
 ROOM_CONTROL = mark("the pump's built-in room control is on: no shifting by price")
-EMITTERS_UNPROVED = mark("what its emitters give hasn't been validated")
+EMITTERS_UNVALIDATED = mark("what its emitters give hasn't been validated")
 NOTHING = mark("nothing it could plan yet: every intent is with the rules")
 OVER = mark("it took over 30 seconds")
 BUSY = mark("the solve before it was still running")
@@ -572,11 +572,11 @@ class Optimizer:
         k = self._learnings.used(EMITTERS, system)
         stored = self._learnings.used(STORED, system)
         if not isinstance(model, dict):
-            return None, HOUSE_UNPROVED
+            return None, HOUSE_UNVALIDATED
         if not isinstance(water, dict):
-            return None, WATER_UNPROVED
+            return None, WATER_UNVALIDATED
         if not isinstance(k, int | float) or k <= 0:
-            return None, EMITTERS_UNPROVED
+            return None, EMITTERS_UNVALIDATED
         unit = self._unit_of(system)
         info = units.get(unit, {})
         share = self._learnings.used(HEATING, unit)
@@ -746,7 +746,7 @@ class Optimizer:
         if block is None and boost is None:
             return None, NO_TANK_LEVER
         if tank.loss_per_h is None or tank.top is None:
-            return None, TANK_UNPROVED
+            return None, TANK_UNVALIDATED
         unit = self._unit_of(scope)
         info = units.get(unit, {})
         rated = await self._db.get(Rated) or Rated()
@@ -812,7 +812,7 @@ class Optimizer:
         if not any(f"{scope}/{n}" in sit.settings for n in ("start_temp", "stop_temp")):
             return None, NO_POOL_LEVER
         if not isinstance(model, dict) or temp is None:
-            return None, POOL_UNPROVED
+            return None, POOL_UNVALIDATED
         if bound is None or bound.low is None or bound.high is None:
             return None, NO_COMFORT_RANGE
         unit = self._unit_of(scope)

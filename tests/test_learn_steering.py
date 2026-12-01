@@ -39,10 +39,10 @@ def heated(seed: int = 4, days: int = 10) -> tuple[Any, list[h.Hour], list[float
 
 def test_the_water_follows_the_offset_and_proves_itself() -> None:
     _, hours, _ = heated()
-    found, verdict, why, _ = pump.judge_water(hours, hours[-pump.TEST_HOURS].t)
+    found, verdict, why, _ = pump.evaluate_water(hours, hours[-pump.TEST_HOURS].t)
     assert found is not None, why
     assert verdict is not None
-    assert verdict.proved, verdict
+    assert verdict.validated, verdict
     assert found.step > 0.5  # a step warms the water
     assert found.w1 < 0  # colder outside, warmer water
     # While the compressor heats, the supply runs warmer than the water by half the spread.
@@ -55,10 +55,10 @@ def test_a_slabs_water_moves_about_as_the_curve_does() -> None:
     optimizer, believing the floor could hardly be warmed ahead, didn't shift its heat."""
     scenario = draw(7, emitter="floor", start=datetime(2026, 1, 17, tzinfo=UTC))
     hours = shifted(begin(scenario), 10, 7).hours
-    found, verdict, why, _ = pump.judge_water(hours, hours[-pump.TEST_HOURS].t)
+    found, verdict, why, _ = pump.evaluate_water(hours, hours[-pump.TEST_HOURS].t)
     assert found is not None, why
     assert verdict is not None
-    assert verdict.proved, verdict
+    assert verdict.validated, verdict
     curve = curve_for(scenario.houses[0])
     step = supply_target(curve, 1, 0.0) - supply_target(curve, 0, 0.0)
     assert 0.8 * step < found.step < 2 * step
@@ -77,10 +77,10 @@ def test_the_water_needs_the_offset_to_have_moved() -> None:
 def test_the_emitters_output_is_found_again() -> None:
     scenario, hours, heat = heated()
     seen = Recorded(hours, heat, [])
-    found, verdict = e.judge(emitter_pairs(seen), hours[-e.TEST_HOURS].t)
+    found, verdict = e.evaluate(emitter_pairs(seen), hours[-e.TEST_HOURS].t)
     assert found is not None
     assert verdict is not None
-    assert verdict.proved, verdict
+    assert verdict.validated, verdict
     k, c = found
     # The plant's radiators give their conductance times how far they are over the air,
     # and store little.
@@ -153,7 +153,7 @@ async def test_the_emitters_are_learned_from_the_kept_hours(tmp_path: Path) -> N
         learnings = Learnings(db, AuditLog(tmp_path / "audit"))
         await learnings.load()
         await learnings.put(
-            Learned(name=HEATING, scope="dev:hp1", kind="model", value=0.5, state="proved")
+            Learned(name=HEATING, scope="dev:hp1", kind="model", value=0.5, state="validated")
         )
 
         async def systems() -> list[Any]:
@@ -163,7 +163,7 @@ async def test_the_emitters_are_learned_from_the_kept_hours(tmp_path: Path) -> N
         await service.run(t0 + 10 * 86_400)
         found = learnings.get(EMITTERS, "dev:hp1/cs1")
         assert found is not None
-        assert found.state == "proved"
+        assert found.state == "validated"
         assert found.value == pytest.approx(0.4, rel=0.01)
         stored = learnings.get(STORED, "dev:hp1/cs1")
         assert stored is not None
@@ -243,7 +243,7 @@ async def test_a_pool_is_learned_and_proves_itself(tmp_path: Path) -> None:
         await pools.run(end)
         found = learnings.get(POOL, "dev:hp1/pool1")
         assert found is not None
-        assert found.state == "proved", found.why
+        assert found.state == "validated", found.why
         assert isinstance(found.value, dict)
         pool = scenario.pool
         water = 4186.0 * pool.m3 * 1000

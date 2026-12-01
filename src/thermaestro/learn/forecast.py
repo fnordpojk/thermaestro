@@ -75,7 +75,7 @@ def at(by_lead: Mapping[str, float] | Mapping[int, float], hours: float) -> floa
     return points[-1][1]
 
 
-def judge(rows: Sequence[Row], test_from: float) -> Verdict:
+def evaluate(rows: Sequence[Row], test_from: float) -> Verdict:
     """The bias from the weeks before `test_from` taken off the forecasts since, against
     the forecasts as given."""
     train = [r for r in rows if r.valid < test_from]
@@ -111,8 +111,8 @@ class Forecasts:
         bias = biases(rows)
         if not bias:
             return
-        verdict = judge(rows, now - TEST_DAYS * 86_400)
-        state: State = "proved" if verdict.proved else "learning"
+        verdict = evaluate(rows, now - TEST_DAYS * 86_400)
+        state: State = "validated" if verdict.validated else "learning"
         await self._put(BIAS, scope, bias, "model", state, verdict.why, dict(verdict.args), rows)
         spread = spreads(rows, bias)
         if spread:

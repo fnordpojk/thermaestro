@@ -18,7 +18,7 @@ from thermaestro.learn.energy import Energy, charge_kw
 from thermaestro.learn.heating import MODEL, RESPONSE, TAU, TESTING, Heating, SystemKeys
 from thermaestro.learn.records import HouseDay, HouseHour, PowerRun
 from thermaestro.learn.store import KEPT_PROOF, SET_ASIDE
-from thermaestro.learn.validate import FEW, NOT_BETTER, PROVED, UNJUDGED
+from thermaestro.learn.validate import FEW, NOT_BETTER, UNEVALUATED, VALIDATED
 from thermaestro.store import Database, Home
 
 DRAW = "compressor.draw"
@@ -39,27 +39,29 @@ async def test_a_proof_stands_until_a_test_with_enough_fails(
         learnings = Learnings(db, AuditLog(tmp_path / "audit"))
         await learnings.load()
         args = {"error": 0.09, "baseline": 0.2}
-        await learnings.put(_draw("proved", PROVED, {"heating": 1.9}, args=args, n=30))
-        proved_at = now[0]
+        await learnings.put(_draw("validated", VALIDATED, {"heating": 1.9}, args=args, n=30))
+        validated_at = now[0]
         now[0] += 86_400  # a warm day: the compressor hardly ran
         kept = await learnings.put(
             _draw("learning", FEW, {"heating": 2.0}, args={"n": 12, "least": 24}, n=12)
         )
-        assert kept.state == "proved"
+        assert kept.state == "validated"
         from thermaestro.learn.store import KEPT_PROOF
 
-        assert (kept.why, kept.args) == (KEPT_PROOF, {"seen": proved_at})
+        assert (kept.why, kept.args) == (KEPT_PROOF, {"seen": validated_at})
         assert kept.value == {"heating": 2.0}  # the newest value learns on
-        assert kept.proved == {"heating": 1.9}
+        assert kept.validated == {"heating": 1.9}
         assert learnings.used(DRAW, "dev:hp1") == {"heating": 1.9}  # what was proved is used
         now[0] += 86_400  # still too little: when it was proved stays as it was
         again = await learnings.put(_draw("learning", FEW, None, args={"n": 3, "least": 24}))
-        assert again.args == {"seen": proved_at}
+        assert again.args == {"seen": validated_at}
         assert again.value == {"heating": 2.0}  # nothing new: the last one kept
         assert learnings.used(DRAW, "dev:hp1") == {"heating": 1.9}
         now[0] += 86_400  # judged with enough, and better: the newest is proved and used
-        judged = await learnings.put(_draw("proved", PROVED, {"heating": 2.1}, args=args, n=30))
-        assert (judged.proved, learnings.used(DRAW, "dev:hp1")) == (None, {"heating": 2.1})
+        evaluated = await learnings.put(
+            _draw("validated", VALIDATED, {"heating": 2.1}, args=args, n=30)
+        )
+        assert (evaluated.validated, learnings.used(DRAW, "dev:hp1")) == (None, {"heating": 2.1})
         now[0] += 86_400  # judged, and not better: it isn't used any more
         failed = await learnings.put(
             _draw("learning", NOT_BETTER, {"heating": 2.4}, args={"error": 0.3, "baseline": 0.2})
@@ -68,7 +70,7 @@ async def test_a_proof_stands_until_a_test_with_enough_fails(
         assert learnings.used(DRAW, "dev:hp1") is None
 
 
-async def test_a_purpose_added_since_the_proof_isnt_used_until_proved(tmp_path: Path) -> None:
+async def test_a_purpose_added_since_the_proof_isnt_used_until_validated(tmp_path: Path) -> None:
     """The compressor's draw proved for heating; hot-water runs seen since, with none older
     to test them against: heating's draw stays in use, hot water's isn't until a test with
     enough proves it. Kept so across a restart."""
@@ -87,14 +89,14 @@ async def test_a_purpose_added_since_the_proof_isnt_used_until_proved(tmp_path: 
 
         await runs("heating", 1.9, now - 4 * 86_400, 20)
         await runs("heating", 1.9, now - 86_400, 24)
-        await energy._judge(scope, now)
+        await energy._evaluate(scope, now)
         assert learnings.used(EDRAW, scope) == {"heating": 1.9}
         now += 4 * 86_400  # heating out of the test's two days; hot water seen, all new
         await runs("dhw", 3.2, now - 86_400, 10)
-        await energy._judge(scope, now)
+        await energy._evaluate(scope, now)
         found = learnings.get(EDRAW, scope)
         assert found is not None
-        assert found.state == "proved"
+        assert found.state == "validated"
         assert found.value == {"heating": 1.9, "dhw": 3.2}  # learned, not yet proved
         assert learnings.used(EDRAW, scope) == {"heating": 1.9}
         assert charge_kw(learnings) is None  # hot water: the planner's own guess
@@ -103,7 +105,7 @@ async def test_a_purpose_added_since_the_proof_isnt_used_until_proved(tmp_path: 
         assert restarted.used(EDRAW, scope) == {"heating": 1.9}
         now += 3 * 86_400  # hot water seen before the test's days, and enough in them
         await runs("dhw", 3.2, now - 86_400, 24)
-        await energy._judge(scope, now)
+        await energy._evaluate(scope, now)
         assert charge_kw(learnings) == 3.2
 
 
@@ -116,7 +118,7 @@ async def test_a_proof_kept_the_earlier_way_is_set_aside_when_loaded(tmp_path: P
             "scope": "dev:hp1",
             "kind": "model",
             "value": {"heating": 1.9, "dhw": 3.2},
-            "state": "proved",
+            "state": "validated",
             "why": KEPT_PROOF,
             "args": {"seen": 1.0},
         }
@@ -141,12 +143,12 @@ async def test_other_inputs_start_the_proof_over(tmp_path: Path) -> None:
     async with await Database.open(tmp_path / "t.db") as db:
         learnings = Learnings(db, AuditLog(tmp_path / "audit"))
         await learnings.load()
-        await learnings.put(_draw("proved", PROVED, {"heating": 1.9}, fingerprint="meter-a"))
+        await learnings.put(_draw("validated", VALIDATED, {"heating": 1.9}, fingerprint="meter-a"))
         found = await learnings.put(_draw("learning", FEW, {"heating": 2.0}, fingerprint="meter-b"))
         assert found.state == "learning"
 
 
-def test_each_learners_too_little_to_judge_is_marked() -> None:
+def test_each_learners_too_little_to_evaluate_is_marked() -> None:
     for message in (
         FEW,
         house.FEW,
@@ -157,11 +159,11 @@ def test_each_learners_too_little_to_judge_is_marked() -> None:
         hotwater.LOSS_LEARNING,
         electric.FEW,
     ):
-        assert message in UNJUDGED
-    assert NOT_BETTER not in UNJUDGED
+        assert message in UNEVALUATED
+    assert NOT_BETTER not in UNEVALUATED
 
 
-async def test_freezing_keeps_what_was_proved_in_use(tmp_path: Path) -> None:
+async def test_freezing_keeps_what_was_validated_in_use(tmp_path: Path) -> None:
     """The house's values proved, newer ones learned since and not yet judged: heating
     stopping freezes what was proved, not the newer ones, across a restart; heating back with
     too little to judge by keeps it; a test with enough puts the newest in use."""
@@ -176,7 +178,12 @@ async def test_freezing_keeps_what_was_proved_in_use(tmp_path: Path) -> None:
         for name, value in previous.items():
             await learnings.put(
                 Learned(
-                    name=name, scope=scope, kind="model", value=value, state="proved", why=PROVED
+                    name=name,
+                    scope=scope,
+                    kind="model",
+                    value=value,
+                    state="validated",
+                    why=VALIDATED,
                 )
             )
             await learnings.put(
@@ -201,7 +208,7 @@ async def test_freezing_keeps_what_was_proved_in_use(tmp_path: Path) -> None:
         point = Key("dev", "hp1/cs1/supply.temp")
         keys = SystemKeys(scope, point, point, [], point, point, [])
         learner = Heating(db, Values(db), cast(Any, None), learnings, lambda key: True)
-        await learner._judge(keys, Home(), now, True, ZoneInfo("UTC"))
+        await learner._evaluate(keys, Home(), now, True, ZoneInfo("UTC"))
         for name, value in previous.items():
             found = learnings.get(name, scope)
             assert found is not None
@@ -213,8 +220,10 @@ async def test_freezing_keeps_what_was_proved_in_use(tmp_path: Path) -> None:
         back = await restarted.put(
             Learned(name=TAU, scope=scope, kind="model", value=90.0, state="learning", why=TESTING)
         )
-        assert (back.state, restarted.used(TAU, scope)) == ("proved", 40.0)
-        judged = await restarted.put(
-            Learned(name=TAU, scope=scope, kind="model", value=90.0, state="proved", why=PROVED)
+        assert (back.state, restarted.used(TAU, scope)) == ("validated", 40.0)
+        evaluated = await restarted.put(
+            Learned(
+                name=TAU, scope=scope, kind="model", value=90.0, state="validated", why=VALIDATED
+            )
         )
-        assert (judged.proved, restarted.used(TAU, scope)) == (None, 90.0)
+        assert (evaluated.validated, restarted.used(TAU, scope)) == (None, 90.0)

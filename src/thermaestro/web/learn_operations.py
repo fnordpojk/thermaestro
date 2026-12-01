@@ -96,7 +96,7 @@ VERDICTS = {
 STATES = {
     "starting": mark("Not learned yet"),
     "learning": mark("Learning"),
-    "proved": mark("Validated"),
+    "validated": mark("Validated"),
     "frozen": mark("Frozen"),
     "rejected": mark("Rejected"),
 }
@@ -208,8 +208,10 @@ class LearnOperations:
         since = clock.time() - DISMISSED_S
         for keys in learning.hot_water.tanks():
             learned = learning.learnings.get(DEMAND, keys.scope)
-            proved = learned.used if learned is not None and learned.state == "proved" else None
-            if not isinstance(proved, dict):
+            validated = (
+                learned.used if learned is not None and learned.state == "validated" else None
+            )
+            if not isinstance(validated, dict):
                 continue
             covered = set()
             for d in resolver.deadlines(now, now + timedelta(days=8)):
@@ -223,7 +225,7 @@ class LearnOperations:
             )
             stop = self.values.latest.get(keys.stop)
             temp = float(stop.value) if stop and isinstance(stop.value, int | float) else 50.0
-            week = Demand.from_value(proved)
+            week = Demand.from_value(validated)
             found += offers(keys.scope, week, covered, dismissed, preset=preset, temp=temp)
         return found
 
