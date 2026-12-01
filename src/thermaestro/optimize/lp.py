@@ -412,12 +412,13 @@ def _build(p: Problem, supply: dict[str, list[float]]) -> _Built:
     sequence = [MINIMUMS, *p.order]
     if QUIET in stages:
         # Quiet hours and a fireplace yield to rooms below their comfort ranges and to
-        # `must` hot water, as in the rules, and come before the rest. Never after price:
-        # where the household places price above comfort's low edges, they come right
-        # before it, so price alone never decides a charge or a raise in them.
+        # `must` hot water, as in the rules, and come before the rest. Never after price's
+        # stage: where the household places price above comfort's low edges, they come right
+        # before it, so price alone never decides a charge or a raise in them. Without
+        # shifting by price, or without prices, price has no stage, and they stay put.
         above = [sequence.index(n) for n in ("comfort_low", "must_deadlines") if n in sequence]
         at = max(above, default=0) + 1
-        if PRICE in sequence:
+        if PRICE in stages:
             at = min(at, sequence.index(PRICE))
         sequence.insert(at, QUIET)
     built.stages = [Stage(name, stages[name], TOLERANCE) for name in sequence if name in stages]

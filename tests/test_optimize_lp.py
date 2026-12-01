@@ -193,6 +193,32 @@ def test_price_above_comfort_never_decides_against_quiet_hours() -> None:
     assert shares[5] == pytest.approx(0.0, abs=5e-3)
 
 
+def test_without_a_price_stage_quiet_hours_stay_after_comfort() -> None:
+    """Price placed above comfort's low edges, but shifting by price off, or no prices:
+    price has no stage, so quiet hours stay after comfort's low edges, and a room below its
+    comfort range is still warmed in them."""
+    order = (
+        "must_deadlines",
+        "price",
+        "comfort_low",
+        "should_deadlines",
+        "comfort_high",
+        "power_peak",
+        "pools",
+    )
+    s = system(4, room=19.5)
+
+    def quiet(prices: Sequence[float | None]) -> tuple[Slot, ...]:
+        return tuple(replace(sl, quiet=True) for sl in slots(prices))
+
+    for found in (
+        plan(Problem(quiet([0.5] * 16), systems=(s,), order=order, price=False)),
+        plan(Problem(quiet([None] * 16), systems=(s,), order=order, price=True)),
+    ):
+        assert found.ok, found.why
+        assert max(found.systems[s.scope].offset) >= 1
+
+
 def test_a_should_time_below_price_is_met_only_where_the_price_allows() -> None:
     """Charging costs: a `should` time above price is met; placed below price, it isn't."""
     t = tank()
