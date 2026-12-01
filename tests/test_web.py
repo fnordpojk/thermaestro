@@ -575,7 +575,6 @@ async def test_the_colors_are_chosen_per_browser(site: Site) -> None:
 async def test_old_pages_lead_to_their_new_places(site: Site) -> None:
     async with admin(site) as client:
         for old, new in (
-            ("/config", "/setup/house"),
             ("/sensors", "/setup/sensors"),
             ("/rooms", "/setup/house#rooms"),
             ("/diagnostics", "/system/health"),
@@ -670,10 +669,10 @@ async def test_the_pump_connection_and_its_key(site: Site) -> None:
     assert key not in page
     assert "entered; leave empty to keep it" in page
     assert "Secrets" not in page  # nothing to do with them there
-    setting = await site.services.db.get(Plugin, "pump")
-    assert setting is not None
-    assert setting.config["psk"] == "pump.psk"
-    assert setting.config["host"] == "192.0.2.20"
+    instance = await site.services.db.get(Plugin, "pump")
+    assert instance is not None
+    assert instance.config["psk"] == "pump.psk"
+    assert instance.config["host"] == "192.0.2.20"
     stored = await site.services.secrets.get("pump.psk")
     assert stored is not None
     assert stored.get_secret_value() == key
@@ -708,11 +707,11 @@ async def test_an_s_series_pump_over_modbus(site: Site) -> None:
             model="S1255",
         )
         assert answer.status_code == 303, answer.text
-    setting = await site.services.db.get(Plugin, "s")
-    assert setting is not None
-    assert (setting.config["protocol"], setting.config["modbus_port"]) == ("modbus-tcp", 1502)
-    assert setting.config["model"] == "S1255"
-    assert setting.config["psk"] is None
+    instance = await site.services.db.get(Plugin, "s")
+    assert instance is not None
+    assert (instance.config["protocol"], instance.config["modbus_port"]) == ("modbus-tcp", 1502)
+    assert instance.config["model"] == "S1255"
+    assert instance.config["psk"] is None
 
 
 async def test_history_and_the_chart_page(site: Site) -> None:
@@ -976,8 +975,8 @@ async def test_the_overview_lists_devices_and_what_needs_attention(site: Site) -
     _with_a_pump(site)
     host = site.services.host
     assert host is not None
-    setting = Plugin(plugin="tibber", config={"token": "tibber.token"})
-    host.instances["tibber"] = Instance("tibber", setting, state=State.UP)
+    instance = Plugin(plugin="tibber", config={"token": "tibber.token"})
+    host.instances["tibber"] = Instance("tibber", instance, state=State.UP)
     async with admin(site) as client:
         calm = (await client.get("/status/values")).text
         host.instances["tibber"].state = State.RESTARTING
@@ -1035,9 +1034,9 @@ async def test_each_days_range_and_the_brine_settings(site: Site) -> None:
     assert [(d["min"], d["max"]) for d in days] == [(4.5, 4.5)]
     assert 'data-daily="/api/v1/daily/pump/hp1/outdoor.temp"' in chart
     assert 'data-days="365"' in chart
-    setting = await site.services.db.get(Plugin, "pump")
-    assert setting is not None
-    brine = {k: setting.config[k] for k in ("brine_flow", "brine_flow_at", "brine_mix")}
+    instance = await site.services.db.get(Plugin, "pump")
+    assert instance is not None
+    brine = {k: instance.config[k] for k in ("brine_flow", "brine_flow_at", "brine_mix")}
     assert brine == {"brine_flow": 38.5, "brine_flow_at": 100, "brine_mix": "propylene_glycol30"}
     assert 'name="brine_flow" inputmode="decimal" value="38.5"' in pump
 

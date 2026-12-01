@@ -65,7 +65,7 @@ async def _house(request: Request, who: Caller) -> dict[str, Any]:
                 systems.append(
                     (f"{instance_id}:{node.path}", s.node_label(who, instance_id, node.path))
                 )
-    rooms = await s.room_settings(who)
+    rooms = await s.room_config(who)
     areas: dict[str, list[str]] = {}
     for id, p in plugins.items() if who.principal.allows("config.write") else ():
         if p.plugin != HA_PLUGIN:
@@ -76,8 +76,8 @@ async def _house(request: Request, who: Caller) -> dict[str, Any]:
         except (AccountError, TimeoutError):
             continue  # the page doesn't wait for a Home Assistant that isn't answering
     return {
-        "home": await s.home_settings(who),
-        "rated": await s.rated_settings(who),
+        "home": await s.home_config(who),
+        "rated": await s.rated_config(who),
         "parts": s.rated_parts(who),
         "areas": {id: names for id, names in areas.items() if names},
         "location": await s.location(who),
@@ -85,7 +85,7 @@ async def _house(request: Request, who: Caller) -> dict[str, Any]:
         "climate": await s.climate(who),
         "has_open_meteo": any(p.plugin == "open_meteo" for p in plugins.values()),
         "rooms": dict(sorted(rooms.items(), key=lambda kv: kv[1].name.lower())),
-        "sensors": await s.sensor_settings(who),
+        "sensors": await s.sensor_config(who),
         "systems": systems,
     }
 
@@ -111,9 +111,9 @@ async def _external(request: Request, who: Caller) -> dict[str, Any]:
     return {
         "connections": {id: p for id, p in plugins.items() if p.plugin == HA_PLUGIN},
         "states": {i["id"]: i for i in s.status(who)},
-        "mqtt": await s.mqtt_settings(who),
+        "mqtt": await s.mqtt_config(who),
         "mqtt_state": s.mqtt_state(who),
-        "discovery": await s.discovery_settings(who),
+        "discovery": await s.discovery_config(who),
         "discovery_state": s.discovery_state(who),
     }
 
@@ -122,17 +122,17 @@ async def _sensors(request: Request, who: Caller) -> dict[str, Any]:
     from .sensor_pages import SENSOR_QUANTITIES
 
     s = services(request)
-    sensors = await s.sensor_settings(who)
+    sensors = await s.sensor_config(who)
     plugins = await s.plugins(who)
     return {
         "sensors": dict(sorted(sensors.items(), key=lambda kv: kv[1].name.lower())),
         "readings": s.sensor_readings(who),
-        "rooms": await s.room_settings(who),
+        "rooms": await s.room_config(who),
         "outdoor": (await s.outdoor(who)).references,
         "outdoor_quantities": OUTDOOR_QUANTITIES,
         "quantities": SENSOR_QUANTITIES,
         "connections": {id: p for id, p in plugins.items() if p.plugin == HA_PLUGIN},
-        "has_broker": await s.mqtt_settings(who) is not None,
+        "has_broker": await s.mqtt_config(who) is not None,
         "pumps": _pumps(s, who),
     }
 
@@ -398,11 +398,6 @@ async def setup_topic(request: Request, who: Logged, topic: str) -> Response:
 # The pages these replaced, for bookmarks.
 
 
-@router.get("/config")
-async def old_settings(_: Logged) -> Response:
-    return back("/setup/house")
-
-
 @router.get("/sensors")
 async def old_sensors(_: Logged) -> Response:
     return back("/setup/sensors")
@@ -583,10 +578,10 @@ async def nibepi_stopped(request: Request, who: Logged) -> Response:
 
 @router.post("/setup/nibepi/read")
 @action("nibepi_import.review_read")
-async def read_pump_settings(request: Request, who: Logged) -> Response:
+async def read_pump_registers(request: Request, who: Logged) -> Response:
     """Read the listed settings from the pump; with `everything`, every one of them."""
     everything = (await request.form()).get("everything") == "1"
-    work = services(request).read_pump_settings(who, everything=everything)
+    work = services(request).read_pump_registers(who, everything=everything)
     return await attempt(request, who, work, "nibepi", REVIEW)
 
 

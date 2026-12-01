@@ -354,7 +354,7 @@ class NibePlugin:
                 await self._act(request, send)
         elif isinstance(request, Write):
             async with self._act_lock:
-                await self._write_setting(request, send)
+                await self._write_register(request, send)
         elif isinstance(request, Describe):
             await send(self.describe(request.id))
         elif isinstance(request, Read):
@@ -1009,7 +1009,7 @@ class NibePlugin:
         liters_per_s = flow * speed / self.gateway.brine_flow_at / 60
         return liters_per_s * profile.BRINE_HEAT[self.gateway.brine_mix] * (brine_in - brine_out)
 
-    def _setting_envelope(self, path: str, d: profile.Derived) -> Envelope:
+    def _register_envelope(self, path: str, d: profile.Derived) -> Envelope:
         """A setting under its standard name: for one that follows the hot-water mode, the
         current mode's; while a block of this plugin's lowers it, what its release
         restores."""
@@ -1050,8 +1050,8 @@ class NibePlugin:
         )
 
     def _derived_envelope(self, path: str, d: profile.Derived) -> Envelope:
-        if d.setting:
-            return self._setting_envelope(path, d)
+        if d.register:
+            return self._register_envelope(path, d)
         now = _now()
         brine = self._brine()
         if isinstance(brine, str):
@@ -1247,7 +1247,7 @@ class NibePlugin:
             return
         await self._report(request.id, f"{request.lever} {request.op}", outcome, send)
 
-    async def _write_setting(self, request: Write, send: Send) -> None:
+    async def _write_register(self, request: Write, send: Send) -> None:
         """A person's change of one of the pump's built-in settings: any writable register
         but the word order, and none a block of this plugin's has activated."""
         try:
@@ -1294,7 +1294,7 @@ class NibePlugin:
     async def _carry_out(self, spec: profile.Spec, request: Act) -> WriteOutcome:
         kind, op = spec.lever.kind, request.op
         if kind == "setting" and op == "set":
-            value = _setting_value(spec, request.params.get("value"))
+            value = _register_value(spec, request.params.get("value"))
             return await self._set(spec, value, request.baseline)
         if kind == "setting" and op == "baseline":
             return await self._rebase(spec, request.params.get("value"))
@@ -1413,7 +1413,7 @@ class NibePlugin:
         back = None
         if baseline is not None:
             with contextlib.suppress(Refused):
-                back = self._encoded(spec.register, _setting_value(spec, baseline))
+                back = self._encoded(spec.register, _register_value(spec, baseline))
         if spec.register is None or written is None or back is None:
             return await self._write(spec, spec.register, value)
         if written == back:
@@ -1435,7 +1435,7 @@ class NibePlugin:
         Nothing is written; an entry for a value that is now the baseline is disarmed. Refused
         when the gateway doesn't confirm it all, and the entries then left as they were."""
         register = spec.register
-        back = self._encoded(register, _setting_value(spec, baseline))
+        back = self._encoded(register, _register_value(spec, baseline))
         if register is None or back is None:
             raise Refused(f"{spec.path} can't be restored to {baseline!r}")
         client = self._deadman_client()
@@ -2198,7 +2198,7 @@ def is_switch(register: Register) -> bool:
     return texts is None or {k: v.lower() for k, v in texts.items()} == {0: "off", 1: "on"}
 
 
-def _setting_value(spec: profile.Spec, value: object) -> float | int:
+def _register_value(spec: profile.Spec, value: object) -> float | int:
     """What a setting is set to: a number, or one of its values by name (or the pump's
     own number for it, as a baseline may be stored)."""
     if spec.names is not None:

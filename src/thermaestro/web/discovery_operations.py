@@ -23,7 +23,7 @@ class DiscoveryOperations:
 
         def _require(self, caller: Caller, permission: str, *, step_up: bool = False) -> None: ...
 
-    async def discovery_settings(self, caller: "Caller") -> Discovery:
+    async def discovery_config(self, caller: "Caller") -> Discovery:
         caller.principal.require("config.read")
         return await self.db.get(Discovery) or Discovery()
 
@@ -38,17 +38,17 @@ class DiscoveryOperations:
         made["id"] = before.id if before is not None and before.id else None
         if made.get("enabled") and made["id"] is None:
             made["id"] = new_id()
-        setting = _validated(Discovery, made, "Home Assistant discovery")
-        await self.db.put(setting)
+        config = _validated(Discovery, made, "Home Assistant discovery")
+        await self.db.put(config)
         await self.audit.record(
             caller.principal.name,
             "setting.change",
             source=caller.source,
-            details={"kind": "discovery", "enabled": setting.enabled},
+            details={"kind": "discovery", "enabled": config.enabled},
         )
         if self.discovery is not None:
-            self.discovery.changed(before, setting)
-        return setting
+            self.discovery.changed(before, config)
+        return config
 
     def discovery_state(self, caller: "Caller") -> dict[str, Any]:
         """What is published now: off, clearing, or each device with its entities."""

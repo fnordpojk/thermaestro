@@ -65,8 +65,8 @@ async def set_source(
     plugin, model = body.get("plugin"), body.get("model")
     if not isinstance(plugin, str) or not isinstance(model, str | None):
         raise AccountError("give the plugin, and for Open-Meteo maybe a model")
-    _, setting = await services(request).set_weather_source(who, plugin, id, model)
-    return setting.model_dump(mode="json")
+    _, instance = await services(request).set_weather_source(who, plugin, id, model)
+    return instance.model_dump(mode="json")
 
 
 @router.delete("/weather/sources/{id}")
@@ -85,8 +85,8 @@ async def add_home_assistant(
     entity = body.get("entity")
     if not isinstance(entity, str):
         raise AccountError("give the weather entity")
-    setting = await services(request).add_home_assistant_weather(who, id, entity)
-    return setting.model_dump(mode="json")
+    instance = await services(request).add_home_assistant_weather(who, id, entity)
+    return instance.model_dump(mode="json")
 
 
 @router.get("/weather/climate")

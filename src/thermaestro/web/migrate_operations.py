@@ -357,8 +357,8 @@ class MigrateOperations:
     async def _reviewed_pump(self) -> tuple[str, ModelMap | None, str | None]:
         """The pump the review is of: its instance, its register map, and why there is no
         review, where there isn't."""
-        setting = await self.db.get(NibePiReview)
-        id = setting.pump if setting is not None else self._nibe_instance()
+        config = await self.db.get(NibePiReview)
+        id = config.pump if config is not None else self._nibe_instance()
         instance = (self.host.instances if self.host else {}).get(id)
         if instance is None or instance.described is None:
             return id, None, "the pump isn't connected"
@@ -387,12 +387,12 @@ class MigrateOperations:
         """The review of the pump's settings: whether NibePi is said to be stopped, the
         listed registers with what is known of each, and the full comparison so far."""
         self._require(caller, "config.read")
-        setting = await self.db.get(NibePiReview) or NibePiReview()
+        config = await self.db.get(NibePiReview) or NibePiReview()
         id, model, why = await self._reviewed_pump()
         out: dict[str, Any] = {
             "pump": id,
             "why": why,
-            "stopped": setting.stopped,
+            "stopped": config.stopped,
             "rows": [],
             "reading": None,
             "compared": None,
@@ -406,8 +406,8 @@ class MigrateOperations:
         out["rows"] = review.review(
             model,
             listed.seen if listed else {},
-            before=setting.before,
-            usual=review.offsets_by_register(setting.offsets),
+            before=config.before,
+            usual=review.offsets_by_register(config.offsets),
             levers=levers,
         )
         if listed is not None:
@@ -433,18 +433,18 @@ class MigrateOperations:
     async def nibepi_stopped(self, caller: "Caller") -> None:
         """The household says NibePi is stopped: its values are final, and can be reviewed."""
         self._require(caller, "config.write")
-        setting = await self.db.get(NibePiReview) or NibePiReview(pump=self._nibe_instance())
-        await self.db.put(setting.model_copy(update={"stopped": datetime.now(UTC)}))
+        config = await self.db.get(NibePiReview) or NibePiReview(pump=self._nibe_instance())
+        await self.db.put(config.model_copy(update={"stopped": datetime.now(UTC)}))
         await self.audit.record(
             caller.principal.name, "nibepi_import.stopped", source=caller.source
         )
 
-    async def read_pump_settings(self, caller: "Caller", *, everything: bool = False) -> None:
+    async def read_pump_registers(self, caller: "Caller", *, everything: bool = False) -> None:
         """Read the listed registers from the pump in the background; with `everything`,
         every register of the full comparison (about a second each)."""
         self._require(caller, "config.write")
-        setting = await self.db.get(NibePiReview)
-        if setting is None or setting.stopped is None:
+        config = await self.db.get(NibePiReview)
+        if config is None or config.stopped is None:
             raise AccountError("first say that NibePi is stopped: while it runs, it keeps writing")
         id, model, why = await self._reviewed_pump()
         if model is None:

@@ -587,12 +587,12 @@ class Services(
         """Add or change a Nibe pump's connection, and (re)start its plugin instance."""
         self._require(caller, "plugins.manage", step_up=True)
         gateway = _validated(NibeGateway, body, "the pump connection")
-        setting = _validated(
+        instance = _validated(
             Plugin, {"plugin": "nibe", "config": gateway.model_dump(mode="json")}, "plugin"
         )
         if not id or len(id) > 64 or not all(c.isalnum() or c in "_.-" for c in id):
             raise AccountError("an instance name is 1 to 64 letters, digits or . _ -")
-        await self.db.put(setting, id)
+        await self.db.put(instance, id)
         await self.audit.record(
             caller.principal.name,
             "plugin.change",
@@ -601,7 +601,7 @@ class Services(
         )
         if self.host is not None:
             await self.host.apply(id)
-        return setting
+        return instance
 
     async def set_secret(self, caller: Caller, name: str, value: str) -> None:
         """Enter or replace a secret; it is never shown again."""

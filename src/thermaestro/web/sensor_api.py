@@ -62,7 +62,7 @@ async def sensors(request: Request, who: Logged) -> dict[str, Any]:
     readings = s.sensor_readings(who)
     return {
         id: {**sensor.model_dump(mode="json"), "reading": readings.get(id)}
-        for id, sensor in (await s.sensor_settings(who)).items()
+        for id, sensor in (await s.sensor_config(who)).items()
     }
 
 
@@ -97,7 +97,7 @@ async def delete_sensor(id: str, request: Request, who: Logged) -> dict[str, str
 async def rooms(request: Request, who: Logged) -> dict[str, Any]:
     return {
         id: r.model_dump(mode="json")
-        for id, r in (await services(request).room_settings(who)).items()
+        for id, r in (await services(request).room_config(who)).items()
     }
 
 
@@ -182,7 +182,7 @@ async def set_display(body: Showing, request: Request, who: Logged) -> dict[str,
 @action("mqtt.read")
 async def mqtt(request: Request, who: Logged) -> dict[str, Any]:
     s = services(request)
-    found = await s.mqtt_settings(who)
+    found = await s.mqtt_config(who)
     return {"config": found.model_dump(mode="json") if found else None, **s.mqtt_state(who)}
 
 
@@ -198,7 +198,7 @@ async def set_mqtt(body: dict[str, Any], request: Request, who: Logged) -> dict[
 async def discovery(request: Request, who: Logged) -> dict[str, Any]:
     """Home Assistant discovery: the setting, and what is published now."""
     s = services(request)
-    found = await s.discovery_settings(who)
+    found = await s.discovery_config(who)
     return {"config": found.model_dump(mode="json"), **s.discovery_state(who)}
 
 

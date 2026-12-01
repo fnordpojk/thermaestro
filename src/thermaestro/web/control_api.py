@@ -117,7 +117,7 @@ async def delete_level(id: str, request: Request, who: Logged) -> dict[str, str]
 @router.get("/home")
 @action("home.read")
 async def home(request: Request, who: Logged) -> dict[str, Any]:
-    return (await services(request).home_settings(who)).model_dump(mode="json")
+    return (await services(request).home_config(who)).model_dump(mode="json")
 
 
 @router.put("/home")
@@ -131,7 +131,7 @@ async def set_home(body: dict[str, Any], request: Request, who: Logged) -> dict[
 @router.get("/rated")
 @action("rated.read")
 async def rated(request: Request, who: Logged) -> dict[str, Any]:
-    return (await services(request).rated_settings(who)).model_dump(mode="json")
+    return (await services(request).rated_config(who)).model_dump(mode="json")
 
 
 @router.put("/rated")
@@ -394,15 +394,15 @@ async def nibepi_stopped(request: Request, who: Logged) -> dict[str, str]:
     return {"status": "ok"}
 
 
-class ReadSettings(BaseModel):
+class ReadRegisters(BaseModel):
     everything: bool = False
 
 
 @router.post("/import/nibepi/review/read")
 @action("nibepi_import.review_read")
-async def read_pump_settings(body: ReadSettings, request: Request, who: Logged) -> dict[str, str]:
+async def read_pump_registers(body: ReadRegisters, request: Request, who: Logged) -> dict[str, str]:
     """Start reading the listed settings, or with `everything` every one, in the background."""
-    await services(request).read_pump_settings(who, everything=body.everything)
+    await services(request).read_pump_registers(who, everything=body.everything)
     return {"status": "ok"}
 
 

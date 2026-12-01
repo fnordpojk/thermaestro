@@ -82,7 +82,7 @@ def _register(path: str, bench: Bench) -> str:
 
 async def offset(bench: Bench, o: Options) -> None:
     path = f"cs{o.system}/heating.offset"
-    found = bench.setting(path)
+    found = bench.register(path)
     if not isinstance(found, int | float):
         raise RigError(f"{path} can't be read now")
     target = found + 1 if found < 10 else found - 1
@@ -103,7 +103,7 @@ async def offset(bench: Bench, o: Options) -> None:
 
 async def mode(bench: Bench, o: Options) -> None:
     path = "dhw/mode"
-    found = bench.setting(path)
+    found = bench.register(path)
     if isinstance(found, int | float):  # one the controlled setting doesn't offer: Smart Control
         found = {v: k for k, v in profile.MODES.items()}.get(int(found), found)
     target = o.mode or NEIGHBOR.get(str(found), "normal")
@@ -280,7 +280,7 @@ def _addition_running(bench: Bench) -> bool:
 async def addition(bench: Bench, o: Options) -> None:
     path = f"addition/{o.setting}"
     lever = bench.need(path)
-    found = bench.setting(path)
+    found = bench.register(path)
     limits = assume(lever).ranges.get("value")
     if not isinstance(found, int | float) or limits is None or limits.min is None:
         raise RigError(f"{path} can't be read now")
@@ -351,7 +351,7 @@ async def addition(bench: Bench, o: Options) -> None:
 async def pool(bench: Bench, o: Options) -> None:
     node = f"pool{o.pool}"
     start_path, stop_path = (f"{node}/{n}" for n in ("start_temp", "stop_temp"))
-    start, stop = bench.setting(start_path), bench.setting(stop_path)
+    start, stop = bench.register(start_path), bench.register(stop_path)
     if not isinstance(start, int | float) or not isinstance(stop, int | float):
         raise RigError(f"{node}'s start and stop can't be read now")
     new_start = start - 1 if start - 1 >= 5 else start + 1

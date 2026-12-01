@@ -382,10 +382,10 @@ async def test_thermaestro_and_the_pump_appear_as_devices(broker: int, tmp_path:
             assert removal == {"platform": "binary_sensor"}
 
             # Switched off: everything is cleared, and the client disconnects.
-            before_setting = await db.get(Discovery)
+            before_config = await db.get(Discovery)
             off = Discovery(enabled=False, id=ID)
             await db.put(off)
-            publisher.changed(before_setting, off)
+            publisher.changed(before_config, off)
             await until(lambda: publisher.state == "off" and client.state == "off")
         assert await retained(broker) == {}
 

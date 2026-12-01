@@ -57,7 +57,7 @@ class SensorOperations:
 
     # --- sensors -------------------------------------------------------------------------
 
-    async def sensor_settings(self, caller: "Caller") -> dict[str, Sensor]:
+    async def sensor_config(self, caller: "Caller") -> dict[str, Sensor]:
         caller.principal.require("config.read")
         return await self.db.all(Sensor)
 
@@ -104,7 +104,7 @@ class SensorOperations:
 
     # --- rooms ---------------------------------------------------------------------------
 
-    async def room_settings(self, caller: "Caller") -> dict[str, Room]:
+    async def room_config(self, caller: "Caller") -> dict[str, Room]:
         caller.principal.require("config.read")
         return await self.db.all(Room)
 
@@ -208,7 +208,7 @@ class SensorOperations:
 
     # --- the MQTT broker -----------------------------------------------------------------
 
-    async def mqtt_settings(self, caller: "Caller") -> Mqtt | None:
+    async def mqtt_config(self, caller: "Caller") -> Mqtt | None:
         caller.principal.require("config.read")
         return await self.db.get(Mqtt)
 

@@ -38,7 +38,7 @@ NO_ACCOUNT = ("energy_charts", "nordic_sites", "omie")
 """Spot price sources set up by the bidding zone alone, and removed when no longer used."""
 
 
-def _source_settings(plugin: str, config: dict[str, Any]) -> None:
+def _source_config(plugin: str, config: dict[str, Any]) -> None:
     """Refuse settings the price plugin would refuse when it starts."""
     from ..nordic_sites.plugin import SITES
     from ..omie.plugin import COLUMN
@@ -328,9 +328,9 @@ class PriceOperations:
         existing = await self.db.get(Plugin, id)
         if existing is not None and existing.plugin != plugin:
             raise AccountError(f"{id!r} is already a {existing.plugin} instance")
-        _source_settings(plugin, config)
-        setting = _validated(Plugin, {"plugin": plugin, "config": config}, "the price source")
-        await self.db.put(setting, id)
+        _source_config(plugin, config)
+        instance = _validated(Plugin, {"plugin": plugin, "config": config}, "the price source")
+        await self.db.put(instance, id)
         await self.audit.record(
             caller.principal.name,
             "plugin.change",
@@ -339,7 +339,7 @@ class PriceOperations:
         )
         if self.host is not None:
             await self.host.apply(id)
-        return setting
+        return instance
 
     async def choose_spot(
         self,

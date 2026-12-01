@@ -199,7 +199,7 @@ class Plant:
 
     # --- reading settings ------------------------------------------------------------------
 
-    def setting(self, register: int, factor: int = 10, bits: int = 16) -> float:
+    def register(self, register: int, factor: int = 10, bits: int = 16) -> float:
         return signed(self.registers.get(register, 0), bits) / factor
 
     def word(self, register: int) -> int:
@@ -225,7 +225,7 @@ class Plant:
         start, stop = {0: (47045, 47049), 1: (47044, 47048), 2: (47043, 47047)}.get(
             mode, (47044, 47048)
         )
-        return self.setting(start), self.setting(stop)
+        return self.register(start), self.register(stop)
 
     # --- writing ---------------------------------------------------------------------------
 
@@ -239,7 +239,7 @@ class Plant:
             return True
         word = value & 0xFFFF
         if register == 47376:
-            word = s16(min(signed(word) / 10, self.setting(47375)))
+            word = s16(min(signed(word) / 10, self.register(47375)))
         self.registers[register] = word
         return True
 
@@ -256,14 +256,14 @@ class Plant:
         assert self._weather is not None
         out = self._weather.outdoor(self.t)
         self.mean_out += (out - self.mean_out) * dt / 86_400
-        heating_allowed = self.mean_out < self.setting(47375) and self.word(47137) == 0
+        heating_allowed = self.mean_out < self.register(47375) and self.word(47137) == 0
         self._hot_water_wanted()
         heat_needed = heating_allowed and self.dm <= START_DM
         pool_wanted = self._pool_wanted()
         # Who gets the compressor: hot water first, taking turns with heating.
         previous = self.demand
         if self.charging is not None and heat_needed:
-            turn = self.setting(47134, 1) if previous == "dhw" else self.setting(47135, 1)
+            turn = self.register(47134, 1) if previous == "dhw" else self.register(47135, 1)
             if previous in ("dhw", "heating") and self.t - self.turn_since < turn * 60:
                 demand = previous
             else:
@@ -287,8 +287,8 @@ class Plant:
         if self.compressor_on:
             self.run_s += dt
         # The addition: deep degree minutes, below its stop temperature, within its power.
-        allowed = heating_allowed and self.mean_out < self.setting(47376)
-        most = max(0.0, self.setting(47212, 100))
+        allowed = heating_allowed and self.mean_out < self.register(47376)
+        most = max(0.0, self.register(47212, 100))
         if demand == "heating" and allowed and self.dm <= ADDITION_DM:
             depth = (ADDITION_DM - self.dm) / 100 + 1
             self.addition_kw = min(most, round(depth) * most / 3)
@@ -414,18 +414,18 @@ class Plant:
         if boost in (1, 2, 3) and self.lux_until is None:
             self.lux_until = self.t + {1: 3, 2: 6, 3: 12}[boost] * 3600
         if self.charging is None:
-            if boost == 4 and self.bottom < self.setting(47047):
+            if boost == 4 and self.bottom < self.register(47047):
                 self.charging = "boost"
             elif self.word(47050) and self._periodic_due():
                 self.charging = "periodic"
             elif self.bottom <= start:
                 self.charging = "start"
         elif self.charging == "boost":
-            if self.bottom >= self.setting(47047):
+            if self.bottom >= self.register(47047):
                 self.charging = None
                 self.registers[48132] = 0
         elif self.charging == "periodic":
-            if self.bottom >= self.setting(47046):
+            if self.bottom >= self.register(47046):
                 self.charging = None
                 self.last_periodic = self.t
         elif self.bottom >= stop:
@@ -439,9 +439,9 @@ class Plant:
         if self.pool is None or not self.word(48094):
             self.pool_heating = False
             return False
-        if self.pool <= self.setting(48090):
+        if self.pool <= self.register(48090):
             self.pool_heating = True
-        elif self.pool >= self.setting(48092):
+        elif self.pool >= self.register(48092):
             self.pool_heating = False
         return self.pool_heating
 

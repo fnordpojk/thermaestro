@@ -212,8 +212,8 @@ class Topics:
         return object_id == self.me or object_id.startswith(f"{self.me}_")
 
 
-def topics_of(setting: Discovery) -> Topics | None:
-    return Topics(setting.prefix, setting.base, setting.id) if setting.id else None
+def topics_of(config: Discovery) -> Topics | None:
+    return Topics(config.prefix, config.base, config.id) if config.id else None
 
 
 def new_id() -> str:
@@ -430,7 +430,7 @@ class Publisher:
         self.model = Model()
         self.state = "off"
         """off, sweeping or publishing."""
-        self._setting: Discovery | None = None
+        self._config: Discovery | None = None
         self._topics: Topics | None = None
         self._old: list[Topics] = []
         self._swept = False
@@ -480,10 +480,10 @@ class Publisher:
     async def wanted(self) -> Wanted:
         if self.namer is None:
             return None
-        setting = await self._db.get(Discovery)
-        self._setting = setting
-        self._topics = topics_of(setting) if setting is not None else None
-        if setting is not None and setting.enabled and self._topics is not None:
+        config = await self._db.get(Discovery)
+        self._config = config
+        self._topics = topics_of(config) if config is not None else None
+        if config is not None and config.enabled and self._topics is not None:
             return "publish"
         if (self._topics is not None or self._old) and not self._swept:
             return "sweep"
@@ -552,8 +552,8 @@ class Publisher:
 
     def notify_topic(self, user: str) -> str | None:
         """Where a person's notifications go, while discovery is on."""
-        setting = self._setting
-        if setting is None or not setting.enabled or self._topics is None:
+        config = self._config
+        if config is None or not config.enabled or self._topics is None:
             return None
         return self._topics.notify(user)
 
@@ -798,15 +798,15 @@ class Publisher:
         return {"name": "Thermaestro", "sw_version": version(), "support_url": SUPPORT_URL}
 
     async def _build(self) -> Model:
-        setting, topics, namer = self._setting, self._topics, self.namer
-        if setting is None or topics is None or namer is None:
+        config, topics, namer = self._config, self._topics, self.namer
+        if config is None or topics is None or namer is None:
             return Model()
-        language = setting.language
+        language = config.language
         model = Model()
         me = Device(topics.me, "Thermaestro", "Thermaestro", "Thermaestro", version())
         model.devices[me.object_id] = me
         for point_key in sorted(self._values.latest, key=lambda k: (k.instance, k.point)):
-            if point_key.instance == SITE or (point_key.instance == SENSORS and setting.sensors):
+            if point_key.instance == SITE or (point_key.instance == SENSORS and config.sensors):
                 name = namer.point(point_key.instance, point_key.point, language)
                 self._add_point(model, point_key, None, name, me.object_id, None)
         if self._host is not None:

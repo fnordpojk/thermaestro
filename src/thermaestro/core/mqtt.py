@@ -73,16 +73,16 @@ class MqttClient:
         tries = 0
         while True:
             self._reload.clear()
-            setting = await self._db.get(Mqtt)
+            config = await self._db.get(Mqtt)
             topics = self._hub.topics()
             wanted = await self.outward.wanted() if self.outward is not None else None
-            if setting is None or not setting.enabled or not (topics or wanted):
+            if config is None or not config.enabled or not (topics or wanted):
                 self.state, self.error = "off", None
                 await self._reload.wait()
                 continue
             self.state = "connecting"
             try:
-                await self._session(setting, topics, wanted)
+                await self._session(config, topics, wanted)
                 tries = 0
             except Exception as e:  # noqa: BLE001 - logged; a fault, not the broker's, an event
                 # The broker going away, or anything else in a session: never the end of MQTT.
@@ -92,7 +92,7 @@ class MqttClient:
                 if isinstance(e, aiomqtt.MqttError):
                     log.warning(
                         "MQTT broker %s: %s; trying again in %s",
-                        setting.host,
+                        config.host,
                         e,
                         durations.text(pause),
                     )
@@ -101,17 +101,17 @@ class MqttClient:
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(self._reload.wait(), pause)
 
-    async def _session(self, setting: Mqtt, topics: list[str], wanted: Wanted) -> None:
+    async def _session(self, config: Mqtt, topics: list[str], wanted: Wanted) -> None:
         password = None
-        if setting.password:
-            secret = await self._secrets.get(setting.password)
+        if config.password:
+            secret = await self._secrets.get(config.password)
             password = secret.get_secret_value() if secret else None
-        tls = aiomqtt.TLSParameters(cert_reqs=ssl.CERT_REQUIRED) if setting.tls else None
+        tls = aiomqtt.TLSParameters(cert_reqs=ssl.CERT_REQUIRED) if config.tls else None
         outward = self.outward if wanted else None
         async with aiomqtt.Client(
-            setting.host,
-            setting.port,
-            username=setting.username,
+            config.host,
+            config.port,
+            username=config.username,
             password=password,
             tls_params=tls,
             identifier=None,
@@ -122,7 +122,7 @@ class MqttClient:
                 await client.subscribe(topic)
             self.state, self.error = "connected", None
             failures.worked("mqtt")
-            log.info("MQTT broker %s: reading %d topics", setting.host, len(topics))
+            log.info("MQTT broker %s: reading %d topics", config.host, len(topics))
             tasks = {
                 asyncio.create_task(self._consume(client)),
                 asyncio.create_task(self._reload.wait()),

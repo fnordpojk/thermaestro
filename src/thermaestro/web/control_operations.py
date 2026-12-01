@@ -282,7 +282,7 @@ class ControlOperations:
 
     # --- setup's answers about the house ---------------------------------------------------
 
-    async def home_settings(self, caller: "Caller") -> Home:
+    async def home_config(self, caller: "Caller") -> Home:
         caller.principal.require("config.read")
         return await self.db.get(Home) or Home()
 
@@ -302,7 +302,7 @@ class ControlOperations:
         )
         return home
 
-    async def rated_settings(self, caller: "Caller") -> Rated:
+    async def rated_config(self, caller: "Caller") -> Rated:
         caller.principal.require("config.read")
         return await self.db.get(Rated) or Rated()
 

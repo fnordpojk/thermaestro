@@ -106,8 +106,8 @@ class WeatherOperations:
         config: dict[str, Any] = {"latitude": location.latitude, "longitude": location.longitude}
         if plugin == "open_meteo":
             config["model"] = model or "best_match"
-        setting = _validated(Plugin, {"plugin": plugin, "config": config}, "the provider")
-        await self.db.put(setting, id)
+        instance = _validated(Plugin, {"plugin": plugin, "config": config}, "the provider")
+        await self.db.put(instance, id)
         await self.audit.record(
             caller.principal.name,
             "plugin.change",
@@ -116,7 +116,7 @@ class WeatherOperations:
         )
         if self.host is not None:
             await self.host.apply(id)
-        return id, setting
+        return id, instance
 
     async def delete_weather_source(self, caller: "Caller", id: str) -> None:
         """Stop and remove a weather plugin's instance, and take it out of the choice."""

@@ -428,7 +428,7 @@ class Bench:
         found = self.envelope(point)
         return found.value if found is not None and found.quality == "good" else None
 
-    def setting(self, path: str) -> Value | None:
+    def register(self, path: str) -> Value | None:
         """A `setting`-kind controlled setting's value now, in its terms."""
         lever = self.need(path)
         if lever.verify.point is None:

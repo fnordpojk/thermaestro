@@ -486,13 +486,13 @@ class Derived:
     by_mode: Mapping[int, int] | None = None
     """For a setting that follows the hot-water mode: the register each mode reads. The
     mode's register is the first input. None for the brine's points, or a single setting."""
-    setting: bool = False
+    register: bool = False
     """A setting read from the pump, not worked out from the brine."""
     switch: bool = False
     """On or off: its value is True or False, with no unit."""
 
 
-def setting_derived(
+def register_derived(
     path: str,
     registers: Mapping[int, int] | int,
     validity: str,
@@ -512,7 +512,7 @@ def setting_derived(
             resolution,
             "measured",
             (validity,),
-            setting=True,
+            register=True,
             switch=switch,
         )
     assert mode is not None  # noqa: S101 - a setting by mode names the mode's register
@@ -524,16 +524,16 @@ def setting_derived(
         "measured",
         (validity,),
         by_mode=registers,
-        setting=True,
+        register=True,
     )
 
 
-def pool_settings(pool: Pool) -> tuple[Derived, Derived]:
+def pool_registers(pool: Pool) -> tuple[Derived, Derived]:
     """The pool's start and stop under standard names."""
     node = f"pool{pool.number}"
     return (
-        setting_derived(f"{node}/temp.start", pool.start, "the pool's start temperature"),
-        setting_derived(f"{node}/temp.stop", pool.stop, "the pool's stop temperature"),
+        register_derived(f"{node}/temp.start", pool.start, "the pool's start temperature"),
+        register_derived(f"{node}/temp.stop", pool.stop, "the pool's stop temperature"),
     )
 
 
@@ -679,7 +679,7 @@ class Family:
     pools: tuple[Pool, ...] = ()
     hot_water_mode: int | None = None
     """The register of the hot-water mode, which the hot-water block follows."""
-    unit_settings: tuple[Derived, ...] = ()
+    unit_registers: tuple[Derived, ...] = ()
     """Settings of the whole pump under standard names: the heating stop."""
     rule_registers: tuple[int, ...] = ()
     """Registers further rules read, where the model has them: a pool valve, defrosting."""
@@ -724,12 +724,12 @@ class Family:
         found: list[Derived] = []
         if "brine" in out.nodes:
             found += self.brine_derived
-        found += self.unit_settings
+        found += self.unit_registers
         if "dhw" in out.nodes and self.hot_water_mode == HOT_WATER_MODE:
-            found += TANK_SETTINGS
+            found += TANK_REGISTERS
         for number in out.pools:
             if f"pool{number}" in out.nodes:
-                found += pool_settings(self.pools[number - 1])
+                found += pool_registers(self.pools[number - 1])
         for d in found:
             if all(r in model for r in d.inputs):
                 out.derived[d.path] = d
@@ -778,26 +778,26 @@ PERIODIC_ON = 47050
 """The periodic increase on or off, menu 2.9.1."""
 PERIODIC_INTERVAL = 47051
 """How many days apart the periodic increase runs, menu 2.9.1."""
-TANK_SETTINGS = (
-    setting_derived(
+TANK_REGISTERS = (
+    register_derived(
         "dhw/temp.start",
         MODE_STARTS,
         "the current mode's start temperature, at the charge sensor; while the hot-water"
         " block is active, the one its release restores",
         HOT_WATER_MODE,
     ),
-    setting_derived(
+    register_derived(
         "dhw/temp.stop",
         MODE_STOPS,
         "the current mode's stop temperature, at the charge sensor",
         HOT_WATER_MODE,
     ),
-    setting_derived(
+    register_derived(
         "dhw/temp.stop.periodic",
         PERIODIC_STOP,
         "the periodic increase's stop temperature, at the charge sensor",
     ),
-    setting_derived(
+    register_derived(
         "dhw/periodic.on",
         PERIODIC_ON,
         "whether the periodic increase runs",
@@ -805,7 +805,7 @@ TANK_SETTINGS = (
         resolution=1.0,
         switch=True,
     ),
-    setting_derived(
+    register_derived(
         "dhw/periodic.interval",
         PERIODIC_INTERVAL,
         "how many days apart the periodic increase runs",
@@ -816,8 +816,8 @@ TANK_SETTINGS = (
 """The tank's start and stop as the household has them, where the pump has a mode, and
 the periodic increase's stop."""
 HEATING_STOP = 47375
-UNIT_SETTINGS = (
-    setting_derived(
+UNIT_REGISTERS = (
+    register_derived(
         "heating.stop_temp",
         HEATING_STOP,
         "in auto mode the pump heats only while the mean outdoor temperature is below it",
@@ -1212,7 +1212,7 @@ BUS = Family(
     lever_paths=LEVERS,
     word_swap=WORD_SWAP,
     firmware=FIRMWARE,
-    unit_settings=UNIT_SETTINGS,
+    unit_registers=UNIT_REGISTERS,
     rule_registers=(DEFROST,),
     flow=FLOW,
     answers_carry_next=True,

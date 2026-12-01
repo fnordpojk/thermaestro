@@ -93,8 +93,8 @@ async def set_source(
     config = body.get("config")
     if not isinstance(plugin, str) or not isinstance(config, dict):
         raise AccountError("give the plugin and its settings")
-    setting = await services(request).set_price_source(who, plugin, id, config)
-    return setting.model_dump(mode="json")
+    instance = await services(request).set_price_source(who, plugin, id, config)
+    return instance.model_dump(mode="json")
 
 
 @router.get("/prices/spot")

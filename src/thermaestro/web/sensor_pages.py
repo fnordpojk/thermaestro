@@ -48,7 +48,7 @@ async def set_mqtt(
         "username": username.strip() or None,
         "tls": bool(tls),
     }
-    current = await s.mqtt_settings(who)
+    current = await s.mqtt_config(who)
 
     async def work() -> None:
         if password:
@@ -189,7 +189,7 @@ async def home_assistant_pick_page(request: Request, who: Logged, id: str) -> Re
     picks = [
         (e, point, quantity) for e in entities for point, quantity in e.points if point in wanted
     ]
-    rooms = await services(request).room_settings(who)
+    rooms = await services(request).room_config(who)
     by_name = {r.name.lower(): rid for rid, r in rooms.items()}
     return render(
         request,

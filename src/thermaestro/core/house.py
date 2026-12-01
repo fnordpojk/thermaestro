@@ -107,8 +107,8 @@ class House:
             if days:
                 means[room] = statistics.fmean(mean for _, _, mean, _ in days)
         waiting = {s for r, s in caps.rooms.items() if r not in means}
-        tanks = await self._ranges(caps.tanks, "temp.top", now, zone) | self._settings(caps.tanks)
-        pools = await self._ranges(caps.pools, "temp", now, zone) | self._settings(caps.pools)
+        tanks = await self._ranges(caps.tanks, "temp.top", now, zone) | self._registers(caps.tanks)
+        pools = await self._ranges(caps.pools, "temp", now, zone) | self._registers(caps.pools)
         return Found(
             systems=tuple(sorted(caps.systems - waiting)),
             rooms=dict(caps.rooms),
@@ -118,7 +118,7 @@ class House:
             addition=caps.addition,
         )
 
-    def _settings(self, scopes: frozenset[str]) -> dict[str, tuple[float, float]]:
+    def _registers(self, scopes: frozenset[str]) -> dict[str, tuple[float, float]]:
         """For each node whose device says them, its start and stop temperatures."""
         out = {}
         for scope in scopes:
