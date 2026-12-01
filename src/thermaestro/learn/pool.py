@@ -219,9 +219,9 @@ class Pools:
         read = False
         while bounds(day, zone)[1] <= now - 3600:
             hours = await self._day(keys, outdoor, keys.compressor, day, zone)
-            kept = PoolDay(day=day, hours=[_body(h) for h in hours])
+            stored = PoolDay(day=day, hours=[_body(h) for h in hours])
             start = bounds(day, zone)[0]
-            rows = [records.row(records.POOL_DAY, start, kept)]
+            rows = [records.row(records.POOL_DAY, start, stored)]
             await self._db.run(partial(records.keep, scope=keys.scope, rows=rows))
             day += timedelta(days=1)
             read = True
@@ -323,5 +323,5 @@ def _body(h: Hour) -> PoolHour:
     )
 
 
-def _hour(kept: PoolHour) -> Hour:
-    return Hour(kept.t, kept.pool, kept.outdoor, kept.share)
+def _hour(stored: PoolHour) -> Hour:
+    return Hour(stored.t, stored.pool, stored.outdoor, stored.share)

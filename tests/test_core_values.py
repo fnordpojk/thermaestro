@@ -45,8 +45,8 @@ async def test_only_changes_and_heartbeats_are_kept(db: Database) -> None:
     assert values.latest[KEY].value == 4.6
     assert values.pending == 3  # 4.5 at 0, 4.6 at 2, the heartbeat at 302.5
     assert await values.flush() == 3
-    kept = await values.history(KEY, T0.timestamp(), T0.timestamp() + 400)
-    assert [(k.t - T0.timestamp(), k.value) for k in kept] == [(0, 4.5), (2, 4.6), (302.5, 4.6)]
+    stored = await values.history(KEY, T0.timestamp(), T0.timestamp() + 400)
+    assert [(k.t - T0.timestamp(), k.value) for k in stored] == [(0, 4.5), (2, 4.6), (302.5, 4.6)]
 
 
 async def test_a_quality_change_is_kept_and_a_resent_value_is_not(db: Database) -> None:
@@ -56,8 +56,8 @@ async def test_a_quality_change_is_kept_and_a_resent_value_is_not(db: Database) 
     values.add("pump", env(4.5, s(15)))  # older than what's kept
     assert values.pending == 2
     await values.flush()
-    kept = await values.history(KEY, 0, 2e9)
-    assert [(k.value, k.quality) for k in kept] == [(4.5, "good"), (None, "not_connected")]
+    stored = await values.history(KEY, 0, 2e9)
+    assert [(k.value, k.quality) for k in stored] == [(4.5, "good"), (None, "not_connected")]
 
 
 async def test_text_and_bool_values(db: Database) -> None:
@@ -187,8 +187,8 @@ async def test_a_value_observed_before_the_one_shown_is_dropped(db: Database) ->
     assert values.latest[KEY].value == 22.0
     assert told == [22.0]
     await values.flush()
-    kept = await values.history(KEY, 0, 2e9)
-    assert [k.value for k in kept] == [22.0]
+    stored = await values.history(KEY, 0, 2e9)
+    assert [k.value for k in stored] == [22.0]
 
 
 async def test_a_counter_sent_again_out_of_order_isnt_taken_for_running_backwards(
@@ -215,8 +215,8 @@ async def test_the_same_reading_said_again_at_its_time(db: Database) -> None:
     assert values.latest[KEY].quality == "stale"
     assert told == ["good", "stale"]
     await values.flush()
-    kept = await values.history(KEY, 0, 2e9)
-    assert [(k.value, k.quality) for k in kept] == [(4.5, "good")]
+    stored = await values.history(KEY, 0, 2e9)
+    assert [(k.value, k.quality) for k in stored] == [(4.5, "good")]
 
 
 async def test_a_value_without_an_observation_time_orders_nothing(db: Database) -> None:

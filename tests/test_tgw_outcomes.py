@@ -484,13 +484,13 @@ async def test_a_cancel_the_gateway_doesnt_know_is_marked(
 async def test_a_frame_that_doesnt_parse_is_still_observed(
     client: TgwClient, gateway: Scripted
 ) -> None:
-    seen: list[Observed] = []
-    client.observe(seen.append)
+    observed: list[Observed] = []
+    client.observe(observed.append)
     gateway.send(
         p.Frame(kind=3, origin=99, t_complete_us=now_us(), data=b"\x01\x02", gw_time_us=now_us())
     )
-    await until(lambda: seen)
-    assert (seen[0].data, seen[0].telegram, seen[0].origin) == (b"\x01\x02", None, None)
+    await until(lambda: observed)
+    assert (observed[0].data, observed[0].telegram, observed[0].origin) == (b"\x01\x02", None, None)
 
 
 # --- the session --------------------------------------------------------------------------

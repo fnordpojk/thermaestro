@@ -336,8 +336,8 @@ msgid "%(room)s will reach %(temp)s °C, not %(low)s °C, by %(time)s"
 msgstr "%(room)s når %(temp)s °C, inte %(low)s °C, till kl. %(time)s"
 
 #, python-format
-msgid "%(seen)s of %(least)s charges or hours observed to learn from."
-msgstr "%(seen)s av %(least)s laddningar eller timmar observerade att lära av."
+msgid "%(observed)s of %(least)s charges or hours observed to learn from."
+msgstr "%(observed)s av %(least)s laddningar eller timmar observerade att lära av."
 
 #, python-format
 msgid "%(start)s–%(end)s"
@@ -774,9 +774,9 @@ msgid "Behaved as it should in the last week."
 msgstr "Betedde sig som det ska under den senaste veckan."
 
 #, python-format
-msgid "Behaved as it should when last observed, %(seen)s; not observed since."
+msgid "Behaved as it should when last observed, %(observed)s; not observed since."
 msgstr ""
-"Betedde sig som det ska när det senast observerades, %(seen)s; inte observerat sedan "
+"Betedde sig som det ska när det senast observerades, %(observed)s; inte observerat sedan "
 "dess."
 
 msgid ""
@@ -3659,9 +3659,9 @@ msgid "Validated"
 msgstr "Validerad"
 
 #, python-format
-msgid "Validated when last evaluated, %(seen)s; too little data since to evaluate it again."
+msgid "Validated when last evaluated, %(observed)s; too little data since to evaluate it again."
 msgstr ""
-"Validerad när den senast utvärderades, %(seen)s; för lite data sedan dess för att "
+"Validerad när den senast utvärderades, %(observed)s; för lite data sedan dess för att "
 "utvärdera den igen."
 
 msgid "Value"

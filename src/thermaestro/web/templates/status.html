@@ -34,7 +34,7 @@
 <section class="card occupancy">
   <h2>{{ _("Anyone home?") }}</h2>
   <p>{{ labels.occupancy(occupancy) }}</p>
-  {% if occupancy.seen_since %}<p>{{ _("Activity at %(at)s, not yet enough to say someone is back.", at=occupancy.seen_since | when) }}</p>{% endif %}
+  {% if occupancy.observed_since %}<p>{{ _("Activity at %(at)s, not yet enough to say someone is back.", at=occupancy.observed_since | when) }}</p>{% endif %}
   {% if occupancy.sources %}<ul class="plain">
     {% for s in occupancy.sources %}<li>{{ labels.occupancy_source(s.source) }}: {% if s.known %}{{ _("observed") }}{% else %}{{ _("not known") }}{% if s.why %} ({{ s.why }}){% endif %}{% endif %}</li>{% endfor %}
   </ul>{% endif %}

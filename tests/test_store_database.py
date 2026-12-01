@@ -36,6 +36,8 @@ COLUMNS = ("acts", "claims", "claim_inflight", "claim_unit", "planned")
 ACTIVE = 40
 """The migration that named a block's being on `active`: below it, `held`."""
 INTENTS = 42
+STORED = 45
+"""The migration that named the planner's memory's time `stored`: below it, `kept`."""
 """The migration that named the intents' words as the terms have them: below it, the presets'
 table is `levels`."""
 
@@ -43,6 +45,11 @@ table is `levels`."""
 def back(raw: sqlite3.Connection, version: int) -> None:
     """The database as at `version`, so that the migrations after it run again: below the
     renames, with its tables and columns under their old names."""
+    stored = raw.execute(
+        "SELECT 1 FROM pragma_table_info('planner_memory') WHERE name = 'stored'"
+    ).fetchone()
+    if version < STORED and stored:
+        raw.execute("ALTER TABLE planner_memory RENAME COLUMN stored TO kept")
     presets = raw.execute("SELECT 1 FROM sqlite_schema WHERE name = 'presets'").fetchone()
     if version < INTENTS and presets:
         raw.execute("ALTER TABLE presets RENAME TO levels")
@@ -997,6 +1004,46 @@ async def test_a_validated_value_is_validated(tmp_path: Path) -> None:
             )
         assert found["a@x"] == {"name": "a", "state": "validated", "value": 2.0, "validated": 1.9}
         assert found["b@x"] == {"name": "b", "state": "learning", "value": 3.0}
+
+
+async def test_what_was_kept_is_stored_and_what_was_seen_observed(tmp_path: Path) -> None:
+    """Migration 45: the planner's memory's `kept` is `stored`; a reason's `%(seen)s` and its
+    value are `observed`, in learned values and input checks; a second run changes nothing."""
+    path = tmp_path / "thermaestro.db"
+    async with await Database.open(path):
+        pass
+    why = "Behaved as it should when last observed, %(seen)s; not observed since."
+    with closing(sqlite3.connect(path, autocommit=True)) as raw:
+        back(raw, STORED - 1)
+        raw.execute("INSERT INTO planner_memory (id, kept, body) VALUES (1, 5.0, '{}')")
+        raw.execute(
+            "INSERT INTO learned (key, body, updated) VALUES ('a@x', ?, 1)",
+            (json.dumps({"why": "x %(seen)s", "args": {"seen": 1.0, "least": 3}}),),
+        )
+        raw.execute(
+            "INSERT INTO input_checks (instance, point, verdict, why, args, checked)"
+            " VALUES ('pump', 'p', 'usable', ?, ?, 1)",
+            (why, json.dumps({"seen": 2.0})),
+        )
+    for _ in range(2):
+        with closing(sqlite3.connect(path, autocommit=True)) as raw:
+            back(raw, STORED - 1)
+        async with await Database.open(path) as db:
+            assert db.renamed["kept"] == "stored"
+
+            def read(t: Transaction) -> tuple[object, ...]:
+                return (
+                    t.execute("SELECT stored FROM planner_memory").fetchone()[0],
+                    json.loads(t.execute("SELECT body FROM learned").fetchone()[0]),
+                    t.execute("SELECT why, args FROM input_checks").fetchone(),
+                )
+
+            stored, learned, check = await db.run(read)
+        assert stored == 5.0
+        assert learned == {"why": "x %(observed)s", "args": {"least": 3, "observed": 1.0}}
+        assert isinstance(check, tuple)
+        assert check[0] == why.replace("%(seen)s", "%(observed)s")
+        assert json.loads(check[1]) == {"observed": 2.0}
 
 
 async def test_what_the_migrations_renamed_is_known_once(tmp_path: Path) -> None:

@@ -478,7 +478,7 @@ def _shift(sit: Situation, system: str, setting: SettingState) -> list[Decision]
 # --- hot water ----------------------------------------------------------------------------
 
 
-def periodic_seen(tank: Tank) -> bool:
+def periodic_observed(tank: Tank) -> bool:
     """Whether the pump's periodic increase is running: the charge sensor, where the stop
     temperatures apply, at the periodic increase's own stop, less a margin. Not the top
     against the current mode's stop: the top runs warmer than the charge sensor, and the
@@ -495,15 +495,15 @@ def periodic_seen(tank: Tank) -> bool:
 def next_periodic(memory: Memory, scope: str, days: float | None = None) -> datetime | None:
     """When the pump's periodic increase is due: the last observed and the pump's built-in
     interval; without the interval, from the last two observed."""
-    seen = memory.periodic.get(scope)
-    if seen is None:
+    observed = memory.periodic.get(scope)
+    if observed is None:
         return None
     if days is not None and days > 0:
-        return seen + timedelta(days=days)
+        return observed + timedelta(days=days)
     before = memory.periodic.get(f"{scope}#before")
-    if before is None or seen <= before:
+    if before is None or observed <= before:
         return None
-    return seen + (seen - before)
+    return observed + (observed - before)
 
 
 def expected_top(tank: Tank, now: datetime, until: datetime) -> float | None:

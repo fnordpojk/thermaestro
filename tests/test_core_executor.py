@@ -422,7 +422,7 @@ async def test_a_check_in_from_before_the_plugin_came_up_doesnt_put_a_hold_back(
     device = covered()
     await left_under_the_failsafe(tmp_path, device)
     async with rig(tmp_path, {BLOCK: "control"}, device, watchdog_s=60.0) as r:
-        r.executor.manages(set(), seen=0.0)  # looked before anything was up
+        r.executor.manages(set(), observed=0.0)  # looked before anything was up
         r.executor.heartbeat()
         await asyncio.sleep(0.3)
         assert device.active == {"hp1/block"}

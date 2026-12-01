@@ -139,8 +139,8 @@ async def test_the_tank_is_learned_on_replay_and_its_draws_scored(tmp_path: Path
     concluded = [(c["state"], c["why"]) for c in summary["occupancy"]]
     assert concluded[0] == ("home", "draw")
     assert ("away", "quiet") not in concluded
-    kept = (tmp_path / "replayed" / "occupancy.jsonl").read_text().splitlines()
-    assert [json.loads(line) for line in kept] == summary["occupancy"]
+    stored = (tmp_path / "replayed" / "occupancy.jsonl").read_text().splitlines()
+    assert [json.loads(line) for line in stored] == summary["occupancy"]
     # The tank by condition: every day at home here, each judged with what was learned by
     # the night before; the week once it had seen a day, the line by kind of day once days
     # were kept with their kinds.
@@ -211,13 +211,13 @@ async def test_a_sensor_on_for_days_stays_on_through_each_days_learning(tmp_path
         await export(db, recorded, start, start + 6 * 86_400)
     summary = await replay(recorded, tmp_path / "replayed")
     assert len(summary["days"]) == 4  # a learners' run after each of four nights
-    kept = [
+    stored = [
         json.loads(line)
         for line in (tmp_path / "replayed" / "occupancy.jsonl").read_text().splitlines()
     ]
-    assert kept == summary["occupancy"]
-    assert [(c["state"], c["why"]) for c in kept] == [("home", "activity"), ("away", "quiet")]
-    away = kept[1]
+    assert stored == summary["occupancy"]
+    assert [(c["state"], c["why"]) for c in stored] == [("home", "activity"), ("away", "quiet")]
+    away = stored[1]
     began = datetime.fromisoformat(away["began"]).timestamp()
     concluded = datetime.fromisoformat(away["concluded"]).timestamp()
     # The history goes in every five minutes, so its off is seen within five.

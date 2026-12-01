@@ -28,8 +28,8 @@ from thermaestro.web import Services, create_app
 TANK = "dev:hp1/dhw"
 
 
-def week_with(peaks_at: dict[int, tuple[int, float]], seen: int = 3) -> Demand:
-    week = Demand(seen=[seen] * 7)
+def week_with(peaks_at: dict[int, tuple[int, float]], observed: int = 3) -> Demand:
+    week = Demand(observed=[observed] * 7)
     for day, (hour, drawn) in peaks_at.items():
         week.hours[day * 24 + hour] = drawn
         week.hours[day * 24 + hour + 1] = drawn / 4
@@ -40,7 +40,7 @@ def test_the_peaks_of_each_day() -> None:
     week = week_with({0: (7, 3.0), 5: (9, 2.0)})
     week.hours[2 * 24 + 7] = 0.5  # Wednesday: too little to be worth a deadline
     assert peaks(week) == {0: [7], 5: [9]}
-    rarely = week_with({0: (7, 3.0)}, seen=1)
+    rarely = week_with({0: (7, 3.0)}, observed=1)
     assert peaks(rarely) == {}
 
 
@@ -72,7 +72,7 @@ def test_nibepis_profile_is_read_and_moved_into_the_house_zone() -> None:
         profile.read(text(hours)), ZoneInfo("UTC"), ZoneInfo("Europe/Stockholm"), date(2026, 1, 14)
     )
     assert week.hours[8] == 2.0  # 08:00 in Stockholm in winter, halved into the tank's degrees
-    assert week.seen == [profile.SEEN] * 7
+    assert week.observed == [profile.OBSERVED] * 7
     summer = profile.week(hours, ZoneInfo("UTC"), ZoneInfo("Europe/Stockholm"), date(2026, 7, 1))
     assert summer.hours[9] == 2.0
     with pytest.raises(profile.NotProfile, match="168 hours"):
@@ -230,12 +230,12 @@ async def test_a_register_read_that_fails_leaves_the_others_read() -> None:
     from thermaestro.migrate import review
     from thermaestro.web.migrate_operations import MigrateOperations, Reading
 
-    async def read(id: str, register: int) -> review.Seen:
+    async def read(id: str, register: int) -> review.Observed:
         if register == 2:
             raise RuntimeError("the link broke")
-        return review.Seen(1.0, 1)
+        return review.Observed(1.0, 1)
 
     reading = Reading([1, 2, 3])
     await MigrateOperations._read_into(Stub(_read_register=read), "pump", reading)  # type: ignore[arg-type]
-    assert sorted(reading.seen) == [1, 2, 3]
-    assert reading.seen[2].why == "the read failed: the link broke"
+    assert sorted(reading.observed) == [1, 2, 3]
+    assert reading.observed[2].why == "the read failed: the link broke"

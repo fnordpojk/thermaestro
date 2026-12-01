@@ -260,20 +260,20 @@ class LearnOperations:
     async def start_over(self, caller: "Caller", key: str) -> dict[str, Any]:
         caller.principal.require("config.write")
         try:
-            kept = await self._learning().learnings.start_over(key, _who(caller))
+            stored = await self._learning().learnings.start_over(key, _who(caller))
         except NotLearned:
             raise AccountError(f"nothing learned is called {key}") from None
-        return self._value(caller, kept)
+        return self._value(caller, stored)
 
     async def pin_learned(self, caller: "Caller", key: str, value: float | None) -> dict[str, Any]:
         caller.principal.require("config.write")
         try:
-            kept = await self._learning().learnings.pin(key, value, _who(caller))
+            stored = await self._learning().learnings.pin(key, value, _who(caller))
         except NotLearned:
             raise AccountError(f"nothing learned is called {key}") from None
         except ValueError as e:
             raise AccountError(str(e)) from None
-        return self._value(caller, kept)
+        return self._value(caller, stored)
 
     def _input(self, caller: "Caller", c: "Check") -> dict[str, Any]:
         node = c.point.rpartition("/")[0]
@@ -337,7 +337,7 @@ def _said(why: str, args: dict[str, float | int | str] | Any) -> str:
     number with the page's decimal sign, a marked phrase translated."""
     shown = {}
     for k, v in args.items():
-        if k == "seen" and isinstance(v, int | float):
+        if k == "observed" and isinstance(v, int | float):
             shown[k] = i18n.when(v)
         elif isinstance(v, int):
             shown[k] = i18n.number(v, 0)
@@ -451,7 +451,7 @@ def week_rows(demand: Demand) -> list[dict[str, Any]]:
     return [
         {
             "day": i18n.weekday(d),
-            "seen": demand.seen[d],
+            "observed": demand.observed[d],
             "hours": [
                 {
                     "value": round(v, 2),

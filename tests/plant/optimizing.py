@@ -49,7 +49,7 @@ def fitted(scenario: Scenario) -> dict[tuple[str, str], object]:
 def _fit(scenario: Scenario) -> dict[tuple[str, str], object]:
     """What could be learned: a house whose heating never ran (summer, the heating stop)
     teaches nothing of itself, as on a real pump."""
-    seen = shifted(begin(scenario), LEARNED_DAYS, scenario.seed)
+    observed = shifted(begin(scenario), LEARNED_DAYS, scenario.seed)
     tank = scenario.tank
     # The standing loss: the share of the tank's lead over its room lost an hour.
     loss = tank.loss_w_k * 3600 / (WATER_J_KG_K * tank.liters)
@@ -61,19 +61,25 @@ def _fit(scenario: Scenario) -> dict[tuple[str, str], object]:
     out: dict[tuple[str, str], object] = {
         (LOSS, TANK): round(loss, 5),
         (DEMAND, TANK): week.to_value(),
-        (DHW, UNIT): round(statistics.median(seen.dhw_share), 4),
-        (DRAW, UNIT): {"dhw": round(statistics.median(seen.dhw_kw), 3)},
+        (DHW, UNIT): round(statistics.median(observed.dhw_share), 4),
+        (DRAW, UNIT): {"dhw": round(statistics.median(observed.dhw_kw), 3)},
     }
     # Each judged as a pump judges it: fitted on the hours before its last few, tested on
     # them. Only what proves itself is taught.
-    end = seen.hours[-1].t + 3600
-    fit, house_verdict, _, _ = house.evaluate(seen.hours, end - house.TEST_HOURS * 3600)
-    water, water_verdict, _, _ = pump.evaluate_water(seen.hours, end - pump.TEST_HOURS * 3600)
-    pairs = emitter_pairs(seen)
+    end = observed.hours[-1].t + 3600
+    fit, house_verdict, _, _ = house.evaluate(observed.hours, end - house.TEST_HOURS * 3600)
+    water, water_verdict, _, _ = pump.evaluate_water(observed.hours, end - pump.TEST_HOURS * 3600)
+    pairs = emitter_pairs(observed)
     found, emitters_verdict = emitters.evaluate(pairs, end - emitters.TEST_HOURS * 3600)
     verdicts = (house_verdict, water_verdict, emitters_verdict)
     validated = all(v is not None and v.validated for v in verdicts)
-    if validated and fit is not None and water is not None and found is not None and seen.drawn_kw:
+    if (
+        validated
+        and fit is not None
+        and water is not None
+        and found is not None
+        and observed.drawn_kw
+    ):
         k, c = found
         out |= {
             (MODEL, SYSTEM): fit.as_value(),
@@ -82,20 +88,20 @@ def _fit(scenario: Scenario) -> dict[tuple[str, str], object]:
             (WATER, SYSTEM): water.as_value(),
             (EMITTERS, SYSTEM): round(k, 4),
             (STORED, SYSTEM): round(c, 3),
-            (HEATING, UNIT): round(statistics.median(seen.heating_share), 4),
+            (HEATING, UNIT): round(statistics.median(observed.heating_share), 4),
             (DRAW, UNIT): {
-                "heating": round(statistics.median(seen.drawn_kw), 3),
-                "dhw": round(statistics.median(seen.dhw_kw), 3),
+                "heating": round(statistics.median(observed.drawn_kw), 3),
+                "dhw": round(statistics.median(observed.dhw_kw), 3),
             },
         }
     return out
 
 
-def emitter_pairs(seen: Recorded) -> list[emitters.Pair]:
+def emitter_pairs(observed: Recorded) -> list[emitters.Pair]:
     """Each hour's heat, as the emitters' learner pairs it: the hours the compressor heated
     a good part of, and those it didn't heat at all."""
     out = []
-    for before, x, q in zip(seen.hours, seen.hours[1:], seen.heat_kw[1:], strict=False):
+    for before, x, q in zip(observed.hours, observed.hours[1:], observed.heat_kw[1:], strict=False):
         if x.water is None or x.room is None or before.water is None:
             continue
         if x.heating is not None and (x.heating > 0.15 or x.heating < emitters.IDLE):

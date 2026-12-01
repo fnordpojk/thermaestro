@@ -128,11 +128,11 @@ A message body is a **fixed core**, the few fields that message type always has 
 
 ## 7. Registry, revision 5
 
-Revision 2 added `PROTOCOL_SLOTS` and the queue entries reserved for protocol requests (§8). Revision 3 added the fail-safe timeout (§15): `FAILSAFE`, the messages ARM, DISARM, ACK_TRIGGERED, ARMED and TRIGGERED, and `FEATURES` bit 7. Revision 4 reserves `PROTOCOL_SLOTS` entries for each protocol client, rather than for all of them together, so two protocol clients don't push each other's requests out. Revision 5 gives each client of the fail-safe timeout its own entries, timeout and reports, known by `CLIENT_ID`, and has an ARM saved before it is confirmed; it adds the refusals `NO_ROOM` and `NOT_KEPT`.
+Revision 2 added `PROTOCOL_SLOTS` and the queue entries reserved for protocol requests (§8). Revision 3 added the fail-safe timeout (§15): `FAILSAFE`, the messages ARM, DISARM, ACK_TRIGGERED, ARMED and TRIGGERED, and `FEATURES` bit 7. Revision 4 reserves `PROTOCOL_SLOTS` entries for each protocol client, rather than for all of them together, so two protocol clients don't push each other's requests out. Revision 5 gives each client of the fail-safe timeout its own entries, timeout and reports, known by `CLIENT_ID`, and has an ARM saved before it is confirmed; it adds the refusals `NO_ROOM` and `NOT_STORED`.
 
 ### 7.1 FATE `stage` (u8)
 
-1 `QUEUED`, 2 `SENT`, 3 `PUMP_ACK`, 4 `PUMP_NAK`, 5 `NO_ACK_SEEN`, 6 `DROPPED`.
+1 `QUEUED`, 2 `SENT`, 3 `PUMP_ACK`, 4 `PUMP_NAK`, 5 `NO_ACK_OBSERVED`, 6 `DROPPED`.
 
 `detail` for `QUEUED` is the number of requests ahead of this one in its queue (0: next on the token); for `DROPPED`, the reason below; otherwise 0.
 
@@ -199,7 +199,7 @@ Lease 120 s (granted between 10 and 600), health interval 10 s (1 to 3600), answ
 
 ### 7.10 The fail-safe timeout's codes
 
-ARMED `result` (u8): 1 `ARMED`, 2 `DISARMED` (also the answer to ACK_TRIGGERED), 3 `REFUSED`. Its `detail` for a refusal (u16): 1 `NOT_GRANTED` (the session wasn't granted the fail-safe timeout), 2 `NO_SUCH_ENTRY` (past the entries granted), 3 `INVALID_FRAME` (not a valid `C0 6B` write of 6 data bytes), 4 `REGISTER_MISMATCH` (the frame writes another register), 5 `BAD_WIDTH`, 6 `TRIGGERED` (the entry is being triggered, or its outcome isn't acknowledged yet), 7 `NO_ROOM` (the gateway holds entries or reports for as many other clients as it can), 8 `NOT_KEPT` (the entry couldn't be saved, so it isn't armed).
+ARMED `result` (u8): 1 `ARMED`, 2 `DISARMED` (also the answer to ACK_TRIGGERED), 3 `REFUSED`. Its `detail` for a refusal (u16): 1 `NOT_GRANTED` (the session wasn't granted the fail-safe timeout), 2 `NO_SUCH_ENTRY` (past the entries granted), 3 `INVALID_FRAME` (not a valid `C0 6B` write of 6 data bytes), 4 `REGISTER_MISMATCH` (the frame writes another register), 5 `BAD_WIDTH`, 6 `TRIGGERED` (the entry is being triggered, or its outcome isn't acknowledged yet), 7 `NO_ROOM` (the gateway holds entries or reports for as many other clients as it can), 8 `NOT_STORED` (the entry couldn't be saved, so it isn't armed).
 
 TRIGGERED `outcome` (u8): 1 `PUT_BACK` (the pump's `0x6C` was 1), 2 `REFUSED` (it was 0), 3 `SKIPPED` (the register no longer held `expected`; `read` is what it held), 4 `NO_ANSWER` (the read or the write got no answer, an ambiguous one, or was dropped).
 
@@ -214,7 +214,7 @@ REQUEST ─► validate ─► DROPPED(INVALID_FRAME | TOKEN_MISMATCH | UNKNOWN_
              ▼
            SENT (on the pump's token)
              │
-             ├─► PUMP_ACK / PUMP_NAK / NO_ACK_SEEN   (the pump's byte after the reply)
+             ├─► PUMP_ACK / PUMP_NAK / NO_ACK_OBSERVED   (the pump's byte after the reply)
              ▼
           ANSWER(OK | TIMEOUT | AMBIGUOUS)            (with EXPECT_ANSWER)
 ```
@@ -229,7 +229,7 @@ REQUEST ─► validate ─► DROPPED(INVALID_FRAME | TOKEN_MISMATCH | UNKNOWN_
 - **The ttl is checked when a token arrives** (and periodically): an expired request is dropped and the next one is tried, so a write that arrives after its client gave up never reaches the pump.
 - When the gateway stops, every queued protocol request gets `DROPPED(SHUTDOWN)`.
 
-**The pump's byte after the reply.** 0x06 or 0x15 gives `PUMP_ACK` or `PUMP_NAK`; if the next telegram starts instead, `NO_ACK_SEEN`. `PUMP_ACK` means the pump received the request frame. It is not a write result, which comes in `0x6C`, and certainly not "applied". A NAKed request was not taken, and gets no answer.
+**The pump's byte after the reply.** 0x06 or 0x15 gives `PUMP_ACK` or `PUMP_NAK`; if the next telegram starts instead, `NO_ACK_OBSERVED`. `PUMP_ACK` means the pump received the request frame. It is not a write result, which comes in `0x6C`, and certainly not "applied". A NAKed request was not taken, and gets no answer.
 
 **Reads (`0x6A`): first in, first out per register.**
 
@@ -269,7 +269,7 @@ HEALTH goes to sessions subscribed to it every health interval, and at once when
 | `0x0306` | `NAKS_SENT` | u32 |
 | `0x0307` | `INVALID_BYTES` | u32 |
 | `0x0308` | `PUMP_NAKS` | u32: the pump NAKed the gateway's reply |
-| `0x0309` | `NO_ACK_SEEN` | u32 |
+| `0x0309` | `NO_ACK_OBSERVED` | u32 |
 | `0x030A` | `TOKENS_WITH_REPLY` | u32 |
 | `0x030B` | `TOKENS_ACK_ONLY` | u32 |
 | `0x030C` | `DROPS` | R: u16 reason, u32 count (6 bytes); only reasons that occurred |
@@ -356,7 +356,7 @@ A Nibe pump keeps every setting written to it; nothing in it expires. A client t
 - `expected`, the raw value it wrote;
 - `frame`, the `C0 6B` write that restores the register to the value it found.
 
-**An ARM is saved before it is confirmed.** A gateway that keeps entries through a restart saves the entry before it answers `ARMED`, so a client that stops right after, with the gateway rebooting meanwhile, still has it triggered. An entry that couldn't be saved isn't armed, and the answer is `NOT_KEPT`.
+**An ARM is saved before it is confirmed.** A gateway that keeps entries through a restart saves the entry before it answers `ARMED`, so a client that stops right after, with the gateway rebooting meanwhile, still has it triggered. An entry that couldn't be saved isn't armed, and the answer is `NOT_STORED`.
 
 A second ARM for an entry replaces the first. DISARM drops an entry: the client restored the register itself, or let another writer's value stand. The gateway answers each with ARMED, giving `ARMED`, `DISARMED` or `REFUSED` with why (§7.10). An entry being triggered, or one that has been triggered and whose outcome the client hasn't acknowledged, keeps its number: ARM and DISARM for it are refused with `TRIGGERED`. So a TRIGGERED report is always for what the client armed last under that number, and a client never gives a number to a new value while an outcome for the old one may still come. Every authenticated message renews the session; ARM, DISARM and ACK_TRIGGERED are no exception.
 

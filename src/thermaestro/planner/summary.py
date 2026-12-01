@@ -101,7 +101,7 @@ class Summaries:
         made: list[dict[str, Any]] = []
         for back in range(CATCH_UP_DAYS - 1, -1, -1):
             day = yesterday - timedelta(days=back)
-            if await self.get(day) is not None or not await self._seen(day, zone):
+            if await self.get(day) is not None or not await self._observed(day, zone):
                 continue
             prices = await self._prices(day, zone)
             if not prices and await self._db.all(PriceLayer) and local.time() < PRICED_BY:
@@ -133,7 +133,7 @@ class Summaries:
         )
         return [dict(json.loads(r[0])) for r in rows]
 
-    async def _seen(self, day: date, zone: tzinfo) -> bool:
+    async def _observed(self, day: date, zone: tzinfo) -> bool:
         """Whether anything was stored from before the day ended."""
         t1 = datetime.combine(day + timedelta(days=1), time(0), zone).timestamp()
         row = await self._db.run(

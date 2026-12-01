@@ -122,7 +122,7 @@ def state(occupancy: Occupancy) -> str:
     return str(occupancy.now.state)
 
 
-async def kept(db: Database) -> list[tuple[str, str]]:
+async def stored(db: Database) -> list[tuple[str, str]]:
     rows = await db.run(lambda t: list(t.execute("SELECT state, why FROM occupancy ORDER BY id")))
     return [(state, why) for state, why in rows]
 
@@ -147,7 +147,7 @@ async def test_the_alarm_armed_for_away_is_nobody_home_at_once(db: Database) -> 
     await h.run(occupancy, STEP_S)
     assert (occupancy.now.state, occupancy.now.why) == ("home", "disarmed")
     assert occupancy.now.args["at"] == pytest.approx(disarmed)
-    assert await kept(db) == [("away", "alarm"), ("home", "disarmed")]
+    assert await stored(db) == [("away", "alarm"), ("home", "disarmed")]
 
 
 async def test_armed_for_the_night_is_someone_home(db: Database) -> None:
@@ -175,7 +175,7 @@ async def test_a_short_gap_doesnt_end_an_absence_the_alarm_showed(db: Database) 
     h.ha(SOFA, False)
     await h.run(occupancy, 600)
     assert (occupancy.now.state, occupancy.now.why) == ("away", "alarm")
-    assert await kept(db) == [("away", "alarm")]  # one absence, not two
+    assert await stored(db) == [("away", "alarm")]  # one absence, not two
 
 
 # --- quiet ------------------------------------------------------------------------------------
@@ -271,13 +271,13 @@ async def test_one_trigger_is_a_moment_activity_over_half_an_hour_is_home(db: Da
     h.ha(SOFA, False)
     await h.run(occupancy, STEP_S)
     assert state(occupancy) == "away"
-    assert occupancy.seen_since == pytest.approx(first)
+    assert occupancy.observed_since == pytest.approx(first)
     await h.run(occupancy, SPREAD_S)
     h.ha(SOFA, True)
     await h.run(occupancy, STEP_S)
     assert (occupancy.now.state, occupancy.now.why) == ("home", "activity")
     assert occupancy.now.began == pytest.approx(first)
-    assert occupancy.seen_since is None
+    assert occupancy.observed_since is None
 
 
 async def test_a_sensor_that_stays_on_is_someone_there_all_along(db: Database) -> None:
@@ -319,7 +319,7 @@ async def test_a_sensor_not_known_is_neither_someone_nor_quiet(db: Database) -> 
     await h.run(occupancy, 3600)
     assert not occupancy.sources["presence"].known
     assert state(occupancy) == "away"
-    assert occupancy.seen_since is None  # not known isn't someone
+    assert occupancy.observed_since is None  # not known isn't someone
     h.ha(SOFA, True)  # back, and on
     await h.run(occupancy, SPREAD_S + STEP_S)
     assert (occupancy.now.state, occupancy.now.why) == ("home", "activity")
@@ -398,7 +398,7 @@ async def test_a_restart_keeps_the_conclusion_and_starts_the_window_again(db: Da
     assert (again.now.state, again.now.why) == ("away", "quiet")
     await h.run(again, 600)
     assert state(again) == "away"
-    assert await kept(db) == [("away", "quiet")]
+    assert await stored(db) == [("away", "quiet")]
 
 
 async def test_readings_remembered_at_a_restart_are_not_new(db: Database) -> None:
@@ -425,7 +425,7 @@ async def test_readings_remembered_at_a_restart_are_not_new(db: Database) -> Non
     h.clock.now += STEP_S
     await again.tick()
     assert state(again) == "away"
-    assert again.seen_since is None
+    assert again.observed_since is None
 
 
 async def test_a_draw_during_a_gap_ends_an_absence_the_alarm_showed(db: Database) -> None:

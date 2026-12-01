@@ -243,9 +243,9 @@ class Heating:
             if not weather and now - bounds(day, zone)[1] < POSTPONE_S:
                 break  # the weather couldn't be read: read again later, not as no sun
             # Stored even with nothing in it, so it isn't read again.
-            kept = HouseDay(day=day, hours=[_hour_body(h) for h in hours])
+            stored = HouseDay(day=day, hours=[_hour_body(h) for h in hours])
             start = bounds(day, zone)[0]
-            rows = [records.row(records.HOUSE_DAY, start, kept)]
+            rows = [records.row(records.HOUSE_DAY, start, stored)]
             await self._db.run(partial(records.keep, scope=keys.scope, rows=rows))
             day += timedelta(days=1)
             read = True
@@ -411,10 +411,10 @@ class Heating:
         if hours:
             # Who was home, as concluded by now: stored alongside the hours, never in them, as a
             # later conclusion can put an hour right.
-            seen = await occupied.timeline(
+            observed = await occupied.timeline(
                 self._db, now, hours[0].t, self._tanks(), zone, self._intents
             )
-            hours = [replace(h, home=seen.share(h.t)) for h in hours]
+            hours = [replace(h, home=observed.share(h.t)) for h in hours]
         if not hours:
             if not rooms:
                 await self._note(keys.scope, WHAT["room"])
@@ -445,7 +445,7 @@ class Heating:
             TAU: TAU_START.get(home.house),
             RESPONSE: RESPONSE_H.get(emitter, RESPONSE_H["unknown"]),
         }
-        kept = sum(1 for h in hours if h.room is not None and not h.skip)
+        usable = sum(1 for h in hours if h.room is not None and not h.skip)
         if whole is None:
             for name in (MODEL, TAU, RESPONSE):
                 found = self._learnings.get(name, keys.scope)
@@ -464,7 +464,7 @@ class Heating:
                         why=why or NOT_FITTED,
                         args=args,
                         starting=starts.get(name),
-                        n=kept,
+                        n=usable,
                         since=hours[0].t,
                     )
                 )
@@ -662,30 +662,30 @@ def _hour_body(h: house.Hour) -> HouseHour:
     )
 
 
-def _hour(kept: HouseHour, back: bool = True) -> house.Hour:
+def _hour(stored: HouseHour, back: bool = True) -> house.Hour:
     """An hour as stored. Where its return was stored too, its water is the mean of supply and
     return while the return is usable (an hour without a return isn't used then), and the
     supply alone while it isn't: every day the same."""
-    water = kept.water
-    if "back" in kept.model_fields_set:
-        supply, ret = kept.supply, kept.back
+    water = stored.water
+    if "back" in stored.model_fields_set:
+        supply, ret = stored.supply, stored.back
         if not back:
             water = supply
         else:
             water = (supply + ret) / 2 if supply is not None and ret is not None else None
     return house.Hour(
-        kept.t,
-        kept.room,
-        kept.outdoor,
+        stored.t,
+        stored.room,
+        stored.outdoor,
         water,
-        kept.sun,
-        kept.wind,
-        kept.skip,
-        kept.supply,
-        kept.offset,
-        kept.heating,
-        kept.target,
-        kept.back,
+        stored.sun,
+        stored.wind,
+        stored.skip,
+        stored.supply,
+        stored.offset,
+        stored.heating,
+        stored.target,
+        stored.back,
     )
 
 

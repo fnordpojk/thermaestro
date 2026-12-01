@@ -26,8 +26,8 @@ class Checking:
         self.managed: list[tuple[frozenset[str], float | None]] = []
         self.beats = 0
 
-    def manages(self, refs: set[str], seen: float | None = None) -> None:
-        self.managed.append((frozenset(refs), seen))
+    def manages(self, refs: set[str], observed: float | None = None) -> None:
+        self.managed.append((frozenset(refs), observed))
 
     def heartbeat(self) -> None:
         self.beats += 1

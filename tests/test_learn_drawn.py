@@ -17,7 +17,7 @@ from thermaestro.intents.calendar import Calendar
 from thermaestro.intents.resolve import Resolver
 from thermaestro.learn import Learned, Learnings, drawn, occupied, records
 from thermaestro.learn.hotwater import DRAWS, LOSS, HotWater, TankKeys, evaluated_at, planned
-from thermaestro.learn.records import DAY_KIND, DRAW, TANK_DAY, DrawSeen, Gap, TankDay
+from thermaestro.learn.records import DAY_KIND, DRAW, TANK_DAY, DrawObserved, Gap, TankDay
 from thermaestro.planner.optimizer import Optimizer
 from thermaestro.store import Database
 
@@ -378,7 +378,7 @@ async def test_another_tanks_gap_changes_no_guess_made_before_it_was_known(
     home = range(4, 12)
     second = "dev2:hp2/dhw"
 
-    def kept(n: int, gap: bool = False) -> records.Row:
+    def stored(n: int, gap: bool = False) -> records.Row:
         if gap:
             return records.row(TANK_DAY, day_at(n), Gap(day=day(n), skipped="gap"))
         amount = 12.0 if n in home else 0.0
@@ -400,19 +400,19 @@ async def test_another_tanks_gap_changes_no_guess_made_before_it_was_known(
             ),
         )
 
-    seen = [
-        records.row(DRAW, t, DrawSeen(start=t, end=t + 300, size=6.0))
+    observed = [
+        records.row(DRAW, t, DrawObserved(start=t, end=t + 300, size=6.0))
         for t in (day_at(n, h) for n in home for h in (8, 20))
     ]
     host = cast(Any, SimpleNamespace(instances={"dev": with_tank("hp1"), "dev2": with_tank("hp2")}))
     evaluated: list[Sequence[drawn.Moment]] = []
     score = drawn.score
 
-    def kept_score(moments: Sequence[drawn.Moment]) -> drawn.Scored:
+    def stored_score(moments: Sequence[drawn.Moment]) -> drawn.Scored:
         evaluated.append(moments)
         return score(moments)
 
-    monkeypatch.setattr(drawn, "score", kept_score)
+    monkeypatch.setattr(drawn, "score", stored_score)
 
     async def guesses(store: Database, minute: int) -> list[Mapping[str, Sequence[float]]]:
         learnings = Learnings(store, AuditLog(tmp_path / "audit"))
@@ -425,9 +425,9 @@ async def test_another_tanks_gap_changes_no_guess_made_before_it_was_known(
         return [m.guesses for m in evaluated[-1]]
 
     async with await Database.open(tmp_path / "gap.db") as gap:
-        first = [*(kept(n) for n in range(16)), *seen]
-        whole = [kept(n) for n in range(16)]
-        missed = [kept(n, n == 13) for n in range(16)]
+        first = [*(stored(n) for n in range(16)), *observed]
+        whole = [stored(n) for n in range(16)]
+        missed = [stored(n, n == 13) for n in range(16)]
         await db.run(lambda t: records.keep(t, TANK, first))
         await db.run(lambda t: records.keep(t, second, whole))
         await gap.run(lambda t: records.keep(t, TANK, first))

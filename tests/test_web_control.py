@@ -587,8 +587,8 @@ async def test_changing_what_was_asked_for(tmp_path: Path) -> None:
         )
         assert changed.status_code == 200, changed.text
         assert "Asked for." in changed.text
-        kept = await services.intents.get(comfort_range.id)
-        assert (kept.id, len(kept.expectations)) == (comfort_range.id, 2)
+        stored = await services.intents.get(comfort_range.id)
+        assert (stored.id, len(stored.expectations)) == (comfort_range.id, 2)
         # Over the API: the whole request, its kind left out.
         put = await client.put(
             f"/api/v1/intents/{warmer.id}", json={"scope": CS, "offset": -1}, headers=headers
@@ -638,9 +638,9 @@ async def test_every_kind_can_be_changed_on_the_page(tmp_path: Path) -> None:
             assert (await intents.create(intent, granted=admin)).accepted, intent.kind
         page = await client.get("/intents")
         assert page.status_code == 200
-        kept = await intents.all()
-        assert {i.kind for i in kept} >= {"hot_water_by", "priority_order", "guests", "bath"}
-        for intent in kept:
+        stored = await intents.all()
+        assert {i.kind for i in stored} >= {"hot_water_by", "priority_order", "guests", "bath"}
+        for intent in stored:
             assert f'action="/intents/{intent.id}/edit"' in page.text, intent.kind
 
 
@@ -732,9 +732,9 @@ async def test_coming_from_nibepi(tmp_path: Path) -> None:
         assert sensors["Living room"].room == next(iter(rooms))
         assert sensors["Hall"].room is None
         assert "Office" not in sensors  # not ticked
-        kept = await services.db.get(NibePiReview)  # for the review of the pump's settings
-        assert kept is not None
-        assert (kept.pump, kept.offsets, kept.stopped) == ("pump", {1: -1.0}, None)
+        stored = await services.db.get(NibePiReview)  # for the review of the pump's settings
+        assert stored is not None
+        assert (stored.pump, stored.offsets, stored.stopped) == ("pump", {1: -1.0}, None)
         gone = await client.post(
             f"/setup/nibepi/{token}/confirm", data={"csrf": csrf_of(draft), "items": chosen}
         )

@@ -492,9 +492,9 @@ class NibePlugin:
                 self.pushed.add(register)
                 self._store(register, (int.from_bytes(payload[i + 2 : i + 4], "little"), 0))
         elif telegram.is_token and telegram.command == nibe.WRITE_TOKEN:
-            self._seen_write(observed)
+            self._observed_write(observed)
 
-    def _seen_write(self, observed: Observed) -> None:
+    def _observed_write(self, observed: Observed) -> None:
         """A write the pump took: another client's is reported, where the route shows it."""
         reply = observed.reply
         if len(reply) != 10 or reply[1] != nibe.WRITE_TOKEN:
@@ -519,8 +519,8 @@ class NibePlugin:
                 t=_now(), unit=profile.UNIT, datapoint=f"x.nibe.{register}", value=value
             )
             self._spawn(self._send_event(event))
-        for path, kept in list(self.blocks.items()):
-            if int(kept["register"]) == register:
+        for path, stored in list(self.blocks.items()):
+            if int(stored["register"]) == register:
                 self._spawn(self._held_written(path, register, raw))
 
     async def _held_written(self, path: str, register: int, raw: int) -> None:
@@ -531,11 +531,11 @@ class NibePlugin:
         restores (a fail-safe timeout's restore, which its report says), changes nothing
         here."""
         spec = self._specs().get(path)
-        kept = self.blocks.get(path)
-        if spec is None or kept is None or int(kept["register"]) != register:
+        stored = self.blocks.get(path)
+        if spec is None or stored is None or int(stored["register"]) != register:
             return
         activated = profile.block_start(self._timeout()) if spec.starts is not None else spec.active
-        own = [self._encoded(register, v) for v in (activated, kept["value"]) if v is not None]
+        own = [self._encoded(register, v) for v in (activated, stored["value"]) if v is not None]
         if any(w is not None and self._same_word(register, w, raw) for w in own):
             return
         self.blocks.pop(path, None)
@@ -616,11 +616,11 @@ class NibePlugin:
         if register in (self.family.brine_in, self.family.brine_out, self.family.brine_pump_speed):
             self._integrate(now)
         if register == self.family.hot_water_mode:
-            self._mode_seen(words_[0] & 0xFF)
+            self._mode_observed(words_[0] & 0xFF)
         tick, self._tick = self._tick, asyncio.Event()
         tick.set()
 
-    def _mode_seen(self, mode: int) -> None:
+    def _mode_observed(self, mode: int) -> None:
         """The hot-water block lowers the current mode's start: when the mode changes, the
         block is described anew, so the core can move it."""
         if not self._block_described or mode == self._described_mode:
@@ -652,9 +652,9 @@ class NibePlugin:
             previous = self._samples.get(register)
             if previous is None:
                 # The count stored before a restart holds if the meter still reads the same.
-                kept = self._restored.pop(register, None)
-                if kept is not None and kept[0] == words_:
-                    self._meter_idle[register] = kept[1]
+                stored = self._restored.pop(register, None)
+                if stored is not None and stored[0] == words_:
+                    self._meter_idle[register] = stored[1]
             elif previous.words != words_:
                 self._meter_idle[register] = 0.0
         if self._state is not None and now - self._saved_at >= METER_SAVE_S:
@@ -665,13 +665,13 @@ class NibePlugin:
             self._client_id = os.urandom(16)  # nothing stored: this run is a client of its own
             return
         data = await self._state.load()
-        kept_id = data.get("failsafe_client")
+        stored_id = data.get("failsafe_client")
         try:
-            self._client_id = bytes.fromhex(kept_id) if isinstance(kept_id, str) else b""
+            self._client_id = bytes.fromhex(stored_id) if isinstance(stored_id, str) else b""
         except ValueError:
             self._client_id = b""
         if len(self._client_id) != 16:
-            if kept_id is not None:
+            if stored_id is not None:
                 log.error("the gateway client id kept can't be read, so a new one is made")
             # Made once and stored before the gateway hears it: a restart is the same client,
             # whose entries the gateway still holds.
@@ -697,8 +697,10 @@ class NibePlugin:
                 log.error("the hold kept for %s can't be read: %r", path, hold)
         armed = data.get("failsafe", {})
         fields = ("entry", "register", "expected", "back")
-        for path, kept in armed.items() if isinstance(armed, dict) else ():
-            entries = [kept] if isinstance(kept, dict) else kept  # an earlier version stored one
+        for path, stored in armed.items() if isinstance(armed, dict) else ():
+            entries = (
+                [stored] if isinstance(stored, dict) else stored
+            )  # an earlier version stored one
             if (
                 isinstance(entries, list)
                 and entries
@@ -709,25 +711,25 @@ class NibePlugin:
             ):
                 self.armed[str(path)] = [{f: int(e[f]) for f in fields} for e in entries]
             else:
-                log.error("the fail-safe timeout stored for %s can't be read: %r", path, kept)
+                log.error("the fail-safe timeout stored for %s can't be read: %r", path, stored)
         reported = data.get("failsafe_reported", {})
-        for entry, kept in reported.items() if isinstance(reported, dict) else ():
+        for entry, stored in reported.items() if isinstance(reported, dict) else ():
             if (
                 str(entry).isdigit()
-                and isinstance(kept, dict)
-                and isinstance(kept.get("path"), str)
-                and isinstance(kept.get("t"), str)
-                and kept.get("outcome") in OUTCOMES.values()
+                and isinstance(stored, dict)
+                and isinstance(stored.get("path"), str)
+                and isinstance(stored.get("t"), str)
+                and stored.get("outcome") in OUTCOMES.values()
             ):
-                kept = dict(kept)
-                others = kept.pop("others", ())  # an earlier version stored them with the report
+                stored = dict(stored)
+                others = stored.pop("others", ())  # an earlier version stored them with the report
                 self.disarming.update(o for o in others if isinstance(o, int))
-                self.reported[int(entry)] = kept
+                self.reported[int(entry)] = stored
             else:
                 log.error(
                     "the fail-safe timeout report stored for entry %s can't be read: %r",
                     entry,
-                    kept,
+                    stored,
                 )
         disarming = data.get("failsafe_disarming", [])
         if isinstance(disarming, list) and all(isinstance(e, int) for e in disarming):
@@ -777,9 +779,11 @@ class NibePlugin:
                 "meters": meters,
                 "brine_kwh": round(self._extracted_kwh, 3),
                 "blocks": {path: dict(hold) for path, hold in self.blocks.items()},
-                "failsafe": {path: [dict(k) for k in kept] for path, kept in self.armed.items()},
+                "failsafe": {
+                    path: [dict(k) for k in stored] for path, stored in self.armed.items()
+                },
                 "failsafe_reported": {
-                    str(entry): dict(kept) for entry, kept in self.reported.items()
+                    str(entry): dict(stored) for entry, stored in self.reported.items()
                 },
                 "failsafe_disarming": sorted(self.disarming),
                 "failsafe_may_hold": {
@@ -1272,8 +1276,8 @@ class NibePlugin:
         register = definition.register
         if register == self.family.word_swap:
             raise Refused("the word order other clients decode by is never written")
-        for path, kept in self.blocks.items():
-            if int(kept["register"]) == register:
+        for path, stored in self.blocks.items():
+            if int(stored["register"]) == register:
                 raise Refused(f"{path} has it now")
         return register
 
@@ -1327,20 +1331,20 @@ class NibePlugin:
             register, activated = spec.register, spec.active
         if register is None or activated is None:
             raise Refused(f"{spec.path} has nothing to activate")
-        kept = self.blocks.get(spec.path)
-        if kept is not None and kept["register"] != register:
+        stored = self.blocks.get(spec.path)
+        if stored is not None and stored["register"] != register:
             # Still activated on another mode's start (its release went astray): that one is
             # restored first, or it would stay lowered with nothing to undo it.
-            if _same(await self._fresh(int(kept["register"])), activated):
+            if _same(await self._fresh(int(stored["register"])), activated):
                 outcome = await self._release(spec)
                 if outcome.result is not WriteResult.ACCEPTED:
                     return outcome
             self.blocks.pop(spec.path, None)
-            kept = None
+            stored = None
         now = await self._fresh(register)
-        still = kept is not None and kept["register"] == register and _same(now, activated)
-        if kept is not None and still:
-            put_back = kept["value"]  # activated before, and still: what was found then
+        still = stored is not None and stored["register"] == register and _same(now, activated)
+        if stored is not None and still:
+            put_back = stored["value"]  # activated before, and still: what was found then
         elif spec.starts is not None and now <= activated:
             raise Refused(
                 f"the start temperature already reads {now:g} °C, so what to restore isn't known"
@@ -1369,9 +1373,9 @@ class NibePlugin:
         return outcome
 
     async def _release(self, spec: profile.Spec) -> WriteOutcome:
-        kept = self.blocks.get(spec.path)
+        stored = self.blocks.get(spec.path)
         ended = self.put_back.pop(spec.path, None)
-        if kept is None and ended is not None:
+        if stored is None and ended is not None:
             return WriteOutcome(
                 int(ended["register"]),
                 int(ended["value"]),
@@ -1380,22 +1384,22 @@ class NibePlugin:
                 clock.monotonic(),
                 (),
             )
-        if kept is None:
+        if stored is None:
             raise Refused("no block activated by this plugin is active here")
-        if spec.retired and _same(await self._fresh(int(kept["register"])), kept["value"]):
+        if spec.retired and _same(await self._fresh(int(stored["register"])), stored["value"]):
             # Someone restored it meanwhile: nothing left to write, nor to write over.
             self.blocks.pop(spec.path, None)
             await self._save()
             await self._disarm(spec.path)
             return WriteOutcome(
-                int(kept["register"]),
-                int(kept["value"]),
+                int(stored["register"]),
+                int(stored["value"]),
                 WriteResult.ACCEPTED,
                 "already as found: nothing written",
                 clock.monotonic(),
                 (),
             )
-        outcome = await self._write(spec, int(kept["register"]), kept["value"])
+        outcome = await self._write(spec, int(stored["register"]), stored["value"])
         if outcome.result is WriteResult.ACCEPTED:
             self.blocks.pop(spec.path, None)
             await self._save()
@@ -1444,8 +1448,8 @@ class NibePlugin:
             adopted = [k for k in entries if self._same_word(register, k["expected"], back)]
             moved = [k for k in entries if k not in adopted and k["back"] != back]
             if client is None:
-                for kept in moved:
-                    kept["back"] = back  # armed so when a session grants it again
+                for stored in moved:
+                    stored["back"] = back  # armed so when a session grants it again
                 self._drop(spec.path, adopted)
                 await self._retire(None, [k["entry"] for k in adopted])
             else:
@@ -1534,7 +1538,7 @@ class NibePlugin:
         async with self._failsafe_lock:
             await self._flush_disarming(client)
             entries = self.armed.get(path, [])
-            kept = next(
+            stored = next(
                 (
                     k
                     for k in entries
@@ -1543,14 +1547,14 @@ class NibePlugin:
                 ),
                 None,
             )
-            if kept is not None and kept["back"] == back:
-                if self._confirmed.get(kept["entry"]) != _armed_as(kept):
-                    why = await self._send_arm(client, path, kept)
+            if stored is not None and stored["back"] == back:
+                if self._confirmed.get(stored["entry"]) != _armed_as(stored):
+                    why = await self._send_arm(client, path, stored)
                     if why is not None:
                         raise Refused(f"the gateway didn't arm its fail-safe timeout for it: {why}")
-                return kept["entry"], False  # armed for this value already
-            if kept is not None:
-                return await self._rebased(client, path, kept, back), False
+                return stored["entry"], False  # armed for this value already
+            if stored is not None:
+                return await self._rebased(client, path, stored, back), False
             entry = self._free_entry(client)
             if entry is None:
                 raise Refused("the gateway has no fail-safe entry left for it")
@@ -1570,17 +1574,19 @@ class NibePlugin:
                 raise Refused(f"the gateway didn't arm its fail-safe timeout for it: {why}")
             return entry, True
 
-    async def _rebased(self, client: TgwClient, path: str, kept: dict[str, int], back: int) -> int:
+    async def _rebased(
+        self, client: TgwClient, path: str, stored: dict[str, int], back: int
+    ) -> int:
         """An entry armed again for the value it has, to restore another. Under the lock."""
-        before, kept["back"] = kept["back"], back
+        before, stored["back"] = stored["back"], back
         await self._save()
-        why = await self._send_arm(client, path, kept)
+        why = await self._send_arm(client, path, stored)
         if why is not None:
-            kept["back"] = before
+            stored["back"] = before
             await self._save()
-            await self._send_arm(client, path, kept)
+            await self._send_arm(client, path, stored)
             raise Refused(f"the gateway didn't arm its fail-safe timeout anew: {why}")
-        return kept["entry"]
+        return stored["entry"]
 
     async def _rebased_all(
         self,
@@ -1594,28 +1600,28 @@ class NibePlugin:
         value that now is it disarmed, all or none. Under the lock."""
         done: list[tuple[dict[str, int], int]] = []
         try:
-            for kept in moved:
-                before = kept["back"]
-                await self._rebased(client, path, kept, back)
-                done.append((kept, before))
-            for kept in adopted:
-                why = await self._send_disarm(client, kept["entry"])
+            for stored in moved:
+                before = stored["back"]
+                await self._rebased(client, path, stored, back)
+                done.append((stored, before))
+            for stored in adopted:
+                why = await self._send_disarm(client, stored["entry"])
                 if why is not None:
-                    await self._send_arm(client, path, kept)  # it may have been dropped
+                    await self._send_arm(client, path, stored)  # it may have been dropped
                     raise Refused(f"the gateway didn't disarm its fail-safe timeout: {why}")
-                self._drop(path, [kept])
+                self._drop(path, [stored])
                 await self._save()
         except Refused:
-            for kept, before in done:  # the baseline stays as it was: so do these
-                kept["back"] = before
+            for stored, before in done:  # the baseline stays as it was: so do these
+                stored["back"] = before
                 await self._save()
-                await self._send_arm(client, path, kept)
+                await self._send_arm(client, path, stored)
             raise
 
     def _free_entry(self, client: TgwClient) -> int | None:
         """An entry no controlled setting has, nor a report not yet acknowledged, nor one the
         gateway may still hold."""
-        used = {k["entry"] for kept in self.armed.values() for k in kept}
+        used = {k["entry"] for stored in self.armed.values() for k in stored}
         used |= set(client.triggered) | set(self.reported) | self.disarming
         limit = client.failsafe.entries if client.failsafe is not None else 0
         return next((n for n in range(limit) if n not in used), None)
@@ -1708,27 +1714,27 @@ class NibePlugin:
                     return
                 async with self._failsafe_lock:
                     await self._flush_disarming(client)
-                    for path, kept in self._unarmed(client):
-                        await self._send_arm(client, path, kept)
+                    for path, stored in self._unarmed(client):
+                        await self._send_arm(client, path, stored)
                     if not self.disarming and not self._unarmed(client):
                         return
         finally:
             self._mending = False
 
-    async def _send_arm(self, client: TgwClient, path: str, kept: dict[str, int]) -> str | None:
+    async def _send_arm(self, client: TgwClient, path: str, stored: dict[str, int]) -> str | None:
         """Arm an entry at the gateway: why it isn't armed (and it is tried again soon), or
         None. Until the gateway confirms what it holds, it may restore what it held
         before, or what it is sent (`may_hold`): stored before it is sent, so a stop while
         the answer is awaited still knows it. Refused, it holds what it held."""
-        entry = kept["entry"]
+        entry = stored["entry"]
         before = self._confirmed.pop(entry, None)
         held = [*self.may_hold.get(entry, []), *([] if before is None else [before[2]])]
-        await self._unsure(entry, *held, kept["back"])
-        frame = nibe.write_request(kept["register"], kept["back"])
-        answer = await client.arm(entry, 2, kept["register"], kept["expected"], frame)
+        await self._unsure(entry, *held, stored["back"])
+        frame = nibe.write_request(stored["register"], stored["back"])
+        answer = await client.arm(entry, 2, stored["register"], stored["expected"], frame)
         why = _unless(answer, ArmResult.ARMED)
         if why is None:
-            self._confirmed[entry] = _armed_as(kept)
+            self._confirmed[entry] = _armed_as(stored)
             self.may_hold.pop(entry, None)
             await self._save()
             return None
@@ -1776,10 +1782,10 @@ class NibePlugin:
             await self._flush_disarming(client)
             reported = set(client.triggered)  # triggered: no longer armed there
             for path, entries in list(self.armed.items()):
-                for kept in entries:
-                    if kept["entry"] not in reported:
-                        await self._send_arm(client, path, kept)
-            ours = {k["entry"] for kept in self.armed.values() for k in kept}
+                for stored in entries:
+                    if stored["entry"] not in reported:
+                        await self._send_arm(client, path, stored)
+            ours = {k["entry"] for stored in self.armed.values() for k in stored}
             if grant.armed > len(ours):
                 stray = [e for e in range(grant.entries) if e not in ours | reported]
                 await self._retire(client, stray)
@@ -1806,8 +1812,8 @@ class NibePlugin:
         found = next(
             (
                 (path, k)
-                for path, kept in self.armed.items()
-                for k in kept
+                for path, stored in self.armed.items()
+                for k in stored
                 if k["entry"] == report.entry and k["register"] == report.register
             ),
             None,
@@ -1857,32 +1863,32 @@ class NibePlugin:
     async def _tell(self, entry: int) -> None:
         """Send the core a stored report, then notify the gateway it was taken in. A refused
         or unanswered entry is armed again; what is left to disarm is disarmed."""
-        kept = self.reported.get(entry)
-        if kept is not None and self._send_event is not None:
-            triggered = kept.get("triggered")
+        stored = self.reported.get(entry)
+        if stored is not None and self._send_event is not None:
+            triggered = stored.get("triggered")
             await self._send_event(
                 FailsafeTriggered(
-                    t=datetime.fromisoformat(kept["t"]),
-                    setting=kept["path"],
-                    outcome=kept["outcome"],
-                    found=kept.get("found"),
+                    t=datetime.fromisoformat(stored["t"]),
+                    setting=stored["path"],
+                    outcome=stored["outcome"],
+                    found=stored.get("found"),
                     triggered=None if triggered is None else datetime.fromisoformat(triggered),
-                    put=kept.get("put"),
+                    put=stored.get("put"),
                 )
             )
         client = self._failsafe_client()
         if client is not None:
             await client.ack_triggered(entry)
         async with self._failsafe_lock:
-            if kept is not None:
+            if stored is not None:
                 self.reported.pop(entry, None)
                 await self._save()
             await self._flush_disarming(client)
-            if kept is None or client is None:
+            if stored is None or client is None:
                 return
-            for k in self.armed.get(kept["path"], []):
+            for k in self.armed.get(stored["path"], []):
                 if k["entry"] == entry:
-                    await self._send_arm(client, kept["path"], k)
+                    await self._send_arm(client, stored["path"], k)
 
     def _read_value_of(self, register: int, raw: int) -> float | int | None:
         if self.model is None or register not in self.model:
@@ -1920,22 +1926,22 @@ class NibePlugin:
         if self._bits(register) != 8:
             return
         for path, entries in self.armed.items():
-            for kept in entries:
-                if kept["register"] != register or kept["expected"] == word:
+            for stored in entries:
+                if stored["register"] != register or stored["expected"] == word:
                     continue
-                if self._same_word(register, kept["expected"], word):
-                    kept["expected"] = word
-                    self._spawn(self._rearmed(path, kept["entry"]))
+                if self._same_word(register, stored["expected"], word):
+                    stored["expected"] = word
+                    self._spawn(self._rearmed(path, stored["entry"]))
 
     async def _rearmed(self, path: str, entry: int) -> None:
         client = self._failsafe_client()
         async with self._failsafe_lock:
-            kept = next((k for k in self.armed.get(path, []) if k["entry"] == entry), None)
-            if kept is None:
+            stored = next((k for k in self.armed.get(path, []) if k["entry"] == entry), None)
+            if stored is None:
                 return
             await self._save()
             if client is not None:
-                await self._send_arm(client, path, kept)
+                await self._send_arm(client, path, stored)
 
     async def _fresh(self, register: int) -> float | int:
         """A register's value, from a request the pump takes from now on."""
@@ -2222,9 +2228,9 @@ def _now() -> datetime:
     return clock.now()
 
 
-def _armed_as(kept: dict[str, int]) -> tuple[int, int, int]:
+def _armed_as(stored: dict[str, int]) -> tuple[int, int, int]:
     """What an entry is armed with: its register, the word expected and the value restored."""
-    return kept["register"], kept["expected"], kept["back"]
+    return stored["register"], stored["expected"], stored["back"]
 
 
 def _unless(answer: Armed | None, wanted: ArmResult) -> str | None:

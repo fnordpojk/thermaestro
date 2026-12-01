@@ -20,12 +20,12 @@ PRICES = [0.4] * 6 + [1.2] * 3 + [0.9] * 7 + [1.8] * 4 + [1.0] * 4
 def test_the_plan_comes_true_in_the_simulated_house() -> None:
     scenario = draw(4, start=START, emitter="radiators", mean_c=0)
     plant = begin(scenario)
-    seen = shifted(plant, 10, 4)
-    fit, why, _ = house.fit(seen.hours)
+    observed = shifted(plant, 10, 4)
+    fit, why, _ = house.fit(observed.hours)
     assert fit is not None, why
-    water, why, _ = pump.fit_water(seen.hours)
+    water, why, _ = pump.fit_water(observed.hours)
     assert water is not None, why
-    emitted = emitters.fit(emitter_pairs(seen))
+    emitted = emitters.fit(emitter_pairs(observed))
     assert emitted is not None
     k, c = emitted
     weather = plant._weather
@@ -41,7 +41,7 @@ def test_the_plan_comes_true_in_the_simulated_house() -> None:
         )
         for j in range(96)
     )
-    last = seen.hours[-1]
+    last = observed.hours[-1]
     system = System(
         scope="pump:hp1/cs1",
         fit=fit,
@@ -51,10 +51,10 @@ def test_the_plan_comes_true_in_the_simulated_house() -> None:
         offset_high=10,
         offset_now=last.offset or 0.0,
         room=plant.zones[0].air,
-        water_before=tuple(x.water or 0.0 for x in seen.hours[-24:]),
+        water_before=tuple(x.water or 0.0 for x in observed.hours[-24:]),
         rooms=(Room("room:r1", 0.0, tuple(ComfortRange(20.5, 22.0) for _ in range(24))),),
         share=0.5,
-        draw_kw=statistics.median(seen.drawn_kw),
+        draw_kw=statistics.median(observed.drawn_kw),
         emitters_kwh_k=c,
     )
     found = plan(Problem(slots, systems=(system,), price=True))

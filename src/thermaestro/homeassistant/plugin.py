@@ -338,7 +338,7 @@ class HomeAssistantPlugin:
         """Weather entities whose first forecast hasn't come yet."""
         self._unconverted: dict[str, list[dict[str, Any]]] = {}
         """Forecasts that came before their entity's state, which names their units."""
-        self._states_seen = False
+        self._states_observed = False
         self._send: Send | None = None
         self._described: set[str] | None = None
         """The points last described, once the core has asked."""
@@ -523,7 +523,7 @@ class HomeAssistantPlugin:
             self.states.pop(entity, None)
         for entity in [e for e in self._unconverted if e in self.states]:
             self._keep_forecast(entity, self._unconverted.pop(entity))
-        self._states_seen = True
+        self._states_observed = True
         self._maybe_ready()
         self._grown()
         tick, self._tick = self._tick, asyncio.Event()
@@ -585,7 +585,7 @@ class HomeAssistantPlugin:
         self._maybe_ready()
 
     def _maybe_ready(self) -> None:
-        if self._states_seen and not self._waiting and not self._ready.done():
+        if self._states_observed and not self._waiting and not self._ready.done():
             self._ready.set_result(None)
 
     def _series(self) -> list[SeriesInfo]:

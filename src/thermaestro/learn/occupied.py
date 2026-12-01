@@ -248,7 +248,7 @@ async def history(
     start = since - SETTLE_S
     before: list[Row] = []
     if tanks and start < live_from:
-        draws, read = await _kept(db, tanks, start, zone)
+        draws, read = await _stored(db, tanks, start, zone)
         first_day = datetime.fromtimestamp(start, zone).date()
         last_day = datetime.fromtimestamp(live_from, zone).date()
         midnights = [
@@ -260,7 +260,7 @@ async def history(
     return [*before, *live]
 
 
-async def _kept(
+async def _stored(
     db: Database, tanks: Sequence[str], since: float, zone: tzinfo
 ) -> tuple[list[float], list[tuple[float, float]]]:
     """The draws the tanks stored from `since`, and the spans every one of them was read in."""

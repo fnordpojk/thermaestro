@@ -479,17 +479,17 @@ def _body(run: cop.Run) -> CopRun:
     )
 
 
-def unbody(t: float, kept: CopRun, rise_c: float = 0.0) -> cop.Run:
+def unbody(t: float, stored: CopRun, rise_c: float = 0.0) -> cop.Run:
     """A stored run."""
     return cop.Run(
         t,
-        kept.run_s,
-        kept.supply_c,
-        kept.source_c,
-        kept.brine_ks,
+        stored.run_s,
+        stored.supply_c,
+        stored.source_c,
+        stored.brine_ks,
         rise_c,
-        kept.kwh,
-        kept.ground_kwh,
+        stored.kwh,
+        stored.ground_kwh,
     )
 
 

@@ -210,10 +210,10 @@ async def test_forecasts_kept_and_scored_by_lead_time(
 ) -> None:
     w, _, values, clock, _ = weather
     clock.now = (T0 + timedelta(minutes=10)).timestamp()
-    kept = await w.snapshot()
+    stored = await w.snapshot()
     # Temperature at 1, 6, 24 and 48 h from met and om, and the dew point from both (met's
     # derived); Home Assistant's forecast ends a day ahead, so only its 1 and 6 h.
-    assert kept == 4 * 4 + 2
+    assert stored == 4 * 4 + 2
     # The outdoor sensor measured 1 °C lower than met's forecast, 2 lower than om's.
     for lead in (1, 6, 24, 48):
         valid = T0 + timedelta(hours=lead + 1)

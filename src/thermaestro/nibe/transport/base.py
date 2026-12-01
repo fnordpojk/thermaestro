@@ -204,4 +204,4 @@ def stage_after_reply(trailer: bytes) -> Stage:
         return Stage.PUMP_ACK
     if trailer == bytes((nibe.NAK,)):
         return Stage.PUMP_NAK
-    return Stage.NO_ACK_SEEN
+    return Stage.NO_ACK_OBSERVED

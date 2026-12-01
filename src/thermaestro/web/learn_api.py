@@ -83,14 +83,14 @@ async def read_profile(body: Profile, request: Request, who: Logged) -> dict[str
     from .learn_operations import week_rows
 
     s = services(request)
-    token, kept = await s.read_profile(who, body.profile, timezone=body.timezone, tank=body.tank)
+    token, stored = await s.read_profile(who, body.profile, timezone=body.timezone, tank=body.tank)
     return {
         "token": token,
-        "tank": kept.scope,
-        "timezone": kept.timezone,
-        "empty": kept.empty,
-        "week": kept.week.to_value(),
-        "rows": week_rows(kept.week),
+        "tank": stored.scope,
+        "timezone": stored.timezone,
+        "empty": stored.empty,
+        "week": stored.week.to_value(),
+        "rows": week_rows(stored.week),
     }
 
 

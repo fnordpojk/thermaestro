@@ -467,8 +467,8 @@ def test_the_day_before_is_summed_up_at_seven(tmp_path: Path) -> None:
 
     async def read() -> tuple[list[dict[str, Any]], list[Event]]:
         async with await Database.open(tmp_path / "sim.db") as db:
-            kept = await Summaries(db, Values(db), None, None, list, unpriced).recent(7)
-            return kept, await Events(db).since(0.0, "summary.daily:")
+            stored = await Summaries(db, Values(db), None, None, list, unpriced).recent(7)
+            return stored, await Events(db).since(0.0, "summary.daily:")
 
     [day], told = asyncio.run(read())
     assert day["day"] == s.start_time.date().isoformat()
@@ -521,9 +521,9 @@ def test_validated_models_are_what_the_optimizer_plans_with(tmp_path: Path) -> N
     hot water, leaves nothing to the rules, and is what drives them."""
     s = draw(3, emitter="radiators")
     simulated(tmp_path, s, 0.25, optimizer=True)
-    kept = plans(tmp_path)
-    assert kept
-    for body in kept:
+    stored = plans(tmp_path)
+    assert stored
+    for body in stored:
         assert body["ok"], body["why"]
         assert body["notes"] == []
         assert {SYSTEM_OFFSET, *TANK_LEVERS} <= set(body["covered"])
@@ -538,9 +538,9 @@ def test_a_house_model_not_validated_is_left_to_the_rules_and_says_why(tmp_path:
     and the rules drive the offset; the hot water, proved, is still the optimizer's."""
     s = draw(3, emitter="radiators")
     simulated(tmp_path, s, 0.25, optimizer=True, unvalidated=[(MODEL, CS)])
-    kept = plans(tmp_path)
-    assert kept
-    for body in kept:
+    stored = plans(tmp_path)
+    assert stored
+    for body in stored:
         assert SYSTEM_OFFSET not in body["covered"]
         assert set(body["covered"]) >= TANK_LEVERS
         [(scope, why)] = body["notes"]

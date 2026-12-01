@@ -408,7 +408,7 @@ class Control:
             u32(p.Tag.NAKS_SENT, b.naks_sent),
             u32(p.Tag.INVALID_BYTES, b.invalid_bytes),
             u32(p.Tag.PUMP_NAKS, b.pump_naks),
-            u32(p.Tag.NO_ACK_SEEN, b.no_ack_seen),
+            u32(p.Tag.NO_ACK_OBSERVED, b.no_ack_observed),
             u32(p.Tag.TOKENS_WITH_REPLY, b.tokens_with_reply),
             u32(p.Tag.TOKENS_ACK_ONLY, b.tokens_ack_only),
         ]

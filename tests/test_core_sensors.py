@@ -453,14 +453,14 @@ async def test_rooms_start_from_the_last_readings(db: Database) -> None:
     attic = values.latest[Key(SENSORS, "attic/temperature")]
     assert (attic.value, attic.quality) == (15.0, "stale")
     await values.flush()
-    kept = await db.run(
+    stored = await db.run(
         lambda t: list(
             t.execute(
                 "SELECT point, quality FROM history WHERE instance = 'sensors' ORDER BY point"
             )
         )
     )
-    assert kept == [("attic/temperature", "good"), ("hall/temperature", "good")]
+    assert stored == [("attic/temperature", "good"), ("hall/temperature", "good")]
 
 
 async def test_a_value_the_broker_kept_is_not_a_new_one(db: Database) -> None:
@@ -558,5 +558,5 @@ async def test_a_room_whose_sources_times_go_back_still_changes(db: Database) ->
     values.add("ha", at("b", None, 30, "unknown"))
     assert site(values, "room.living/temperature")[:2] == (21.0, "good")
     await values.flush()
-    kept = await values.history(Key(SITE, "room.living/temperature"), 0, 3e9)
-    assert [k.value for k in kept if k.quality == "good"] == [21.0, 21.5, 21.0]
+    stored = await values.history(Key(SITE, "room.living/temperature"), 0, 3e9)
+    assert [k.value for k in stored if k.quality == "good"] == [21.0, 21.5, 21.0]

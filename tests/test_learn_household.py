@@ -144,7 +144,7 @@ async def db(tmp_path: Path) -> AsyncIterator[Database]:
         yield db
 
 
-async def kept(db: Database, hours: list[h.Hour], aired: frozenset[int] = frozenset()) -> None:
+async def stored(db: Database, hours: list[h.Hour], aired: frozenset[int] = frozenset()) -> None:
     """The hours as the learner keeps them, a day a row, without who was home; `aired`,
     the hours a room was aired."""
     days: dict[date, list[HouseHour]] = {}
@@ -207,7 +207,7 @@ async def test_the_learner_keeps_the_households_model_beside_the_other(
     """From who was home as occupancy concluded it, each hour: proved by beating the model
     as it is, which stays as it was learned."""
     hours = household(hours=14 * 24)
-    await kept(db, hours)
+    await stored(db, hours)
     await concluded(db, hours)
     learnings = await evaluated(db, tmp_path, hours[-1].t + 3600)
     found = learnings.get(HOUSEHOLD, SCOPE)
@@ -233,15 +233,17 @@ async def test_weekday_absences_are_evaluated_on_a_weekend_with_airings(
 
     hours = household(hours=14 * 24, away=weekdays)
     aired = frozenset(k for k in range(len(hours)) if k % 24 in (7, 19))
-    await kept(db, hours, aired)
+    await stored(db, hours, aired)
     await concluded(db, hours)
     learnings = await evaluated(db, tmp_path, hours[-1].t + 3600)
     for name in (MODEL, HOUSEHOLD):
         found = learnings.get(name, SCOPE)
         assert found is not None
         assert found.state == "validated", (name, found.why, found.args)
-    seen = [dataclasses.replace(x, skip="airing") if k in aired else x for k, x in enumerate(hours)]
-    _, (_, two_days, _, _) = h.contest(seen, hours[-48].t)
+    observed = [
+        dataclasses.replace(x, skip="airing") if k in aired else x for k, x in enumerate(hours)
+    ]
+    _, (_, two_days, _, _) = h.contest(observed, hours[-48].t)
     assert two_days is not None
     assert not two_days.validated
 
@@ -251,7 +253,7 @@ async def test_without_occupancy_the_learner_learns_no_household(
 ) -> None:
     """Nothing concluded and no draws kept: no hour is known, so nothing is claimed."""
     hours = household(hours=10 * 24)
-    await kept(db, hours)
+    await stored(db, hours)
     learnings = await evaluated(db, tmp_path, hours[-1].t + 3600)
     found = learnings.get(HOUSEHOLD, SCOPE)
     assert found is not None
@@ -271,7 +273,7 @@ async def test_the_replay_reports_the_house_by_whether_anyone_was_home(
     from thermaestro.replay.conditions import Conditions
 
     hours = household(hours=6 * 24)
-    await kept(db, hours)
+    await stored(db, hours)
     await concluded(db, hours)
     point = Key("dev", "hp1/cs1/supply.temp")
     keys = SystemKeys(SCOPE, point, point, [], point, point, [])

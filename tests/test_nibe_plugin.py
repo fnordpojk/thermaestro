@@ -413,7 +413,7 @@ async def test_the_heat_taken_from_the_ground(stocked: SimPump, gateway: Gateway
         await until(lambda: value(running, power)[0] == 0.0)
 
 
-class KeptState:
+class StoredState:
     """A plugin store that lives as long as the test: what a restart keeps."""
 
     def __init__(self) -> None:
@@ -435,7 +435,7 @@ async def test_a_meters_count_outlives_a_restart(
     it is left out again at once; a meter that moved meanwhile starts over."""
     monkeypatch.setattr(profile, "METER_IDLE_S", 1.0)
     monkeypatch.setattr("thermaestro.nibe.plugin.METER_SAVE_S", 0.1)
-    kept = KeptState()
+    stored = StoredState()
     meter = "heat.produced{purpose=dhw,by=total}"
 
     def described(p: NibePlugin) -> bool:
@@ -447,13 +447,13 @@ async def test_a_meters_count_outlives_a_restart(
             transport_config={"plain_config": FAST_PLAIN},
             identify_timeout_s=5,
             health_interval_s=0.5,
-            state=kept,  # type: ignore[arg-type]
+            state=stored,  # type: ignore[arg-type]
         )
 
     stocked.registers[43086] = 20  # hot water, with the compressor running
     async with running_plugin(made()) as p:
         await until(lambda: not described(p))
-        await until(lambda: kept.data.get("meters", {}).get("42437", {}).get("idle", 0) >= 1.0)
+        await until(lambda: stored.data.get("meters", {}).get("42437", {}).get("idle", 0) >= 1.0)
     stocked.registers[43086] = 10  # idle: no production after the restart
     async with running_plugin(made()) as p:
         await until(lambda: not described(p))  # the count held

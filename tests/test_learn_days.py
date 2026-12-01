@@ -26,20 +26,20 @@ def test_a_day_is_covered_only_when_its_readings_go_on_through_it() -> None:
 
 
 def test_the_first_day_is_never_before_the_raw_history() -> None:
-    kept_from = T0 + 10 * 86_400 + 3600  # pruned up to an hour into the eleventh day
-    assert tank.first_day(kept_from, DAY, UTC) == date(2026, 10, 26)
+    stored_from = T0 + 10 * 86_400 + 3600  # pruned up to an hour into the eleventh day
+    assert tank.first_day(stored_from, DAY, UTC) == date(2026, 10, 26)
     assert tank.first_day(T0, None, UTC) == DAY
     assert tank.first_day(T0, DAY, UTC) == date(2026, 10, 16)
 
 
 def test_the_water_is_the_same_on_every_day() -> None:
-    def kept(**fields: float | None) -> HouseHour:
+    def stored(**fields: float | None) -> HouseHour:
         return HouseHour.model_validate({"t": T0, "room": 21.0, "outdoor": 0.0, **fields})
 
-    body = kept(supply=40.0, back=32.0, water=40.0)
+    body = stored(supply=40.0, back=32.0, water=40.0)
     assert _hour(body, back=True).water == 36.0
     assert _hour(body, back=False).water == 40.0
-    no_return = kept(supply=40.0, back=None, water=40.0)
+    no_return = stored(supply=40.0, back=None, water=40.0)
     assert _hour(no_return, back=True).water is None  # not mixed in as supply alone
-    old = kept(supply=40.0, water=38.0)
+    old = stored(supply=40.0, water=38.0)
     assert _hour(old, back=True).water == 38.0  # kept before the return was: as it was

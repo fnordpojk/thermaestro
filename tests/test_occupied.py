@@ -10,7 +10,7 @@ import pytest
 
 from thermaestro.learn import records
 from thermaestro.learn.occupied import Row, Timeline, assess, history, line, timeline
-from thermaestro.learn.records import DRAW, TANK_DAY, DrawSeen, Gap, TankDay
+from thermaestro.learn.records import DRAW, TANK_DAY, DrawObserved, Gap, TankDay
 from thermaestro.occupancy import QUIET_ONE_S, State
 from thermaestro.store import Database
 
@@ -43,7 +43,7 @@ async def concluded(db: Database, *rows: tuple[float, float | None, State, str])
     )
 
 
-async def kept(
+async def stored(
     db: Database, read: list[int], draws: list[float], gaps: tuple[int, ...] = ()
 ) -> None:
     """The tank's learner's days read, as kept: `read` days, the draws in them, and gaps."""
@@ -67,8 +67,8 @@ async def kept(
         for n in read
     ]
     days += [records.row(TANK_DAY, at(n, 0), Gap(day=on(n), skipped="gap")) for n in gaps]
-    seen = [records.row(DRAW, d, DrawSeen(start=d, end=d + 300, size=4.0)) for d in draws]
-    await db.run(lambda t: records.keep(t, TANK, [*days, *seen]))
+    observed = [records.row(DRAW, d, DrawObserved(start=d, end=d + 300, size=4.0)) for d in draws]
+    await db.run(lambda t: records.keep(t, TANK, [*days, *observed]))
 
 
 # --- from what occupancy concluded ---------------------------------------------------------------
@@ -96,17 +96,17 @@ def test_a_later_conclusion_overrides_from_when_it_began() -> None:
         (at(2, 8), at(1, 12), "away"),  # put right later: away since the day before
         (at(3, 9), at(3, 9), "home"),
     ]
-    seen = line(rows)
-    assert [seen.at(at(1, h)) for h in (11, 13)] == ["home", "away"]
-    assert seen.at(at(3, 10)) == "home"
-    assert seen.starts == (at(0, 8), at(1, 12), at(3, 9))
+    observed = line(rows)
+    assert [observed.at(at(1, h)) for h in (11, 13)] == ["home", "away"]
+    assert observed.at(at(3, 10)) == "home"
+    assert observed.starts == (at(0, 8), at(1, 12), at(3, 9))
 
 
 def test_an_hour_is_what_held_through_most_of_it() -> None:
-    seen = Timeline((at(0, 8.25), at(0, 9.75)), ("home", "away"))
-    assert seen.hour(at(0, 8)) == "home"  # three quarters home
-    assert seen.hour(at(0, 9)) == "home"
-    assert seen.hour(at(0, 7)) == "unknown"
+    observed = Timeline((at(0, 8.25), at(0, 9.75)), ("home", "away"))
+    assert observed.hour(at(0, 8)) == "home"  # three quarters home
+    assert observed.hour(at(0, 9)) == "home"
+    assert observed.hour(at(0, 7)) == "unknown"
     half = Timeline((at(0, 8), at(0, 8.5)), ("home", "away"))
     assert half.hour(at(0, 8)) == "home"  # half each: the earlier
 
@@ -115,7 +115,7 @@ def test_an_hour_is_what_held_through_most_of_it() -> None:
 
 
 def test_days_are_labeled_by_their_waking_hours() -> None:
-    seen = line(
+    observed = line(
         [
             (at(0, 6), at(0, 6), "home"),
             (at(1, 12), at(1, 12), "away"),  # leaves at noon
@@ -127,7 +127,7 @@ def test_days_are_labeled_by_their_waking_hours() -> None:
             (at(7, 13), at(7, 13), "away"),
         ]
     )
-    days = [seen.day(on(n), UTC) for n in range(9)]
+    days = [observed.day(on(n), UTC) for n in range(9)]
     assert days == [
         "home",
         "departure",
@@ -139,13 +139,13 @@ def test_days_are_labeled_by_their_waking_hours() -> None:
         "away",  # a visit leaves the day away
         "away",
     ]
-    assert seen.day(on(-1), UTC) == "unknown"
+    assert observed.day(on(-1), UTC) == "unknown"
 
 
 def test_a_day_with_a_waking_hour_not_known_is_not_known() -> None:
-    seen = line([(at(0, 12), at(0, 12), "home")])
-    assert seen.day(on(0), UTC) == "unknown"
-    assert seen.day(on(1), UTC) == "home"
+    observed = line([(at(0, 12), at(0, 12), "home")])
+    assert observed.day(on(0), UTC) == "unknown"
+    assert observed.day(on(1), UTC) == "home"
 
 
 # --- before occupancy was weighed live -------------------------------------------------------
@@ -155,13 +155,13 @@ async def test_the_kept_draws_are_assessed_as_a_house_with_one_source(db: Databa
     """Home from a draw; away once the tank was read and quiet for a day, from the last draw;
     home again at the next."""
     draws = [at(0, 7), at(0, 19), at(1, 8), at(4, 8), at(4, 20), at(5, 8), at(5, 20)]
-    await kept(db, list(range(6)), draws)
-    seen = await timeline(db, at(6, 1), at(0, 0), [TANK], UTC)
-    assert seen.at(at(0, 6)) == "unknown"
-    assert seen.at(at(0, 7.5)) == "home"
-    assert seen.at(at(1, 8.5)) == "away"  # concluded a day on, from the last draw
-    assert seen.at(at(4, 8.5)) == "home"
-    assert [seen.day(on(n), UTC) for n in range(6)] == [
+    await stored(db, list(range(6)), draws)
+    observed = await timeline(db, at(6, 1), at(0, 0), [TANK], UTC)
+    assert observed.at(at(0, 6)) == "unknown"
+    assert observed.at(at(0, 7.5)) == "home"
+    assert observed.at(at(1, 8.5)) == "away"  # concluded a day on, from the last draw
+    assert observed.at(at(4, 8.5)) == "home"
+    assert [observed.day(on(n), UTC) for n in range(6)] == [
         "home",
         "departure",
         "away",
@@ -172,9 +172,9 @@ async def test_the_kept_draws_are_assessed_as_a_house_with_one_source(db: Databa
 
 
 async def test_a_day_the_tank_wasnt_read_isnt_quiet(db: Database) -> None:
-    await kept(db, [0, 2], [at(0, 8), at(2, 20)], gaps=(1,))
-    seen = await timeline(db, at(3, 1), at(0, 0), [TANK], UTC)
-    assert "away" not in seen.states  # quiet from 08:00, but not for a day with the tank read
+    await stored(db, [0, 2], [at(0, 8), at(2, 20)], gaps=(1,))
+    observed = await timeline(db, at(3, 1), at(0, 0), [TANK], UTC)
+    assert "away" not in observed.states  # quiet from 08:00, but not for a day with the tank read
 
 
 async def test_what_the_draws_tell_is_known_once_their_day_was_read(
@@ -186,9 +186,9 @@ async def test_what_the_draws_tell_is_known_once_their_day_was_read(
     nothing known then, whatever minute the draws are weighed from; from 01:00 its draw
     is known, and that it wasn't read."""
     draws = [at(n, h) for n in range(4, 12) for h in (8, 20)]
-    await kept(db, list(range(13)), draws)
+    await stored(db, list(range(13)), draws)
     async with await Database.open(tmp_path / "later.db") as later:
-        await kept(later, list(range(14)), [*draws, at(13, 23)])
+        await stored(later, list(range(14)), [*draws, at(13, 23)])
         midnight = at(14, 0)
         moments = [at(n, h) for n in range(14) for h in range(0, 24, 3)] + [midnight]
         for minute in (7, 22, 50):  # off the quarter hours
@@ -197,9 +197,9 @@ async def test_what_the_draws_tell_is_known_once_their_day_was_read(
                 (await history(db, since, at(15, 1), [TANK], UTC)),
                 await history(later, since, at(15, 1), [TANK], UTC),
             )
-            seen = line(off[0], midnight), line(off[1], midnight)
-            assert [seen[0].at(t) for t in moments] == [seen[1].at(t) for t in moments]
-            assert seen[0].at(midnight) == "away"
+            observed = line(off[0], midnight), line(off[1], midnight)
+            assert [observed[0].at(t) for t in moments] == [observed[1].at(t) for t in moments]
+            assert observed[0].at(midnight) == "away"
             assert line(off[0], at(14, 1)).starts[-1] == at(13, 0)  # the gap, from its start
         unread = await history(db, at(0, 0), at(15, 1), [TANK], UTC)
         read = await history(later, at(0, 0), at(15, 1), [TANK], UTC)
@@ -218,7 +218,7 @@ async def test_an_absence_concluded_late_in_a_day_is_known_once_that_day_was_rea
 ) -> None:
     """The last draw at 23:55 on day 1: quiet for a day by 23:55 on day 2, so known once
     day 2 was read, whatever minute the draws are weighed from (read since before then)."""
-    await kept(db, list(range(-8, 4)), [at(1, 8), at(1, 23 + 55 / 60)])
+    await stored(db, list(range(-8, 4)), [at(1, 8), at(1, 23 + 55 / 60)])
     for minute in (0, 7, 22, 50):
         rows = await history(db, at(0, 0) + minute * 60, at(4, 1), [TANK], UTC)
         assert line(rows, at(3, 0.99)).at(at(2, 12)) == "home"
@@ -238,13 +238,13 @@ async def test_a_day_not_read_stays_not_known_after_a_later_absence(db: Database
     """A draw on day 0, day 1 not read, then two quiet days: day 1 isn't known before the
     absence is concluded or after, and the absence is dated from when reading began again,
     not from the draw before the gap."""
-    await kept(db, [0, 2, 3], [at(0, 8)], gaps=(1,))
+    await stored(db, [0, 2, 3], [at(0, 8)], gaps=(1,))
     before = await timeline(db, at(2, 8), at(0, 0), [TANK], UTC)
     after = await timeline(db, at(3, 1), at(0, 0), [TANK], UTC)
-    for seen in (before, after):
-        assert seen.day(on(1), UTC) == "unknown"
-        assert seen.share(at(1, 12)) is None
-        assert seen.at(at(0, 12)) == "home"
+    for observed in (before, after):
+        assert observed.day(on(1), UTC) == "unknown"
+        assert observed.share(at(1, 12)) is None
+        assert observed.at(at(0, 12)) == "home"
     assert before.at(at(2, 7)) == "unknown"  # read again, but not quiet for a day yet
     assert after.at(at(2, 0.5)) == "away"
     assert after.starts[after.states.index("away")] == at(2, 0)
@@ -277,7 +277,7 @@ class Quiet:
 async def test_the_households_quiet_hours_are_not_counted(db: Database) -> None:
     """From a draw at 18:00: four hours to 22:00 and fifteen the next day count, nineteen;
     without quiet hours, a day."""
-    await kept(db, [0, 1, 2], [at(0, 18)])
+    await stored(db, [0, 1, 2], [at(0, 18)])
     asleep = await timeline(db, at(2, 6), at(0, 0), [TANK], UTC, Quiet())  # type: ignore[arg-type]
     assert "away" not in asleep.states
     awake = await timeline(db, at(2, 6), at(0, 0), [TANK], UTC)
@@ -287,13 +287,13 @@ async def test_the_households_quiet_hours_are_not_counted(db: Database) -> None:
 async def test_what_occupancy_concluded_takes_over_from_the_kept_draws(db: Database) -> None:
     """The draws are weighed only until occupancy's first conclusion; from then on, only
     what it concluded counts."""
-    await kept(db, list(range(5)), [at(0, 8), at(4, 12)])
+    await stored(db, list(range(5)), [at(0, 8), at(4, 12)])
     await concluded(
         db,
         (at(3, 10), at(3, 10), "home", "disarmed"),
         (at(4, 8), at(4, 8), "away", "alarm"),
     )
-    seen = await timeline(db, at(5, 0), at(0, 0), [TANK], UTC)
-    assert seen.at(at(2, 0)) == "away"  # from the draws: a day quiet after 08:00
-    assert seen.at(at(3, 11)) == "home"
-    assert seen.at(at(4, 13)) == "away"  # the alarm, whatever the draw at noon
+    observed = await timeline(db, at(5, 0), at(0, 0), [TANK], UTC)
+    assert observed.at(at(2, 0)) == "away"  # from the draws: a day quiet after 08:00
+    assert observed.at(at(3, 11)) == "home"
+    assert observed.at(at(4, 13)) == "away"  # the alarm, whatever the draw at noon

@@ -51,7 +51,7 @@ WARM = 5
 LEAST = 8
 """Comparisons a verdict needs: a charge with no draw near it may come once a day."""
 
-FEW = unevaluated(mark("%(seen)s of %(least)s charges or hours observed to learn from."))
+FEW = unevaluated(mark("%(observed)s of %(least)s charges or hours observed to learn from."))
 NO_DRAW = mark("Learned once the compressor's draw has been validated.")
 NO_VOLUME = mark("Learned once the tank's volume is known: enter it under House.")
 NO_BRINE = mark("Learned once the brine's heat per kelvin has been validated.")
@@ -195,15 +195,15 @@ def _rolling[T](
     usable = [r for r in runs if r.run_s >= RUN_LEAST_S]
     predicted: list[float | None] = []
     base: list[float | None] = []
-    seen: list[float | None] = []
+    observed: list[float | None] = []
     for i, run in enumerate(usable):
         if i < WARM:
             continue
         learned = learn(usable[:i])
         predicted.append(predict(run, learned) if learned is not None else None)
         base.append(baseline(run, usable[:i]))
-        seen.append(actual(run))
-    return held_out(predicted, base, seen, least=LEAST)
+        observed.append(actual(run))
+    return held_out(predicted, base, observed, least=LEAST)
 
 
 def evaluate_dhw(

@@ -265,10 +265,12 @@ async def test_a_charge_while_the_release_waits_to_be_taken_is_the_blocks(
 
 
 def test_what_is_expected_is_kept_through_a_restart() -> None:
-    kept = Memory(effects=[Effect(BLOCK, "held", NOW, 900.0, "none"), Effect(BOOST, "b", NOW, 1.0)])
-    again = Memory.from_body(kept.body(), fresh=True)
+    stored = Memory(
+        effects=[Effect(BLOCK, "held", NOW, 900.0, "none"), Effect(BOOST, "b", NOW, 1.0)]
+    )
+    again = Memory.from_body(stored.body(), fresh=True)
     assert [e.expects for e in again.effects] == ["none", "charge"]
-    older = kept.body()
+    older = stored.body()
     for e in older["effects"]:
         del e["expects"]  # kept by a version before this
     assert [e.expects for e in Memory.from_body(older, fresh=True).effects] == ["charge"] * 2

@@ -68,13 +68,13 @@ class DayKind(Record):
     free: bool
 
 
-class DrawSeen(Record):
+class DrawObserved(Record):
     start: float
     end: float
     size: float
 
 
-class ChargeSeen(Record):
+class ChargeObserved(Record):
     end: float
     top0: float | None
     top1: float | None
@@ -183,8 +183,8 @@ def _kind[T: Record](name: str, shape: Any) -> "Kind[T]":
 
 TANK_DAY: Kind[TankDay | Gap] = _kind("day", TankDay | Gap)
 DAY_KIND: Kind[DayKind] = _kind("day_kind", DayKind)
-DRAW: Kind[DrawSeen] = _kind("draw", DrawSeen)
-CHARGE: Kind[ChargeSeen] = _kind("charge", ChargeSeen)
+DRAW: Kind[DrawObserved] = _kind("draw", DrawObserved)
+CHARGE: Kind[ChargeObserved] = _kind("charge", ChargeObserved)
 OFFER_DISMISSED: Kind[OfferDismissed] = _kind("offer_dismissed", OfferDismissed)
 COMPRESSOR_DAY: Kind[CompressorDay | Gap] = _kind("compressor_day", CompressorDay | Gap)
 POWER_STEP: Kind[PowerStep] = _kind("power_step", PowerStep)

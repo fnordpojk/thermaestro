@@ -66,12 +66,12 @@ def known(series: list[Price], now: datetime) -> list[Price]:
     out = [p for p in series if day - timedelta(days=1) <= p.start < until]
     t = until
     while t < now + HORIZON:
-        seen = [
+        observed = [
             values[back]
             for k in range(1, ESTIMATE_WEEKS + 1)
             if (back := t - timedelta(weeks=k)) in values
         ]
-        if seen:
-            out.append(Price(t, round(statistics.median(seen), 4), estimated=True))
+        if observed:
+            out.append(Price(t, round(statistics.median(observed), 4), estimated=True))
         t += SLOT
     return out

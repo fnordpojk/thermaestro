@@ -202,7 +202,7 @@ class Engine:
             stage = {
                 nibe.ACK: p.Stage.PUMP_ACK,
                 nibe.NAK: p.Stage.PUMP_NAK,
-            }.get(exchange.trailer if exchange.trailer is not None else -1, p.Stage.NO_ACK_SEEN)
+            }.get(exchange.trailer if exchange.trailer is not None else -1, p.Stage.NO_ACK_OBSERVED)
             self._fate(entry, stage, now)
             if stage is not p.Stage.PUMP_NAK:
                 if entry.is_write:

@@ -1,7 +1,7 @@
 """The review of the pump's settings after NibePi: what is listed, and what is offered."""
 
 from thermaestro.migrate import review
-from thermaestro.migrate.review import Seen
+from thermaestro.migrate.review import Observed
 from thermaestro.nibe.maps import load
 
 F1245 = load("bus").model("F1245")
@@ -15,8 +15,8 @@ def test_only_what_the_pump_has_and_what_applies() -> None:
     assert not set(range(48659, 48665)) & set(listed)  # no cut-off bands on an F1245
     assert 49202 not in listed  # AXC40 models only
     # The one-time increase only while it is on.
-    off = review.review(F1245, {48132: Seen("Off", 0)}, before={}, usual={}, settings={})
-    on = review.review(F1245, {48132: Seen(4, 4)}, before={}, usual={}, settings={})
+    off = review.review(F1245, {48132: Observed("Off", 0)}, before={}, usual={}, settings={})
+    on = review.review(F1245, {48132: Observed(4, 4)}, before={}, usual={}, settings={})
     assert 48132 not in [r.register for r in off]
     assert 48132 in [r.register for r in on]
 
@@ -24,7 +24,7 @@ def test_only_what_the_pump_has_and_what_applies() -> None:
 def test_a_row_knows_its_default_before_and_setting() -> None:
     rows = review.review(
         F1245,
-        {47134: Seen(0, 0), 47011: Seen(-2, -2), 47394: Seen(False, 0)},
+        {47134: Observed(0, 0), 47011: Observed(-2, -2), 47394: Observed(False, 0)},
         before={47134: 30},
         usual=review.offsets_by_register({1: 1.0}),
         settings=review.touched([("pump:hp1/cs1/heating.offset", ("x.nibe.47011",))]),
@@ -58,7 +58,10 @@ def test_the_full_comparison() -> None:
     stop = 47376  # the auxiliary heater's stop, factory 5.0 °C
     at_default = F1245.register(stop).default
     assert at_default is not None
-    seen = {stop: Seen(at_default / 10 + 1, at_default + 10), 47212: Seen(None, None, "no answer")}
-    rows = review.compared(F1245, seen, {})
+    observed = {
+        stop: Observed(at_default / 10 + 1, at_default + 10),
+        47212: Observed(None, None, "no answer"),
+    }
+    rows = review.compared(F1245, observed, {})
     assert [r.register for r in rows] == [stop]
     assert rows[0].kind == "found"

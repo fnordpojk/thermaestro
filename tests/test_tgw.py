@@ -119,10 +119,10 @@ async def test_a_read_that_is_never_answered_fails(client: TgwClient, pump: SimP
 
 
 async def test_frames_say_whose_request_was_sent(client: TgwClient) -> None:
-    seen: list[Observed] = []
-    client.observe(seen.append)
+    observed: list[Observed] = []
+    client.observe(observed.append)
     await client.read(47134, timeout=5)
-    ours = [o for o in seen if o.reply == nibe.read_request(47134)]
+    ours = [o for o in observed if o.reply == nibe.read_request(47134)]
     assert ours
     assert ours[0].origin is Origin.THIS_CLIENT
 

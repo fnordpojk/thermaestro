@@ -44,7 +44,7 @@ DAY = {
 }
 
 
-class Kept:
+class Stored:
     """The daily summaries a planner keeps: one."""
 
     async def recent(self, days: int) -> list[dict[str, Any]]:
@@ -65,7 +65,7 @@ async def site(tmp_path: Path) -> AsyncIterator[tuple[Events, httpx.AsyncClient]
             audit=audit,
             secrets=SecretStore(tmp_path / "secrets.json"),
             setup=SetupCode(tmp_path / "setup-code"),
-            planner=cast(Any, SimpleNamespace(events=events, summaries=Kept())),
+            planner=cast(Any, SimpleNamespace(events=events, summaries=Stored())),
         )
         await accounts.create_user("admin", ADMIN_PASSWORD, ["Administrators"], by="cli")
         await accounts.create_user("kid", ADMIN_PASSWORD, ["Household"], by="cli")

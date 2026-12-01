@@ -86,12 +86,12 @@ class Demand:
     """What is drawn per hour of the week, at the year's mean inlet temperature."""
 
     hours: list[float] = field(default_factory=lambda: [0.0] * HOURS)
-    seen: list[int] = field(default_factory=lambda: [0] * 7)
+    observed: list[int] = field(default_factory=lambda: [0] * 7)
     """How many of each weekday have been learned from."""
 
     def to_value(self) -> dict[str, float]:
         out = {str(i): round(v, 4) for i, v in enumerate(self.hours)}
-        out |= {f"n{d}": float(n) for d, n in enumerate(self.seen)}
+        out |= {f"n{d}": float(n) for d, n in enumerate(self.observed)}
         return out
 
     @classmethod
@@ -99,8 +99,8 @@ class Demand:
         if not isinstance(value, dict):
             return cls()
         hours = [float(value.get(str(i), 0.0)) for i in range(HOURS)]
-        seen = [int(value.get(f"n{d}", 0)) for d in range(7)]
-        return cls(hours, seen)
+        observed = [int(value.get(f"n{d}", 0)) for d in range(7)]
+        return cls(hours, observed)
 
     def day(self, weekday: int) -> list[float]:
         return self.hours[weekday * 24 : weekday * 24 + 24]
@@ -108,15 +108,15 @@ class Demand:
     def learn(self, weekday: int, hourly: Sequence[float]) -> None:
         """Blend a day's 24 hours in: a running mean until the weekday has been observed
         often, then a weight of `ALPHA`."""
-        self.seen[weekday] += 1
-        weight = max(ALPHA, 1 / self.seen[weekday])
+        self.observed[weekday] += 1
+        weight = max(ALPHA, 1 / self.observed[weekday])
         for h, drawn in enumerate(hourly):
             i = weekday * 24 + h
             self.hours[i] += weight * (drawn - self.hours[i])
 
     @property
     def days(self) -> int:
-        return sum(self.seen)
+        return sum(self.observed)
 
 
 # --- reading a stretch of the tank ------------------------------------------------------------
@@ -338,9 +338,9 @@ def read_day(
     """One local day: its charges and draws, and what was drawn hour by hour."""
     start, end = bounds(day, zone)
     quarters = steps(top, low, found, start - 2 * 3600, end)
-    seen = [d for d in draws(quarters, k, opens) if start <= d.at < end]
+    observed = [d for d in draws(quarters, k, opens) if start <= d.at < end]
     in_day = tuple(c for c in found if start <= c.start < end)
-    return Day(day, tuple(seen), in_day, hourly(seen, day, zone, scale))
+    return Day(day, tuple(observed), in_day, hourly(observed, day, zone, scale))
 
 
 EVALUATED_HOURS = 3

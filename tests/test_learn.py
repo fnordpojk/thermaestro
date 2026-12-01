@@ -119,24 +119,24 @@ async def test_learned_values_are_kept_and_the_household_has_the_last_word(
 ) -> None:
     audit = AuditLog(tmp_path / "audit")
     async with await Database.open(tmp_path / "t.db") as db:
-        kept = Learnings(db, audit)
-        await kept.load()
-        first = await kept.put(charge(n=1, unit="s"))
-        assert kept.used("tank.charge_s", "dev:hp1/dhw") == 3000.0
-        await kept.pin(first.key, 2400.0, "user:admin")
-        await kept.put(charge(3300.0, n=2, unit="s"))  # learning goes on beside the pin
-        assert kept.used("tank.charge_s", "dev:hp1/dhw") == 2400.0
-        over = await kept.start_over(first.key, "user:admin")
+        stored = Learnings(db, audit)
+        await stored.load()
+        first = await stored.put(charge(n=1, unit="s"))
+        assert stored.used("tank.charge_s", "dev:hp1/dhw") == 3000.0
+        await stored.pin(first.key, 2400.0, "user:admin")
+        await stored.put(charge(3300.0, n=2, unit="s"))  # learning goes on beside the pin
+        assert stored.used("tank.charge_s", "dev:hp1/dhw") == 2400.0
+        over = await stored.start_over(first.key, "user:admin")
         assert (over.value, over.n, over.state, over.pinned) == (None, 0, "starting", 2400.0)
-        await kept.pin(first.key, None, "user:admin")
-        assert kept.used("tank.charge_s", "dev:hp1/dhw") is None
-        periodic = await kept.put(
+        await stored.pin(first.key, None, "user:admin")
+        assert stored.used("tank.charge_s", "dev:hp1/dhw") is None
+        periodic = await stored.put(
             Learned(name="tank.periodic", scope="dev:hp1/dhw", kind="observed", value={"last": 1.0})
         )
         with pytest.raises(ValueError, match="isn't one number"):
-            await kept.pin(periodic.key, 5.0, "user:admin")
+            await stored.pin(periodic.key, 5.0, "user:admin")
         with pytest.raises(NotLearned):
-            await kept.start_over("nothing@here", "user:admin")
+            await stored.start_over("nothing@here", "user:admin")
     async with await Database.open(tmp_path / "t.db") as db:
         again = Learnings(db, audit)
         await again.load()
@@ -162,10 +162,10 @@ async def test_a_charge_time_outlives_a_restart(tmp_path: Path) -> None:
     async with await Database.open(tmp_path / "t.db") as db:
         audit = AuditLog(tmp_path / "audit")
         values = Values(db)
-        kept = Learnings(db, audit)
-        await kept.load()
+        stored = Learnings(db, audit)
+        await stored.load()
         nothing = cast(Any, None)
-        planner = Planner(db, values, nothing, nothing, nothing, nothing, audit, learnings=kept)
+        planner = Planner(db, values, nothing, nothing, nothing, nothing, audit, learnings=stored)
         since = datetime.fromtimestamp(END, UTC)
         await planner._charged("dev:hp1/dhw", 3000.0, since)
         await planner._charged("dev:hp1/dhw", 2000.0, since)
@@ -186,7 +186,7 @@ async def test_a_charge_time_outlives_a_restart(tmp_path: Path) -> None:
 # --- the inputs ------------------------------------------------------------------------------
 
 
-class Kept(Recorded):
+class Stored(Recorded):
     def __init__(self, found: dict[Key, list[Sample]]) -> None:
         self.start, self.end = START, END
         self._found = found
@@ -219,7 +219,9 @@ async def evaluated(
     compressor: Callable[[float], str] = runs_with,
     house: bool = False,
 ) -> tuple[str, str, dict[str, Any]]:
-    recorded = Kept({POINT: point, DEMAND: every(300, demand), COMPRESSOR: every(300, compressor)})
+    recorded = Stored(
+        {POINT: point, DEMAND: every(300, demand), COMPRESSOR: every(300, compressor)}
+    )
     context = Context(DEMAND, COMPRESSOR, (POINT, 0.001) if house else None)
     found = await evaluate(POINT, expect or Expect(), recorded, context, END)
     return found.verdict, found.why, dict(found.args)
@@ -422,7 +424,7 @@ def test_a_charges_loss_is_added_as_known_when_evaluated() -> None:
     from thermaestro.learn.records import COP_CHARGE
 
     body = '{"run_s": 1800, "supply_c": 50.0, "source_c": 2.0, "brine_ks": 9000.0, '
-    kept = COP_CHARGE.read(body + '"rise_c": 10.0, "loss_kh": 20.0}')
-    assert rise(kept, 0.05) == 11.0
+    stored = COP_CHARGE.read(body + '"rise_c": 10.0, "loss_kh": 20.0}')
+    assert rise(stored, 0.05) == 11.0
     old = COP_CHARGE.read(body + '"rise_c": 10.5}')  # kept before: its loss already in
     assert rise(old, 0.05) == 10.5

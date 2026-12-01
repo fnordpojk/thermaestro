@@ -336,7 +336,7 @@ msgid "%(room)s will reach %(temp)s °C, not %(low)s °C, by %(time)s"
 msgstr ""
 
 #, python-format
-msgid "%(seen)s of %(least)s charges or hours observed to learn from."
+msgid "%(observed)s of %(least)s charges or hours observed to learn from."
 msgstr ""
 
 #, python-format
@@ -746,7 +746,7 @@ msgid "Behaved as it should in the last week."
 msgstr ""
 
 #, python-format
-msgid "Behaved as it should when last observed, %(seen)s; not observed since."
+msgid "Behaved as it should when last observed, %(observed)s; not observed since."
 msgstr ""
 
 msgid ""
@@ -3452,7 +3452,7 @@ msgstr ""
 
 #, python-format
 msgid ""
-"Validated when last evaluated, %(seen)s; too little data since to "
+"Validated when last evaluated, %(observed)s; too little data since to "
 "evaluate it again."
 msgstr ""
 

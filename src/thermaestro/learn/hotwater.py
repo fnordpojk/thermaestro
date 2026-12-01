@@ -34,9 +34,9 @@ from .records import (
     KEEP_S,
     OFFER_DISMISSED,
     TANK_DAY,
-    ChargeSeen,
+    ChargeObserved,
     DayKind,
-    DrawSeen,
+    DrawObserved,
     Gap,
     OfferDismissed,
     TankDay,
@@ -181,12 +181,12 @@ class HotWater:
 
         kinds = {d: known.day(d, zone) for d in read}
         today = datetime.fromtimestamp(now, zone).date()
-        kept = [
+        stored = [
             records.row(DAY_KIND, tank.bounds(d, zone)[0], DayKind(day=d, kind=k, free=free(d)))
             for d, k in kinds.items()
             if d >= today - timedelta(days=drawn.POOL_DAYS)
         ]
-        await self._db.run(lambda t: records.keep(t, keys.scope, kept))
+        await self._db.run(lambda t: records.keep(t, keys.scope, stored))
         moments = []
         for back in range(drawn.EVALUATED_DAYS, 1, -1):
             day = today - timedelta(days=back)
@@ -235,7 +235,7 @@ class HotWater:
         learned = self._learnings.get(DEMAND, keys.scope)
         demand_now = tank.Demand.from_value(learned.value if learned else None)
         weekday = calendar.weekday(day)
-        if demand_now.seen[weekday]:
+        if demand_now.observed[weekday]:
             predicted: list[float] | None = list(demand_now.day(weekday))
             flat = sum(demand_now.hours) / tank.HOURS
             baseline: list[float] | None = [flat] * 24
@@ -243,7 +243,7 @@ class HotWater:
             predicted = baseline = None
         after = [calendar.weekday(day + timedelta(days=i)) for i in (1, 2)]
         ahead: list[float] | None = None
-        if all(demand_now.seen[w] for w in after):
+        if all(demand_now.observed[w] for w in after):
             ahead = [v for w in after for v in demand_now.day(w)]
         demand_now.learn(weekday, read.hourly)
         n = (learned.n if learned else 0) + 1
@@ -262,7 +262,7 @@ class HotWater:
                 since=learned.since if learned and learned.since else start,
             )
         )
-        seen = TankDay(
+        observed = TankDay(
             day=day,
             hourly=list(read.hourly),
             predicted=predicted,
@@ -276,13 +276,13 @@ class HotWater:
             ahead=ahead,
         )
         rows = [
-            records.row(TANK_DAY, start, seen),
+            records.row(TANK_DAY, start, observed),
             *(
-                records.row(DRAW, d.at, DrawSeen(start=d.start, end=d.end, size=d.size))
+                records.row(DRAW, d.at, DrawObserved(start=d.start, end=d.end, size=d.size))
                 for d in read.draws
             ),
             *(
-                records.row(CHARGE, c.start, ChargeSeen(end=c.end, top0=c.top0, top1=c.top1))
+                records.row(CHARGE, c.start, ChargeObserved(end=c.end, top0=c.top0, top1=c.top1))
                 for c in read.charges
             ),
         ]
@@ -380,9 +380,9 @@ class HotWater:
         stop = self._values.latest.get(key)
         if stop is not None and isinstance(stop.value, int | float):
             return float(stop.value)
-        kept = (await self._values.last([key])).get(key)
-        if kept is not None and kept.quality == "good" and kept.value is not None:
-            return kept.value
+        stored = (await self._values.last([key])).get(key)
+        if stored is not None and stored.quality == "good" and stored.value is not None:
+            return stored.value
         return None
 
     async def _note(self, scope: str, what: str) -> None:
@@ -421,8 +421,8 @@ class HotWater:
 
     async def dismiss(self, scope: str, offer: str) -> None:
         """An offer the household turned down."""
-        kept = [records.row(OFFER_DISMISSED, clock.time(), OfferDismissed(id=offer))]
-        await self._db.run(lambda t: records.keep(t, scope, kept))
+        stored = [records.row(OFFER_DISMISSED, clock.time(), OfferDismissed(id=offer))]
+        await self._db.run(lambda t: records.keep(t, scope, stored))
 
     async def dismissed(self, scope: str, since: float) -> set[str]:
         """The offers turned down since `since`."""

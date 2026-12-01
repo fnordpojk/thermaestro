@@ -329,12 +329,12 @@ def test_the_periodic_increase_is_told_by_its_own_stop_at_the_charge_sensor() ->
     # As on a pump whose mode changes in the day: after a charge in a warmer mode, economy's
     # stop of 45 °C and the top at 48.5 °C. That is no periodic increase.
     economy = Tank(TANK, 48.5, 41.0, 45.0, charge=44.0, periodic_stop=55.0)
-    assert not rules.periodic_seen(economy)
-    assert not rules.periodic_seen(replace(economy, charge=51.0))  # a luxury charge's end
-    assert rules.periodic_seen(replace(economy, top=59.5, charge=54.5))
+    assert not rules.periodic_observed(economy)
+    assert not rules.periodic_observed(replace(economy, charge=51.0))  # a luxury charge's end
+    assert rules.periodic_observed(replace(economy, top=59.5, charge=54.5))
     # Without its own stop, or with one an ordinary charge reaches, it isn't told at all.
-    assert not rules.periodic_seen(replace(economy, charge=56.0, periodic_stop=None))
-    assert not rules.periodic_seen(replace(economy, stop=54.0, charge=56.0))
+    assert not rules.periodic_observed(replace(economy, charge=56.0, periodic_stop=None))
+    assert not rules.periodic_observed(replace(economy, stop=54.0, charge=56.0))
 
 
 def test_the_periodic_increase_makes_a_charge_needless() -> None:
@@ -629,7 +629,7 @@ def periodic(sit: Situation, *, days: float | None = 7.0) -> Situation:
 
 
 @pytest.mark.parametrize(
-    ("seen", "days", "now"),
+    ("observed", "days", "now"),
     [
         (None, None, NOW),  # just started: none seen, the interval not read
         (NOW - timedelta(days=1), None, NOW),  # one seen, the interval not read
@@ -639,12 +639,12 @@ def periodic(sit: Situation, *, days: float | None = 7.0) -> Situation:
     ids=["unknown", "no-interval", "due", "overdue"],
 )
 def test_the_block_holds_whenever_the_periodic_increase_is_due(
-    seen: datetime | None, days: float | None, now: datetime
+    observed: datetime | None, days: float | None, now: datetime
 ) -> None:
     # The pump starts its periodic increase by its own schedule, not by the start
     # temperature the block lowers: the block has no reason to let go for it.
     intents = [minimum(40.0), stance()]
-    memory = Memory(periodic={TANK: seen} if seen is not None else {})
+    memory = Memory(periodic={TANK: observed} if observed is not None else {})
     sit = periodic(situation(intents, charge=46.0, settings=held(), memory=memory), days=days)
     assert block(rules.plan(replace(sit, now=now))) == []
     free_ = periodic(situation(intents, charge=44.0, settings=free(), memory=memory), days=days)

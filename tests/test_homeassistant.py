@@ -147,11 +147,11 @@ async def test_changes_arrive(tmp_path: Path) -> None:
             assert {e.point: e.value for e in first.values}[temperature] == 20.5
             await fake.change("sensor.bedroom_temperature", "21.25")
             await fake.change("climate.living_room", hvac_action="idle")
-            seen: dict[str, object] = {}
+            observed: dict[str, object] = {}
             async with asyncio.timeout(5):
-                while seen.get(temperature) != 21.25 or seen.get(heating) is not False:
+                while observed.get(temperature) != 21.25 or observed.get(heating) is not False:
                     update = await sub.next(timeout=5)
-                    seen.update({e.point: e.value for e in update.values})
+                    observed.update({e.point: e.value for e in update.values})
 
 
 async def test_a_refused_token_asks_for_a_new_one(tmp_path: Path) -> None:

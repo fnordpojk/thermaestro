@@ -81,7 +81,7 @@
 <h2>{{ _("What it would make") }}</h2>
 <p class="hint">{{ _("From NibePi's %(line)s. Untick anything you don't want; the ticked parts are made as setup would make them.", line=draft.line) }}</p>
 {% if draft.localhost_broker %}
-<p class="notice{% if not kept.broker %} error{% endif %}">{% if kept.broker %}{{ _("A broker answers on this host: it will be used.") }}{% else %}{{ _("No broker answers on this host. Install one before confirming, or untick the broker and set it later: see the notes below.") }}{% endif %}</p>
+<p class="notice{% if not stored.broker %} error{% endif %}">{% if stored.broker %}{{ _("A broker answers on this host: it will be used.") }}{% else %}{{ _("No broker answers on this host. Install one before confirming, or untick the broker and set it later: see the notes below.") }}{% endif %}</p>
 {% endif %}
 <form method="post" action="/setup/nibepi/{{ token }}/confirm" class="grid">
   <input type="hidden" name="csrf" value="{{ csrf }}">

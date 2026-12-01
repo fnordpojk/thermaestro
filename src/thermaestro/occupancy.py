@@ -135,7 +135,7 @@ class Occupancy:
         self._activity: list[float] = []
         self._pending: list[Activity] = []
         """Activity heard since it was last evaluated."""
-        self._seen_since: float | None = None
+        self._observed_since: float | None = None
         """During an absence: the latest activity, not yet enough to conclude a return."""
         self._quiet_slot: tuple[float, bool] | None = None
         self._measured: dict[str, tuple[float, float, float]] = {}
@@ -217,8 +217,8 @@ class Occupancy:
             if t < self._started or envelope.quality != "good":
                 return
             quantity = envelope.point.rpartition("/")[2]
-            seen = self._presence_at.get(envelope.point, float("-inf"))
-            if quantity in PRESENCE and envelope.value is True and t > seen:
+            observed = self._presence_at.get(envelope.point, float("-inf"))
+            if quantity in PRESENCE and envelope.value is True and t > observed:
                 self._presence_at[envelope.point] = t
                 self._pending.append(Activity(t, "presence"))
         except Exception as e:  # noqa: BLE001 - logged and raised as an event, never into a sensor
@@ -308,9 +308,9 @@ class Occupancy:
         from .learn import tank
         from .learn.hotwater import LOSS
 
-        kept = self._measured.get(keys.scope)
-        if kept is not None and now - kept[0] < MEASURE_EVERY_S:
-            return kept[1], kept[2]
+        stored = self._measured.get(keys.scope)
+        if stored is not None and now - stored[0] < MEASURE_EVERY_S:
+            return stored[1], stored[2]
         since = now - DRAWS_LOOK_S
         top = tank.Series(await self._values.history(keys.top, since, now))
         low = tank.Series(await self._values.history(keys.low, since, now))
@@ -398,7 +398,7 @@ class Occupancy:
                 self._activity = []
                 return await self._conclude("home", began, "activity", now)
             if self.now.state == "away":
-                self._seen_since = events[-1].t
+                self._observed_since = events[-1].t
             return self.now
 
         # Quiet: counted while everything is known, the household's quiet hours left out.
@@ -416,7 +416,7 @@ class Occupancy:
     def _reset(self, now: float) -> None:
         self._quiet_s = 0.0
         self._activity = []
-        self._seen_since = None
+        self._observed_since = None
 
     async def _conclude(
         self, state: State, began: float | None, why: str, now: float, **args: Any
@@ -425,7 +425,7 @@ class Occupancy:
             # Still so. An absence is stored anew when the alarm replaces quiet; home
             # stays as first concluded, whatever shows it again.
             return self.now
-        self._seen_since = None
+        self._observed_since = None
         found = Conclusion(state, now, began, why, args)
         body = json.dumps(args)
 
@@ -448,9 +448,9 @@ class Occupancy:
         return self._known
 
     @property
-    def seen_since(self) -> float | None:
+    def observed_since(self) -> float | None:
         """During an absence, the latest activity observed: not yet enough to conclude a return."""
-        return self._seen_since
+        return self._observed_since
 
     async def recent(self, since: float) -> list[Conclusion]:
         def read(t: Any) -> list[tuple[Any, ...]]:

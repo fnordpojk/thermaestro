@@ -485,9 +485,9 @@ async def test_changing_an_intent_in_place(service: Intents, tmp_path: Path) -> 
         warmer.id, cooler, who="user:bo", granted=HOUSEHOLD, now=local(21, 9)
     )
     assert verdict.accepted
-    (kept,) = await service.all()
-    assert (kept.id, kept.principal, kept.created) == (warmer.id, "user:bo", warmer.created)
-    assert kept.parameters == {"offset": -1.0}
+    (stored,) = await service.all()
+    assert (stored.id, stored.principal, stored.created) == (warmer.id, "user:bo", warmer.created)
+    assert stored.parameters == {"offset": -1.0}
     edit = [e for e in audited(tmp_path) if e["what"] == "intent.edit"][-1]
     assert edit["who"] == "user:bo"
     details: Any = edit["details"]
@@ -517,9 +517,9 @@ async def test_changing_a_seeded_intent_makes_it_the_households(service: Intents
         )
     admin = frozenset({"*"})
     assert (await service.edit(seeded.id, wider, who="user:anna", granted=admin, now=T0)).accepted
-    kept = await service.get(seeded.id)
-    assert (kept.confirmed, kept.tier, kept.principal) == (True, "standing", "seed")
-    assert kept.expectations[0].targets[0].high == 3
+    stored = await service.get(seeded.id)
+    assert (stored.confirmed, stored.tier, stored.principal) == (True, "standing", "seed")
+    assert stored.expectations[0].targets[0].high == 3
 
 
 async def test_a_preset_in_use_stays(service: Intents) -> None:

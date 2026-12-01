@@ -45,7 +45,7 @@
       <td>{{ r.t | when }}</td>
       <td>{{ r.setting | setting }}</td>
       <td>{{ asked(r.op, r.params) }}</td>
-      <td>{% for point, seen in r.found.items() %}{{ point_names.get(instance ~ ":" ~ point, point) }}: {{ shown(seen.value, seen.unit) }}{% if not loop.last %}<br>{% endif %}{% else %}–{% endfor %}</td>
+      <td>{% for point, observed in r.found.items() %}{{ point_names.get(instance ~ ":" ~ point, point) }}: {{ shown(observed.value, observed.unit) }}{% if not loop.last %}<br>{% endif %}{% else %}–{% endfor %}</td>
       <td>{{ r.why_text }}</td>
     </tr>
   {% else %}

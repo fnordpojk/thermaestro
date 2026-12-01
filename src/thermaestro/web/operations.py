@@ -154,7 +154,7 @@ class Services(
             "began": found.began,
             "concluded": found.concluded,
             "args": dict(found.args),
-            "seen_since": self.occupancy.seen_since,
+            "observed_since": self.occupancy.observed_since,
             "sources": [
                 {"source": name, "known": s.known, "why": s.why}
                 for name, s in self.occupancy.sources.items()
@@ -780,10 +780,10 @@ class Services(
         if refused:
             raise AccountError(f"not allowed to turn on: {', '.join(sorted(refused))}")
         try:
-            kept = await self.notifier.choose(caller.principal.user, wanted)
+            stored = await self.notifier.choose(caller.principal.user, wanted)
         except ValueError as e:
             raise AccountError(str(e)) from None
-        return kept.model_dump()
+        return stored.model_dump()
 
     async def test_notification(self, caller: Caller) -> list[dict[str, Any]]:
         """A test to wherever the caller chose: what became of it."""

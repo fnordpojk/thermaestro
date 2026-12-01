@@ -340,8 +340,8 @@ msgid "%(room)s will reach %(temp)s °C, not %(low)s °C, by %(time)s"
 msgstr "%(room)s erreicht bis %(time)s %(temp)s °C, nicht %(low)s °C"
 
 #, python-format
-msgid "%(seen)s of %(least)s charges or hours observed to learn from."
-msgstr "%(seen)s von %(least)s Ladungen oder Stunden beobachtet, um daraus zu lernen."
+msgid "%(observed)s of %(least)s charges or hours observed to learn from."
+msgstr "%(observed)s von %(least)s Ladungen oder Stunden beobachtet, um daraus zu lernen."
 
 #, python-format
 msgid "%(start)s–%(end)s"
@@ -787,9 +787,9 @@ msgid "Behaved as it should in the last week."
 msgstr "Hat sich in der letzten Woche verhalten, wie es soll."
 
 #, python-format
-msgid "Behaved as it should when last observed, %(seen)s; not observed since."
+msgid "Behaved as it should when last observed, %(observed)s; not observed since."
 msgstr ""
-"Hat sich wie vorgesehen verhalten, als es zuletzt beobachtet wurde, %(seen)s; seitdem"
+"Hat sich wie vorgesehen verhalten, als es zuletzt beobachtet wurde, %(observed)s; seitdem"
 " nicht beobachtet."
 
 msgid ""
@@ -3719,9 +3719,9 @@ msgid "Validated"
 msgstr "Validiert"
 
 #, python-format
-msgid "Validated when last evaluated, %(seen)s; too little data since to evaluate it again."
+msgid "Validated when last evaluated, %(observed)s; too little data since to evaluate it again."
 msgstr ""
-"Validiert bei der letzten Auswertung, %(seen)s; seitdem zu wenig Daten, um sie erneut"
+"Validiert bei der letzten Auswertung, %(observed)s; seitdem zu wenig Daten, um sie erneut"
 " auszuwerten."
 
 msgid "Value"

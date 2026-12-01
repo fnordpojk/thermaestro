@@ -76,8 +76,8 @@ def test_the_water_needs_the_offset_to_have_moved() -> None:
 
 def test_the_emitters_output_is_found_again() -> None:
     scenario, hours, heat = heated()
-    seen = Recorded(hours, heat, [])
-    found, verdict = e.evaluate(emitter_pairs(seen), hours[-e.TEST_HOURS].t)
+    observed = Recorded(hours, heat, [])
+    found, verdict = e.evaluate(emitter_pairs(observed), hours[-e.TEST_HOURS].t)
     assert found is not None
     assert verdict is not None
     assert verdict.validated, verdict
@@ -91,8 +91,8 @@ def test_the_emitters_output_is_found_again() -> None:
 
 def test_a_slab_stores_heat() -> None:
     scenario = draw(3, start=START, emitter="floor", mean_c=0)
-    seen = shifted(begin(scenario), 10, 3)
-    found = e.fit(emitter_pairs(seen))
+    observed = shifted(begin(scenario), 10, 3)
+    found = e.fit(emitter_pairs(observed))
     assert found is not None
     k, c = found
     house = scenario.houses[0]

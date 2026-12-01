@@ -113,27 +113,27 @@ class Conditions:
         calendar, _ = await house_days(self._db)
         zone = calendar.zone
         tanks = [k.scope for k in self._learning.hot_water.tanks()]
-        seen = await occupied.timeline(self._db, now, since, tanks, zone, self._intents)
-        kinds = {d: seen.day(d, zone) for d in days}
+        observed = await occupied.timeline(self._db, now, since, tanks, zone, self._intents)
+        kinds = {d: observed.day(d, zone) for d in days}
         return {
-            "house": await self._houses(seen, days, since),
+            "house": await self._houses(observed, days, since),
             "tank": await self._tanks(kinds, days, since),
         }
 
     async def _houses(
-        self, seen: occupied.Timeline, days: Sequence[date], since: float
+        self, observed: occupied.Timeline, days: Sequence[date], since: float
     ) -> dict[str, Any]:
         out: dict[str, Any] = {}
         calendar, _ = await house_days(self._db)
         zone = calendar.zone
         wanted = set(days)
         for keys in await self._learning.heating.systems():
-            kept = await records.read(self._db, keys.scope, records.HOUSE_DAY, since - 86_400)
+            stored = await records.read(self._db, keys.scope, records.HOUSE_DAY, since - 86_400)
             back = self._learning.usable(keys.back)
             hours = sorted(
-                (_hour(h, back) for _, day in kept for h in day.hours), key=lambda h: h.t
+                (_hour(h, back) for _, day in stored for h in day.hours), key=lambda h: h.t
             )
-            hours = [replace(h, home=seen.share(h.t)) for h in hours]
+            hours = [replace(h, home=observed.share(h.t)) for h in hours]
             known = house.labeled(hours)
             tallies: dict[str, _Tally] = {}
             for k, h in enumerate(hours):
@@ -177,14 +177,14 @@ class Conditions:
     ) -> dict[str, Any]:
         out: dict[str, Any] = {}
         for keys in self._learning.hot_water.tanks():
-            kept = {
+            stored = {
                 d.day: d
                 for _, d in await records.read(self._db, keys.scope, TANK_DAY, since - 86_400)
                 if isinstance(d, TankDay)
             }
             by: dict[str, _Drawn] = {}
             for day in days:
-                found = kept.get(day)
+                found = stored.get(day)
                 if found is None:
                     continue
                 actual = drawn.blocks(found.hourly)

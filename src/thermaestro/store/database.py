@@ -890,6 +890,22 @@ MIGRATIONS: tuple[str, ...] = (
     )
     WHERE json_type(body, '$.proved') IS NOT NULL;
     """,
+    # 45: what was `kept` is stored, what was `seen` observed: the planner's memory's time
+    # stored, and the value a learned value's or an input check's reason names
+    """
+    ALTER TABLE planner_memory RENAME COLUMN kept TO stored;
+    UPDATE learned
+    SET body = json_remove(
+        json_set(replace(body, '%(seen)s', '%(observed)s'), '$.args.observed',
+            json_extract(body, '$.args.seen')),
+        '$.args.seen'
+    )
+    WHERE json_type(body, '$.args.seen') IS NOT NULL;
+    UPDATE input_checks
+    SET why = replace(why, '%(seen)s', '%(observed)s'),
+        args = json_remove(json_set(args, '$.observed', json_extract(args, '$.seen')), '$.seen')
+    WHERE json_type(args, '$.seen') IS NOT NULL;
+    """,
 )
 VERSION = len(MIGRATIONS)
 
@@ -938,6 +954,7 @@ RENAMED: dict[int, dict[str, str]] = {
         "checking in": "running",
     },
     44: {"proved": "validated", "judged": "evaluated"},
+    45: {"kept": "stored", "seen": "observed"},
 }
 """What each renaming migration renamed, old name to new: the audit log, which is never
 rewritten, gets one entry with these on the start where they run, so its older entries can

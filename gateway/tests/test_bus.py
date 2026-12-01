@@ -119,7 +119,7 @@ def test_next_telegram_instead_of_an_ack() -> None:
     first, second = run.done
     assert first.data == READ_TOKEN + READ_47134
     assert first.trailer is None
-    assert bus.stats.no_ack_seen == 1
+    assert bus.stats.no_ack_observed == 1
     assert second.telegram is not None
     assert second.telegram.command == nibe.WRITE_TOKEN
 

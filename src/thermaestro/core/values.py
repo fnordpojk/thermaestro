@@ -78,7 +78,7 @@ class Values:
         self._db = db
         self.heartbeat_s = heartbeat_s
         self.latest: dict[Key, Envelope] = {}
-        self._kept: dict[Key, Sample] = {}
+        self._stored: dict[Key, Sample] = {}
         self._pending: list[tuple[Key, Sample]] = []
         self._plausibility = Plausibility()
         self.listeners: list[Callable[[str, Envelope], None]] = []
@@ -112,14 +112,14 @@ class Values:
         for listener in self.listeners:
             listener(instance, envelope)
         new = sample(envelope)
-        kept = self._kept.get(key)
-        if kept is not None:
-            if new.t <= kept.t:
+        stored = self._stored.get(key)
+        if stored is not None:
+            if new.t <= stored.t:
                 return  # not newer than what's stored: a re-sent value
-            same = (new.value, new.text, new.quality) == (kept.value, kept.text, kept.quality)
-            if same and new.t - kept.t < self.heartbeat_s:
+            same = (new.value, new.text, new.quality) == (stored.value, stored.text, stored.quality)
+            if same and new.t - stored.t < self.heartbeat_s:
                 return
-        self._kept[key] = new
+        self._stored[key] = new
         self._pending.append((key, new))
 
     @property
@@ -175,8 +175,8 @@ class Values:
             return found
 
         found = await self._db.run(read)
-        for key, kept in found.items():
-            self._kept.setdefault(key, kept)
+        for key, stored in found.items():
+            self._stored.setdefault(key, stored)
         return found
 
     async def first(self, key: Key) -> float | None:

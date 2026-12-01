@@ -17,7 +17,7 @@ from datetime import date, datetime, time, timedelta, tzinfo
 
 from ..learn.tank import HOURS, Demand
 
-SEEN = 4
+OBSERVED = 4
 CHARGE_TO_TANK = 0.5
 
 
@@ -42,14 +42,14 @@ def read(text: str) -> list[float]:
     return out
 
 
-def week(profile: list[float], kept_in: tzinfo, house: tzinfo, around: date) -> Demand:
+def week(profile: list[float], stored_in: tzinfo, house: tzinfo, around: date) -> Demand:
     """The profile as the tank's week in the house's time zone; `around` picks the week whose
     offsets between the two zones are used."""
     monday = around - timedelta(days=around.weekday())
     hours = [0.0] * HOURS
     for i, value in enumerate(profile):
         day, hour = divmod(i, 24)
-        there = datetime.combine(monday + timedelta(days=day), time(hour), kept_in)
+        there = datetime.combine(monday + timedelta(days=day), time(hour), stored_in)
         here = there.astimezone(house)
         hours[here.weekday() * 24 + here.hour] += value * CHARGE_TO_TANK
-    return Demand(hours, [SEEN] * 7)
+    return Demand(hours, [OBSERVED] * 7)

@@ -142,13 +142,13 @@ def test_every_page_and_read_over_a_lived_in_house(tmp_path: Path) -> None:
                 async with planning(sim, household, presets, []) as planned:
                     await sim.run(1.25)
                     # Two hours with nothing read: the pump and the house's sensors off.
-                    kept = {id: await sim.db.get(Plugin, id) for id in (PUMP, PLANT)}
-                    for id, plugin in kept.items():
+                    stored = {id: await sim.db.get(Plugin, id) for id in (PUMP, PLANT)}
+                    for id, plugin in stored.items():
                         assert plugin is not None
                         await sim.db.put(plugin.model_copy(update={"enabled": False}), id)
                         await sim.host.apply(id)
                     await sim.advance(2 * 3600)
-                    for id, plugin in kept.items():
+                    for id, plugin in stored.items():
                         assert plugin is not None
                         await sim.db.put(plugin, id)
                         await sim.host.apply(id)

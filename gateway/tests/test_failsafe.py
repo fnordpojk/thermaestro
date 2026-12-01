@@ -25,12 +25,12 @@ OFFSET = 47011
 SET, FOUND = 0xFFFE, 0xFFFC  # Thermaestro's -2, the household's -4
 
 
-def make(state: Path | None = None, *, psk: bytes | None = PSK, kept: bool = True) -> Control:
+def make(state: Path | None = None, *, psk: bytes | None = PSK, stored: bool = True) -> Control:
     """A gateway with a state file for the fail-safe timeout (a temporary one unless `state` is
     given), or, `kept` False, without one."""
     from thermaestro_gateway.engine import Engine
 
-    if state is None and kept:
+    if state is None and stored:
         state = Path(tempfile.mkdtemp()) / "failsafe.json"
     engine = Engine(keys={(nibe.MODBUS40, nibe.READ_TOKEN), (nibe.MODBUS40, nibe.WRITE_TOKEN)})
     settings = Settings(psk=psk, boot_id=BOOT, plain_ports=(9999, 0), failsafe_state=state)
@@ -342,8 +342,8 @@ def test_stopping_mid_firing_keeps_the_entry_armed(tmp_path: Path) -> None:
     Client(control, A, 0, asking()).send(arm(), 1 * S)
     control.tick(901 * S)  # its read is queued
     control.shutdown(902 * S)
-    kept = saved(state)[THERMAESTRO.hex()]["armed"]
-    assert [e["number"] for e in kept] == [0]  # type: ignore[attr-defined]
+    stored = saved(state)[THERMAESTRO.hex()]["armed"]
+    assert [e["number"] for e in stored] == [0]  # type: ignore[attr-defined]
 
 
 def firing_saved(tmp_path: Path, *, past_read: bool) -> tuple[Path, Pump]:
@@ -397,7 +397,7 @@ def test_after_a_restart_a_register_already_back_or_changed_isnt_written(tmp_pat
 def test_not_offered_without_a_state_file() -> None:
     """A restart would forget what a client was told is armed: no fail-safe timeout rather than one
     that may lose its entries."""
-    control = make(kept=False)
+    control = make(stored=False)
     assert control.failsafe is None
     client = Client(control, A, 0, asking())
     assert p.find(client.welcome.options, p.Tag.FAILSAFE) is None
@@ -589,7 +589,7 @@ def test_an_arm_that_cant_be_saved_is_refused(tmp_path: Path) -> None:
     client = Client(control, A, 0, asking())
     (refused,) = client.send(arm(0), 1 * S)
     assert isinstance(refused, p.Armed)
-    assert (refused.result, refused.detail) == (p.ArmResult.REFUSED, p.ArmRefusal.NOT_KEPT)
+    assert (refused.result, refused.detail) == (p.ArmResult.REFUSED, p.ArmRefusal.NOT_STORED)
     pump = Pump(control, {OFFSET: SET})
     pump.run(901 * S, 910 * S)
     assert pump.writes == []  # not armed: the client doesn't make the change
@@ -603,10 +603,10 @@ def test_a_report_nobody_acknowledges_is_dropped_in_time() -> None:
     assert pump.writes == [(OFFSET, FOUND)]
     failsafe = control.failsafe
     assert failsafe is not None
-    kept_us = failsafe.clients[RIG].triggered[0].kept_us
-    control.tick(kept_us + REPORT_KEPT_US - S)
+    stored_us = failsafe.clients[RIG].triggered[0].stored_us
+    control.tick(stored_us + REPORT_KEPT_US - S)
     assert RIG in failsafe.clients
-    control.tick(kept_us + REPORT_KEPT_US)
+    control.tick(stored_us + REPORT_KEPT_US)
     assert RIG not in failsafe.clients  # nothing left for it: forgotten
-    back = Client(control, A, kept_us + REPORT_KEPT_US + S, asking(300), client=RIG)
+    back = Client(control, A, stored_us + REPORT_KEPT_US + S, asking(300), client=RIG)
     assert back.after_welcome == []

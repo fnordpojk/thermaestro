@@ -101,7 +101,7 @@ ENTRIES: tuple[Entry, ...] = (
 
 
 @dataclass(frozen=True)
-class Seen:
+class Observed:
     """A register as read from the pump."""
 
     value: float | int | str | bool | None
@@ -119,7 +119,7 @@ class Row:
     unit: str | None
     did: str
     kind: Kind
-    now: Seen | None
+    now: Observed | None
     """None until read."""
     default: float | None
     default_text: str | None
@@ -166,7 +166,7 @@ def comparable(model: ModelMap) -> list[int]:
 
 def review(
     model: ModelMap,
-    seen: Mapping[int, Seen],
+    observed: Mapping[int, Observed],
     *,
     before: Mapping[int, float],
     usual: Mapping[int, float],
@@ -179,7 +179,7 @@ def review(
         for register in entry.registers:
             if register not in model:
                 continue
-            now = seen.get(register)
+            now = observed.get(register)
             if entry.only_if is not None and now is not None and not entry.only_if(now.raw):
                 continue
             rows.append(
@@ -195,12 +195,14 @@ def review(
     return rows
 
 
-def compared(model: ModelMap, seen: Mapping[int, Seen], settings: Mapping[int, str]) -> list[Row]:
+def compared(
+    model: ModelMap, observed: Mapping[int, Observed], settings: Mapping[int, str]
+) -> list[Row]:
     """The registers of the full comparison read so far that differ from their default."""
     found = Entry((), mark("Differs from the factory default."), "found")
     out = []
     for register in comparable(model):
-        now = seen.get(register)
+        now = observed.get(register)
         if now is None:
             continue
         row = _row(model.register(register), found, now, None, None, settings.get(register))
@@ -212,7 +214,7 @@ def compared(model: ModelMap, seen: Mapping[int, Seen], settings: Mapping[int, s
 def _row(
     reg: Register,
     entry: Entry,
-    now: Seen | None,
+    now: Observed | None,
     before: float | None,
     usual: float | None,
     setting: str | None,

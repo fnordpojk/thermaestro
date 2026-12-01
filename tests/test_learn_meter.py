@@ -101,7 +101,7 @@ async def test_the_meter_is_checked_against_the_compressor(tmp_path: Path) -> No
     end = series["state"][-1].t
     found = {STATE: series["state"]}
 
-    class Kept(Recorded):
+    class Stored(Recorded):
         def __init__(self) -> None:
             self.start, self.end = series["state"][0].t, end
 
@@ -109,9 +109,9 @@ async def test_the_meter_is_checked_against_the_compressor(tmp_path: Path) -> No
             return found.get(key, [])
 
     context = Context(compressor=STATE)
-    assert await counts_with_compressor(series["meter"], Kept(), context) is None  # usable
+    assert await counts_with_compressor(series["meter"], Stored(), context) is None  # usable
     flat = [Sample(s.t, 12.0, None, "good") for s in series["meter"]]
-    evaluated = await counts_with_compressor(flat, Kept(), context)
+    evaluated = await counts_with_compressor(flat, Stored(), context)
     assert evaluated is not None
     assert evaluated[0] == "not_usable"
 

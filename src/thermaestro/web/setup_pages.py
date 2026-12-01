@@ -290,12 +290,12 @@ async def _nibepi(request: Request, who: Caller) -> dict[str, Any]:
     empty |= _profile(request, who)
     token = request.query_params.get("draft")
     if not token:
-        return {"draft": None, "token": None, "kept": None, **empty}
+        return {"draft": None, "token": None, "stored": None, **empty}
     try:
-        kept = s.nibepi_draft(who, token)
+        stored = s.nibepi_draft(who, token)
     except AccountError:
-        return {"draft": None, "token": None, "kept": None, **empty}
-    return {"draft": kept.draft, "token": token, "kept": kept, **empty}
+        return {"draft": None, "token": None, "stored": None, **empty}
+    return {"draft": stored.draft, "token": token, "stored": stored, **empty}
 
 
 async def _learned(request: Request, who: Caller) -> dict[str, Any]:
@@ -333,16 +333,16 @@ def _profile(request: Request, who: Caller) -> dict[str, Any]:
     if not token or not who.principal.allows("config.write"):
         return found
     try:
-        kept = s.profile_draft(who, token)
+        stored = s.profile_draft(who, token)
     except AccountError:
         return found
-    instance, path = kept.scope.split(":", 1)
+    instance, path = stored.scope.split(":", 1)
     found["profile"] = {
         "token": token,
         "part": s.node_label(who, instance, path),
-        "timezone": kept.timezone,
-        "empty": kept.empty,
-        "week": week_rows(kept.week),
+        "timezone": stored.timezone,
+        "empty": stored.empty,
+        "week": week_rows(stored.week),
     }
     return found
 

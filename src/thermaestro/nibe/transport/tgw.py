@@ -517,7 +517,7 @@ class TgwClient:
             if final.nak:
                 return outcome(WriteResult.NOT_TAKEN, "the pump NAKed the frame", final.t)
             if final.lost:
-                if current.stage in (p.Stage.SENT, p.Stage.PUMP_ACK, p.Stage.NO_ACK_SEEN):
+                if current.stage in (p.Stage.SENT, p.Stage.PUMP_ACK, p.Stage.NO_ACK_OBSERVED):
                     why = "taken by the pump; then the session ended"
                     return outcome(WriteResult.UNKNOWN, why, None)
                 if final.gone:

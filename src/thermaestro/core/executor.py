@@ -267,7 +267,7 @@ class Executor:
         self.last_heartbeat: float | None = None
         """When the planner last sent its heartbeat."""
         self._managed: frozenset[str] = frozenset()
-        self._managed_seen: float | None = None
+        self._managed_observed: float | None = None
         """When the planner last looked at what there is, as it said which blocks it manages."""
         """The blocks the planner said it manages, at its last heartbeat (`manages`)."""
         self._renewed: dict[str, float] = {}
@@ -333,7 +333,7 @@ class Executor:
         responding for `watchdog_s` has everything restored."""
         self._beat = self.last_heartbeat = self._clock()
 
-    def manages(self, refs: Collection[str], seen: float | None = None) -> None:
+    def manages(self, refs: Collection[str], observed: float | None = None) -> None:
         """The blocks the planner manages, said with its heartbeat: a block left active under
         a fail-safe timeout, at a stop or after a restart, is left only for one of these, as
         the planner releases it should it not want it. Another (one offered only to be
@@ -341,7 +341,7 @@ class Executor:
         last looked at what there is (now, if not given): what it said before a plugin came
         up says nothing of its blocks."""
         self._managed = frozenset(refs)
-        self._managed_seen = self._clock() if seen is None else seen
+        self._managed_observed = self._clock() if observed is None else observed
 
     def readiness(self) -> dict[str, Any]:
         """How the write path stands: whether the planner sends its heartbeat (`not yet`,
@@ -796,10 +796,10 @@ class Executor:
             return await done(
                 Result("refused", f"stopped by the runaway guard: {control.guard} writes in a day")
             )
-        seen = self._values.latest.get(Key(instance, point))
+        observed = self._values.latest.get(Key(instance, point))
         found = (
-            {point: {"value": seen.value, "unit": seen.unit}}
-            if seen is not None and seen.quality == "good"
+            {point: {"value": observed.value, "unit": observed.unit}}
+            if observed is not None and observed.quality == "good"
             else None
         )
         self._writing.add(ref)
@@ -830,7 +830,7 @@ class Executor:
         """Whether a written setting reads what was written: its value, or its raw count
         in the steps it reads in (a register shown as words or as on/off)."""
         deadline = clocks.monotonic() + self._verify_s
-        seen: Value | None = None
+        observed: Value | None = None
         while True:
             try:
                 answer = await link.read([point], after=accepted, timeout=self._verify_s)
@@ -851,14 +851,14 @@ class Executor:
                     )
                     if same(envelope.value, value) or counted:
                         return Result("verified")
-                    seen = envelope.value
+                    observed = envelope.value
             left = deadline - clocks.monotonic()
             if left <= 0:
                 break
             await asyncio.sleep(min(self._poll_s, left))
-        if seen is None:
+        if observed is None:
             return Result("timeout", "no fresh value came back")
-        return Result("not_kept", f"accepted, but it reads {seen}")
+        return Result("not_kept", f"accepted, but it reads {observed}")
 
     def found(self, ref: str) -> dict[str, dict[str, Any]]:
         """What the device shows now at the points a controlled setting is checked by and rests
@@ -875,9 +875,9 @@ class Executor:
         points += [f"{node}/{t}" if node else t for t in setting.touches]
         out: dict[str, dict[str, Any]] = {}
         for point in dict.fromkeys(points):
-            seen = self._values.latest.get(Key(instance, point))
-            if seen is not None and seen.quality == "good":
-                out[point] = {"value": seen.value, "unit": seen.unit}
+            observed = self._values.latest.get(Key(instance, point))
+            if observed is not None and observed.quality == "good":
+                out[point] = {"value": observed.value, "unit": observed.unit}
         return out
 
     def _check(
@@ -963,12 +963,12 @@ class Executor:
             if name not in params:
                 return f"no {name} given"
             value = params[name]
-            seen = [] if claim is None else [claim.baseline, claim.last]
+            observed = [] if claim is None else [claim.baseline, claim.last]
             if param.type == "enum":
                 if param.enum.trusted and param.enum.value is not None:
                     if str(value) not in param.enum.value:
                         return f"{value!r} isn't one of {', '.join(param.enum.value)}"
-                elif not any(same(value, s) for s in seen):
+                elif not any(same(value, s) for s in observed):
                     return (
                         f"{value!r} hasn't been observed on this device,"
                         " and its values aren't known"
@@ -978,7 +978,7 @@ class Executor:
                 return f"{name} is a number"
             limits = assume(setting).ranges.get(name)
             if limits is None:
-                if not any(same(value, s) for s in seen):
+                if not any(same(value, s) for s in observed):
                     return f"{value} hasn't been observed on this device, and its range isn't known"
                 continue
             if limits.min is not None and value < limits.min:
@@ -1102,7 +1102,7 @@ class Executor:
         param = setting.params.get("value")
         wait = assume(setting).effect_delay_s or self._verify_s
         deadline = clocks.monotonic() + wait
-        seen: Value | None = None
+        observed: Value | None = None
         while True:
             try:
                 answer = await link.read([check.point], after=accepted, timeout=max(1.0, wait))
@@ -1116,14 +1116,14 @@ class Executor:
                         continue
                     if same(reading(envelope, param), target, param):
                         return Result("verified")
-                    seen = reading(envelope, param)
+                    observed = reading(envelope, param)
             left = deadline - clocks.monotonic()
             if left <= 0:
                 break
             await asyncio.sleep(min(self._poll_s, left))
-        if seen is None:
+        if observed is None:
             return Result("timeout", "no fresh value came back")
-        return Result("not_kept", f"accepted, but it reads {seen}")
+        return Result("not_kept", f"accepted, but it reads {observed}")
 
     def _took(
         self, claim: Claim, op: Op, params: dict[str, Value], at: float | None = None
@@ -1575,7 +1575,7 @@ class Executor:
                 # its heartbeat says it manages it, and releases it if it doesn't want it.
                 if ref in self._managed:
                     return
-                if self._managed_seen is not None and self._managed_seen >= up:
+                if self._managed_observed is not None and self._managed_observed >= up:
                     why = "the planner doesn't manage a block left active"
                 elif self._clock() - up < self._watchdog_s:
                     continue

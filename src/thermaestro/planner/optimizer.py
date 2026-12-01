@@ -270,10 +270,10 @@ class Optimizer:
         if found.ok:
             for scope, planned in found.systems.items():
                 if planned.room:
-                    kept = self._expected.setdefault(scope, {})
-                    kept[problem.slots[0].t + 3600] = planned.room[0]
-                    for t in [t for t in kept if t < problem.slots[0].t]:
-                        del kept[t]
+                    stored = self._expected.setdefault(scope, {})
+                    stored[problem.slots[0].t + 3600] = planned.room[0]
+                    for t in [t for t in stored if t < problem.slots[0].t]:
+                        del stored[t]
         if not found.ok:
             self.last = Optimized(False, found.why, problem, found, notes=notes, watched=watched)
             return self.last

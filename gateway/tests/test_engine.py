@@ -208,7 +208,7 @@ def test_sent_then_acked_by_the_pump() -> None:
     assert sent.stage_time_us == 1_000_000
 
 
-def test_pump_nak_and_no_ack_seen() -> None:
+def test_pump_nak_and_no_ack_observed() -> None:
     e = engine()
     e.submit("a", read(1), 0)
     e.submit("a", read(2, register=40004), 0)
@@ -217,7 +217,7 @@ def test_pump_nak_and_no_ack_seen() -> None:
     token_exchange(e, READ_TOKEN, 2_000, trailer=None)
     stages = [(f[1], f[2]) for f in fates(e.take_outbox())]
     assert (1, p.Stage.PUMP_NAK) in stages
-    assert (2, p.Stage.NO_ACK_SEEN) in stages
+    assert (2, p.Stage.NO_ACK_OBSERVED) in stages
 
 
 def test_an_empty_queue_gets_an_ack_or_a_constant() -> None:

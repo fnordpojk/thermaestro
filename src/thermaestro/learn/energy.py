@@ -188,17 +188,17 @@ class Energy:
             samples = await self._values.history(keys.auxiliary, since, until)
             auxiliary = spans(samples, until, lambda s: bool(s.value))
         ran = electric.runs(compressor, until)
-        seen: list[electric.Step] = []
+        observed: list[electric.Step] = []
         if found is not None:
             power = tank.Series(await self._values.history(found[0], since, until))
-            seen = electric.steps(
+            observed = electric.steps(
                 ran, power, demand, factor=found[1], auxiliary=auxiliary, start=start, end=end
             )
         body = CompressorDay(
             day=day,
             starts=electric.starts(ran, start, end),
             run_s=electric.run_seconds(ran, demand, start, end),
-            steps=len(seen),
+            steps=len(observed),
         )
         stretches: list[electric.Step] = []
         if meter is not None:
@@ -230,7 +230,7 @@ class Energy:
                 records.row(
                     records.POWER_STEP, s.t, PowerStep(edge=s.edge, purpose=s.purpose, kw=s.kw)
                 )
-                for s in seen
+                for s in observed
             ),
             *(
                 records.row(records.POWER_RUN, s.t, PowerRun(purpose=s.purpose, kw=s.kw))

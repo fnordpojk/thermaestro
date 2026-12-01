@@ -224,7 +224,7 @@ class Planner:
         self._given_prices = prices
         self._check_s = check_s
         self.memory = Memory()
-        self._memory_kept: str | None = None
+        self._memory_stored: str | None = None
         """The memory as last stored, so an unchanged one isn't written again."""
         self._memory_restored = False
         self._began: float | None = None
@@ -324,7 +324,7 @@ class Planner:
             # Each tank's block, which both planners activate or release, nothing else.
             self._executor.manages(
                 {f"{scope}/block" for scope in self.situation.tanks},
-                seen=self.situation.now.timestamp(),
+                observed=self.situation.now.timestamp(),
             )
         self._executor.heartbeat()
         if self.situation is not None:
@@ -405,29 +405,29 @@ class Planner:
         if self._watch is not None:
             self.memory.watch = self._watch.state()
         body = json.dumps(self.memory.body(), sort_keys=True)
-        if body == self._memory_kept:
+        if body == self._memory_stored:
             return
         await self._db.run(
             lambda t: t.execute(
-                "INSERT OR REPLACE INTO planner_memory (id, kept, body) VALUES (1, ?, ?)",
+                "INSERT OR REPLACE INTO planner_memory (id, stored, body) VALUES (1, ?, ?)",
                 (now, body),
             )
         )
-        self._memory_kept = body
+        self._memory_stored = body
 
     async def restore_memory(self, now: float) -> None:
         """The memory as stored before a restart: whole if stored within `FRESH_S`, else what
         still holds after a stop."""
         self._memory_restored = True
         row = await self._db.run(
-            lambda t: t.execute("SELECT kept, body FROM planner_memory WHERE id = 1").fetchone()
+            lambda t: t.execute("SELECT stored, body FROM planner_memory WHERE id = 1").fetchone()
         )
         if row is None:
             if self._watch is not None:
                 await self._watch.resume()
             return
-        kept, body = row
-        fresh = now - float(kept) <= FRESH_S
+        stored, body = row
+        fresh = now - float(stored) <= FRESH_S
         self.memory = Memory.from_body(json.loads(body), fresh=fresh)
         if self.optimizer is not None:
             self.optimizer.drift = self.memory.drift
@@ -435,10 +435,10 @@ class Planner:
         if self._watch is not None:
             self._watch.load(self.memory.watch, fresh=fresh)
             await self._watch.resume()
-        self._memory_kept = body if fresh else None
+        self._memory_stored = body if fresh else None
         log.info(
             "the planner's memory taken up from %s ago%s",
-            durations.text(max(0.0, now - float(kept))),
+            durations.text(max(0.0, now - float(stored))),
             "" if fresh else ", without its price holds",
         )
 
@@ -1203,11 +1203,11 @@ class Planner:
         if effect.expects == "none":
             tank = effect.setting.rpartition("/")[0]
             started = self.memory.charging_since.get(tank)
-            seen = demand == "dhw" or (started is not None and effect.since <= started < now)
-            if not seen and not released and waited <= effect.wait_s:
+            observed = demand == "dhw" or (started is not None and effect.since <= started < now)
+            if not observed and not released and waited <= effect.wait_s:
                 return
-            outcome = "charged" if seen else "ok"
-            if seen:
+            outcome = "charged" if observed else "ok"
+            if observed:
                 instance, path = split(effect.setting)
                 node = path.rpartition("/")[0]
                 charge = self._values.latest.get(Key(instance, f"{node}/temp.charge"))
@@ -1215,17 +1215,17 @@ class Planner:
             if released:
                 details["released"] = True
         else:
-            seen = demand == "dhw"
-            if not seen and waited <= effect.wait_s:
+            observed = demand == "dhw"
+            if not observed and waited <= effect.wait_s:
                 return
-            outcome = "ok" if seen else "failed"
+            outcome = "ok" if observed else "failed"
         self.memory.effects.remove(effect)
         await self._audit.record(
             "planner",
             "setting.effect",
             outcome=outcome,
             why=effect.reason,
-            details={**details, "seen": seen, "after_s": round(waited)},
+            details={**details, "observed": observed, "after_s": round(waited)},
         )
 
     def _notice(self, decision: Decision, now: datetime) -> None:
@@ -1304,7 +1304,7 @@ class Planner:
                 took = (sit.now - since).total_seconds()
                 if 600 <= took <= 4 * 3600:
                     await self._charged(scope, took, since)
-            if rules.periodic_seen(tank):
+            if rules.periodic_observed(tank):
                 last = self.memory.periodic.get(scope)
                 if last is None or (sit.now - last) > timedelta(days=1):
                     if last is not None:
@@ -1324,7 +1324,7 @@ class Planner:
         self.memory.charge_s[scope] = learned
         if self._learnings is None:
             return
-        kept = await self._learnings.put(
+        stored = await self._learnings.put(
             Learned(
                 name=CHARGE,
                 scope=scope,
@@ -1337,14 +1337,14 @@ class Planner:
                 since=first,
             )
         )
-        used = kept.used
+        used = stored.used
         if isinstance(used, int | float):
             self.memory.charge_s[scope] = float(used)
 
     async def _keep_periodic(self, scope: str) -> None:
         if self._learnings is None:
             return
-        seen = {
+        observed = {
             k: self.memory.periodic[f"{scope}{suffix}"].timestamp()
             for k, suffix in (("last", ""), ("before", "#before"))
             if f"{scope}{suffix}" in self.memory.periodic
@@ -1354,13 +1354,13 @@ class Planner:
                 name=PERIODIC,
                 scope=scope,
                 kind="observed",
-                value=seen,
+                value=observed,
                 state="learning",
                 why=mark(
                     "When the charge sensor was last observed at the periodic increase's stop."
                 ),
-                n=len(seen),
-                since=min(seen.values()),
+                n=len(observed),
+                since=min(observed.values()),
             )
         )
 

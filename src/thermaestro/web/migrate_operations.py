@@ -52,7 +52,7 @@ class Reading:
     """Registers being read from the pump in the background, and what came back."""
 
     registers: list[int]
-    seen: dict[int, review.Seen] = field(default_factory=dict)
+    observed: dict[int, review.Observed] = field(default_factory=dict)
     task: "asyncio.Task[None] | None" = None
 
     @property
@@ -61,7 +61,7 @@ class Reading:
 
 
 @dataclass
-class KeptProfile:
+class StoredProfile:
     week: Demand
     scope: str
     """The tank it is for."""
@@ -74,7 +74,7 @@ class KeptProfile:
 
 
 @dataclass
-class Kept:
+class Stored:
     draft: Draft
     user: str
     made: float
@@ -92,8 +92,8 @@ class MigrateOperations:
         audit: AuditLog
         learning: Learning | None
         zone: tzinfo
-        _drafts: dict[str, Kept]
-        _profiles: dict[str, KeptProfile]
+        _drafts: dict[str, Stored]
+        _profiles: dict[str, StoredProfile]
 
         def _require(self, caller: Caller, permission: str, *, step_up: bool = False) -> None: ...
 
@@ -120,7 +120,7 @@ class MigrateOperations:
         ) -> dict[str, Any]: ...
         async def set_baseline(self, caller: Caller, ref: str, value: Any) -> None: ...
 
-    def _kept(self) -> dict[str, Kept]:
+    def _stored(self) -> dict[str, Stored]:
         if not hasattr(self, "_drafts"):
             self._drafts = {}
         now = time.monotonic()
@@ -128,7 +128,7 @@ class MigrateOperations:
             del self._drafts[token]
         return self._drafts
 
-    async def read_nibepi(self, caller: "Caller", text: str) -> tuple[str, Kept]:
+    async def read_nibepi(self, caller: "Caller", text: str) -> tuple[str, Stored]:
         """Read NibePi's config.json into a draft, stored for this user for half an hour."""
         self._require(caller, "config.write")
         try:
@@ -140,13 +140,13 @@ class MigrateOperations:
         if mqtt is not None and mqtt.body.get("host") in LOCALHOSTS:
             broker = await _answers("127.0.0.1", int(mqtt.body.get("port", 1883)))
         token = secrets.token_urlsafe(16)
-        kept = Kept(draft, caller.principal.name, time.monotonic(), broker)
-        self._kept()[token] = kept
-        return token, kept
+        stored = Stored(draft, caller.principal.name, time.monotonic(), broker)
+        self._stored()[token] = stored
+        return token, stored
 
     # --- the hot-water profile --------------------------------------------------------------
 
-    def _kept_profiles(self) -> dict[str, KeptProfile]:
+    def _stored_profiles(self) -> dict[str, StoredProfile]:
         if not hasattr(self, "_profiles"):
             self._profiles = {}
         now = time.monotonic()
@@ -156,7 +156,7 @@ class MigrateOperations:
 
     async def read_profile(
         self, caller: "Caller", text: str, *, timezone: str | None, tank: str | None
-    ) -> tuple[str, KeptProfile]:
+    ) -> tuple[str, StoredProfile]:
         """Read NibePi's vv_ai_profile.json into the tank's week as it would start, stored
         for this user for half an hour."""
         self._require(caller, "config.write")
@@ -178,31 +178,31 @@ class MigrateOperations:
             raise AccountError("set the house's location first, under Setup → House")
         name: str = timezone or str(getattr(self.zone, "key", None) or "UTC")
         try:
-            kept_in = ZoneInfo(name)
+            stored_in = ZoneInfo(name)
         except (ZoneInfoNotFoundError, ValueError):
             raise AccountError(f"unknown time zone {name!r}") from None
-        week = profile.week(hours, kept_in, self.zone, clock.now().astimezone(self.zone).date())
-        kept = KeptProfile(
+        week = profile.week(hours, stored_in, self.zone, clock.now().astimezone(self.zone).date())
+        stored = StoredProfile(
             week, scope, name, caller.principal.name, time.monotonic(), not any(hours)
         )
         token = secrets.token_urlsafe(16)
-        self._kept_profiles()[token] = kept
-        return token, kept
+        self._stored_profiles()[token] = stored
+        return token, stored
 
-    def profile_draft(self, caller: "Caller", token: str) -> KeptProfile:
+    def profile_draft(self, caller: "Caller", token: str) -> StoredProfile:
         self._require(caller, "config.write")
-        kept = self._kept_profiles().get(token)
-        if kept is None or kept.user != caller.principal.name:
+        stored = self._stored_profiles().get(token)
+        if stored is None or stored.user != caller.principal.name:
             raise AccountError("that profile is gone: read the file again")
-        return kept
+        return stored
 
     async def apply_profile(self, caller: "Caller", token: str) -> None:
         """Start the tank's week from the profile, where nothing has been learned yet."""
-        kept = self.profile_draft(caller, token)
+        stored = self.profile_draft(caller, token)
         if self.learning is None:
             raise AccountError("learning isn't running here")
         learnings = self.learning.learnings
-        found = learnings.get(DEMAND, kept.scope)
+        found = learnings.get(DEMAND, stored.scope)
         if found is not None and found.value is not None and found.n > 0:
             raise AccountError(
                 f"the week has been learned from {found.n} days already: start it over under"
@@ -211,9 +211,9 @@ class MigrateOperations:
         await learnings.put(
             Learned(
                 name=DEMAND,
-                scope=kept.scope,
+                scope=stored.scope,
                 kind="model",
-                value=kept.week.to_value(),
+                value=stored.week.to_value(),
                 unit="tank_c",
                 state="learning",
                 why=SEEDED,
@@ -221,23 +221,23 @@ class MigrateOperations:
                 since=clock.time(),
             )
         )
-        del self._kept_profiles()[token]
+        del self._stored_profiles()[token]
         await self.audit.record(
             caller.principal.name,
             "learned.seed",
             details={
-                "learned": f"{DEMAND}@{kept.scope}",
+                "learned": f"{DEMAND}@{stored.scope}",
                 "from": "vv_ai_profile.json",
-                "timezone": kept.timezone,
+                "timezone": stored.timezone,
             },
         )
 
-    def nibepi_draft(self, caller: "Caller", token: str) -> Kept:
+    def nibepi_draft(self, caller: "Caller", token: str) -> Stored:
         self._require(caller, "config.write")
-        kept = self._kept().get(token)
-        if kept is None or kept.user != caller.principal.name:
+        stored = self._stored().get(token)
+        if stored is None or stored.user != caller.principal.name:
             raise AccountError("that draft is gone: read the file again")
-        return kept
+        return stored
 
     async def apply_nibepi(
         self,
@@ -251,9 +251,9 @@ class MigrateOperations:
         """Make the ticked parts of a draft (`<kind>:<id>`), each as setup would; one that is
         refused doesn't stop the others. The password is asked again first, since the pump
         and secrets are among them."""
-        kept = self.nibepi_draft(caller, token)
+        stored = self.nibepi_draft(caller, token)
         self._require(caller, "plugins.manage", step_up=True)
-        draft = kept.draft
+        draft = stored.draft
         picked = [i for i in draft.items if f"{i.kind}:{i.id}" in set(chosen)]
         kinds = {i.kind for i in picked}
         done: list[str] = []
@@ -327,16 +327,16 @@ class MigrateOperations:
                     item.what, self.set_vat(caller, {"rate": item.body["rate"], "applies_to": ids})
                 )
         pump = draft.item("pump:pump")
-        kept_review = await self.db.get(NibePiReview)
+        stored_review = await self.db.get(NibePiReview)
         await self.db.put(
             NibePiReview(
                 pump=pump.id if pump is not None and pump in picked else self._nibe_instance(),
                 before=draft.before,
                 offsets=draft.offsets,
-                stopped=kept_review.stopped if kept_review is not None else None,
+                stopped=stored_review.stopped if stored_review is not None else None,
             )
         )
-        del self._kept()[token]
+        del self._stored()[token]
         return {"done": done, "problems": problems}
 
     # --- the review of the pump's settings ------------------------------------------------
@@ -350,9 +350,9 @@ class MigrateOperations:
         return "pump"
 
     def _readings(self) -> dict[str, Reading]:
-        if not hasattr(self, "_readings_kept"):
-            self._readings_kept: dict[str, Reading] = {}
-        return self._readings_kept
+        if not hasattr(self, "_readings_stored"):
+            self._readings_stored: dict[str, Reading] = {}
+        return self._readings_stored
 
     async def _reviewed_pump(self) -> tuple[str, ModelMap | None, str | None]:
         """The pump the review is of: its instance, its register map, and why there is no
@@ -405,7 +405,7 @@ class MigrateOperations:
         everything = self._readings().get("all")
         out["rows"] = review.review(
             model,
-            listed.seen if listed else {},
+            listed.observed if listed else {},
             before=config.before,
             usual=review.offsets_by_register(config.offsets),
             settings=settings,
@@ -415,8 +415,8 @@ class MigrateOperations:
         if everything is not None:
             out["compared"] = {
                 **_progress(everything),
-                "unread": sum(1 for s in everything.seen.values() if s.why),
-                "rows": review.compared(model, everything.seen, settings),
+                "unread": sum(1 for s in everything.observed.values() if s.why),
+                "rows": review.compared(model, everything.observed, settings),
             }
         executor = self.executor
         for ref in set(settings.values()):
@@ -461,26 +461,26 @@ class MigrateOperations:
     async def _read_into(self, id: str, reading: Reading) -> None:
         for register in reading.registers:
             try:
-                reading.seen[register] = await self._read_register(id, register)
+                reading.observed[register] = await self._read_register(id, register)
             except Exception as e:  # noqa: BLE001 - shown with the register; the others continue
-                reading.seen[register] = review.Seen(None, None, f"the read failed: {e}")
+                reading.observed[register] = review.Observed(None, None, f"the read failed: {e}")
 
-    async def _read_register(self, id: str, register: int) -> review.Seen:
+    async def _read_register(self, id: str, register: int) -> review.Observed:
         instance = (self.host.instances if self.host else {}).get(id)
         link = instance.link if instance is not None else None
         if link is None:
-            return review.Seen(None, None, "the pump isn't connected")
+            return review.Observed(None, None, "the pump isn't connected")
         try:
             answer = await link.read(
                 [review.point(register)], after=datetime.now(UTC), timeout=READ_S
             )
         except (TimeoutError, CapError, Closed):
-            return review.Seen(None, None, "no answer")
+            return review.Observed(None, None, "no answer")
         envelope = answer.values[0]
         if envelope.quality != "good":
-            return review.Seen(None, None, envelope.why or envelope.quality)
+            return review.Observed(None, None, envelope.why or envelope.quality)
         raw = envelope.raw if isinstance(envelope.raw, int) else None
-        return review.Seen(envelope.value, raw)
+        return review.Observed(envelope.value, raw)
 
     async def review_write(self, caller: "Caller", register: int, value: float) -> None:
         """Change one of the pump's built-in settings from the review, then read it again."""
@@ -490,10 +490,10 @@ class MigrateOperations:
         if register not in model:
             raise AccountError(f"the pump has no register {register}")
         result = await self.write_device(caller, id, review.point(register), value, REVIEWED)
-        seen = await self._read_register(id, register)
+        observed = await self._read_register(id, register)
         for reading in self._readings().values():
             if register in reading.registers:
-                reading.seen[register] = seen
+                reading.observed[register] = observed
         if result["outcome"] not in TAKEN:
             detail = f": {result['detail']}" if result["detail"] else ""
             raise AccountError(f"{register} wasn't changed ({result['outcome']}){detail}")
@@ -506,7 +506,7 @@ def _bus() -> RegisterMap:
 
 def _progress(reading: Reading) -> dict[str, Any]:
     return {
-        "done": len(reading.seen),
+        "done": len(reading.observed),
         "total": len(reading.registers),
         "finished": reading.finished,
     }

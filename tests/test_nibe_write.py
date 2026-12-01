@@ -729,11 +729,11 @@ async def test_a_failsafe_kept_by_an_earlier_version_is_read(tmp_path: Path) -> 
     """It kept one entry per setting, not a list."""
     async with await Database.open(tmp_path / "db.sqlite") as db:
         state = PluginStore(db, "pump")
-        kept = {"entry": 2, "register": 47011, "expected": 3, "back": 0xFFFF_FFFC}
-        await state.save({"failsafe": {"hp1/cs1/heating.offset": kept}})
+        stored = {"entry": 2, "register": 47011, "expected": 3, "back": 0xFFFF_FFFC}
+        await state.save({"failsafe": {"hp1/cs1/heating.offset": stored}})
         p = NibePlugin(NibeGateway(host="127.0.0.1"), state=state)
         await p._restore()
-    assert p.armed == {"hp1/cs1/heating.offset": [kept]}
+    assert p.armed == {"hp1/cs1/heating.offset": [stored]}
 
 
 async def test_what_was_kept_and_cant_be_read_is_left_out(

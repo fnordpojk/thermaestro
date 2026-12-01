@@ -20,7 +20,7 @@ PEAK_LEAST = 1.0
 """Degrees of the tank drawn in an hour, at least, for a deadline to be worth offering."""
 PEAK_SHARE = 0.25
 """Of the day's use, at least."""
-SEEN_LEAST = 2
+OBSERVED_LEAST = 2
 DISMISSED_S = 8 * 7 * 86_400.0
 
 
@@ -58,7 +58,7 @@ def peaks(demand: Demand) -> dict[int, list[int]]:
     """Each weekday's peak hours, where it has been observed often enough."""
     out: dict[int, list[int]] = {}
     for d in range(7):
-        if demand.seen[d] < SEEN_LEAST:
+        if demand.observed[d] < OBSERVED_LEAST:
             continue
         hours = demand.day(d)
         total = sum(hours)

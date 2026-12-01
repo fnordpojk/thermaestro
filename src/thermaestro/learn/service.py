@@ -51,7 +51,7 @@ log = logging.getLogger(__name__)
 LEARNING = mark("Learning")
 
 CHECK_S = 3600.0
-KEPT = mark("Behaved as it should when last observed, %(seen)s; not observed since.")
+KEPT = mark("Behaved as it should when last observed, %(observed)s; not observed since.")
 FIRST_S = 600.0
 """The first check waits this long after a start: until then the devices may not have
 said what they have, and what was stored from before remains valid."""
@@ -196,12 +196,14 @@ class Learning:
                 found.append(_kept_proof(evaluated, self.checks.get(key)))
             # A plugin not described yet (starting, or its device unreachable) can't be
             # evaluated now: what was found of it remains valid until it can.
-            unseen = {
+            unobserved = {
                 id for id, instance in self._host.instances.items() if instance.described is None
             }
             evaluated_now = {Key(c.instance, c.point) for c in found}
             found += [
-                c for k, c in self.checks.items() if k.instance in unseen and k not in evaluated_now
+                c
+                for k, c in self.checks.items()
+                if k.instance in unobserved and k not in evaluated_now
             ]
             await self._db.run(lambda t: _keep(t, found))
             self.checks = {Key(c.instance, c.point): c for c in found}
@@ -257,8 +259,8 @@ def _kept_proof(now: Check, before: Check | None) -> Check:
     days. Only a week that shows something wrong does."""
     if now.verdict != "not_yet" or before is None or before.verdict != "usable":
         return now
-    seen = before.args.get("seen", before.checked)
-    return Check(now.instance, now.point, "usable", KEPT, now.checked, {"seen": seen})
+    observed = before.args.get("observed", before.checked)
+    return Check(now.instance, now.point, "usable", KEPT, now.checked, {"observed": observed})
 
 
 def _key(instance: str, path: str, paths: set[str]) -> Key | None:

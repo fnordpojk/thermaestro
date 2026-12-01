@@ -11,7 +11,7 @@ from .model import Learned, Number, key, mark
 from .validate import UNEVALUATED
 
 KEPT_PROOF = mark(
-    "Validated when last evaluated, %(seen)s; too little data since to evaluate it again."
+    "Validated when last evaluated, %(observed)s; too little data since to evaluate it again."
 )
 SET_ASIDE = mark(
     "An earlier version stored this validation for values it may not have tested: it is"
@@ -41,15 +41,15 @@ class Learnings:
     def __init__(self, db: Database, audit: AuditLog) -> None:
         self._db = db
         self._audit = audit
-        self._kept: dict[str, Learned] = {}
+        self._stored: dict[str, Learned] = {}
 
     async def load(self) -> None:
         def read(t: Transaction) -> dict[str, Learned]:
             rows = t.execute("SELECT key, body FROM learned")
             return {k: Learned.model_validate_json(body) for k, body in rows}
 
-        self._kept = await self._db.run(read)
-        for found in list(self._kept.values()):
+        self._stored = await self._db.run(read)
+        for found in list(self._stored.values()):
             if found.why == KEPT_PROOF and found.validated is None:
                 # Stored by an earlier version, which used values added since (migration 31
                 # does this on upgrade; a row written so afterward is set aside here).
@@ -58,10 +58,10 @@ class Learnings:
                 )
 
     def all(self) -> list[Learned]:
-        return sorted(self._kept.values(), key=lambda x: (x.scope, x.name))
+        return sorted(self._stored.values(), key=lambda x: (x.scope, x.name))
 
     def get(self, name: str, scope: str) -> Learned | None:
-        return self._kept.get(key(name, scope))
+        return self._stored.get(key(name, scope))
 
     def used(self, name: str, scope: str) -> Number | None:
         found = self.get(name, scope)
@@ -70,38 +70,40 @@ class Learnings:
     async def put(self, learned: Learned) -> Learned:
         """Store what a learner found. A pin stays: only the household sets or lifts it. A
         validation remains valid until a test with enough to evaluate by fails (`validate`)."""
-        before = self._kept.get(learned.key)
+        before = self._stored.get(learned.key)
         pinned = before.pinned if before is not None else None
-        kept = learned.model_copy(update={"pinned": pinned, "updated": clock.time()})
-        if before is not None and _proof_stands(kept, before):
+        stored = learned.model_copy(update={"pinned": pinned, "updated": clock.time()})
+        if before is not None and _proof_stands(stored, before):
             # What was validated stays in use; the newest value continues learning alongside
             # it (a model learned day by day, the tank's week, learns from it), and is used
             # once a test with enough to evaluate by validates it.
-            seen = before.args.get("seen") if before.why == KEPT_PROOF else before.updated
-            kept = kept.model_copy(
+            observed = before.args.get("observed") if before.why == KEPT_PROOF else before.updated
+            stored = stored.model_copy(
                 update={
-                    "value": kept.value if kept.value is not None else before.value,
+                    "value": stored.value if stored.value is not None else before.value,
                     "validated": before.validated if before.validated is not None else before.value,
                     "state": "validated",
                     "why": KEPT_PROOF,
-                    "args": {"seen": seen if seen is not None else clock.time()},
-                    "n": max(kept.n, before.n),
-                    "since": before.since or kept.since,
+                    "args": {"observed": observed if observed is not None else clock.time()},
+                    "n": max(stored.n, before.n),
+                    "since": before.since or stored.since,
                 }
             )
-        elif before is not None and kept.state == "frozen":
+        elif before is not None and stored.state == "frozen":
             # Frozen isn't evaluated: what was in use stays in use.
-            kept = kept.model_copy(update={"validated": before.validated})
+            stored = stored.model_copy(update={"validated": before.validated})
         else:
-            kept = kept.model_copy(update={"validated": None})  # evaluated now, or not validated
-        await self._write(kept)
-        return kept
+            stored = stored.model_copy(
+                update={"validated": None}
+            )  # evaluated now, or not validated
+        await self._write(stored)
+        return stored
 
     async def start_over(self, name_key: str, who: str) -> Learned:
         """Forget what was learned; the starting value remains in use until it is learned again. A
         pin stays."""
         before = self._find(name_key)
-        kept = before.model_copy(
+        stored = before.model_copy(
             update={
                 "value": None,
                 "validated": None,
@@ -113,28 +115,28 @@ class Learnings:
                 "updated": clock.time(),
             }
         )
-        await self._write(kept)
+        await self._write(stored)
         await self._audit.record(
             who, "learned.start_over", details={"learned": name_key, "was": _shown(before.value)}
         )
-        return kept
+        return stored
 
     async def pin(self, name_key: str, value: float | None, who: str) -> Learned:
         """Use `value` instead of what was learned; None lifts the pin."""
         before = self._find(name_key)
         if value is not None and isinstance(before.value, dict):
             raise ValueError("this can't be pinned: it isn't one number")
-        kept = before.model_copy(update={"pinned": value, "updated": clock.time()})
-        await self._write(kept)
+        stored = before.model_copy(update={"pinned": value, "updated": clock.time()})
+        await self._write(stored)
         await self._audit.record(
             who,
             "learned.pin",
             details={"learned": name_key, "pinned": value, "was": before.pinned},
         )
-        return kept
+        return stored
 
     def _find(self, name_key: str) -> Learned:
-        found = self._kept.get(name_key)
+        found = self._stored.get(name_key)
         if found is None:
             raise NotLearned(name_key)
         return found
@@ -150,7 +152,7 @@ class Learnings:
             )
 
         await self._db.run(write)
-        self._kept[learned.key] = learned
+        self._stored[learned.key] = learned
 
 
 def _shown(value: Number | None) -> str | None:

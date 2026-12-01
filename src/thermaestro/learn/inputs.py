@@ -30,7 +30,7 @@ HOLD_S = 3600.0
 """How long a reading holds with nothing after it."""
 CHARGE_LEAST_S = 600.0
 """A shorter hot-water run isn't evaluated as a charge."""
-SEEN_LEAST_S = 1800.0
+OBSERVED_LEAST_S = 1800.0
 """How long a state must have been observed before a mean over it says anything."""
 
 Verdict = Literal["usable", "not_usable", "not_yet"]
@@ -109,9 +109,9 @@ def _basics(samples: Sequence[Sample], moves: bool, end: float) -> Evaluated:
         why = mark("No good value in the last week, only: %(qualities)s.")
         return "not_usable", why, {"qualities": ", ".join(sorted({s.quality for s in samples}))}
     if moves:
-        seen = {s.value if s.value is not None else s.text for s in good}
-        if len(seen) < 2:
-            (only,) = seen
+        observed = {s.value if s.value is not None else s.text for s in good}
+        if len(observed) < 2:
+            (only,) = observed
             if only == 0:
                 return (
                     "not_usable",
@@ -280,7 +280,7 @@ def mean_in(samples: Sequence[Sample], within: Sequence[Span], end: float) -> fl
             if held > 0:
                 total += value * held
                 weight += held
-    return total / weight if weight >= SEEN_LEAST_S else None
+    return total / weight if weight >= OBSERVED_LEAST_S else None
 
 
 def value_at(samples: Sequence[Sample], t: float) -> float | None:
@@ -348,4 +348,4 @@ def _rate(samples: Sequence[Sample], within: Sequence[Span]) -> float | None:
         if any(w0 <= a.t and b.t <= w1 for w0, w1 in within):
             energy += b.value - a.value
             seconds_ += b.t - a.t
-    return energy * 3600 / seconds_ if seconds_ >= SEEN_LEAST_S else None
+    return energy * 3600 / seconds_ if seconds_ >= OBSERVED_LEAST_S else None

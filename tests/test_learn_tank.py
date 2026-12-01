@@ -120,15 +120,15 @@ def test_the_draws_are_found_where_they_were() -> None:
     found = missed = extra = 0
     for n in range(2, DAYS - 1):
         day = date(2026, 1, 12) + timedelta(days=n)
-        seen = read(scenario, series, day).draws
+        observed = read(scenario, series, day).draws
         real = [(w, liters) for w, liters in truth(scenario, day) if liters >= 12]
         for when, _ in real:
-            near = [d for d in seen if abs(d.at - when.timestamp()) <= 3600]
+            near = [d for d in observed if abs(d.at - when.timestamp()) <= 3600]
             found += bool(near)
             missed += not near
         extra += sum(
             1
-            for d in seen
+            for d in observed
             if all(abs(d.at - w.timestamp()) > 3600 for w, _ in truth(scenario, day))
         )
     assert found >= 0.8 * (found + missed), (found, missed)
@@ -140,9 +140,9 @@ def test_a_bigger_draw_counts_for_more() -> None:
     sizes: dict[float, list[float]] = {}
     for n in range(2, DAYS - 1):
         day = date(2026, 1, 12) + timedelta(days=n)
-        seen = read(scenario, series, day).draws
+        observed = read(scenario, series, day).draws
         for when, liters in truth(scenario, day):
-            near = [d.size for d in seen if abs(d.at - when.timestamp()) <= 3600]
+            near = [d.size for d in observed if abs(d.at - when.timestamp()) <= 3600]
             if near:
                 sizes.setdefault(liters, []).append(max(near))
     small = [s for liters, found in sizes.items() if liters < 20 for s in found]
@@ -173,7 +173,7 @@ def test_the_week_learns_day_by_day() -> None:
     assert week.day(0)[0] < 0.3  # then a weight of a tenth, so it forgets
     again = t.Demand.from_value(week.to_value())
     assert again.hours == pytest.approx(week.hours, abs=1e-3)
-    assert again.seen == week.seen
+    assert again.observed == week.observed
 
 
 def test_what_is_expected_follows_the_week_and_the_holidays() -> None:
@@ -206,12 +206,12 @@ def test_the_cold_water_follows_the_seasons() -> None:
 def test_a_proof_is_kept_through_a_quiet_week() -> None:
     validated = Check("dev", "hp1/auxiliary/power", "usable", "Behaved as it should.", 100.0)
     quiet = Check("dev", "hp1/auxiliary/power", "not_yet", "Not seen.", 200.0)
-    kept = _kept_proof(quiet, validated)
-    assert (kept.verdict, kept.why, kept.args) == ("usable", KEPT, {"seen": 100.0})
-    later = _kept_proof(Check("dev", "hp1/auxiliary/power", "not_yet", "x", 300.0), kept)
-    assert later.args == {"seen": 100.0}  # still when it was last seen
+    stored = _kept_proof(quiet, validated)
+    assert (stored.verdict, stored.why, stored.args) == ("usable", KEPT, {"observed": 100.0})
+    later = _kept_proof(Check("dev", "hp1/auxiliary/power", "not_yet", "x", 300.0), stored)
+    assert later.args == {"observed": 100.0}  # still when it was last seen
     wrong = Check("dev", "hp1/auxiliary/power", "not_usable", "Never 0.", 300.0)
-    assert _kept_proof(wrong, kept).verdict == "not_usable"
+    assert _kept_proof(wrong, stored).verdict == "not_usable"
 
 
 def test_the_rules_use_the_tank_once_it_has_validated_itself() -> None:
@@ -270,11 +270,11 @@ async def test_the_tank_is_learned_day_by_day_and_kept(tmp_path: Path) -> None:
         # each of them was then predicted when it was read itself.
         read = {d.day: d for d in days if isinstance(d, TankDay)}
         compared = 0
-        for day, seen in read.items():
+        for day, observed in read.items():
             later = [read.get(day + timedelta(days=i)) for i in (1, 2)]
-            if seen.ahead is None or any(x is None or x.predicted is None for x in later):
+            if observed.ahead is None or any(x is None or x.predicted is None for x in later):
                 continue
-            assert seen.ahead == [v for x in later for v in x.predicted or ()]  # type: ignore[union-attr]
+            assert observed.ahead == [v for x in later for v in x.predicted or ()]  # type: ignore[union-attr]
             compared += 1
         assert compared >= 2
         await hot.run(end)  # nothing new to read

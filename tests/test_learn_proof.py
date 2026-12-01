@@ -42,19 +42,19 @@ async def test_a_proof_stands_until_a_test_with_enough_fails(
         await learnings.put(_draw("validated", VALIDATED, {"heating": 1.9}, args=args, n=30))
         validated_at = now[0]
         now[0] += 86_400  # a warm day: the compressor hardly ran
-        kept = await learnings.put(
+        stored = await learnings.put(
             _draw("learning", FEW, {"heating": 2.0}, args={"n": 12, "least": 24}, n=12)
         )
-        assert kept.state == "validated"
+        assert stored.state == "validated"
         from thermaestro.learn.store import KEPT_PROOF
 
-        assert (kept.why, kept.args) == (KEPT_PROOF, {"seen": validated_at})
-        assert kept.value == {"heating": 2.0}  # the newest value learns on
-        assert kept.validated == {"heating": 1.9}
+        assert (stored.why, stored.args) == (KEPT_PROOF, {"observed": validated_at})
+        assert stored.value == {"heating": 2.0}  # the newest value learns on
+        assert stored.validated == {"heating": 1.9}
         assert learnings.used(DRAW, "dev:hp1") == {"heating": 1.9}  # what was proved is used
         now[0] += 86_400  # still too little: when it was proved stays as it was
         again = await learnings.put(_draw("learning", FEW, None, args={"n": 3, "least": 24}))
-        assert again.args == {"seen": validated_at}
+        assert again.args == {"observed": validated_at}
         assert again.value == {"heating": 2.0}  # nothing new: the last one kept
         assert learnings.used(DRAW, "dev:hp1") == {"heating": 1.9}
         now[0] += 86_400  # judged with enough, and better: the newest is proved and used
@@ -120,7 +120,7 @@ async def test_a_proof_kept_the_earlier_way_is_set_aside_when_loaded(tmp_path: P
             "value": {"heating": 1.9, "dhw": 3.2},
             "state": "validated",
             "why": KEPT_PROOF,
-            "args": {"seen": 1.0},
+            "args": {"observed": 1.0},
         }
         await db.run(
             lambda t: t.execute(

@@ -199,15 +199,15 @@ class Notifier:
             instance = self._host.instances.get(ha.instance) if self._host else None
             if instance is None or instance.config.plugin != "homeassistant":
                 raise ValueError(f"there is no Home Assistant {ha.instance!r}")
-        kept = wanted.model_copy(update={"conditions": tuple(sorted(set(wanted.conditions)))})
-        body = kept.model_dump_json(exclude_defaults=True)
+        stored = wanted.model_copy(update={"conditions": tuple(sorted(set(wanted.conditions)))})
+        body = stored.model_dump_json(exclude_defaults=True)
         await self._db.run(
             lambda t: t.execute(
                 "INSERT OR REPLACE INTO notifications (user_id, body) VALUES (?, ?)",
                 (user.id, body),
             )
         )
-        return kept
+        return stored
 
     async def targets(self) -> list[tuple[str, str, str | None]]:
         """Every notification target the Home Assistants offer: instance, target, name."""

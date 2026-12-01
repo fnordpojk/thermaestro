@@ -51,7 +51,7 @@ class Stage(IntEnum):
     SENT = 2
     PUMP_ACK = 3
     PUMP_NAK = 4
-    NO_ACK_SEEN = 5
+    NO_ACK_OBSERVED = 5
     DROPPED = 6
 
 
@@ -118,7 +118,7 @@ class ArmRefusal(IntEnum):
     BAD_WIDTH = 5
     TRIGGERED = 6
     NO_ROOM = 7
-    NOT_KEPT = 8
+    NOT_STORED = 8
 
 
 class TriggeredOutcome(IntEnum):
@@ -185,7 +185,7 @@ class Tag(IntEnum):
     NAKS_SENT = 0x0306
     INVALID_BYTES = 0x0307
     PUMP_NAKS = 0x0308
-    NO_ACK_SEEN = 0x0309
+    NO_ACK_OBSERVED = 0x0309
     TOKENS_WITH_REPLY = 0x030A
     TOKENS_ACK_ONLY = 0x030B
     DROPS = 0x030C

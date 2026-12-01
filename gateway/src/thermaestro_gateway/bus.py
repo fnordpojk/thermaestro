@@ -57,7 +57,7 @@ class BusStats:
     naks_sent: int = 0
     invalid_bytes: int = 0
     pump_naks: int = 0
-    no_ack_seen: int = 0
+    no_ack_observed: int = 0
     tokens_with_reply: int = 0
     tokens_ack_only: int = 0
     last_byte_us: int | None = None
@@ -185,7 +185,7 @@ class Bus:
         if byte == nibe.START_TELEGRAM:
             # The next telegram began without an ACK/NAK; this byte starts it.
             if ours:
-                self.stats.no_ack_seen += 1
+                self.stats.no_ack_observed += 1
             step = self._finish(kind, now_us, None)
             self._after_start = True
             return step

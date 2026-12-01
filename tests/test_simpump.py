@@ -77,10 +77,10 @@ async def test_product_information_and_0x6e(client: PlainClient, pump: SimPump) 
         client, lambda o: o.telegram is not None and o.telegram.command == MODBUS_ADDRESS
     )
     await client.read(47134, timeout=5)  # makes this client a target
-    seen = await asyncio.wait_for(info, 3)
-    assert seen.telegram is not None
-    assert seen.telegram.payload == b"\x01\x25\xf9" + b"F1245-6 CU"
-    assert seen.trailer == bytes((nibe.ACK,))
+    observed = await asyncio.wait_for(info, 3)
+    assert observed.telegram is not None
+    assert observed.telegram.payload == b"\x01\x25\xf9" + b"F1245-6 CU"
+    assert observed.trailer == bytes((nibe.ACK,))
     after = await asyncio.wait_for(address, 3)
     assert after.telegram is not None
     assert after.telegram.payload == b"\x01"

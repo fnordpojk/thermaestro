@@ -59,7 +59,7 @@ class Outcome:
     register: int
     read: int = 0
     triggered_us: int = 0
-    kept_us: int = 0
+    stored_us: int = 0
     """When it was stored, on this boot's clock: a reboot counts its age from the boot."""
 
 
@@ -175,7 +175,7 @@ class DeadMan:
             return p.Armed(
                 entry=msg.entry,
                 result=p.ArmResult.REFUSED,
-                detail=p.ArmRefusal.NOT_KEPT,
+                detail=p.ArmRefusal.NOT_STORED,
                 id=msg.id,
             )
         return p.Armed(entry=msg.entry, result=p.ArmResult.ARMED, id=msg.id)
@@ -280,7 +280,7 @@ class DeadMan:
         whose sessions have timed out."""
         for known in self.clients.values():
             for entry, o in list(known.triggered.items()):
-                if now_us - o.kept_us >= REPORT_KEPT_US:
+                if now_us - o.stored_us >= REPORT_KEPT_US:
                     log.warning(
                         "fail-safe timeout: entry %d's report was never acknowledged", entry
                     )
@@ -376,13 +376,13 @@ class DeadMan:
             outcome.register,
             outcome.outcome.name,
         )
-        kept = Outcome(
+        stored = Outcome(
             outcome.entry, outcome.outcome, outcome.register, outcome.read, now_us, now_us
         )
         known = self.clients.get(client)
         if known is not None:
-            known.triggered[outcome.entry] = kept
-        self._just_triggered.append((client, kept))
+            known.triggered[outcome.entry] = stored
+        self._just_triggered.append((client, stored))
         self._current = None
         self._pending = None
         self._dirty = True
@@ -404,7 +404,7 @@ class DeadMan:
                     "id": client.hex(),
                     "silence_s": known.silence_us // 1_000_000,
                     "armed": [
-                        {**asdict(e), "frame": e.frame.hex()} for e in self._kept(client, known)
+                        {**asdict(e), "frame": e.frame.hex()} for e in self._stored(client, known)
                     ],
                     "triggered": [
                         {
@@ -440,7 +440,7 @@ class DeadMan:
             return False
         return True
 
-    def _kept(self, client: bytes, known: Client) -> list[Entry]:
+    def _stored(self, client: bytes, known: Client) -> list[Entry]:
         """Its armed entries, and the one being triggered: that is still to be restored
         until its outcome is stored, so a restart triggers it again, and its read then shows
         whether this triggering already did."""

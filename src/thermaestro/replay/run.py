@@ -273,7 +273,7 @@ async def replay(
                 for row in concluded:
                     f.write(json.dumps(row) + "\n")
             tanks = [k.scope for k in learning.hot_water.tanks()]
-            seen = await occupied.timeline(db, timer.t, start, tanks, zone, intents)
+            observed = await occupied.timeline(db, timer.t, start, tanks, zone, intents)
             summary: dict[str, Any] = {
                 "source": str(source),
                 "sha256": found.sha256,
@@ -281,7 +281,7 @@ async def replay(
                 "days": [d.isoformat() for d in every],
                 "coverage": coverage,
                 "occupancy": concluded,
-                "conditions": {d.isoformat(): seen.day(d, zone) for d in every},
+                "conditions": {d.isoformat(): observed.day(d, zone) for d in every},
                 "by_condition": await evaluated.report(timer.t, start, every),
             }
             (out / "conditions.json").write_text(
@@ -476,15 +476,15 @@ def _envelope(
     quality: str,
     unit: str | None = None,
 ) -> Envelope:
-    seen = datetime.fromtimestamp(t, UTC)
+    observed = datetime.fromtimestamp(t, UTC)
     shown = _shown(key, value, text)
     return Envelope.model_validate(
         {
             "point": key.point,
             "value": shown,
             "unit": unit if isinstance(shown, float) else None,
-            "t_observed": seen,
-            "t_received": seen,
+            "t_observed": observed,
+            "t_received": observed,
             "quality": quality,
             "source": "measured",
         }

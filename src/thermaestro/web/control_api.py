@@ -306,8 +306,9 @@ async def shadow_csv(
     for row in rows:
         local = datetime.fromisoformat(row["t"]).astimezone(s.zone)
         shown = "; ".join(
-            f"{point}={seen.get('value')}" + (f" {seen['unit']}" if seen.get("unit") else "")
-            for point, seen in row["found"].items()
+            f"{point}={observed.get('value')}"
+            + (f" {observed['unit']}" if observed.get("unit") else "")
+            for point, observed in row["found"].items()
         )
         value = row["params"].get("value")
         writer.writerow(
@@ -348,8 +349,8 @@ async def read_nibepi(body: NibePiFile, request: Request, who: Logged) -> dict[s
     """Read NibePi's config.json into a draft, stored half an hour for this user: the
     parts it would make (`items`, each `{key, kind, id, body, what, optional}`), the secrets
     it would store (by name only), every key's fate (`rows`), and notes. Nothing is made."""
-    token, kept = await services(request).read_nibepi(who, body.config)
-    draft = kept.draft
+    token, stored = await services(request).read_nibepi(who, body.config)
+    draft = stored.draft
     return {
         "token": token,
         "line": draft.line,
@@ -369,7 +370,7 @@ async def read_nibepi(body: NibePiFile, request: Request, who: Logged) -> dict[s
         "notes": draft.notes,
         "timezone": draft.timezone,
         "localhost_broker": draft.localhost_broker,
-        "broker_answers": kept.broker,
+        "broker_answers": stored.broker,
     }
 
 

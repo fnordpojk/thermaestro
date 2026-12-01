@@ -56,17 +56,20 @@ async def test_after_a_long_stop_the_price_holds_are_over(tmp_path: Path) -> Non
         await before.keep_memory(NOW.timestamp())
         after = planner(db, tmp_path)
         await after.restore_memory(NOW.timestamp() + FRESH_S + 60)
-        kept = after.memory
-        assert kept.integral == {CS: -14.0}
-        assert kept.periodic == remembered().periodic
-        assert kept.charge_s == {TANK: 846.0}
-        assert kept.drift == {CS: 0.4}
-        assert kept.triggered == remembered().triggered  # a boost asked for isn't asked for again
+        stored = after.memory
+        assert stored.integral == {CS: -14.0}
+        assert stored.periodic == remembered().periodic
+        assert stored.charge_s == {TANK: 846.0}
+        assert stored.drift == {CS: 0.4}
+        assert stored.triggered == remembered().triggered  # a boost asked for isn't asked for again
         # A block held through the stop counts its time from before it: let go once it has
         # held the longest, not held that long again.
-        assert (kept.active_since, kept.spent) == (remembered().active_since, remembered().spent)
-        assert (kept.blocked, kept.blocked_since, kept.last_round) == ({}, {}, None)
-        assert kept.charging_since == {}
+        assert (stored.active_since, stored.spent) == (
+            remembered().active_since,
+            remembered().spent,
+        )
+        assert (stored.blocked, stored.blocked_since, stored.last_round) == ({}, {}, None)
+        assert stored.charging_since == {}
 
 
 async def test_how_long_a_block_holds_is_kept_whichever_planner_holds_it(tmp_path: Path) -> None:
@@ -136,7 +139,7 @@ async def test_the_short_cycle_guard_airing_and_waits_outlast_a_restart(tmp_path
     """When the compressor last stopped, rooms seen aired, settings the pump didn't keep and
     effects waited for: within the hour all of it; after a longer stop, not the waits."""
     t = NOW.timestamp()
-    kept = Memory(
+    stored = Memory(
         stopped=t - 300,
         aired={"room.hall/temperature": t - 600},
         not_kept={'pump:hp1/cs1/heating.offset set {"value": 2}': t + 1000},
@@ -144,16 +147,16 @@ async def test_the_short_cycle_guard_airing_and_waits_outlast_a_restart(tmp_path
     )
     async with await Database.open(tmp_path / "t.db") as db:
         before = planner(db, tmp_path)
-        before.memory = kept
+        before.memory = stored
         await before.keep_memory(t)
         after = planner(db, tmp_path)
         await after.restore_memory(t + 120)
-        assert after.memory == kept
+        assert after.memory == stored
         later = planner(db, tmp_path)
         await later.restore_memory(t + FRESH_S + 60)
         assert later.memory.effects == []  # a wait a stop ended isn't judged
         assert later.memory.stopped == t - 300
-        assert later.memory.aired == kept.aired
+        assert later.memory.aired == stored.aired
 
 
 async def test_an_ordinary_charge_isnt_taken_for_the_periodic_increase(tmp_path: Path) -> None:

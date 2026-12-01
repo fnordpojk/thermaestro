@@ -248,8 +248,8 @@ class GridLimits:
             ]
             return _means(_spread(good, width, folded_until, end, hold, spread), width, end)
 
-        kept = self._months.get((key, minutes))
-        if kept is None or kept[:2] != (first, today):
-            kept = (first, today, await means(first, today))
-            self._months[(key, minutes)] = kept
-        return {**kept[2], **await means(today, now.timestamp())}
+        stored = self._months.get((key, minutes))
+        if stored is None or stored[:2] != (first, today):
+            stored = (first, today, await means(first, today))
+            self._months[(key, minutes)] = stored
+        return {**stored[2], **await means(today, now.timestamp())}

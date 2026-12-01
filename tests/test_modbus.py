@@ -99,15 +99,15 @@ async def test_a_offline_pump(spump: SimSPump) -> None:
 
 
 async def test_requests_and_answers_are_observed(transport: ModbusTransport) -> None:
-    seen: list[Observed] = []
-    stop = transport.observe(seen.append)
+    observed: list[Observed] = []
+    stop = transport.observe(observed.append)
     await transport.read(30001)
     stop()
     await transport.read(30001)
-    assert len(seen) == 1
-    assert seen[0].telegram is None
-    assert seen[0].reply[7:] == bytes((4, 0, 0, 0, 1))  # what was sent: function 4, 1 register
-    assert seen[0].data[7:] == bytes((4, 2, 0xFF, 0xC4))  # what came back
+    assert len(observed) == 1
+    assert observed[0].telegram is None
+    assert observed[0].reply[7:] == bytes((4, 0, 0, 0, 1))  # what was sent: function 4, 1 register
+    assert observed[0].data[7:] == bytes((4, 2, 0xFF, 0xC4))  # what came back
     assert transport.health().up
     assert transport.health().last_traffic is not None
 
