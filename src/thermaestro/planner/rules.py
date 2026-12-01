@@ -492,12 +492,16 @@ def periodic_observed(tank: Tank) -> bool:
     return charge >= periodic - PERIODIC_MARGIN
 
 
-def next_periodic(memory: Memory, scope: str, days: float | None = None) -> datetime | None:
+def next_periodic(memory: Memory, scope: str, tank: Tank) -> datetime | None:
     """When the pump's periodic increase is due: the last observed and the pump's built-in
-    interval; without the interval, from the last two observed."""
+    interval; without the interval, from the last two observed. None where the pump says
+    it is off, whatever was observed before."""
+    if tank.periodic_on is False:
+        return None
     observed = memory.periodic.get(scope)
     if observed is None:
         return None
+    days = tank.periodic_days
     if days is not None and days > 0:
         return observed + timedelta(days=days)
     before = memory.periodic.get(f"{scope}#before")
@@ -598,7 +602,7 @@ def hot_water(sit: Situation) -> list[Decision]:
                 out.append(Decision(boost.ref, "start", rank=1, **said(charging_now)))
             continue
         charge_s = sit.memory.charge_s.get(scope, CHARGE_S)
-        periodic = next_periodic(sit.memory, scope, tank.periodic_days)
+        periodic = next_periodic(sit.memory, scope, tank)
         need = None
         cheap_now = bool(in_low_price(sit.prices, sit.now))
         for deadline in sit.deadlines:

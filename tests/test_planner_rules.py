@@ -348,6 +348,18 @@ def test_the_periodic_increase_makes_a_charge_needless() -> None:
     assert all(d.op != "start" for d in rules.plan(situation([by], top=44.0, memory=memory)))
 
 
+def test_a_periodic_increase_the_pump_says_is_off_is_not_counted_on() -> None:
+    """Remembered as due at 12:30, before a `must` time at 12:45, but the pump says the
+    increase is off: the deadline is charged for now, as if none had been observed."""
+    by = kinds.hot_water_by(TANK, [(50.0, (), time(12, 45))], **who())  # type: ignore[arg-type]
+    memory = Memory(periodic={TANK: NOW - timedelta(days=7) + timedelta(minutes=30)})
+    sit = situation([by], top=44.0, memory=memory)
+    weekly = replace(sit, tanks={TANK: replace(sit.tanks[TANK], periodic_days=7.0)})
+    assert all(d.op != "start" for d in rules.plan(weekly))
+    off = replace(weekly, tanks={TANK: replace(weekly.tanks[TANK], periodic_on=False)})
+    assert [d.op for d in rules.plan(off) if d.setting == BOOST] == ["start"]
+
+
 def held(*, failsafe: bool = True) -> dict[str, SettingState]:
     return {
         BLOCK: SettingState(BLOCK, "block", active=True, failsafe=failsafe),
