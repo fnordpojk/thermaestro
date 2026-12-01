@@ -252,6 +252,21 @@ async def test_a_setting_holds_for_a_slot(tmp_path: Path) -> None:
         assert later.outcome == "verified"
 
 
+async def test_protection_doesnt_wait_for_the_households_shortest_time(tmp_path: Path) -> None:
+    """A charge asked for a protection minimum two minutes after a boost that hasn't charged
+    yet: the household's 15 minutes don't hold it back, as they do any other change."""
+    boost = "dev:hp1/boost"
+    async with rig(tmp_path, {boost: "control"}) as r:
+        first = await r.executor.act(boost, "start", who="planner")
+        assert first.outcome != "refused", first.detail
+        r.clock[0] += 120
+        soon = await r.executor.act(boost, "start", who="planner")
+        assert soon.detail == "changed less than 15 min ago"
+        protected = await r.executor.act(boost, "start", who="planner", protecting=True)
+        assert protected.outcome != "refused", protected.detail
+        assert [a.op for a in r.device.acts] == ["start", "start"]
+
+
 async def test_the_runaway_guard(tmp_path: Path) -> None:
     async with rig(tmp_path, {OFFSET: "control"}, guard=3, min_hold_s=0) as r:
         for value in (1, 2, 3):

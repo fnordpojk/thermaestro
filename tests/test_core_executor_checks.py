@@ -146,6 +146,29 @@ async def test_a_settings_own_shortest_interval_counts_when_longer(tmp_path: Pat
         assert r.executor._limits(setting, claim, control, 0) == "changed less than 60 min ago"
 
 
+async def test_protection_still_waits_for_the_devices_own_interval_and_the_guard(
+    tmp_path: Path,
+) -> None:
+    """Protecting a minimum skips the household's shortest time between two changes, not
+    the device's own, nor the runaway guard."""
+    async with rig(tmp_path) as r:
+        control = await r.executor._control()
+        claim = claimed(-4)
+        claim.last_t = time.time() - 120
+        plain = offset()
+        assert r.executor._limits(plain, claim, control, 0) == "changed less than 15 min ago"
+        assert r.executor._limits(plain, claim, control, 0, protecting=True) is None
+        own = offset(min_interval_s=Knowledge[float](value=3600.0, **DOCUMENTED))
+        assert (
+            r.executor._limits(own, claim, control, 0, protecting=True)
+            == "changed less than 60 min ago"
+        )
+        assert (
+            r.executor._limits(plain, claim, control, control.guard, protecting=True)
+            == f"stopped by the runaway guard: {control.guard} writes in a day"
+        )
+
+
 async def test_a_setting_no_plugin_describes(tmp_path: Path) -> None:
     gone = "dev:hp1/nothing"
     async with rig(tmp_path, {gone: "control"}) as r:

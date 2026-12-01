@@ -1153,6 +1153,7 @@ class Planner:
             who="planner",
             why=decision.reason,
             said=decision.said,
+            protecting=decision.rank == 1,
         )
         if decision.op == "release" and _released(result):
             # A release ends the effect of `activate`, from when the device took it.

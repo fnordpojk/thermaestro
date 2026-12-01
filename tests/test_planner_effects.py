@@ -133,6 +133,25 @@ class Acting:
         return {ref: self._answer("restore") for ref in refs}
 
 
+async def test_only_protection_is_asked_as_protecting(tmp_path: Path) -> None:
+    """A charge for the protection minimum (rank 1) is asked as protecting it, so the
+    executor doesn't hold it back for the household's shortest time between two changes;
+    a charge for anything else isn't."""
+    asked: list[bool] = []
+
+    class Recording(Acting):
+        async def act(self, ref: str, op: str, params: dict[str, Any], **kw: Any) -> Result:
+            asked.append(kw["protecting"])
+            return self._answer(op)
+
+    async with await Database.open(tmp_path / "t.db") as db:
+        p = planner(db, tmp_path)
+        p._executor = cast(Any, Recording())
+        await p._ask(Decision(BOOST, "start", {}, 1, "below its minimum"), NOW)
+        await p._ask(Decision(BOOST, "start", {}, 3, "hot water by 07:00"), NOW)
+        assert asked == [True, False]
+
+
 async def test_a_release_waits_for_nothing_and_an_activation_for_no_charge(tmp_path: Path) -> None:
     async with await Database.open(tmp_path / "t.db") as db:
         p = planner(db, tmp_path)

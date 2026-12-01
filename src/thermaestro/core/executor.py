@@ -384,17 +384,20 @@ class Executor:
         who: str,
         why: str | None = None,
         said: tuple[tuple[str, dict[str, Any]], ...] = (),
+        protecting: bool = False,
     ) -> Result:
         """Change a controlled setting, `<instance>:<path>`, through every step of the write
         path. A newer request for the same setting replaces one still waiting. `why` is the
-        reason in English; `said`, its parts, for each reader's language."""
+        reason in English; `said`, its parts, for each reader's language. `protecting`: asked
+        for a protection minimum, which doesn't wait for the household's shortest time between
+        two changes; the device's own still counts, and so does the runaway guard."""
         generation = self._generation[ref] = self._generation.get(ref, 0) + 1
         token = _SAID.set(said)
         try:
             async with self._lock(ref):
                 if self._generation[ref] != generation:
                     return Result("replaced", "a newer request for this setting came")
-                return await self._act(ref, op, dict(params or {}), who, why)
+                return await self._act(ref, op, dict(params or {}), who, why, protecting=protecting)
         finally:
             _SAID.reset(token)
 
@@ -656,10 +659,11 @@ class Executor:
         *,
         restoring: bool = False,
         moving: bool = False,
+        protecting: bool = False,
     ) -> Result:
         """`moving`: the core moving a block the device described anew, which keeps what is
         in place rather than changing it, so it doesn't wait for the shortest time between
-        two changes."""
+        two changes. `protecting`: as for `act`."""
         # When it was asked: the shortest time between two changes counts from here, in
         # Shadow and Active alike, not from however long the device took to answer.
         asked = self._clock()
@@ -709,7 +713,12 @@ class Executor:
                 and same(params.get("value"), claim.baseline, setting.params.get("value"))
             )
             refusal = self._limits(
-                setting, claim, control, 0 if back else written, back=back or moving
+                setting,
+                claim,
+                control,
+                0 if back else written,
+                back=back or moving,
+                protecting=protecting,
             )
             if refusal is not None:
                 return await self._record(
@@ -937,17 +946,20 @@ class Executor:
         written: int,
         *,
         back: bool = False,
+        protecting: bool = False,
     ) -> str | None:
         """The limits on how often a controlled setting changes, checked once a request would
         change something: the runaway guard (`written`: the setting's writes in the last
         day), and the shortest time between two changes, for a setting, a block and a one-shot
         setting alike. A change `back` to the original (a block released, a setting to its
-        restore value) never waits: it is what safety asks for."""
+        restore value) never waits: it is what safety asks for. A change `protecting` a
+        minimum waits only for the device's own shortest interval, not the household's."""
         if written >= control.guard:
             return f"stopped by the runaway guard: {control.guard} writes in a day"
         if claim.last_t is None or back:
             return None
-        hold = control.min_hold_s if setting.kind in ("setting", "block", "one_shot") else 0.0
+        held_apart = setting.kind in ("setting", "block", "one_shot") and not protecting
+        hold = control.min_hold_s if held_apart else 0.0
         if setting.min_interval_s.trusted:
             hold = max(hold, setting.min_interval_s.value or 0.0)
         if claim.last_t + hold - HOLD_SLACK_S > self._clock():
