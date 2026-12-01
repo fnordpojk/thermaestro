@@ -252,13 +252,13 @@ async def _control(request: Request, who: Caller) -> dict[str, Any]:
 
     s = services(request)
     rows, budgets = [], {}
-    for lever in await s.levers(who):
-        instance, path = split(lever["lever"])
+    for setting in await s.settings(who):
+        instance, path = split(setting["setting"])
         node = path.rpartition("/")[0]
-        rows.append({**lever, "part": s.node_label(who, instance, node)})
+        rows.append({**setting, "part": s.node_label(who, instance, node)})
         budgets[s.node_label(who, instance, path.split("/")[0])] = (
-            lever["writes_today"],
-            lever["budget"],
+            setting["writes_today"],
+            setting["budget"],
         )
     plugins = await s.plugins(who)
     open_ports = [
@@ -272,7 +272,7 @@ async def _control(request: Request, who: Caller) -> dict[str, Any]:
             (s.node_label(who, *split(scope)), why) for scope, why in choice["optimizer"]["notes"]
         ]
     return {
-        "levers": rows,
+        "settings": rows,
         "budgets": budgets,
         "notices": s.plan(who)["notices"] if who.principal.allows("plan.read") else [],
         "open_ports": open_ports,
@@ -602,13 +602,13 @@ async def review_write(request: Request, who: Logged) -> Response:
 
 
 @router.post("/setup/nibepi/baseline")
-@action("lever.baseline")
+@action("setting.baseline")
 async def review_baseline(request: Request, who: Logged) -> Response:
     """Use a value as what one of Thermaestro's controlled settings is restored to."""
     form = await request.form()
-    lever, value = form.get("lever"), form.get("value")
-    if not isinstance(lever, str) or not isinstance(value, str):
+    setting, value = form.get("setting"), form.get("value")
+    if not isinstance(setting, str) or not isinstance(value, str):
         error = AccountError("choose a value")
         return await show(request, who, "nibepi", 400, error=_message(error))
-    work = services(request).set_baseline(who, lever, value)
+    work = services(request).set_baseline(who, setting, value)
     return await attempt(request, who, work, "nibepi", REVIEW)

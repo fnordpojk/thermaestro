@@ -22,7 +22,7 @@ def planner(age: float | None = 60.0, running: bool = True) -> Any:
 
 
 def pump(state: State = State.UP) -> Any:
-    return SimpleNamespace(state=state, described=SimpleNamespace(levers=("hp1/offset",)))
+    return SimpleNamespace(state=state, described=SimpleNamespace(settings=("hp1/offset",)))
 
 
 def reading(values: Values, ago: float) -> None:

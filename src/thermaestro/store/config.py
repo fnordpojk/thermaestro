@@ -654,7 +654,7 @@ class Rated(Config):
     """Per compressor's node (`pump:hp1/compressor.ep14`): its COP heating."""
 
 
-LeverMode = Literal["off", "shadow", "control"]
+SettingMode = Literal["off", "shadow", "control"]
 
 
 class Control(Config):
@@ -663,7 +663,7 @@ class Control(Config):
 
     kind = "control"
 
-    levers: dict[PointRef, LeverMode] = Field(default_factory=dict)
+    settings: dict[PointRef, SettingMode] = Field(default_factory=dict)
     """Each controlled setting, `<instance>:<path>`, in Shadow (decided and recorded, never
     sent) or Active."""
     confirmed_off: dict[PointRef, tuple[Name, ...]] = Field(default_factory=dict)

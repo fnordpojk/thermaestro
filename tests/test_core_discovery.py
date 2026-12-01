@@ -200,7 +200,7 @@ class Plain:
     def part(self, instance: str, path: str, language: str) -> str:
         return path
 
-    def lever(self, path: str, language: str) -> str:
+    def setting(self, path: str, language: str) -> str:
         return path
 
 

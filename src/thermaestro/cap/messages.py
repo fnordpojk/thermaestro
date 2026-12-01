@@ -17,9 +17,9 @@ from pydantic import (
 )
 
 from .model import (
+    ControlledSetting,
     Envelope,
     Interval,
-    Lever,
     Model,
     Node,
     Path,
@@ -32,7 +32,7 @@ from .model import (
 )
 
 PROTOCOL = "thermaestro-cap"
-VERSION = "0.10"
+VERSION = "0.11"
 """0.2 added the capability register: `Described.provider` and the forecast fields of
 `SeriesInfo`, announced by the `forecast` feature. 0.3 added `write`, a person's change of
 one of the device's built-in settings, which a plugin offers with the `write` feature. 0.4
@@ -42,8 +42,10 @@ added a node's `rating`, what its maker documents about it. 0.5 added `notify.ta
 for a route's fail-safe timeout, and `deadman.fired`, what it did. 0.8 added the `baseline`
 op, a setting's baseline chosen anew for that fail-safe timeout. 0.9 added `deadman.fired`'s
 `put`, what the fail-safe timeout may have restored in place of the baseline. 0.10 made `put`
-a list of every value it may have written, its entry's own included. Older peers still talk
-to newer ones."""
+a list of every value it may have written, its entry's own included. Up to 0.10, older peers
+still talked to newer ones. 0.11 renamed what was a lever to a setting (`Described.settings`,
+an act's `setting`), the kinds `hold` and `trigger` to `block` and `one_shot`, and the ops
+`engage` and `fire` to `activate` and `start`: a peer older than 0.11 no longer talks to it."""
 FEATURES = ("subscribe", "forecast", "write", "notify")
 """What this side of the protocol understands."""
 
@@ -89,7 +91,7 @@ class Described(Model):
     complete: bool = True
     nodes: tuple[Node, ...] = ()
     points: tuple[Point, ...] = ()
-    levers: tuple[Lever, ...] = ()
+    settings: tuple[ControlledSetting, ...] = ()
     series: tuple[SeriesInfo, ...] = ()
     provider: Provider | None = None
     """Who the series come from and on what terms (protocol 0.2)."""
@@ -136,7 +138,7 @@ class Update(Model):
     values: tuple[Envelope, ...]
 
 
-Op = Literal["set", "engage", "release", "fire", "cancel", "feed", "renew", "baseline"]
+Op = Literal["set", "activate", "release", "start", "cancel", "feed", "renew", "baseline"]
 """`baseline` (protocol 0.8): a setting's baseline chosen anew, in `params["value"]`, for
 a route's fail-safe timeout to restore from now on; nothing is written. The core sends it
 only to a route that has one."""
@@ -145,7 +147,7 @@ only to a route that has one."""
 class Act(Model):
     type: Literal["act"] = "act"
     id: RequestId
-    lever: Path
+    setting: Path
     op: Op
     params: dict[str, Value] = Field(default_factory=dict)
     baseline: Value | None = None
@@ -271,7 +273,7 @@ class DeadmanFired(Model):
     type: Literal["deadman.fired"] = "deadman.fired"
     t: AwareDatetime
     """When the route's report came in: the timeout triggered before it."""
-    lever: Path
+    setting: Path
     outcome: Literal["put_back", "refused", "skipped", "no_answer"]
     found: Value | None = None
     """For `skipped`, the value found in place of what Thermaestro set."""

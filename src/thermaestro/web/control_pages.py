@@ -25,35 +25,35 @@ Logged = Annotated[Caller, Depends(caller)]
 Text = Annotated[str, Form()]
 
 
-@router.post("/levers/{ref:path}/mode")
-@action("lever.mode")
+@router.post("/settings/{ref:path}/mode")
+@action("setting.mode")
 async def set_mode(request: Request, who: Logged, ref: str, mode: Text) -> Response:
     from .setup_pages import attempt
 
-    work = services(request).set_lever_mode(who, ref, mode)
+    work = services(request).set_setting_mode(who, ref, mode)
     return await attempt(request, who, work, "control")
 
 
-@router.post("/levers/{ref:path}/confirmed-off")
-@action("lever.confirm_off")
+@router.post("/settings/{ref:path}/confirmed-off")
+@action("setting.confirm_off")
 async def confirm_off(request: Request, who: Logged, ref: str) -> Response:
     from .setup_pages import attempt
 
     features = [f for f in (await request.form()).getlist("features") if isinstance(f, str)]
-    work = services(request).confirm_lever_off(who, ref, features)
+    work = services(request).confirm_setting_off(who, ref, features)
     return await attempt(request, who, work, "control")
 
 
-@router.post("/levers/{ref:path}/accept-drift")
-@action("lever.accept_drift")
+@router.post("/settings/{ref:path}/accept-drift")
+@action("setting.accept_drift")
 async def accept_drift(request: Request, who: Logged, ref: str) -> Response:
     from .setup_pages import attempt
 
     return await attempt(request, who, services(request).accept_drift(who, ref), "control")
 
 
-@router.post("/levers/{ref:path}/baseline")
-@action("lever.baseline")
+@router.post("/settings/{ref:path}/baseline")
+@action("setting.baseline")
 async def set_baseline(request: Request, who: Logged, ref: str, value: Text) -> Response:
     from .setup_pages import attempt
 
@@ -290,12 +290,15 @@ async def plan_page(request: Request, who: Logged) -> Response:
         "plan.html",
         who,
         plan=plan,
-        decided={d["lever"]: d for d in plan["decisions"]},
+        decided={d["setting"]: d for d in plan["decisions"]},
         not_blocked={ref: i18n.said(m, a) for ref, (m, a) in not_blocked.items()},
-        levers=(
-            await s.levers(who)
+        settings=(
+            await s.settings(who)
             if technical
-            else [{"lever": d["lever"], "mode": "", "unavailable": None} for d in plan["decisions"]]
+            else [
+                {"setting": d["setting"], "mode": "", "unavailable": None}
+                for d in plan["decisions"]
+            ]
         ),
         changes=await s.recent_acts(who),
         scopes=s.intent_scopes(who),
@@ -309,7 +312,7 @@ async def plan_page(request: Request, who: Logged) -> Response:
 
 @router.get("/shadow")
 async def shadow_page(
-    request: Request, who: Logged, days: int = 7, lever: str = "", day: str = ""
+    request: Request, who: Logged, days: int = 7, setting: str = "", day: str = ""
 ) -> Response:
     """Shadow alongside the pump: for each controlled setting, a chart of what the pump
     showed and what Shadow would have had; then each decision with what the pump showed then."""
@@ -318,28 +321,28 @@ async def shadow_page(
     s = services(request)
     error = None
     try:
-        rows = await s.shadow_log(who, days=days, lever=lever or None, day=day or None)
+        rows = await s.shadow_log(who, days=days, setting=setting or None, day=day or None)
     except AccountError as e:
         rows, error = [], _message(e)
-    levers = await s.shadow_levers(who)
+    settings = await s.shadow_settings(who)
     readable = who.principal.allows("points.read")
     point_names: dict[str, str] = {}
     for row in rows:
-        instance = row["lever"].split(":", 1)[0]
+        instance = row["setting"].split(":", 1)[0]
         for point in row["found"]:
             key = f"{instance}:{point}"
             if key not in point_names:
                 point_names[key] = s.point_label(who, instance, point) if readable else point
-    query = urlencode({k: v for k, v in (("days", days), ("lever", lever), ("day", day)) if v})
+    query = urlencode({k: v for k, v in (("days", days), ("setting", setting), ("day", day)) if v})
     return render(
         request,
         "shadow.html",
         who,
         rows=rows,
-        levers=levers,
-        charted=([lever] if lever else levers) if readable else [],
+        settings=settings,
+        charted=([setting] if setting else settings) if readable else [],
         days=min(max(days, 1), 30),
-        chosen=lever,
+        chosen=setting,
         day=day,
         point_names=point_names,
         query=query,

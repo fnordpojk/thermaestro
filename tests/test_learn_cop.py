@@ -307,7 +307,7 @@ async def test_a_climate_systems_documented_step_reaches_its_curve(tmp_path: Pat
             node(path="hp1/cs1", kind="climate_system", rating=step),
         ],
         points=[],
-        levers=[],
+        settings=[],
     )
     host = cast(Any, node(instances={"dev": node(described=described)}))
     async with await Database.open(tmp_path / "t.db") as db:

@@ -3,10 +3,10 @@
 from ..core.gridrules import GridLimit
 from .model import (
     Decision,
-    LeverState,
     Memory,
     Price,
     RoomReading,
+    SettingState,
     Situation,
     Tank,
 )
@@ -17,13 +17,13 @@ __all__ = [
     "Asked",
     "Decision",
     "GridLimit",
-    "LeverState",
     "Memory",
     "Notice",
     "Plan",
     "Planner",
     "Price",
     "RoomReading",
+    "SettingState",
     "Situation",
     "Tank",
     "plan",

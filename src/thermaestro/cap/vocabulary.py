@@ -18,7 +18,7 @@ Thermaestro stores; plugins convert.
 import re
 from dataclasses import dataclass
 
-from .model import LeverKind
+from .model import SettingKind
 
 AREA_OF_KIND = {
     "dhw_tank": "dhw",
@@ -42,8 +42,8 @@ class PointName:
 
 
 @dataclass(frozen=True, slots=True)
-class LeverName:
-    kinds: frozenset[LeverKind]
+class SettingName:
+    kinds: frozenset[SettingKind]
     user_only: bool = False
     """The core never uses it by itself, only on a user's explicit action."""
 
@@ -52,8 +52,8 @@ def _p(unit: str | None, *on: str, values: tuple[str, ...] = ()) -> PointName:
     return PointName(unit, frozenset(on), values)
 
 
-def _l(*kinds: LeverKind, user_only: bool = False) -> LeverName:
-    return LeverName(frozenset(kinds), user_only)
+def _l(*kinds: SettingKind, user_only: bool = False) -> SettingName:
+    return SettingName(frozenset(kinds), user_only)
 
 
 POINTS: dict[str, PointName] = {
@@ -167,31 +167,31 @@ ALARM_STATES = (
     "triggered",
 )
 
-LEVERS: dict[str, LeverName] = {
+LEVERS: dict[str, SettingName] = {
     "heating.offset": _l("setting"),
     "heating.curve": _l("setting"),
     "heating.flow_setpoint": _l("setting", "feed"),
     "room.setpoint": _l("setting"),
     "ventilation.fan_speed": _l("setting"),
-    "ventilation.boost": _l("hold"),
+    "ventilation.boost": _l("block"),
     "dhw.mode": _l("setting"),
     "dhw.start_temp": _l("setting"),
     "dhw.stop_temp": _l("setting"),
-    "dhw.block": _l("hold"),
-    "dhw.boost_once": _l("trigger"),
-    "compressor.block": _l("hold"),
-    "addition.block": _l("hold"),
-    "heating.block": _l("hold"),
+    "dhw.block": _l("block"),
+    "dhw.boost_once": _l("one_shot"),
+    "compressor.block": _l("block"),
+    "addition.block": _l("block"),
+    "heating.block": _l("block"),
     "addition.policy": _l("setting"),
     "addition.stop_temp": _l("setting"),
     "addition.max_power": _l("setting"),
     "pool.start_temp": _l("setting"),
     "pool.stop_temp": _l("setting"),
-    "pool.block": _l("hold"),
+    "pool.block": _l("block"),
     "operating_mode": _l("setting"),
-    "grid.sg_state": _l("hold"),
-    "power.limit": _l("setting", "hold"),
-    "alarm.reset": _l("trigger", user_only=True),
+    "grid.sg_state": _l("block"),
+    "power.limit": _l("setting", "block"),
+    "alarm.reset": _l("one_shot", user_only=True),
 }
 
 _FEED = re.compile(r"^[a-z_.]+_input$")
@@ -226,7 +226,7 @@ def point(node_kind: str, name: str) -> PointName | None:
     return None
 
 
-def lever(node_kind: str, name: str) -> LeverName | None:
+def setting(node_kind: str, name: str) -> SettingName | None:
     """The standard controlled setting a name on a node of this kind stands for, if any."""
     for full in _full_names(node_kind, name):
         if full in LEVERS:

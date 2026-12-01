@@ -62,8 +62,8 @@ from ..cap import Closed, Message, vocabulary
 from ..cap.client import CapError, Link
 from ..cap.defaults import assume
 from ..cap.messages import DeadmanFired, Described, ForeignWrite, Op
-from ..cap.model import Envelope, Lever, Param, Value
-from ..store import Control, Database, LeverMode, Transaction
+from ..cap.model import ControlledSetting, Envelope, Param, Value
+from ..store import Control, Database, SettingMode, Transaction
 from .audit import AuditLog
 from .events import PUT_BACK, Events, Raise, mark
 from .failures import failures
@@ -100,21 +100,23 @@ DESCRIBED_S = 120.0
 plugin that sends it as it starts describes its controlled settings once it has identified its
 device, which may take this long."""
 
-NOT_BACK = mark("%(lever)s couldn't be restored to its original value (%(why)s): it is tried again")
+NOT_BACK = mark(
+    "%(setting)s couldn't be restored to its original value (%(why)s): it is tried again"
+)
 FIRED = {
     "put_back": mark(
-        "While Thermaestro was offline, the gateway restored %(lever)s to its original value"
+        "While Thermaestro was offline, the gateway restored %(setting)s to its original value"
     ),
     "skipped": mark(
-        "While Thermaestro was offline, the gateway found %(lever)s changed by someone else,"
+        "While Thermaestro was offline, the gateway found %(setting)s changed by someone else,"
         " to %(found)s, and left it"
     ),
     "refused": mark(
-        "While Thermaestro was offline, the gateway tried to restore %(lever)s,"
+        "While Thermaestro was offline, the gateway tried to restore %(setting)s,"
         " and the pump refused"
     ),
     "no_answer": mark(
-        "While Thermaestro was offline, the gateway tried to restore %(lever)s, and got no answer"
+        "While Thermaestro was offline, the gateway tried to restore %(setting)s, and got no answer"
     ),
 }
 """What a fail-safe timeout in a controlled setting's route did, by its outcome."""
@@ -165,8 +167,8 @@ refused to them."""
 
 OPS: dict[str, frozenset[str]] = {
     "setting": frozenset({"set"}),
-    "hold": frozenset({"engage", "release"}),
-    "trigger": frozenset({"fire", "cancel"}),
+    "block": frozenset({"activate", "release"}),
+    "one_shot": frozenset({"start", "cancel"}),
     "feed": frozenset({"feed"}),
 }
 
@@ -186,13 +188,13 @@ class Claim:
     """A controlled setting Thermaestro has taken control of, and what it knows of its
     state."""
 
-    lever: str
+    setting: str
     """`<instance>:<path>`."""
     claimed: float
     baseline: Value | None
     """The setting's value when Thermaestro first took control of it; None for a block
     (released)."""
-    mode: LeverMode
+    mode: SettingMode
     held: bool = False
     """A block activated, or in Shadow, one that would be."""
     last: Value | None = None
@@ -366,12 +368,12 @@ class Executor:
 
     # --- Asking for a change ------------------------------------------------------------
 
-    def lever(self, ref: str) -> Lever | None:
+    def setting(self, ref: str) -> ControlledSetting | None:
         instance, path = split(ref)
         found = self._host.instances.get(instance)
         if found is None or found.described is None:
             return None
-        return next((lv for lv in found.described.levers if lv.path == path), None)
+        return next((lv for lv in found.described.settings if lv.path == path), None)
 
     async def act(
         self,
@@ -410,16 +412,16 @@ class Executor:
         person chooses rather than the one it was found at. A fail-safe timeout in its route
         that would restore the old one is notified first; one that can't be leaves the
         baseline as it was. Why not, or None."""
-        lever = self.lever(ref)
-        if lever is None:
+        setting = self.setting(ref)
+        if setting is None:
             return "no such controlled setting, or its plugin isn't running"
-        if lever.kind != "setting":
+        if setting.kind != "setting":
             return "only a setting has a restore value"
         async with self._lock(ref):
             claim = self.claims.get(ref)
             if claim is not None and claim.drift is not None:
                 return f"released after a change Thermaestro didn't make: {claim.drift}"
-            refusal = self._fits(lever, {"value": value}, claim)
+            refusal = self._fits(setting, {"value": value}, claim)
             if refusal is not None:
                 return refusal
             if claim is not None and _owing(claim) and self.guarded(ref):
@@ -428,15 +430,15 @@ class Executor:
                     return f"the fail-safe timeout in its route couldn't be notified: {untold}"
             before = claim.baseline if claim is not None else None
             if claim is None:
-                mode = (await self._control()).levers.get(ref, "off")
+                mode = (await self._control()).settings.get(ref, "off")
                 claim = Claim(ref, self._clock(), value, mode)
                 self.claims[ref] = claim
             claim.baseline = value
-            if claim.last is not None and same(claim.last, value, lever.params.get("value")):
+            if claim.last is not None and same(claim.last, value, setting.params.get("value")):
                 claim.last = None
             await self._save(claim)
         await self._audit.record(
-            who, "lever.baseline", details={"lever": ref, "from": before, "to": value}
+            who, "setting.baseline", details={"setting": ref, "from": before, "to": value}
         )
         return None
 
@@ -483,17 +485,17 @@ class Executor:
         used = await self._db.run(lambda t: _count_instance(t, instance, since))
         return used, control.soft_budget
 
-    async def set_mode(self, ref: str, mode: LeverMode, *, who: str) -> None:
+    async def set_mode(self, ref: str, mode: SettingMode, *, who: str) -> None:
         """Put a controlled setting Off, in Shadow or Active. Leaving Active restores it to
         its original value; one that can't be yet stays as it is, pending, until it is."""
         control = await self._control()
-        before = control.levers.get(ref, "off")
-        levers = {k: v for k, v in control.levers.items() if k != ref}
+        before = control.settings.get(ref, "off")
+        settings = {k: v for k, v in control.settings.items() if k != ref}
         if mode != "off":
-            levers[ref] = mode
-        await self._db.put(control.model_copy(update={"levers": levers}))
+            settings[ref] = mode
+        await self._db.put(control.model_copy(update={"settings": settings}))
         await self._audit.record(
-            who, "lever.mode", details={"lever": ref, "from": before, "to": mode}
+            who, "setting.mode", details={"setting": ref, "from": before, "to": mode}
         )
         if before == "control" and mode != "control":
             await self.restore(f"{who} took the controlled setting out of Active", [ref])
@@ -512,7 +514,7 @@ class Executor:
         confirmed[ref] = tuple(sorted(features))
         await self._db.put(control.model_copy(update={"confirmed_off": confirmed}))
         await self._audit.record(
-            who, "lever.confirm_off", details={"lever": ref, "features": sorted(features)}
+            who, "setting.confirm_off", details={"setting": ref, "features": sorted(features)}
         )
 
     async def accept_drift(self, ref: str, *, who: str) -> None:
@@ -522,7 +524,7 @@ class Executor:
         if claim is None:
             return
         await self._db.run(lambda t: _drop_claims(t, [ref]))
-        await self._audit.record(who, "lever.drift_accepted", details={"lever": ref})
+        await self._audit.record(who, "setting.drift_accepted", details={"setting": ref})
 
     async def forget(self, refs: Collection[str] | None = None) -> None:
         """Drop what is stored of controlled settings that are as they were found, or were
@@ -605,7 +607,7 @@ class Executor:
         if results:
             await self._audit.record(
                 "core",
-                "lever.restore",
+                "setting.restore",
                 why=why,
                 outcome="ok" if self.put_back(results) else "failed",
                 details={ref: r.outcome for ref, r in results.items()},
@@ -629,7 +631,7 @@ class Executor:
         results = await self.restore(why, still=still)
         if left:
             await self._audit.record(
-                "core", "lever.left", why=why, details={"levers": left, "to": "dead-man"}
+                "core", "setting.left", why=why, details={"settings": left, "to": "dead-man"}
             )
         return results
 
@@ -662,11 +664,11 @@ class Executor:
         # Shadow and Active alike, not from however long the device took to answer.
         asked = self._clock()
         control = await self._control()
-        mode: LeverMode = "control" if restoring else control.levers.get(ref, "off")
-        lever = self.lever(ref)
+        mode: SettingMode = "control" if restoring else control.settings.get(ref, "off")
+        setting = self.setting(ref)
         if mode == "off":
             return Result("refused", "this controlled setting is off")
-        if lever is None:
+        if setting is None:
             return await self._record(
                 ref,
                 op,
@@ -676,10 +678,10 @@ class Executor:
                 mode,
                 Result("dropped", "no such controlled setting, or its plugin isn't running"),
             )
-        refusal = self._check(ref, lever, op, params, control, restoring, who)
+        refusal = self._check(ref, setting, op, params, control, restoring, who)
         claim = self.claims.get(ref)
         if refusal is None and claim is None:
-            claim, refusal = await self._claim(ref, lever, mode)
+            claim, refusal = await self._claim(ref, setting, mode)
         if refusal is not None or claim is None:
             return await self._record(ref, op, params, who, why, mode, Result("refused", refusal))
         if claim.mode != mode:
@@ -690,12 +692,12 @@ class Executor:
             claim.held, claim.last, claim.last_t = False, None, None
         if claim.pending is not None:
             # Its fate first: a value read before it can't say whether it is back.
-            unsettled = await self._settle_now(ref, claim, lever)
+            unsettled = await self._settle_now(ref, claim, setting)
             if unsettled is not None:
                 return await self._record(
                     ref, op, params, who, why, mode, Result("refused", unsettled)
                 )
-        if self._unchanged(claim, lever, op, params):
+        if self._unchanged(claim, setting, op, params):
             return Result("unchanged")
         if not restoring:
             since = self._clock() - DAY_S
@@ -703,16 +705,17 @@ class Executor:
             # Back as found (a block released, a setting to its baseline) is never a runaway:
             # the changes away from it are what the guard counts.
             back = (op == "release" and claim.held) or (
-                op == "set" and same(params.get("value"), claim.baseline, lever.params.get("value"))
+                op == "set"
+                and same(params.get("value"), claim.baseline, setting.params.get("value"))
             )
             refusal = self._limits(
-                lever, claim, control, 0 if back else written, back=back or moving
+                setting, claim, control, 0 if back else written, back=back or moving
             )
             if refusal is not None:
                 return await self._record(
                     ref, op, params, who, why, mode, Result("refused", refusal)
                 )
-        found = self._found(ref, lever)
+        found = self._found(ref, setting)
         if mode == "control" and claim.unit is None:
             claim.unit = self._unit(ref)
         if mode == "shadow":
@@ -729,11 +732,11 @@ class Executor:
         self._unsettled.pop(ref, None)
         self._sent[ref] = self._clock()
         await self._save(claim)
-        result = await self._send(ref, lever, op, params)
+        result = await self._send(ref, setting, op, params)
         unknown = result.outcome in ("lost", "timeout") or (
             result.outcome == "unverifiable" and result.detail == GONE
         )
-        if unknown and _readable(lever, op):
+        if unknown and _readable(setting, op):
             # A reading after now says what became of it (`_on_value`), or the next start.
             self._unsettled[ref] = self._clock()
         else:
@@ -774,8 +777,8 @@ class Executor:
         datapoint = point.rpartition("/")[2]
         under: list[str] = []
         for other, claim in self.claims.items():
-            lever = self.lever(other)
-            if split(other)[0] != instance or lever is None or datapoint not in lever.touches:
+            setting = self.setting(other)
+            if split(other)[0] != instance or setting is None or datapoint not in setting.touches:
                 continue
             if claim.drift is not None:  # released: the household decides that apart
                 continue
@@ -860,16 +863,16 @@ class Executor:
     def found(self, ref: str) -> dict[str, dict[str, Any]]:
         """What the device shows now at the points a controlled setting is checked by and rests
         on."""
-        lever = self.lever(ref)
-        return self._found(ref, lever) if lever is not None else {}
+        setting = self.setting(ref)
+        return self._found(ref, setting) if setting is not None else {}
 
-    def _found(self, ref: str, lever: Lever) -> dict[str, dict[str, Any]]:
+    def _found(self, ref: str, setting: ControlledSetting) -> dict[str, dict[str, Any]]:
         """What the device shows now where a change of the controlled setting can be
         compared: the point it is checked by, and the ones it writes, each with its unit."""
         instance, path = split(ref)
         node = path.rpartition("/")[0]
-        points = [lever.verify.point] if lever.verify.point else []
-        points += [f"{node}/{t}" if node else t for t in lever.touches]
+        points = [setting.verify.point] if setting.verify.point else []
+        points += [f"{node}/{t}" if node else t for t in setting.touches]
         out: dict[str, dict[str, Any]] = {}
         for point in dict.fromkeys(points):
             seen = self._values.latest.get(Key(instance, point))
@@ -880,7 +883,7 @@ class Executor:
     def _check(
         self,
         ref: str,
-        lever: Lever,
+        setting: ControlledSetting,
         op: Op,
         params: dict[str, Value],
         control: Control,
@@ -888,21 +891,21 @@ class Executor:
         who: str,
     ) -> str | None:
         """Why the request may not go ahead, or None."""
-        if lever.unavailable is not None:
-            return lever.unavailable
-        if op not in OPS[lever.kind]:
-            return f"a controlled setting of the {lever.kind} kind doesn't take {op}"
-        if who in AUTOMATIC and self._for_people(ref, lever):
+        if setting.unavailable is not None:
+            return setting.unavailable
+        if op not in OPS[setting.kind]:
+            return f"a controlled setting of the {setting.kind} kind doesn't take {op}"
+        if who in AUTOMATIC and self._for_people(ref, setting):
             return "only a person may use this controlled setting"
         claim = self.claims.get(ref)
         if claim is not None and claim.drift is not None:
             return f"released after a change Thermaestro didn't make: {claim.drift}"
         if restoring:
             return None
-        assumed = assume(lever)
+        assumed = assume(setting)
         if not assumed.works:
             return "whether this setting works isn't known well enough to use it unattended"
-        for feature in lever.competing_features:
+        for feature in setting.competing_features:
             if feature.can_disable.trusted and feature.can_disable.value is False:
                 return f"{feature.name} can't be switched off"
             if feature.name not in control.confirmed_off.get(ref, ()):
@@ -911,23 +914,29 @@ class Executor:
         for other, held in self.claims.items():
             if other == ref or split(other)[0] != instance or held.drift is not None:
                 continue
-            other_lever = self.lever(other)
-            if other_lever is not None and set(other_lever.touches) & set(lever.touches):
+            other_setting = self.setting(other)
+            if other_setting is not None and set(other_setting.touches) & set(setting.touches):
                 return (
                     f"it changes the same as {split(other)[1]}, which Thermaestro already controls"
                 )
-        if lever.preconditions.value:
-            if not lever.preconditions.trusted:
+        if setting.preconditions.value:
+            if not setting.preconditions.trusted:
                 return "its preconditions aren't known well enough"
-            for condition in lever.preconditions.value:
+            for condition in setting.preconditions.value:
                 if not self._holds(instance, condition):
                     return f"{condition} doesn't hold"
         if op in ("set", "feed"):
-            return self._fits(lever, params, claim)
+            return self._fits(setting, params, claim)
         return None
 
     def _limits(
-        self, lever: Lever, claim: Claim, control: Control, written: int, *, back: bool = False
+        self,
+        setting: ControlledSetting,
+        claim: Claim,
+        control: Control,
+        written: int,
+        *,
+        back: bool = False,
     ) -> str | None:
         """The limits on how often a controlled setting changes, checked once a request would
         change something: the runaway guard (`written`: the setting's writes in the last
@@ -938,17 +947,19 @@ class Executor:
             return f"stopped by the runaway guard: {control.guard} writes in a day"
         if claim.last_t is None or back:
             return None
-        hold = control.min_hold_s if lever.kind in ("setting", "hold", "trigger") else 0.0
-        if lever.min_interval_s.trusted:
-            hold = max(hold, lever.min_interval_s.value or 0.0)
+        hold = control.min_hold_s if setting.kind in ("setting", "block", "one_shot") else 0.0
+        if setting.min_interval_s.trusted:
+            hold = max(hold, setting.min_interval_s.value or 0.0)
         if claim.last_t + hold - HOLD_SLACK_S > self._clock():
             return f"changed less than {round(hold / 60)} min ago"
         return None
 
-    def _fits(self, lever: Lever, params: dict[str, Value], claim: Claim | None) -> str | None:
+    def _fits(
+        self, setting: ControlledSetting, params: dict[str, Value], claim: Claim | None
+    ) -> str | None:
         """Whether the value is one the controlled setting takes: in its range, or, where
         the range isn't known, one already observed on this device."""
-        for name, param in lever.params.items():
+        for name, param in setting.params.items():
             if name not in params:
                 return f"no {name} given"
             value = params[name]
@@ -965,7 +976,7 @@ class Executor:
                 continue
             if isinstance(value, bool) or not isinstance(value, int | float):
                 return f"{name} is a number"
-            limits = assume(lever).ranges.get(name)
+            limits = assume(setting).ranges.get(name)
             if limits is None:
                 if not any(same(value, s) for s in seen):
                     return f"{value} hasn't been observed on this device, and its range isn't known"
@@ -983,30 +994,32 @@ class Executor:
                 > 1e-9
             ):
                 return f"{value:g} isn't in steps of {limits.step:g}"
-        unknown = set(params) - set(lever.params)
+        unknown = set(params) - set(setting.params)
         if unknown:
             return f"{', '.join(sorted(unknown))} isn't a parameter of this controlled setting"
         return None
 
     async def _claim(
-        self, ref: str, lever: Lever, mode: LeverMode
+        self, ref: str, setting: ControlledSetting, mode: SettingMode
     ) -> tuple[Claim | None, str | None]:
         baseline: Value | None = None
-        if lever.needs_baseline and lever.kind != "hold":
-            found = self._readback(ref, lever)
+        if setting.needs_baseline and setting.kind != "block":
+            found = self._readback(ref, setting)
             if found is None:
                 return None, "no baseline: its value can't be read now"
-            baseline = reading(found, lever.params.get("value"))
+            baseline = reading(found, setting.params.get("value"))
         claim = Claim(ref, self._clock(), baseline, mode)
         self.claims[ref] = claim
         await self._save(claim)
         await self._audit.record(
-            "core", "lever.claim", details={"lever": ref, "baseline": baseline, "mode": mode}
+            "core", "setting.claim", details={"setting": ref, "baseline": baseline, "mode": mode}
         )
         return claim, None
 
-    def _unchanged(self, claim: Claim, lever: Lever, op: Op, params: dict[str, Value]) -> bool:
-        if op == "engage":
+    def _unchanged(
+        self, claim: Claim, setting: ControlledSetting, op: Op, params: dict[str, Value]
+    ) -> bool:
+        if op == "activate":
             return claim.held
         if op == "release":
             return not claim.held
@@ -1014,11 +1027,11 @@ class Executor:
             return False
         # What Thermaestro set (in Shadow: would have) stands until something else changes
         # it, which releases the setting; until it sets anything, the device's own value.
-        param = lever.params.get("value")
+        param = setting.params.get("value")
         target = params.get("value")
         if claim.last is not None:
             return same(claim.last, target, param)
-        found = self._readback(claim.lever, lever)
+        found = self._readback(claim.setting, setting)
         if found is None:
             return False
         observed = (found.t_observed or found.t_received).timestamp()
@@ -1027,7 +1040,9 @@ class Executor:
             return same(claim.baseline, target, param)
         return same(reading(found, param), target, param)
 
-    async def _send(self, ref: str, lever: Lever, op: Op, params: dict[str, Value]) -> Result:
+    async def _send(
+        self, ref: str, setting: ControlledSetting, op: Op, params: dict[str, Value]
+    ) -> Result:
         instance, path = split(ref)
         found = self._host.instances.get(instance)
         link = found.link if found is not None and found.state is State.UP else None
@@ -1055,11 +1070,11 @@ class Executor:
                 return Result("dropped", final.detail if final else None)
             if final.stage == "device_refused":
                 return Result("device_refused", final.detail)
-            if final.stage == "unknown" and not _readable(lever, op):
+            if final.stage == "unknown" and not _readable(setting, op):
                 # Neither taken nor refused, and nothing to read it by: not known, so a
                 # release leaves the block active, to be restored.
                 return Result("timeout", final.detail or UNKNOWN)
-            result = await self._verify(link, instance, lever, op, params, final.t)
+            result = await self._verify(link, instance, setting, op, params, final.t)
             if final.stage == "device_accepted":
                 return replace(result, accepted=final.t)
             return result
@@ -1070,12 +1085,12 @@ class Executor:
         self,
         link: Link,
         instance: str,
-        lever: Lever,
+        setting: ControlledSetting,
         op: Op,
         params: dict[str, Value],
         accepted: datetime,
     ) -> Result:
-        check = lever.verify
+        check = setting.verify
         if check.kind == "none":
             return Result("unverifiable", "this controlled setting can't be checked")
         if check.kind == "effect":
@@ -1084,8 +1099,8 @@ class Executor:
         if op not in ("set", "feed") or check.point is None:
             return Result("unverifiable", "a readback can't show this")
         target = params.get("value")
-        param = lever.params.get("value")
-        wait = assume(lever).effect_delay_s or self._verify_s
+        param = setting.params.get("value")
+        wait = assume(setting).effect_delay_s or self._verify_s
         deadline = clocks.monotonic() + wait
         seen: Value | None = None
         while True:
@@ -1114,7 +1129,7 @@ class Executor:
         self, claim: Claim, op: Op, params: dict[str, Value], at: float | None = None
     ) -> None:
         """A change taken: its state, and when (`at`, when it was asked; else now)."""
-        if op == "engage":
+        if op == "activate":
             claim.held = True
         elif op == "release":
             claim.held = False
@@ -1122,7 +1137,7 @@ class Executor:
             value = params.get("value")
             claim.last = None if same(value, claim.baseline) else value
         claim.last_t = at if at is not None else self._clock()
-        self._renewed[claim.lever] = claim.last_t
+        self._renewed[claim.setting] = claim.last_t
 
     def _assume(self, claim: Claim, op: Op, params: dict[str, Value]) -> None:
         """A change whose fate isn't known, on a controlled setting that can't be read: taken
@@ -1153,19 +1168,19 @@ class Executor:
             return claim.drift
         return None
 
-    async def _settle_now(self, ref: str, claim: Claim, lever: Lever) -> str | None:
+    async def _settle_now(self, ref: str, claim: Claim, setting: ControlledSetting) -> str | None:
         """Resolve a change in flight before acting on its controlled setting: by reading the
         device anew, since a value read before the change says nothing of it. Why it can't be
         yet (its plugin down, no fresh value), or None."""
         assert claim.pending is not None  # noqa: S101 - the caller checks
         pending = claim.pending
-        if not _readable(lever, pending["op"]):
+        if not _readable(setting, pending["op"]):
             claim.pending = None
             self._unsettled.pop(ref, None)
             self._assume(claim, pending["op"], pending["params"])
             await self._save(claim)
             return None
-        back = await self._read_since(ref, lever, self._unsettled.get(ref, self._born))
+        back = await self._read_since(ref, setting, self._unsettled.get(ref, self._born))
         # Meanwhile a reading the device pushed may have resolved it, or released it: that stands.
         if self.claims.get(ref) is not claim:
             return UNSETTLED
@@ -1175,7 +1190,7 @@ class Executor:
             return None
         if back is None:
             return UNSETTLED
-        param = lever.params.get("value")
+        param = setting.params.get("value")
         drift = self._settle(ref, claim, reading(back, param), param)
         if drift is not None:
             await self._told_let_go(ref, claim)
@@ -1183,13 +1198,15 @@ class Executor:
         await self._save(claim)
         return None
 
-    async def _read_since(self, ref: str, lever: Lever, since: float) -> Envelope | None:
+    async def _read_since(
+        self, ref: str, setting: ControlledSetting, since: float
+    ) -> Envelope | None:
         """A good reading of the controlled setting's point taken after `since`, asked of the
         device; None where there is none (its plugin down, no answer, only older readings)."""
         instance, _ = split(ref)
         found = self._host.instances.get(instance)
         link = found.link if found is not None and found.state is State.UP else None
-        point = lever.verify.point
+        point = setting.verify.point
         if link is None or point is None:
             return None
         after = _not_before(since)
@@ -1206,11 +1223,11 @@ class Executor:
         params: dict[str, Value],
         who: str,
         why: str | None,
-        mode: LeverMode,
+        mode: SettingMode,
         result: Result,
         found: dict[str, dict[str, Any]] | None = None,
         *,
-        action: str = "lever.act",
+        action: str = "setting.act",
     ) -> Result:
         row = (
             self._clock(),
@@ -1227,7 +1244,7 @@ class Executor:
 
         def write(tx: Transaction) -> None:
             act = tx.execute(
-                "INSERT INTO acts (t, lever, op, params, who, why, mode, outcome, detail)"
+                "INSERT INTO acts (t, setting, op, params, who, why, mode, outcome, detail)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 row,
             ).lastrowid
@@ -1252,7 +1269,7 @@ class Executor:
                 why=why,
                 outcome=result.outcome,
                 details={
-                    "lever": ref,
+                    "setting": ref,
                     "op": op,
                     "params": params,
                     "mode": mode,
@@ -1278,13 +1295,13 @@ class Executor:
                 or ref in self._writing
             ):
                 continue
-            lever = self.lever(ref)
-            if lever is None or lever.verify.kind != "readback":
+            setting = self.setting(ref)
+            if setting is None or setting.verify.kind != "readback":
                 continue
-            if lever.verify.point != envelope.point:
+            if setting.verify.point != envelope.point:
                 continue
             observed = (envelope.t_observed or envelope.t_received).timestamp()
-            param = lever.params.get("value")
+            param = setting.params.get("value")
             now = reading(envelope, param)
             if claim.pending is not None:
                 since = self._unsettled.get(ref)
@@ -1304,12 +1321,12 @@ class Executor:
 
     def _on_event(self, instance: str, message: Message) -> None:
         if isinstance(message, DeadmanFired):
-            self._spawn(self._fired(f"{instance}:{message.lever}", message))
+            self._spawn(self._fired(f"{instance}:{message.setting}", message))
             return
         if not self._started:
             return
         if isinstance(message, Described):
-            for described in message.levers:
+            for described in message.settings:
                 ref = f"{instance}:{described.path}"
                 claim = self.claims.get(ref)
                 if claim is not None and claim.held and claim.drift is None:
@@ -1320,8 +1337,8 @@ class Executor:
         for ref, claim in self.claims.items():
             if split(ref)[0] != instance or claim.mode != "control" or claim.drift is not None:
                 continue
-            lever = self.lever(ref)
-            if lever is not None and claim.changed and message.datapoint in lever.touches:
+            setting = self.setting(ref)
+            if setting is not None and claim.changed and message.datapoint in setting.touches:
                 self._spawn(self._let_go(ref, f"another client wrote {message.datapoint}"))
 
     async def _fired(self, ref: str, message: DeadmanFired) -> None:
@@ -1352,12 +1369,12 @@ class Executor:
                 )
                 claim = None
             if claim is not None and message.outcome == "put_back":
-                lever = self.lever(ref)
-                put = self._put_elsewhere(claim, lever, message.put)
+                setting = self.setting(ref)
+                put = self._put_elsewhere(claim, setting, message.put)
                 if (
                     claim.drift is not None
-                    and lever is not None
-                    and self._as_found(ref, lever, put)
+                    and setting is not None
+                    and self._as_found(ref, setting, put)
                 ):
                     log.info(
                         "%s: released on a reading the gateway's restore made: release withdrawn",
@@ -1380,22 +1397,22 @@ class Executor:
             elif claim is not None and message.outcome == "skipped" and claim.drift is None:
                 claim.drift = f"while Thermaestro was offline, it was changed to {message.found}"
                 await self._told_let_go(ref, claim)
-        args = {"lever": ref, "found": message.found}
+        args = {"setting": ref, "found": message.found}
         await self._audit.record(
             "core",
-            "lever.deadman",
+            "setting.deadman",
             outcome=message.outcome,
             details={**args, "fired": message.fired.isoformat() if message.fired else None},
         )
         if self.events is not None:
-            what = Raise("lever.deadman", ref, FIRED[message.outcome], args)
-            await self.events.moment(f"lever.deadman:{ref}", what)
+            what = Raise("setting.deadman", ref, FIRED[message.outcome], args)
+            await self.events.moment(f"setting.deadman:{ref}", what)
 
     async def _described(self, ref: str) -> None:
         """Until the controlled setting is described, for at most `DESCRIBED_S`."""
         until = self._clock() + DESCRIBED_S
         while True:
-            if self.lever(ref) is not None or self._clock() >= until:
+            if self.setting(ref) is not None or self._clock() >= until:
                 return
             await asyncio.sleep(self._poll_s)
 
@@ -1404,20 +1421,20 @@ class Executor:
         this run, or the latest one taken."""
         return max(self._sent.get(ref, 0.0), claim.last_t or 0.0)
 
-    def _as_found(self, ref: str, lever: Lever, put: Sequence[Value] = ()) -> bool:
+    def _as_found(self, ref: str, setting: ControlledSetting, put: Sequence[Value] = ()) -> bool:
         """Whether the controlled setting's latest good reading is its baseline, or one of
         `put`, what a fail-safe timeout may have restored instead."""
         claim = self.claims.get(ref)
-        back = self._readback(ref, lever)
+        back = self._readback(ref, setting)
         if claim is None or back is None or back.quality != "good":
             return False
-        param = lever.params.get("value")
+        param = setting.params.get("value")
         now = reading(back, param)
         return any(same(now, v, param) for v in (claim.baseline, *put))
 
     @staticmethod
     def _put_elsewhere(
-        claim: Claim, lever: Lever | None, put: Value | list[Value] | None
+        claim: Claim, setting: ControlledSetting | None, put: Value | list[Value] | None
     ) -> list[Value]:
         """What a fail-safe timeout's restore may have written in place of a setting's
         baseline, where that is something else: every value it may have written that isn't
@@ -1426,9 +1443,9 @@ class Executor:
         releasing what may need restoring: a reading resolves it. A block has no baseline."""
         if put is None or claim.baseline is None or claim.mode != "control":
             return []
-        if lever is not None and lever.kind == "hold":
+        if setting is not None and setting.kind == "block":
             return []
-        param = lever.params.get("value") if lever is not None else None
+        param = setting.params.get("value") if setting is not None else None
         values = put if isinstance(put, list) else [put]
         others: list[Value] = []
         for v in values:
@@ -1455,10 +1472,10 @@ class Executor:
                     if claim.drift is not None:
                         return
                     if claim.pending is not None:
-                        lever = self.lever(ref)
-                        if lever is None:
+                        setting = self.setting(ref)
+                        if setting is None:
                             continue
-                        why = await self._settle_now(ref, claim, lever)
+                        why = await self._settle_now(ref, claim, setting)
                         if why == UNSETTLED:
                             continue
                         if why is not None:
@@ -1482,7 +1499,7 @@ class Executor:
         """Store, log and record a released controlled setting (`claim.drift` set)."""
         await self._save(claim)
         log.warning("%s was changed by something else (%s): released", ref, claim.drift)
-        await self._audit.record("core", "lever.drift", why=claim.drift, details={"lever": ref})
+        await self._audit.record("core", "setting.drift", why=claim.drift, details={"setting": ref})
 
     async def _move(self, ref: str) -> None:
         """An active block its plugin describes anew acts on something else now: release it
@@ -1496,7 +1513,7 @@ class Executor:
             if released.outcome not in TAKEN | {"shadowed"}:
                 log.warning("%s: moving it, the release was %s", ref, released.outcome)
                 return
-            engaged = await self._act(ref, "engage", {}, "core", why, moving=True)
+            engaged = await self._act(ref, "activate", {}, "core", why, moving=True)
             if engaged.outcome not in TAKEN | {"shadowed"}:
                 log.warning("%s: moving it, engaging it again was %s", ref, engaged.outcome)
 
@@ -1527,10 +1544,10 @@ class Executor:
                 return
             if not unsent(ref):
                 return
-            lever = self.lever(ref)
+            setting = self.setting(ref)
             instance, _ = split(ref)
             found = self._host.instances.get(instance)
-            if lever is None or found is None or found.link is None:
+            if setting is None or found is None or found.link is None:
                 continue
             # When its plugin came up, as the host saw it, not when this first looked.
             first = self._clock() if first is None else first
@@ -1540,8 +1557,8 @@ class Executor:
                 await self._let_go(ref, other)
                 return
             pending = claim.pending
-            if lever.kind != "hold" and lever.verify.kind == "readback":
-                done = await self._since_restart(ref, claim, lever)
+            if setting.kind != "block" and setting.verify.kind == "readback":
+                done = await self._since_restart(ref, claim, setting)
                 if done is None:
                     continue  # no reading taken in this run yet
                 if done:
@@ -1550,7 +1567,7 @@ class Executor:
                 claim.pending = None
                 self._assume(claim, pending["op"], pending["params"])
             why = "Thermaestro restarted without restoring this"
-            if lever.kind == "hold" and claim.held and self.guarded(ref):
+            if setting.kind == "block" and claim.held and self.guarded(ref):
                 # Left active under the fail-safe timeout: the planner takes control of it once
                 # its heartbeat says it manages it, and releases it if it doesn't want it.
                 if ref in self._managed:
@@ -1564,13 +1581,15 @@ class Executor:
             await self.restore(why, [ref], still=unsent)
             return
 
-    async def _since_restart(self, ref: str, claim: Claim, lever: Lever) -> bool | None:
+    async def _since_restart(
+        self, ref: str, claim: Claim, setting: ControlledSetting
+    ) -> bool | None:
         """What a reading taken in this run says of a controlled setting an earlier run left
         changed: True when it is as found, or someone else changed it (released); False when
         it is still to be restored; None while there is no such reading."""
-        param = lever.params.get("value")
+        param = setting.params.get("value")
         async with self._lock(ref):
-            back = await self._read_since(ref, lever, self._born)
+            back = await self._read_since(ref, setting, self._born)
             if self.claims.get(ref) is not claim or claim.drift is not None:
                 return True
             if not claim.changed:
@@ -1647,15 +1666,15 @@ class Executor:
             "%s couldn't be restored to its original value (%s): it is tried again", ref, detail
         )
         if self.events is not None:
-            args = {"lever": ref, "why": detail}
-            what = Raise("lever.not_back", ref, NOT_BACK, args)
-            await self.events.raise_(f"lever.not_back:{ref}", what)
+            args = {"setting": ref, "why": detail}
+            what = Raise("setting.not_back", ref, NOT_BACK, args)
+            await self.events.raise_(f"setting.not_back:{ref}", what)
 
     async def _paid(self, ref: str) -> None:
         """A controlled setting pending restore is restored, taken again, or released."""
         self._owed.pop(ref, None)
         if self.events is not None:
-            await self.events.clear(f"lever.not_back:{ref}")
+            await self.events.clear(f"setting.not_back:{ref}")
 
     async def _leases(self) -> None:
         """Renew leased controlled settings while Thermaestro controls them. Only the core renews,
@@ -1667,17 +1686,17 @@ class Executor:
                     continue
                 if ref in self._owed:  # its lease running out restores it
                     continue
-                lever = self.lever(ref)
-                if lever is None:
+                setting = self.setting(ref)
+                if setting is None:
                     continue
-                persistence = assume(lever).persistence
+                persistence = assume(setting).persistence
                 if persistence.kind != "leased" or persistence.period_s is None:
                     continue
                 due = self._renewed.get(ref, claim.last_t or 0.0) + persistence.period_s / 2
                 if self._clock() < due:
                     continue
                 async with self._lock(ref):
-                    result = await self._send(ref, lever, "renew", {})
+                    result = await self._send(ref, setting, "renew", {})
                 self._renewed[ref] = self._clock()
                 if result.outcome not in TAKEN:
                     log.warning("%s: renewing its lease: %s", ref, result.outcome)
@@ -1687,11 +1706,11 @@ class Executor:
     def _lock(self, ref: str) -> asyncio.Lock:
         return self._locks.setdefault(ref, asyncio.Lock())
 
-    def _readback(self, ref: str, lever: Lever) -> Envelope | None:
-        if lever.verify.kind != "readback" or lever.verify.point is None:
+    def _readback(self, ref: str, setting: ControlledSetting) -> Envelope | None:
+        if setting.verify.kind != "readback" or setting.verify.point is None:
             return None
         instance, _ = split(ref)
-        found = self._values.latest.get(Key(instance, lever.verify.point))
+        found = self._values.latest.get(Key(instance, setting.verify.point))
         return found if found is not None and found.quality == "good" else None
 
     def _unit(self, ref: str) -> dict[str, str] | None:
@@ -1715,7 +1734,7 @@ class Executor:
         """Why the device isn't the one on which Thermaestro took control of the setting, or
         None: a field known then and now that differs. One unknown either time isn't a
         difference."""
-        now = self._unit(claim.lever)
+        now = self._unit(claim.setting)
         if claim.unit is None or now is None:
             return None
         changed = [
@@ -1730,12 +1749,12 @@ class Executor:
     def unmet(self, ref: str) -> tuple[str, ...]:
         """A controlled setting's preconditions that the device shows don't hold: read, and
         another value. Not one unread, nor one the device hasn't described well enough."""
-        lever = self.lever(ref)
-        if lever is None or not lever.preconditions.value or not lever.preconditions.trusted:
+        setting = self.setting(ref)
+        if setting is None or not setting.preconditions.value or not setting.preconditions.trusted:
             return ()
         instance, _ = split(ref)
         out = []
-        for condition in lever.preconditions.value:
+        for condition in setting.preconditions.value:
             match = _CONDITION.match(condition)
             found = self._values.latest.get(Key(instance, match.group(1))) if match else None
             read = found is not None and found.quality == "good"
@@ -1762,14 +1781,14 @@ class Executor:
         )
         return equal if operator == "==" else not equal
 
-    def _for_people(self, ref: str, lever: Lever) -> bool:
+    def _for_people(self, ref: str, setting: ControlledSetting) -> bool:
         """Whether the vocabulary reserves this controlled setting for a person's explicit
         action."""
         instance, _ = split(ref)
-        node, _, name = lever.path.rpartition("/")
+        node, _, name = setting.path.rpartition("/")
         found = self._host.instances.get(instance)
         kinds = {n.path: n.kind for n in found.described.nodes} if found and found.described else {}
-        standard = vocabulary.lever(kinds.get(node, "unit"), name)
+        standard = vocabulary.setting(kinds.get(node, "unit"), name)
         return standard is not None and standard.user_only
 
     async def _control(self) -> Control:
@@ -1845,12 +1864,12 @@ def _candidates(pending: dict[str, Any], param: Param | None, now: Value | None)
     return None
 
 
-def _readable(lever: Lever, op: Op) -> bool:
+def _readable(setting: ControlledSetting, op: Op) -> bool:
     """Whether a fresh reading can tell what became of this change."""
     return (
-        lever.kind != "hold"
-        and lever.verify.kind == "readback"
-        and lever.verify.point is not None
+        setting.kind != "block"
+        and setting.verify.kind == "readback"
+        and setting.verify.point is not None
         and op in ("set", "feed")
     )
 
@@ -1862,14 +1881,14 @@ def _owing(claim: Claim) -> bool:
 
 def _load_claims(t: Transaction) -> dict[str, Claim]:
     claims = {}
-    for lever, claimed, baseline, mode, held, last, last_t, drift, op, params, unit in t.execute(
-        "SELECT claims.lever, claimed, baseline, mode, held, last, last_t, drift, op, params,"
+    for setting, claimed, baseline, mode, held, last, last_t, drift, op, params, unit in t.execute(
+        "SELECT claims.setting, claimed, baseline, mode, held, last, last_t, drift, op, params,"
         " claim_unit.identity FROM claims"
-        " LEFT JOIN claim_inflight ON claim_inflight.lever = claims.lever"
-        " LEFT JOIN claim_unit ON claim_unit.lever = claims.lever"
+        " LEFT JOIN claim_inflight ON claim_inflight.setting = claims.setting"
+        " LEFT JOIN claim_unit ON claim_unit.setting = claims.setting"
     ):
-        claims[lever] = Claim(
-            lever,
+        claims[setting] = Claim(
+            setting,
             claimed,
             None if baseline is None else json.loads(baseline),
             mode,
@@ -1885,12 +1904,12 @@ def _load_claims(t: Transaction) -> dict[str, Claim]:
 
 def _store_claim(t: Transaction, claim: Claim) -> None:
     t.execute(
-        "INSERT INTO claims (lever, claimed, baseline, mode, held, last, last_t, drift)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (lever) DO UPDATE SET"
+        "INSERT INTO claims (setting, claimed, baseline, mode, held, last, last_t, drift)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (setting) DO UPDATE SET"
         " baseline = excluded.baseline, mode = excluded.mode, held = excluded.held,"
         " last = excluded.last, last_t = excluded.last_t, drift = excluded.drift",
         (
-            claim.lever,
+            claim.setting,
             claim.claimed,
             None if claim.baseline is None else json.dumps(claim.baseline),
             claim.mode,
@@ -1901,36 +1920,36 @@ def _store_claim(t: Transaction, claim: Claim) -> None:
         ),
     )
     if claim.pending is None:
-        t.execute("DELETE FROM claim_inflight WHERE lever = ?", (claim.lever,))
+        t.execute("DELETE FROM claim_inflight WHERE setting = ?", (claim.setting,))
     else:
         t.execute(
-            "INSERT INTO claim_inflight (lever, op, params) VALUES (?, ?, ?)"
-            " ON CONFLICT (lever) DO UPDATE SET op = excluded.op, params = excluded.params",
-            (claim.lever, claim.pending["op"], json.dumps(claim.pending["params"])),
+            "INSERT INTO claim_inflight (setting, op, params) VALUES (?, ?, ?)"
+            " ON CONFLICT (setting) DO UPDATE SET op = excluded.op, params = excluded.params",
+            (claim.setting, claim.pending["op"], json.dumps(claim.pending["params"])),
         )
     if claim.unit is None:
-        t.execute("DELETE FROM claim_unit WHERE lever = ?", (claim.lever,))
+        t.execute("DELETE FROM claim_unit WHERE setting = ?", (claim.setting,))
     else:
         t.execute(
-            "INSERT INTO claim_unit (lever, identity) VALUES (?, ?)"
-            " ON CONFLICT (lever) DO UPDATE SET identity = excluded.identity",
-            (claim.lever, json.dumps(claim.unit, sort_keys=True)),
+            "INSERT INTO claim_unit (setting, identity) VALUES (?, ?)"
+            " ON CONFLICT (setting) DO UPDATE SET identity = excluded.identity",
+            (claim.setting, json.dumps(claim.unit, sort_keys=True)),
         )
 
 
 def _drop_claims(t: Transaction, refs: Collection[str]) -> None:
     for table in ("claims", "claim_inflight", "claim_unit"):
-        t.executemany(f"DELETE FROM {table} WHERE lever = ?", [(r,) for r in refs])  # noqa: S608
+        t.executemany(f"DELETE FROM {table} WHERE setting = ?", [(r,) for r in refs])  # noqa: S608
 
 
 _COUNTED_JSON = json.dumps(sorted(COUNTED))
 
 
-def _count(t: Transaction, lever: str, since: float) -> int:
+def _count(t: Transaction, setting: str, since: float) -> int:
     row = t.execute(
-        "SELECT COUNT(*) FROM acts WHERE lever = ? AND t >= ?"
+        "SELECT COUNT(*) FROM acts WHERE setting = ? AND t >= ?"
         " AND outcome IN (SELECT value FROM json_each(?))",
-        (lever, since, _COUNTED_JSON),
+        (setting, since, _COUNTED_JSON),
     ).fetchone()
     return int(row[0])
 
@@ -1938,7 +1957,7 @@ def _count(t: Transaction, lever: str, since: float) -> int:
 def _count_instance(t: Transaction, instance: str, since: float) -> int:
     prefix = f"{instance}:"
     row = t.execute(
-        "SELECT COUNT(*) FROM acts WHERE substr(lever, 1, ?) = ? AND t >= ?"
+        "SELECT COUNT(*) FROM acts WHERE substr(setting, 1, ?) = ? AND t >= ?"
         " AND outcome IN (SELECT value FROM json_each(?))",
         (len(prefix), prefix, since, _COUNTED_JSON),
     ).fetchone()

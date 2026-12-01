@@ -451,8 +451,8 @@ def _probe(args: argparse.Namespace) -> int:
     say(
         f"{good} of {len(points)} points read with a good value;"
         f" {len(report['missing'])} of Thermaestro's points aren't in this model's map;"
-        f" {len(report['levers'])} controlled settings offered,"
-        f" {len(report['levers_missing'])} not."
+        f" {len(report['settings'])} controlled settings offered,"
+        f" {len(report['settings_missing'])} not."
     )
     say(f"Wrote {report_path} and {capture_path}.")
     if args.protocol != "modbus-tcp":

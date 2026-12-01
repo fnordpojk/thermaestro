@@ -82,7 +82,7 @@ async def test_a_setting_let_go(tmp_path: Path) -> None:
         claim = Claim(
             "pump:hp1/cs1/heating.offset", 0.0, 0, "control", drift="set to 3 at the pump"
         )
-        await watching(db, {claim.lever: claim}).look(situation([]))
+        await watching(db, {claim.setting: claim}).look(situation([]))
         [event] = await Events(db).open()
         assert event.text() == "pump:hp1/cs1/heating.offset was released: set to 3 at the pump"
 

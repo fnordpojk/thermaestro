@@ -9,7 +9,7 @@
   <button type="submit">{{ label }}</button>
 </form>
 {% endmacro %}
-{% macro settings_table(rows, levers) %}
+{% macro settings_table(rows, settings) %}
 <table class="review">
   <thead><tr><th>{{ _("Setting") }}</th><th>{{ _("What happened") }}</th><th>{{ _("Now") }}</th><th>{{ _("Default") }}</th><th>{{ _("Before NibePi") }}</th><th>{{ _("Change") }}</th></tr></thead>
   <tbody>
@@ -38,11 +38,11 @@
         <button type="submit">{{ _("Set") }}</button>
       </form>
       {% endif %}
-      {% if row.lever and row.lever in levers and can("levers.control") %}
-      {% set lv = levers[row.lever] %}
+      {% if row.setting and row.setting in settings and can("settings.control") %}
+      {% set lv = settings[row.setting] %}
       <form method="post" action="/setup/nibepi/baseline" class="inline">
         <input type="hidden" name="csrf" value="{{ csrf }}">
-        <input type="hidden" name="lever" value="{{ row.lever }}">
+        <input type="hidden" name="setting" value="{{ row.setting }}">
         <label>{{ _("Thermaestro restores it to") }}
           {% if lv.choices %}
           <select name="value">{% for c in lv.choices %}<option value="{{ c }}"{% if c == lv.baseline %} selected{% endif %}>{{ c }}</option>{% endfor %}</select>
@@ -189,7 +189,7 @@
   <button type="submit">{% if review.reading %}{{ _("Read them again") }}{% else %}{{ _("Read the pump's settings") }}{% endif %}</button>
 </form>
 {% endif %}
-{{ settings_table(review.rows, review.levers) }}
+{{ settings_table(review.rows, review.settings) }}
 
 <h3>{{ _("Every setting compared with its default") }}</h3>
 <p>{{ _("Changes NibePi made that aren't on the list, such as values sent by hand, show up only here. Every setting the pump lets be changed is read, about a second each, and those that differ from the factory default are listed: an installer's or your own choice differs too.") }}</p>
@@ -203,7 +203,7 @@
 </form>
 {% endif %}
 {% if review.compared %}
-{% if review.compared.rows %}{{ settings_table(review.compared.rows, review.levers) }}{% elif review.compared.finished and not review.compared.unread %}<p>{{ _("Every other setting is at its factory default.") }}</p>{% endif %}
+{% if review.compared.rows %}{{ settings_table(review.compared.rows, review.settings) }}{% elif review.compared.finished and not review.compared.unread %}<p>{{ _("Every other setting is at its factory default.") }}</p>{% endif %}
 {% if review.compared.unread %}<p class="hint">{{ _("%(n)s couldn't be read, so they aren't compared.", n=review.compared.unread) }}</p>{% endif %}
 {% endif %}
 {% endif %}

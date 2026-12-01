@@ -109,16 +109,16 @@ msgstr ""
 
 #, python-format
 msgid ""
-"%(lever)s couldn't be restored to its original value (%(why)s): it is "
+"%(setting)s couldn't be restored to its original value (%(why)s): it is "
 "tried again"
 msgstr ""
 
 #, python-format
-msgid "%(lever)s was released: %(why)s"
+msgid "%(setting)s was released: %(why)s"
 msgstr ""
 
 #, python-format
-msgid "%(lever)s: mode"
+msgid "%(setting)s: mode"
 msgstr ""
 
 #, python-format
@@ -3638,25 +3638,25 @@ msgstr ""
 
 #, python-format
 msgid ""
-"While Thermaestro was offline, the gateway found %(lever)s changed by "
+"While Thermaestro was offline, the gateway found %(setting)s changed by "
 "someone else, to %(found)s, and left it"
 msgstr ""
 
 #, python-format
 msgid ""
-"While Thermaestro was offline, the gateway restored %(lever)s to its "
+"While Thermaestro was offline, the gateway restored %(setting)s to its "
 "original value"
 msgstr ""
 
 #, python-format
 msgid ""
-"While Thermaestro was offline, the gateway tried to restore %(lever)s, "
+"While Thermaestro was offline, the gateway tried to restore %(setting)s, "
 "and got no answer"
 msgstr ""
 
 #, python-format
 msgid ""
-"While Thermaestro was offline, the gateway tried to restore %(lever)s, "
+"While Thermaestro was offline, the gateway tried to restore %(setting)s, "
 "and the pump refused"
 msgstr ""
 

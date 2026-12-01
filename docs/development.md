@@ -126,7 +126,7 @@ Nothing in the tests reaches a real device or the internet. They use stand-ins:
 | `tests/simspump.py` | A Nibe S-series pump: a small Modbus TCP server. Writes are recorded and never applied. |
 | `tests/plant/` | A house, a hot-water tank and a pool behind a simulated Nibe pump, in simulated time. See below. |
 | `tests/capfake.py` | One invented heat pump, for the plugin conformance suite. `flaws` makes it break one rule at a time. Run as a script, it connects to a core from its own process. |
-| `tests/leverfake.py` | An invented device with one controlled setting of each kind, for the write path. It can accept a write but not keep it, refuse one, answer slowly, or be changed by someone else. |
+| `tests/settingfake.py` | An invented device with one controlled setting of each kind, for the write path. It can accept a write but not keep it, refuse one, answer slowly, or be changed by someone else. |
 | `tests/hafake.py` | Home Assistant's WebSocket API, as much as the plugin uses. |
 | `tests/tibberfake.py`, `tests/entsoefake.py`, `tests/spotfake.py` | The price sources, in their real formats with invented values. `spotfake.py` covers Energy-Charts, Beneficial Apps' Nordic price sites, OMIE, Octopus and the ECB's rates. |
 | `tests/weatherfake.py` | MET Norway, SMHI and Open-Meteo. |

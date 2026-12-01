@@ -172,15 +172,15 @@ class Heating:
                     ),
                     None,
                 )
-                lever = next(
+                setting = next(
                     (
                         lv
-                        for lv in getattr(described, "levers", ())
+                        for lv in getattr(described, "settings", ())
                         if lv.path == f"{node.path}/heating.offset"
                     ),
                     None,
                 )
-                point = lever.verify.point if lever is not None else None
+                point = setting.verify.point if setting is not None else None
                 target = f"{node.path}/supply.temp.target"
                 described_paths = {p.path for p in described.points}
                 out.append(

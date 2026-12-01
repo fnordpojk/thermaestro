@@ -50,14 +50,14 @@ async def test_a_moment_and_what_was_open_since(tmp_path: Path) -> None:
 async def test_sync_raises_what_is_wanted_and_clears_the_rest(tmp_path: Path) -> None:
     async with await Database.open(tmp_path / "t.db") as db:
         events = Events(db)
-        a = Raise("lever.drift", "pump:hp1/cs1/heating.offset", "Let go: %(why)s", {"why": "x"})
-        b = Raise("lever.drift", "pump:hp1/dhw/block", "Let go: %(why)s", {"why": "y"})
-        await events.sync("lever.drift:", {"lever.drift:a": a, "lever.drift:b": b}, now=10.0)
+        a = Raise("setting.drift", "pump:hp1/cs1/heating.offset", "Let go: %(why)s", {"why": "x"})
+        b = Raise("setting.drift", "pump:hp1/dhw/block", "Let go: %(why)s", {"why": "y"})
+        await events.sync("setting.drift:", {"setting.drift:a": a, "setting.drift:b": b}, now=10.0)
         await events.raise_("floor.broken:x", FLOOR, now=10.0)
-        await events.sync("lever.drift:", {"lever.drift:b": b}, now=20.0)
-        assert sorted(e.key for e in await events.open()) == ["floor.broken:x", "lever.drift:b"]
+        await events.sync("setting.drift:", {"setting.drift:b": b}, now=20.0)
+        assert sorted(e.key for e in await events.open()) == ["floor.broken:x", "setting.drift:b"]
         # An underscore in a prefix is itself, not any one character.
-        assert await events.open("lever_drift") == []
+        assert await events.open("setting_drift") == []
 
 
 async def test_a_failure_cleared_by_hand_is_raised_anew_when_it_happens_again(

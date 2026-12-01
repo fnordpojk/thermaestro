@@ -31,7 +31,7 @@ from zoneinfo import ZoneInfo
 
 from .. import clock, durations
 from ..cap.defaults import assume
-from ..cap.model import Envelope, Lever, Value
+from ..cap.model import ControlledSetting, Envelope, Value
 from ..core.audit import AuditLog
 from ..core.events import Events, Raise
 from ..core.executor import GONE, HOLD_SLACK_S, Executor, Result, reading, split
@@ -66,11 +66,11 @@ from .model import (
     SLOT,
     Decision,
     Effect,
-    LeverState,
     Memory,
     Part,
     Price,
     RoomReading,
+    SettingState,
     Situation,
     Tank,
 )
@@ -128,7 +128,7 @@ CHARGE = "tank.charge_s"
 """How long a tank's charges take, as stored."""
 PERIODIC = "tank.periodic"
 """When a tank's periodic increase was last observed, and the time before, as stored."""
-HELD_APART = ("setting", "hold", "trigger")
+HELD_APART = ("setting", "block", "one_shot")
 """The kinds of controlled setting the shortest time between two changes holds for: a
 setting, a block and a one-shot setting (a boost) alike."""
 PLANNED_KEEP_S = 90 * 86_400.0
@@ -151,7 +151,7 @@ class Notice:
     """In Shadow: what Thermaestro would have done, and why."""
 
     t: datetime
-    lever: str
+    setting: str
     text: str
     """In English."""
     op: str = ""
@@ -244,7 +244,7 @@ class Planner:
         """What the price stack last left out."""
         self._task: asyncio.Task[None] | None = None
         self._judging: asyncio.Future[Any] | None = None
-        self._situation_levers: dict[str, LeverState] = {}
+        self._situation_settings: dict[str, SettingState] = {}
         self._recent: dict[str, deque[tuple[float, float]]] = {}
         self._grid = GridLimits(db, values)
         self.optimizer = (
@@ -372,7 +372,7 @@ class Planner:
                 near = tank.top is not None and tank.top <= floor.low + rules.FLOOR_MARGIN
                 self._near[scope] = near
         decisions = await self._decide(sit, slot)
-        self._situation_levers = sit.levers
+        self._situation_settings = sit.settings
         if slot:
             self.memory.last_round = sit.now
             self.situation = sit
@@ -482,7 +482,7 @@ class Planner:
         driving = control.planner == "optimizer" and optimized is not None and optimized.ok
         chosen = ruled
         if driving and optimized is not None:
-            chosen = [d for d in ruled if d.lever not in optimized.covered] + theirs
+            chosen = [d for d in ruled if d.setting not in optimized.covered] + theirs
             chosen.sort(key=lambda d: d.rank)
             self._follow(sit, optimized.covered, theirs)
         if slot:
@@ -633,14 +633,14 @@ class Planner:
         """While the optimizer drives a climate system's offset, the rules' loop follows
         where it leaves the offset, so that a slot the rules drive again picks up from there
         rather than from what the loop would have wound up to."""
-        asked = {d.lever: d.params.get("value") for d in theirs if d.op == "set"}
+        asked = {d.setting: d.params.get("value") for d in theirs if d.op == "set"}
         for system in sit.caps.systems:
             ref = f"{system}/heating.offset"
-            lever = sit.levers.get(ref)
-            if ref not in covered or lever is None:
+            setting = sit.settings.get(ref)
+            if ref not in covered or setting is None:
                 continue
-            value = asked.get(ref, lever.current)
-            base = rules._number(lever.baseline, rules._number(lever.current))
+            value = asked.get(ref, setting.current)
+            base = rules._number(setting.baseline, rules._number(setting.current))
             if isinstance(value, int | float):
                 self.memory.integral[system] = float(value) - base
 
@@ -662,7 +662,7 @@ class Planner:
         for planner, decisions in (("rules", ruled), ("optimizer", theirs)):
             for d in decisions:
                 if planner == "rules":
-                    driving = chosen == "rules" or not ok or d.lever not in covered
+                    driving = chosen == "rules" or not ok or d.setting not in covered
                 else:
                     driving = chosen == "optimizer" and ok
                 rows.append(
@@ -670,12 +670,12 @@ class Planner:
                         t,
                         planner,
                         int(driving),
-                        d.lever,
+                        d.setting,
                         str(d.op),
                         json.dumps(d.params),
                         d.rank,
                         d.reason,
-                        json.dumps(self._executor.found(d.lever)),
+                        json.dumps(self._executor.found(d.setting)),
                     )
                 )
                 said.append([[message, values] for message, values in d.said])
@@ -684,7 +684,8 @@ class Planner:
         def write(tx: Transaction) -> None:
             for row, parts in zip(rows, said, strict=True):
                 planned = tx.execute(
-                    "INSERT INTO planned (t, planner, driving, lever, op, params, rank, why, found)"
+                    "INSERT INTO planned"
+                    " (t, planner, driving, setting, op, params, rank, why, found)"
                     " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     row,
                 ).lastrowid
@@ -760,9 +761,9 @@ class Planner:
         for scope in sorted(caps.pools):
             instance, path = split(scope)
             pools[scope] = self._number(self._values.latest.get(Key(instance, f"{path}/temp")))
-        levers = await self._levers()
+        settings = await self._settings()
         budget = None
-        for instance in sorted({split(ref)[0] for ref in levers}):
+        for instance in sorted({split(ref)[0] for ref in settings}):
             used, soft = await self._executor.budget(instance)
             if budget is None or used / soft > budget[0] / budget[1]:
                 budget = (used, soft)
@@ -782,7 +783,7 @@ class Planner:
             prices=await self._cached_prices(now),
             rooms=rooms,
             tanks=tanks,
-            levers=levers,
+            settings=settings,
             heating=heating,
             house_kw=self._house_kw(),
             charge_kw=charge_kw(self._learnings) if self._learnings else None,
@@ -912,7 +913,7 @@ class Planner:
         )
         return RoomReading(scope, system, temp, max(0.0, age), limit, name, airing)
 
-    async def _levers(self) -> dict[str, LeverState]:
+    async def _settings(self) -> dict[str, SettingState]:
         """The controlled settings the rules use that are in Shadow or Active, and not
         released."""
         control = await self._db.get(Control) or Control()
@@ -925,35 +926,39 @@ class Planner:
                 for n in instance.described.nodes
                 if n.transport is not None and n.transport.deadman == "supported"
             }
-            for lever in instance.described.levers:
-                ref = f"{instance_id}:{lever.path}"
-                if lever.path.rpartition("/")[2] not in PLANNED or lever.unavailable:
+            for setting in instance.described.settings:
+                ref = f"{instance_id}:{setting.path}"
+                if setting.path.rpartition("/")[2] not in PLANNED or setting.unavailable:
                     continue
-                if control.levers.get(ref, "off") == "off":
+                if control.settings.get(ref, "off") == "off":
                     continue
                 claim = self._executor.claims.get(ref)
                 if claim is not None and claim.drift is not None:
                     continue
-                state = self._lever_state(instance_id, ref, lever, control)
-                deadman = lever.kind in ("setting", "hold") and lever.path.split("/")[0] in covered
+                state = self._setting_state(instance_id, ref, setting, control)
+                deadman = (
+                    setting.kind in ("setting", "block") and setting.path.split("/")[0] in covered
+                )
                 out[ref] = replace(state, deadman=deadman, unmet=self._executor.unmet(ref))
         return out
 
-    def _lever_state(self, instance: str, ref: str, lever: Lever, control: Control) -> LeverState:
-        limits = assume(lever).ranges.get("value")
+    def _setting_state(
+        self, instance: str, ref: str, setting: ControlledSetting, control: Control
+    ) -> SettingState:
+        limits = assume(setting).ranges.get("value")
         device: Value | None = None
-        if lever.verify.kind == "readback" and lever.verify.point is not None:
-            found = self._values.latest.get(Key(instance, lever.verify.point))
+        if setting.verify.kind == "readback" and setting.verify.point is not None:
+            found = self._values.latest.get(Key(instance, setting.verify.point))
             if found is not None and found.quality == "good":
-                device = reading(found, lever.params.get("value"))
+                device = reading(found, setting.params.get("value"))
         claim = self._executor.claims.get(ref)
         current = claim.last if claim is not None and claim.last is not None else device
         baseline = claim.baseline if claim is not None else device
         hold_until = None
-        if claim is not None and claim.last_t is not None and lever.kind in HELD_APART:
+        if claim is not None and claim.last_t is not None and setting.kind in HELD_APART:
             hold = control.min_hold_s
-            if lever.min_interval_s.trusted:
-                hold = max(hold, lever.min_interval_s.value or 0.0)
+            if setting.min_interval_s.trusted:
+                hold = max(hold, setting.min_interval_s.value or 0.0)
             hold_until = datetime.fromtimestamp(claim.last_t + hold, UTC)
         low = limits.min if limits else None
         high = limits.max if limits else None
@@ -962,13 +967,13 @@ class Planner:
             if isinstance(baseline, int | float) and not isinstance(baseline, bool)
             else None
         )
-        if lever.path.rpartition("/")[2] == "heating.offset" and around is not None:
+        if setting.path.rpartition("/")[2] == "heating.offset" and around is not None:
             # Left behind by a Thermaestro that stopped, an offset stays near the household's.
             low = around - OFFSET_REACH if low is None else max(low, around - OFFSET_REACH)
             high = around + OFFSET_REACH if high is None else min(high, around + OFFSET_REACH)
-        return LeverState(
+        return SettingState(
             ref,
-            lever.kind,
+            setting.kind,
             low=low,
             high=high,
             step=limits.step if limits else None,
@@ -1113,17 +1118,17 @@ class Planner:
     async def _ask(self, decision: Decision, now: datetime) -> Asked:
         if decision.op == "restore":
             results = await self._executor.restore(
-                decision.reason, [decision.lever], said=decision.said
+                decision.reason, [decision.setting], said=decision.said
             )
-            result = results.get(decision.lever, Result("unchanged"))
+            result = results.get(decision.setting, Result("unchanged"))
             if _released(result):
-                await self._let_go(decision.lever, _took_effect(result, now))
+                await self._let_go(decision.setting, _took_effect(result, now))
             return Asked(decision, result.outcome, result.detail)
-        state = self._situation_levers.get(decision.lever)
+        state = self._situation_settings.get(decision.setting)
         changes = state is not None and (
             not _same(state.current, decision.params.get("value"))
             if decision.op == "set"
-            else decision.op in ("engage", "release", "fire")
+            else decision.op in ("activate", "release", "start")
         )
         if (
             changes
@@ -1133,12 +1138,12 @@ class Planner:
             and now < state.hold_until - timedelta(seconds=HOLD_SLACK_S)
         ):
             return Asked(decision, "skipped", "changed too recently; asked again next slot")
-        key = f"{decision.lever} {decision.op} {json.dumps(decision.params, sort_keys=True)}"
+        key = f"{decision.setting} {decision.op} {json.dumps(decision.params, sort_keys=True)}"
         until = self.memory.not_kept.get(key)
         if until is not None and now.timestamp() < until:
             return Asked(decision, "skipped", "accepted but not kept earlier")
         result = await self._executor.act(
-            decision.lever,
+            decision.setting,
             decision.op,  # type: ignore[arg-type]
             dict(decision.params),
             who="planner",
@@ -1147,26 +1152,26 @@ class Planner:
         )
         if decision.op == "release" and _released(result):
             # A release ends the effect of `engage`, from when the device took it.
-            await self._let_go(decision.lever, _took_effect(result, now))
+            await self._let_go(decision.setting, _took_effect(result, now))
         if result.outcome == "not_kept":
             self.memory.not_kept[key] = now.timestamp() + NOT_KEPT_S
         elif result.outcome == "awaiting_effect":
-            lever = self._executor.lever(decision.lever)
-            hold = lever is not None and lever.kind == "hold"
+            setting = self._executor.setting(decision.setting)
+            hold = setting is not None and setting.kind == "block"
             if not (hold and decision.op == "release"):  # it waits for nothing of its own
-                wait = assume(lever).effect_delay_s if lever is not None else None
+                wait = assume(setting).effect_delay_s if setting is not None else None
                 expects: Literal["charge", "none"] = "none" if hold else "charge"
-                effect = Effect(decision.lever, decision.reason, now, wait or EFFECT_S, expects)
+                effect = Effect(decision.setting, decision.reason, now, wait or EFFECT_S, expects)
                 self.memory.effects.append(effect)
         elif result.outcome == "shadowed":
             self._notice(decision, now)
-        if decision.op == "fire" and result.outcome in ("awaiting_effect", "shadowed", "verified"):
+        if decision.op == "start" and result.outcome in ("awaiting_effect", "shadowed", "verified"):
             for intent in await self._intents.all():
-                if intent.kind == "boost_now" and decision.lever.startswith(f"{intent.scope}/"):
+                if intent.kind == "boost_now" and decision.setting.startswith(f"{intent.scope}/"):
                     self.memory.fired.setdefault(intent.id, now)
         return Asked(decision, result.outcome, result.detail)
 
-    async def _let_go(self, lever: str, at: datetime) -> None:
+    async def _let_go(self, setting: str, at: datetime) -> None:
         """A block released: what it blocked is evaluated now, up to `at`, when the release
         took effect (`_took_effect`). A charge observed starting from then on is the
         release's, as a cheap hour's, and isn't put down to the block, even when it is
@@ -1181,7 +1186,7 @@ class Planner:
         ):
             demand = None  # started as the release took effect
         for effect in list(self.memory.effects):
-            if effect.lever == lever and effect.expects == "none":
+            if effect.setting == setting and effect.expects == "none":
                 await self._judge(effect, at, demand, released=True)
 
     async def _judge(
@@ -1190,16 +1195,16 @@ class Planner:
         """Evaluate an effect, once its time has come, or something was observed; a block's at
         once where it was `released`."""
         waited = (now - effect.since).total_seconds()
-        details: dict[str, Any] = {"lever": effect.lever, "expects": effect.expects}
+        details: dict[str, Any] = {"setting": effect.setting, "expects": effect.expects}
         if effect.expects == "none":
-            tank = effect.lever.rpartition("/")[0]
+            tank = effect.setting.rpartition("/")[0]
             started = self.memory.charging_since.get(tank)
             seen = demand == "dhw" or (started is not None and effect.since <= started < now)
             if not seen and not released and waited <= effect.wait_s:
                 return
             outcome = "charged" if seen else "ok"
             if seen:
-                instance, path = split(effect.lever)
+                instance, path = split(effect.setting)
                 node = path.rpartition("/")[0]
                 charge = self._values.latest.get(Key(instance, f"{node}/temp.charge"))
                 details["charge_sensor"] = self._number(charge)
@@ -1213,7 +1218,7 @@ class Planner:
         self.memory.effects.remove(effect)
         await self._audit.record(
             "planner",
-            "lever.effect",
+            "setting.effect",
             outcome=outcome,
             why=effect.reason,
             details={**details, "seen": seen, "after_s": round(waited)},
@@ -1223,12 +1228,12 @@ class Planner:
         value = decision.params.get("value")
         what = f"{decision.op} {value:g}" if isinstance(value, int | float) else decision.op
         text = f"would {what} now: {decision.reason}; nothing was changed"
-        if self._last_notice.get(decision.lever) == text:
+        if self._last_notice.get(decision.setting) == text:
             return
-        self._last_notice[decision.lever] = text
+        self._last_notice[decision.setting] = text
         self.notices.append(
             Notice(
-                now, decision.lever, text, str(decision.op), dict(decision.params), decision.said
+                now, decision.setting, text, str(decision.op), dict(decision.params), decision.said
             )
         )
         del self.notices[:-NOTICES]
@@ -1276,7 +1281,7 @@ class Planner:
         planners' longest block."""
         for scope, tank in sit.tanks.items():
             charging = sit.demand == "dhw"
-            block = sit.levers.get(f"{scope}/block")
+            block = sit.settings.get(f"{scope}/block")
             if charging:
                 self.memory.spent.pop(scope, None)
             if block is not None and block.held:

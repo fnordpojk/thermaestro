@@ -91,9 +91,9 @@ async def test_the_report(stocked: SimPump, gateway: Gateway) -> None:
     assert points["hp1/dhw/temp.top"]["value"] == 51.0
     assert not [p for p in report["points"] if p["why"] == "not read yet"]
     assert all(m["register"] not in PUMP for m in report["missing"])
-    assert {lever["path"] for lever in report["levers"]} | set(report["levers_missing"]) == {
-        f"hp1/{p}" for p in profile.LEVERS
-    }
+    assert {setting["path"] for setting in report["settings"]} | set(
+        report["settings_missing"]
+    ) == {f"hp1/{p}" for p in profile.LEVERS}
     assert report["absent"] == [42439]  # the meter this pump doesn't keep
     assert set(LOG_SET) <= set(report["pushed"])
     assert any(k.endswith(" 0x6d") for k in report["bus"]["by_address_and_command"])
@@ -279,11 +279,11 @@ async def test_an_s_series_pump_over_modbus(tmp_path: Path) -> None:
         }
         assert report["transport"]["protocol"] == "modbus-tcp"
         # Described, though none can be used until tried on a real S-series pump.
-        assert {lever["path"] for lever in report["levers"]} == {
+        assert {setting["path"] for setting in report["settings"]} == {
             "hp1/cs1/heating.offset",
             "hp1/dhw/mode",
         }
-        assert report["levers_missing"] == []
+        assert report["settings_missing"] == []
         assert {30039, 32014} <= set(report["absent"])  # not installed
         points = {p["path"]: p for p in report["points"]}
         assert points["hp1/outdoor.temp"]["value"] == -6.0

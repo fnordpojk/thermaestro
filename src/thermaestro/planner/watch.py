@@ -36,7 +36,7 @@ FLOOR_BROKEN = mark("The hot water fell below its minimum temperature of %(floor
 NO_FRESH_ROOM = mark(
     "No room in %(system)s has a fresh temperature: its offset is left to the pump meanwhile"
 )
-LET_GO = mark("%(lever)s was released: %(why)s")
+LET_GO = mark("%(setting)s was released: %(why)s")
 DOWN = mark("%(name)s has been %(state_label)s for over an hour")
 UNHEALTHY = mark("%(name)s has been down for over an hour")
 ASKS = mark("%(name)s needs you: %(why)s")
@@ -104,7 +104,7 @@ class Watch:
         self._steady()
         await self._events.sync("floor.broken:", self._floors(sit), now=now)
         await self._events.sync("room.stale:", self._rooms(sit), now=now)
-        await self._events.sync("lever.let_go:", self._let_go(), now=now)
+        await self._events.sync("setting.let_go:", self._let_go(), now=now)
         await self._events.sync("plugin.missing:", self._plugins(now), now=now)
         await self._events.sync("device.warning:", self._warnings(), now=now)
         await self._events.sync("comfort.missed:", self._comfort(sit, now), now=now)
@@ -148,8 +148,8 @@ class Watch:
         out = {}
         for ref, claim in sorted(self._executor.claims.items()):
             if claim.drift is not None:
-                args = {"lever": ref, "why": claim.drift}
-                out[f"lever.let_go:{ref}"] = Raise("lever.let_go", ref, LET_GO, args)
+                args = {"setting": ref, "why": claim.drift}
+                out[f"setting.let_go:{ref}"] = Raise("setting.let_go", ref, LET_GO, args)
         return out
 
     def _plugins(self, now: float) -> dict[str, Raise]:
@@ -219,7 +219,7 @@ class Watch:
         increase is set: said, so the household can set it at the pump."""
         out = {}
         for scope, tank in sorted(sit.tanks.items()):
-            if sit.levers.get(f"{scope}/block") is None:
+            if sit.settings.get(f"{scope}/block") is None:
                 continue
             if tank.periodic_on is False:
                 out[f"periodic.unsafe:{scope}"] = Raise("periodic.unsafe", scope, PERIODIC_OFF, {})

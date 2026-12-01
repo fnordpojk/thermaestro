@@ -10,7 +10,7 @@ from typing import Any, cast
 
 import pytest
 
-from thermaestro.cap.model import Envelope, Lever, Value, Verify
+from thermaestro.cap.model import ControlledSetting, Envelope, Value, Verify
 from thermaestro.core import AuditLog, Values
 from thermaestro.core.executor import GONE, LOST, Result
 from thermaestro.planner import Planner
@@ -52,7 +52,7 @@ def reads(p: Planner, point: str, value: Value, at: datetime = NOW) -> None:
 def judged(tmp_path: Path) -> list[dict[str, Any]]:
     lines = (tmp_path / "audit").glob("*")
     entries = [json.loads(line) for f in lines for line in f.read_text().splitlines()]
-    return [e for e in entries if e["what"] == "lever.effect"]
+    return [e for e in entries if e["what"] == "setting.effect"]
 
 
 async def test_a_block_is_judged_by_the_charge_it_holds_off(tmp_path: Path) -> None:
@@ -105,13 +105,15 @@ async def test_a_boost_is_judged_by_the_charge_it_starts(tmp_path: Path) -> None
 
 
 class Acting:
-    """An executor that accepts every change and waits for its effect; the levers are holds
+    """An executor that accepts every change and waits for its effect; the settings are holds
     or triggers by name."""
 
-    def lever(self, ref: str) -> Lever:
-        kind = "hold" if ref == BLOCK else "trigger"
+    def setting(self, ref: str) -> ControlledSetting:
+        kind = "block" if ref == BLOCK else "one_shot"
         path = ref.split(":", 1)[1]
-        return Lever(path=path, kind=kind, verify=Verify(kind="none"), touches=("x.nibe.47044",))
+        return ControlledSetting(
+            path=path, kind=kind, verify=Verify(kind="none"), touches=("x.nibe.47044",)
+        )
 
     def __init__(self) -> None:
         self.answers: dict[str, Result] = {}
@@ -138,7 +140,7 @@ async def test_a_release_waits_for_nothing_and_an_engage_for_no_charge(tmp_path:
         released = Decision(BLOCK, "release", {}, 1, "a cheap hour")
         await p._ask(released, NOW)
         assert p.memory.effects == []
-        engaged = Decision(BLOCK, "engage", {}, 1, "held off until a cheap hour")
+        engaged = Decision(BLOCK, "activate", {}, 1, "held off until a cheap hour")
         await p._ask(engaged, NOW)
         assert [e.expects for e in p.memory.effects] == ["none"]
 
@@ -150,7 +152,7 @@ async def test_a_release_ends_what_the_engage_waited_for(tmp_path: Path, op: str
     async with await Database.open(tmp_path / "t.db") as db:
         p = planner(db, tmp_path)
         p._executor = cast(Any, Acting())
-        await p._ask(Decision(BLOCK, "engage", {}, 1, "held off until a cheap hour"), NOW)
+        await p._ask(Decision(BLOCK, "activate", {}, 1, "held off until a cheap hour"), NOW)
         await p._ask(Decision(BLOCK, op, {}, 1, "a cheap hour"), NOW + timedelta(minutes=1))
         assert p.memory.effects == []
         [entry] = judged(tmp_path)
@@ -182,7 +184,7 @@ async def test_a_release_not_taken_leaves_the_engage_waiting(
         acting = Acting()
         acting.answers[op] = answer
         p._executor = cast(Any, acting)
-        await p._ask(Decision(BLOCK, "engage", {}, 1, "held off until a cheap hour"), NOW)
+        await p._ask(Decision(BLOCK, "activate", {}, 1, "held off until a cheap hour"), NOW)
         await p._ask(Decision(BLOCK, op, {}, 1, "a cheap hour"), NOW + timedelta(minutes=1))
         assert [e.expects for e in p.memory.effects] == ["none"]
         assert judged(tmp_path) == []
@@ -203,7 +205,7 @@ async def test_a_charge_is_put_down_to_the_block_only_if_it_started_before_the_r
         acting = Acting()
         p._executor = cast(Any, acting)
         reads(p, "hp1/demand", "idle")
-        await p._ask(Decision(BLOCK, "engage", {}, 1, "held off until a cheap hour"), NOW)
+        await p._ask(Decision(BLOCK, "activate", {}, 1, "held off until a cheap hour"), NOW)
         at = NOW + timedelta(minutes=started)
         acting.meanwhile.append(lambda: reads(p, "hp1/demand", "dhw", at))
         await p._ask(Decision(BLOCK, "release", {}, 1, "a cheap hour"), NOW + timedelta(minutes=1))
@@ -221,7 +223,7 @@ async def test_a_charge_that_ran_once_the_release_was_asked_is_the_releases(
         acting = Acting()
         p._executor = cast(Any, acting)
         reads(p, "hp1/demand", "idle")
-        await p._ask(Decision(BLOCK, "engage", {}, 1, "held off until a cheap hour"), NOW)
+        await p._ask(Decision(BLOCK, "activate", {}, 1, "held off until a cheap hour"), NOW)
         ran = NOW + timedelta(minutes=2)
         acting.meanwhile.append(lambda: p.memory.charging_since.__setitem__(TANK, ran))
         await p._ask(Decision(BLOCK, "release", {}, 1, "a cheap hour"), NOW + timedelta(minutes=1))
@@ -251,7 +253,7 @@ async def test_a_charge_while_the_release_waits_to_be_taken_is_the_blocks(
         acting.answers[op] = Result("awaiting_effect", None, NOW + timedelta(minutes=taken))
         p._executor = cast(Any, acting)
         reads(p, "hp1/demand", "idle")
-        await p._ask(Decision(BLOCK, "engage", {}, 1, "held off until a cheap hour"), NOW)
+        await p._ask(Decision(BLOCK, "activate", {}, 1, "held off until a cheap hour"), NOW)
         at = NOW + timedelta(minutes=started)
         if finished:
             acting.meanwhile.append(lambda: p.memory.charging_since.__setitem__(TANK, at))

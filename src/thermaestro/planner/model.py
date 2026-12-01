@@ -66,7 +66,7 @@ class RoomReading:
 
 
 @dataclass(frozen=True)
-class LeverState:
+class SettingState:
     ref: str
     """`<instance>:<path>`."""
     kind: str
@@ -129,7 +129,7 @@ class Effect:
     """A change whose effect is waited for: the pump starting a charge (a boost), or no
     charge starting while it is active (a block)."""
 
-    lever: str
+    setting: str
     reason: str
     since: datetime
     wait_s: float
@@ -202,7 +202,7 @@ class Memory:
             "not_kept": self.not_kept,
             "effects": [
                 {
-                    "lever": e.lever,
+                    "setting": e.setting,
                     "reason": e.reason,
                     "since": e.since.isoformat(),
                     "wait_s": e.wait_s,
@@ -246,7 +246,7 @@ class Memory:
             not_kept={k: float(v) for k, v in (body.get("not_kept") or {}).items()},
             effects=[
                 Effect(
-                    e["lever"],
+                    e["setting"],
                     e["reason"],
                     datetime.fromisoformat(e["since"]),
                     e["wait_s"],
@@ -277,7 +277,7 @@ class Situation:
     """From about half a day back to the last price known."""
     rooms: list[RoomReading]
     tanks: dict[str, Tank]
-    levers: dict[str, LeverState]
+    settings: dict[str, SettingState]
     """The controlled settings the planner may ask for, by reference."""
     heating: bool = True
     """Whether the pump's heating stop has heating on."""
@@ -357,7 +357,7 @@ def said(*parts: Part) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class Decision:
-    lever: str
+    setting: str
     op: Op | str
     """An operation, or `restore`: restore it to its original value."""
     params: dict[str, Value] = field(default_factory=dict)

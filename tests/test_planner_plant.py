@@ -33,9 +33,9 @@ from thermaestro.learn import Learnings
 from thermaestro.learn.heating import MODEL
 from thermaestro.planner.model import Price
 from thermaestro.planner.summary import Summaries
-from thermaestro.store import Control, Database, LeverMode, Plugin
+from thermaestro.store import Control, Database, Plugin, SettingMode
 
-LEVERS: dict[str, LeverMode] = {
+LEVERS: dict[str, SettingMode] = {
     "cs1/heating.offset": "control",
     "dhw/block": "control",
     "dhw/boost_once": "control",
@@ -85,7 +85,7 @@ def simulated(
     *,
     price: bool | None = True,
     rooms: bool = True,
-    levers: dict[str, LeverMode] | None = None,
+    settings: dict[str, SettingMode] | None = None,
     spike: float = 1.0,
     negative: bool = False,
     record: bool = False,
@@ -110,7 +110,7 @@ def simulated(
     s = replace(s, varied=True)
 
     async def body() -> tuple[Sim, Intended]:
-        sim = Sim(s, path, levers or LEVERS, record=record, replay=replay, deadman=deadman)
+        sim = Sim(s, path, settings or LEVERS, record=record, replay=replay, deadman=deadman)
         async with running(sim):
             series = day_ahead(
                 s.seed, s.start_time, days, spike=spike, negative=negative, history_days=28
@@ -187,7 +187,9 @@ def per_day(writes: Intended, start: datetime) -> list[int]:
 
 def offsets(writes: Intended) -> list[tuple[float, float]]:
     return [
-        (slot, json.loads(params)["value"]) for slot, lever, _, params in writes if lever == OFFSET
+        (slot, json.loads(params)["value"])
+        for slot, setting, _, params in writes
+        if setting == OFFSET
     ]
 
 
@@ -224,10 +226,10 @@ BLOCK = f"{TANK}/block"
 def longest_hold(writes: Intended) -> float:
     """The longest the block was held at a stretch, by the planner's intended writes."""
     longest, since = 0.0, None
-    for slot, lever, op, _ in writes:
-        if lever != BLOCK:
+    for slot, setting, op, _ in writes:
+        if setting != BLOCK:
             continue
-        if op == "engage" and since is None:
+        if op == "activate" and since is None:
             since = slot
         elif op == "release" and since is not None:
             longest, since = max(longest, slot - since), None
@@ -336,16 +338,16 @@ def test_a_value_not_kept_is_not_asked_for_again_at_once(tmp_path: Path) -> None
 
 
 def shadow_equals_control(path: Path, s: Scenario, days: float, *, optimizer: bool = False) -> None:
-    controls: dict[str, LeverMode] = dict.fromkeys(LEVERS, "control")
-    shadows: dict[str, LeverMode] = dict.fromkeys(LEVERS, "shadow")
+    controls: dict[str, SettingMode] = dict.fromkeys(LEVERS, "control")
+    shadows: dict[str, SettingMode] = dict.fromkeys(LEVERS, "shadow")
     done, wanted = simulated(
-        path / "control", s, days, levers=controls, record=True, optimizer=optimizer
+        path / "control", s, days, settings=controls, record=True, optimizer=optimizer
     )
     copied, shadowed = simulated(
         path / "shadow",
         s,
         days,
-        levers=shadows,
+        settings=shadows,
         replay=done.frames,
         optimizer=optimizer,
     )
@@ -498,15 +500,15 @@ def plans(path: Path) -> list[dict[str, Any]]:
     return asyncio.run(read())
 
 
-def drove(path: Path, lever: str) -> set[str]:
-    """Which planners' decisions for `lever` were the ones sent."""
+def drove(path: Path, setting: str) -> set[str]:
+    """Which planners' decisions for `setting` were the ones sent."""
 
     async def read() -> set[str]:
         async with await Database.open(path / "sim.db") as db:
             rows = await db.run(
                 lambda t: t.execute(
-                    "SELECT DISTINCT planner FROM planned WHERE driving = 1 AND lever = ?",
-                    (lever,),
+                    "SELECT DISTINCT planner FROM planned WHERE driving = 1 AND setting = ?",
+                    (setting,),
                 ).fetchall()
             )
             return {planner for (planner,) in rows}

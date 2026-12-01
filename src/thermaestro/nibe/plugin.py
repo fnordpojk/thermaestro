@@ -235,7 +235,7 @@ class NibePlugin:
         self._last_saved: dict[str, Any] = {}
         self._saving: asyncio.Task[None] | None = None
         self._save_lock = asyncio.Lock()
-        self.holds: dict[str, dict[str, Any]] = {}
+        self.blocks: dict[str, dict[str, Any]] = {}
         """Per block activated: the register written and the value to restore (and for the
         hot-water block, the mode it was activated in). Stored across restarts."""
         self.put_back: dict[str, dict[str, Any]] = {}
@@ -519,7 +519,7 @@ class NibePlugin:
                 t=_now(), unit=profile.UNIT, datapoint=f"x.nibe.{register}", value=value
             )
             self._spawn(self._send_event(event))
-        for path, kept in list(self.holds.items()):
+        for path, kept in list(self.blocks.items()):
             if int(kept["register"]) == register:
                 self._spawn(self._held_written(path, register, raw))
 
@@ -531,14 +531,14 @@ class NibePlugin:
         restores (a fail-safe timeout's restore, which its report says), changes nothing
         here."""
         spec = self._specs().get(path)
-        kept = self.holds.get(path)
+        kept = self.blocks.get(path)
         if spec is None or kept is None or int(kept["register"]) != register:
             return
         engaged = profile.block_start(self._timeout()) if spec.starts is not None else spec.held
         own = [self._encoded(register, v) for v in (engaged, kept["value"]) if v is not None]
         if any(w is not None and self._same_word(register, w, raw) for w in own):
             return
-        self.holds.pop(path, None)
+        self.blocks.pop(path, None)
         await self._save()
         await self._disarm(path)
         log.info(
@@ -629,7 +629,7 @@ class NibePlugin:
         block = self._specs().get(f"{profile.UNIT}/dhw/block")
         if block is not None and self._send_event is not None:
             log.info("hot-water mode now %s: the block is described anew", mode)
-            self._spawn(self._send_event(Described(complete=False, levers=(block.lever,))))
+            self._spawn(self._send_event(Described(complete=False, settings=(block.setting,))))
 
     def _watch_meters(self, register: int, words_: tuple[int, int], now: float) -> None:
         """Count the production each heat meter should have counted since it last moved:
@@ -685,14 +685,14 @@ class NibePlugin:
             self._extracted_kwh = float(data.get("brine_kwh", 0.0))
         except (LookupError, TypeError, ValueError, AttributeError) as e:
             log.warning("what was kept couldn't be read, so the counts start over: %s", e)
-        holds = data.get("holds", {})
-        for path, hold in holds.items() if isinstance(holds, dict) else ():
+        blocks = data.get("blocks", {})
+        for path, hold in blocks.items() if isinstance(blocks, dict) else ():
             if (
                 isinstance(hold, dict)
                 and isinstance(hold.get("register"), int)
                 and isinstance(hold.get("value"), int | float)
             ):
-                self.holds[str(path)] = dict(hold)
+                self.blocks[str(path)] = dict(hold)
             else:
                 log.error("the hold kept for %s can't be read: %r", path, hold)
         armed = data.get("deadman", {})
@@ -776,7 +776,7 @@ class NibePlugin:
                 "deadman_client": self._client_id.hex(),
                 "meters": meters,
                 "brine_kwh": round(self._extracted_kwh, 3),
-                "holds": {path: dict(hold) for path, hold in self.holds.items()},
+                "blocks": {path: dict(hold) for path, hold in self.blocks.items()},
                 "deadman": {path: [dict(k) for k in kept] for path, kept in self.armed.items()},
                 "deadman_reported": {
                     str(entry): dict(kept) for entry, kept in self.reported.items()
@@ -1028,7 +1028,7 @@ class NibePlugin:
         value = values.get(register)
         if register not in self._samples or value is None:
             return _missing(path, now, "not read yet")
-        for hold in self.holds.values():
+        for hold in self.blocks.values():
             if hold.get("register") == register:
                 value = hold["value"]
         oldest = min((self._samples[r] for r in {d.inputs[0], register}), key=lambda s: s.t)
@@ -1214,7 +1214,7 @@ class NibePlugin:
 
     def _specs(self) -> dict[str, profile.Spec]:
         model, layout = self._pump()
-        specs = self.family.levers(
+        specs = self.family.settings(
             model, layout.points, self._snapshot().values, self.firmware, timeout=self._timeout()
         )
         return {spec.path: spec for spec in [*specs, *self._retired(layout)]}
@@ -1230,22 +1230,22 @@ class NibePlugin:
         activated."""
         if self.family.name != "bus":
             return []
-        return profile.retired_pool_blocks(layout.points, self.holds)
+        return profile.retired_pool_blocks(layout.points, self.blocks)
 
     async def _act(self, request: Act, send: Send) -> None:
-        spec = self._specs().get(request.lever)
+        spec = self._specs().get(request.setting)
         try:
             if spec is None:
                 raise Refused("no such controlled setting")
-            if spec.lever.unavailable is not None:
-                raise Refused(spec.lever.unavailable)
+            if spec.setting.unavailable is not None:
+                raise Refused(spec.setting.unavailable)
             await send(Fate(id=request.id, stage="queued", t=_now()))
             outcome = await self._carry_out(spec, request)
         except Refused as e:
-            log.info("%s %s not sent: %s", request.lever, request.op, e)
+            log.info("%s %s not sent: %s", request.setting, request.op, e)
             await send(Fate(id=request.id, stage="dropped", t=_now(), detail=str(e)))
             return
-        await self._report(request.id, f"{request.lever} {request.op}", outcome, send)
+        await self._report(request.id, f"{request.setting} {request.op}", outcome, send)
 
     async def _write_register(self, request: Write, send: Send) -> None:
         """A person's change of one of the pump's built-in settings: any writable register
@@ -1272,7 +1272,7 @@ class NibePlugin:
         register = definition.register
         if register == self.family.word_swap:
             raise Refused("the word order other clients decode by is never written")
-        for path, kept in self.holds.items():
+        for path, kept in self.blocks.items():
             if int(kept["register"]) == register:
                 raise Refused(f"{path} has it now")
         return register
@@ -1292,21 +1292,21 @@ class NibePlugin:
         await send(Fate(id=id, stage=FATES[outcome.result], t=t, detail=outcome.why))
 
     async def _carry_out(self, spec: profile.Spec, request: Act) -> WriteOutcome:
-        kind, op = spec.lever.kind, request.op
+        kind, op = spec.setting.kind, request.op
         if kind == "setting" and op == "set":
             value = _register_value(spec, request.params.get("value"))
             return await self._set(spec, value, request.baseline)
         if kind == "setting" and op == "baseline":
             return await self._rebase(spec, request.params.get("value"))
-        if kind == "trigger" and op == "fire" and spec.fire is not None:
+        if kind == "one_shot" and op == "start" and spec.fire is not None:
             return await self._write(spec, spec.register, spec.fire)
-        if kind == "trigger" and op == "cancel" and spec.cancel is not None:
+        if kind == "one_shot" and op == "cancel" and spec.cancel is not None:
             return await self._write(spec, spec.register, spec.cancel)
-        if kind == "hold" and op == "engage" and spec.retired:
+        if kind == "block" and op == "activate" and spec.retired:
             raise Refused("no longer activated; offered only to release what was activated before")
-        if kind == "hold" and op == "engage":
+        if kind == "block" and op == "activate":
             return await self._engage(spec)
-        if kind == "hold" and op == "release":
+        if kind == "block" and op == "release":
             return await self._release(spec)
         raise Refused(f"{spec.path} doesn't take {op}")
 
@@ -1327,7 +1327,7 @@ class NibePlugin:
             register, engaged = spec.register, spec.held
         if register is None or engaged is None:
             raise Refused(f"{spec.path} has nothing to activate")
-        kept = self.holds.get(spec.path)
+        kept = self.blocks.get(spec.path)
         if kept is not None and kept["register"] != register:
             # Still activated on another mode's start (its release went astray): that one is
             # restored first, or it would stay lowered with nothing to undo it.
@@ -1335,7 +1335,7 @@ class NibePlugin:
                 outcome = await self._release(spec)
                 if outcome.result is not WriteResult.ACCEPTED:
                     return outcome
-            self.holds.pop(spec.path, None)
+            self.blocks.pop(spec.path, None)
             kept = None
         now = await self._fresh(register)
         still = kept is not None and kept["register"] == register and _same(now, engaged)
@@ -1347,7 +1347,7 @@ class NibePlugin:
             )
         else:
             put_back = now
-        self.holds[spec.path] = {"register": register, "value": put_back, **extra}
+        self.blocks[spec.path] = {"register": register, "value": put_back, **extra}
         self.put_back.pop(spec.path, None)
         await self._save()  # before the write: a crash right after it still knows
         written, back = self._encoded(register, engaged), self._encoded(register, put_back)
@@ -1358,18 +1358,18 @@ class NibePlugin:
             outcome = await self._write(spec, register, engaged)
         except Refused:
             if not still:
-                self.holds.pop(spec.path, None)
+                self.blocks.pop(spec.path, None)
                 await self._save()
             await self._settled(spec.path, armed, WriteResult.NOT_TAKEN)
             raise
         if outcome.result in (WriteResult.REFUSED, WriteResult.NOT_TAKEN) and not still:
-            self.holds.pop(spec.path, None)
+            self.blocks.pop(spec.path, None)
             await self._save()
         await self._settled(spec.path, armed, outcome.result)
         return outcome
 
     async def _release(self, spec: profile.Spec) -> WriteOutcome:
-        kept = self.holds.get(spec.path)
+        kept = self.blocks.get(spec.path)
         ended = self.put_back.pop(spec.path, None)
         if kept is None and ended is not None:
             return WriteOutcome(
@@ -1384,7 +1384,7 @@ class NibePlugin:
             raise Refused("no block activated by this plugin is active here")
         if spec.retired and _same(await self._fresh(int(kept["register"])), kept["value"]):
             # Someone restored it meanwhile: nothing left to write, nor to write over.
-            self.holds.pop(spec.path, None)
+            self.blocks.pop(spec.path, None)
             await self._save()
             await self._disarm(spec.path)
             return WriteOutcome(
@@ -1397,7 +1397,7 @@ class NibePlugin:
             )
         outcome = await self._write(spec, int(kept["register"]), kept["value"])
         if outcome.result is WriteResult.ACCEPTED:
-            self.holds.pop(spec.path, None)
+            self.blocks.pop(spec.path, None)
             await self._save()
             await self._disarm(spec.path)
         return outcome
@@ -1828,7 +1828,7 @@ class NibePlugin:
         put: list[float | int] | None = None
         if outcome in ("put_back", "skipped"):
             self.armed.pop(path, None)
-            ended = self.holds.pop(path, None)
+            ended = self.blocks.pop(path, None)
             if ended is not None and outcome == "put_back":
                 self.put_back[path] = ended
             self.disarming.update(k["entry"] for k in others)
@@ -1861,7 +1861,7 @@ class NibePlugin:
             await self._send_event(
                 DeadmanFired(
                     t=datetime.fromisoformat(kept["t"]),
-                    lever=kept["path"],
+                    setting=kept["path"],
                     outcome=kept["outcome"],
                     found=kept.get("found"),
                     fired=None if fired is None else datetime.fromisoformat(fired),
@@ -1952,7 +1952,7 @@ class NibePlugin:
         """Write one of the controlled setting's own registers; never one outside it, nor one
         that is never written."""
         model, _ = self._pump()
-        if register is None or f"x.nibe.{register}" not in spec.lever.touches:
+        if register is None or f"x.nibe.{register}" not in spec.setting.touches:
             raise Refused(f"register {register} isn't one {spec.path} changes")
         if register in profile.NEVER_WRITTEN:
             raise Refused(f"register {register} is never written")
@@ -2017,14 +2017,14 @@ class NibePlugin:
             mode = values.get(self.family.hot_water_mode)
             self._described_mode = None if mode is None else int(mode)
             self._block_described = True
-        levers = [
-            spec.lever
-            for spec in self.family.levers(
+        settings = [
+            spec.setting
+            for spec in self.family.settings(
                 model, layout.points, values, self.firmware, timeout=self._timeout()
             )
         ]
-        levers += [spec.lever for spec in self._retired(layout)]
-        return Described(id=id, nodes=tuple(nodes), points=tuple(points), levers=tuple(levers))
+        settings += [spec.setting for spec in self._retired(layout)]
+        return Described(id=id, nodes=tuple(nodes), points=tuple(points), settings=tuple(settings))
 
     def _named(self) -> None:
         """The pump named its product after it was identified by the model set: the unit's

@@ -13,7 +13,7 @@ from pathlib import Path
 import httpx
 import pytest
 from capfake import FakePump
-from leverfake import LeverDevice
+from settingfake import SettingDevice
 
 from thermaestro.auth import SetupCode
 from thermaestro.core import Core, Key, run
@@ -73,13 +73,13 @@ async def test_runs_until_stopped_and_writes_history(tmp_path: Path) -> None:
     assert "hp1/outdoor.temp" in points
 
 
-async def test_stopping_puts_every_lever_back(tmp_path: Path) -> None:
+async def test_stopping_puts_every_setting_back(tmp_path: Path) -> None:
     lay = layout(tmp_path)
     lay.state.mkdir(mode=0o700)
     async with await Database.open(lay.database) as db:
-        await db.put(Plugin(plugin="leverfake"), "dev")
-        await db.put(Control(levers={"dev:hp1/offset": "control", "dev:hp1/block": "control"}))
-    device = LeverDevice()
+        await db.put(Plugin(plugin="settingfake"), "dev")
+        await db.put(Control(settings={"dev:hp1/offset": "control", "dev:hp1/block": "control"}))
+    device = SettingDevice()
     stop = asyncio.Event()
     outcomes: list[str] = []
 
@@ -89,24 +89,24 @@ async def test_stopping_puts_every_lever_back(tmp_path: Path) -> None:
                 await asyncio.sleep(0.05)
         for ref, op, params in (
             ("dev:hp1/offset", "set", {"value": 3}),
-            ("dev:hp1/block", "engage", {}),
+            ("dev:hp1/block", "activate", {}),
         ):
             result = await core.executor.act(ref, op, params, who="test")  # type: ignore[arg-type]
             outcomes.append(result.outcome)
         stop.set()
 
     await asyncio.wait_for(
-        run(lay, stop=stop, factories={"leverfake": lambda c: device}, started=started), 20
+        run(lay, stop=stop, factories={"settingfake": lambda c: device}, started=started), 20
     )
     assert outcomes == ["verified", "awaiting_effect"]
     assert device.registers["x.fake.offset"] == -4
     assert device.held == set()
     whats = audit_whats(lay.state)
-    assert whats.index("lever.restore") < whats.index("core.stop")
+    assert whats.index("setting.restore") < whats.index("core.stop")
 
 
 async def test_notifications_hear_the_whole_run(tmp_path: Path) -> None:
-    """From the planner's first round to the levers put back on the way out."""
+    """From the planner's first round to the settings put back on the way out."""
     lay = layout(tmp_path)
     lay.state.mkdir(mode=0o700)
     async with await Database.open(lay.database) as db:

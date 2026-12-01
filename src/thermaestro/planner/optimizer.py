@@ -56,7 +56,7 @@ from ..optimize import (
     Slot,
     System,
     Tank,
-    levers,
+    settings,
 )
 from ..optimize import plan as solve
 from ..store import Database, Rated, Transaction
@@ -277,8 +277,8 @@ class Optimizer:
         if not found.ok:
             self.last = Optimized(False, found.why, problem, found, notes=notes, watched=watched)
             return self.last
-        decisions = levers.decide(found, problem, await self.now(sit, problem))
-        mine = [replace_planner(d) for d in decisions if d.lever in covered]
+        decisions = settings.decide(found, problem, await self.now(sit, problem))
+        mine = [replace_planner(d) for d in decisions if d.setting in covered]
         self.last = Optimized(True, "", problem, found, mine, covered, notes, watched)
         return self.last
 
@@ -327,8 +327,8 @@ class Optimizer:
             ranking=last.problem.ranking,
             price=last.problem.price,
         )
-        decisions = levers.decide(last.plan, tanks_only, await self.now(sit, tanks_only))
-        return [replace_planner(d) for d in decisions if d.lever in last.covered]
+        decisions = settings.decide(last.plan, tanks_only, await self.now(sit, tanks_only))
+        return [replace_planner(d) for d in decisions if d.setting in last.covered]
 
     # --- the problem -----------------------------------------------------------------------
 
@@ -370,7 +370,7 @@ class Optimizer:
         if addition is not None and systems:
             covered |= {
                 ref
-                for ref in sit.levers
+                for ref in sit.settings
                 if ref.endswith(("/addition/stop_temp", "/addition/max_power"))
             }
         else:
@@ -385,7 +385,7 @@ class Optimizer:
             tuple(sit.force.ranking),
             sit.force.price and bool(published),
         )
-        return problem, frozenset(c for c in covered if c in sit.levers), notes
+        return problem, frozenset(c for c in covered if c in sit.settings), notes
 
     def _units(self) -> dict[str, dict[str, Any]]:
         """Per pump unit, `instance:path`: its compressor's documented figures, its tanks'
@@ -560,12 +560,12 @@ class Optimizer:
         starts: list[float],
         preview: bool = False,
     ) -> tuple[System | None, str]:
-        lever = sit.levers.get(f"{system}/heating.offset")
-        if lever is None:
+        setting = sit.settings.get(f"{system}/heating.offset")
+        if setting is None:
             return None, NO_OFFSET
         if not sit.heating:
             return None, HEATING_OFF
-        if lever.unmet:
+        if setting.unmet:
             return None, ROOM_CONTROL
         model = self.house_model(system)
         water = self._learnings.used(WATER, system)
@@ -604,8 +604,8 @@ class Optimizer:
         curve = Water.from_value(water)
         # Not beyond what the house was learned on, a step past it at most: lowered further,
         # the pump stops heating altogether, which the learned curve doesn't know either.
-        lowest = max(lever.low if lever.low is not None else -10.0, curve.low - BEYOND)
-        highest = min(lever.high if lever.high is not None else 10.0, curve.high + BEYOND)
+        lowest = max(setting.low if setting.low is not None else -10.0, curve.low - BEYOND)
+        highest = min(setting.high if setting.high is not None else 10.0, curve.high + BEYOND)
         margin = min(MARGIN_MOST, max(MARGIN_LEAST, MARGIN_ERRORS * fit.error))
         bands: dict[str, list[Band]] = {r.scope: [] for r in rooms}
         lows: dict[str, list[float | None]] = {r.scope: [] for r in rooms}
@@ -625,7 +625,7 @@ class Optimizer:
             self._watched.rooms[r.scope] = RoomGoal(
                 system, r.name, tuple(lows[r.scope]), tuple(whose[r.scope]), reach
             )
-        current = rules._number(lever.current, rules._number(lever.baseline))
+        current = rules._number(setting.current, rules._number(setting.baseline))
         before = await self._water_before(system, sit.now.timestamp(), fit.lag)
         return (
             System(
@@ -741,8 +741,8 @@ class Optimizer:
         self, sit: Situation, scope: str, units: dict[str, dict[str, Any]], starts: list[float]
     ) -> tuple[Tank | None, str]:
         tank = sit.tanks[scope]
-        block = sit.levers.get(f"{scope}/block")
-        boost = sit.levers.get(f"{scope}/boost_once")
+        block = sit.settings.get(f"{scope}/block")
+        boost = sit.settings.get(f"{scope}/boost_once")
         if block is None and boost is None:
             return None, NO_TANK_LEVER
         if tank.loss_per_h is None or tank.top is None:
@@ -809,7 +809,7 @@ class Optimizer:
         temp = sit.pools.get(scope)
         model = self._learnings.used(POOL, scope)
         bound = sit.force.bound("pool_temp", scope)
-        if not any(f"{scope}/{n}" in sit.levers for n in ("start_temp", "stop_temp")):
+        if not any(f"{scope}/{n}" in sit.settings for n in ("start_temp", "stop_temp")):
             return None, NO_POOL_LEVER
         if not isinstance(model, dict) or temp is None:
             return None, POOL_UNPROVED
@@ -832,9 +832,11 @@ class Optimizer:
         )
 
     def _addition(self, sit: Situation) -> Addition | None:
-        stop = next((lv for r, lv in sit.levers.items() if r.endswith("/addition/stop_temp")), None)
+        stop = next(
+            (lv for r, lv in sit.settings.items() if r.endswith("/addition/stop_temp")), None
+        )
         power = next(
-            (lv for r, lv in sit.levers.items() if r.endswith("/addition/max_power")), None
+            (lv for r, lv in sit.settings.items() if r.endswith("/addition/max_power")), None
         )
         if stop is None and power is None:
             return self._own_addition()
@@ -855,13 +857,13 @@ class Optimizer:
                 continue
             found: dict[str, float] = {}
             unit = None
-            for lever in described.levers:
-                point = lever.verify.point
-                if lever.path.endswith(("/addition/max_power", "/addition/stop_temp")) and point:
-                    unit = lever.path.partition("/addition/")[0]
+            for setting in described.settings:
+                point = setting.verify.point
+                if setting.path.endswith(("/addition/max_power", "/addition/stop_temp")) and point:
+                    unit = setting.path.partition("/addition/")[0]
                     value = self._number(self._values.latest.get(Key(instance_id, point)))
                     if value is not None:
-                        found[lever.path.rpartition("/")[2]] = value
+                        found[setting.path.rpartition("/")[2]] = value
             power = found.get("max_power")
             if unit is None or power is None or power <= 0:
                 continue
@@ -873,15 +875,15 @@ class Optimizer:
 
     # --- what is observed now --------------------------------------------------------------
 
-    async def now(self, sit: Situation, problem: Problem) -> "levers.Now":
+    async def now(self, sit: Situation, problem: Problem) -> "settings.Now":
         tanks = {}
         for scope, tank in sit.tanks.items():
             floor = sit.force.bound("tank_top_temp", scope)
-            block = sit.levers.get(f"{scope}/block")
+            block = sit.settings.get(f"{scope}/block")
             # Thermal storage only where the fail-safe timeout covers the block; behind a
             # plain gateway, as before.
             battery = block is not None and block.deadman
-            tanks[scope] = levers.TankNow(
+            tanks[scope] = settings.TankNow(
                 tank.top,
                 floor.low if floor is not None else None,
                 sit.demand == "dhw",
@@ -914,10 +916,10 @@ class Optimizer:
         local = sit.now.astimezone(sit.zone)
         midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
         recent = await self._recent(midnight.timestamp())
-        return levers.Now(
+        return settings.Now(
             sit.now,
             sit.zone,
-            sit.levers,
+            sit.settings,
             tanks=tanks,
             pools=dict(sit.pools),
             rooms_below=below,
@@ -946,11 +948,11 @@ class Optimizer:
         def read(t: Transaction) -> dict[str, int]:
             marks = ", ".join("?" * len(counted))
             rows = t.execute(
-                f"SELECT lever, COUNT(*) FROM acts WHERE t >= ? AND outcome IN ({marks})"  # noqa: S608 - marks, not input
-                " GROUP BY lever",
+                f"SELECT setting, COUNT(*) FROM acts WHERE t >= ? AND outcome IN ({marks})"  # noqa: S608 - marks, not input
+                " GROUP BY setting",
                 (since, *counted),
             )
-            return {lever: n for lever, n in rows}
+            return {setting: n for setting, n in rows}
 
         return await self._db.run(read)
 

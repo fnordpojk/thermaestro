@@ -136,7 +136,7 @@ def test_regions_are_named_in_the_language() -> None:
 
 def test_a_message_stored_before_a_rewording_reads_as_it_does_now() -> None:
     stored = "While Thermaestro was silent, the gateway put %(lever)s back as found"
-    values = {"lever": "the block"}
+    values = {"setting": "the block"}
     assert i18n.said(stored, values) == (
         "While Thermaestro was offline, the gateway restored the block to its original value"
     )

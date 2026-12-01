@@ -143,7 +143,7 @@ async def test_it_identifies_the_pump_by_the_model_set(plugin: NibePlugin) -> No
         "hp1/brine",
     }
     # Described, and none usable until tried on a real S-series pump.
-    assert {(lv.path, lv.unavailable) for lv in described.levers} == {
+    assert {(lv.path, lv.unavailable) for lv in described.settings} == {
         ("hp1/cs1/heating.offset", "not yet read on a real S-series pump"),
         ("hp1/dhw/mode", "not yet read on a real S-series pump"),
     }

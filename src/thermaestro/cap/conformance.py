@@ -64,7 +64,7 @@ class Finding:
 class Try:
     """A controlled setting the suite may act on, and how."""
 
-    lever: str
+    setting: str
     op: Op
     params: dict[str, Value] = field(default_factory=dict)
 
@@ -108,7 +108,7 @@ class _Suite:
         await self.check("read.after", lambda: self.read_after(link))
         await self.check("act.unknown", lambda: self.act_unknown(link))
         for t in tries:
-            await self.check(f"act {t.lever} {t.op}", partial(self.act, link, t))
+            await self.check(f"act {t.setting} {t.op}", partial(self.act, link, t))
         await self.check("subscribe", lambda: self.subscribe(link))
         await self.check("series", lambda: self.series(link))
         await self.check("unsupported", lambda: self.unsupported(link))
@@ -195,10 +195,10 @@ class _Suite:
 
     async def act(self, link: Link, t: Try) -> None:
         _require(
-            any(lever.path == t.lever for lever in self.described.levers),
+            any(setting.path == t.setting for setting in self.described.settings),
             "the controlled setting isn't described",
         )
-        _check_fates([f async for f in link.act(t.lever, t.op, t.params, timeout=self.timeout_s)])
+        _check_fates([f async for f in link.act(t.setting, t.op, t.params, timeout=self.timeout_s)])
 
     async def subscribe(self, link: Link) -> None:
         points = [p.path for p in self.described.points if p.delivery.how != "on_change"]
@@ -315,7 +315,7 @@ def _tree_problems(d: Described, plugin: str) -> Iterable[str]:
             yield f"node {n.path} has no parent node"
         if n.kind == "unit" and n.identity is None:
             yield f"unit {n.path} has no identity"
-    paths = [p.path for p in d.points] + [lv.path for lv in d.levers]
+    paths = [p.path for p in d.points] + [lv.path for lv in d.settings]
     for path in {p for p in paths if paths.count(p) > 1}:
         yield f"{path} twice"
     problems: list[str] = []
@@ -343,20 +343,20 @@ def _tree_problems(d: Described, plugin: str) -> Iterable[str]:
             problems.append(f"{p.path}: {name} doesn't belong on a {kind}")
         elif std.unit is not None and p.unit != std.unit:
             problems.append(f"{p.path} is in {p.unit!r}, not {std.unit!r}")
-    for lv in d.levers:
+    for lv in d.settings:
         if (where := placed(lv.path)) is None:
             continue
         kind, name = where
-        standard = vocabulary.lever(kind, name)
+        standard = vocabulary.setting(kind, name)
         if standard is None:
             problems.append(f"{name} isn't a standard controlled setting; use x.{plugin}.{name}")
         elif lv.kind not in standard.kinds:
             problems.append(f"{lv.path} is a {lv.kind}, not a {'/'.join(sorted(standard.kinds))}")
     yield from problems
     points = {p.path for p in d.points}
-    for lever in d.levers:
-        if lever.verify.point is not None and lever.verify.point not in points:
-            yield f"{lever.path} verifies by {lever.verify.point}, which isn't described"
+    for setting in d.settings:
+        if setting.verify.point is not None and setting.verify.point not in points:
+            yield f"{setting.path} verifies by {setting.verify.point}, which isn't described"
     ids = [s.id for s in d.series]
     if len(ids) != len(set(ids)):
         yield "a series id twice"
@@ -371,7 +371,7 @@ async def _main(args: argparse.Namespace) -> int:
     from .sockets import listen_tcp, listen_unix
 
     connected: asyncio.Future[list[Finding]] = asyncio.get_running_loop().create_future()
-    tries = [Try(lever, op, params) for lever, op, params in _TRIES.validate_json(args.tries)]  # type: ignore[arg-type]
+    tries = [Try(setting, op, params) for setting, op, params in _TRIES.validate_json(args.tries)]  # type: ignore[arg-type]
 
     async def on_plugin(endpoint: Endpoint) -> None:
         if connected.done():

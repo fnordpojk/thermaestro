@@ -40,7 +40,7 @@ def readiness(
     )
     planning = planner.readiness(now) if planner is not None else None
     instances = host.instances.items() if host is not None else ()
-    devices = [(id, i) for id, i in instances if i.described is None or bool(i.described.levers)]
+    devices = [(id, i) for id, i in instances if i.described is None or bool(i.described.settings)]
     down = sum(1 for _, i in devices if i.state is not State.UP)
     newest: dict[str, float] = {}
     for key, envelope in values.latest.items():

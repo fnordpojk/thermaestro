@@ -319,7 +319,7 @@ def _report(
         for p in defs
         if p.register not in model
     ]
-    offered = {lever.path: lever for lever in described.levers}
+    offered = {setting.path: setting for setting in described.settings}
     exchanges = Counter(
         f"0x{t.address:02x} 0x{t.command:02x}"
         for line in capture.lines
@@ -352,13 +352,13 @@ def _report(
         },
         "points": points,
         "missing": missing,
-        "levers": [
-            {"path": path, "kind": lever.kind, "registers": list(lever.touches)}
-            for path, lever in sorted(offered.items())
+        "settings": [
+            {"path": path, "kind": setting.kind, "registers": list(setting.touches)}
+            for path, setting in sorted(offered.items())
         ],
-        "levers_missing": [
+        "settings_missing": [
             f"{profile.UNIT}/{p}"
-            for p in family.lever_paths
+            for p in family.setting_paths
             if f"{profile.UNIT}/{p}" not in offered
         ],
         "pushed": sorted(plugin.pushed),

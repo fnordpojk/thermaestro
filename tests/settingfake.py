@@ -1,4 +1,4 @@
-"""An invented device with one lever of each kind, for the write path's tests.
+"""An invented device with one setting of each kind, for the write path's tests.
 
 Its registers are plain numbers. Switches make it misbehave one way at a time: a write
 accepted but not kept, a refused one, a slow one, a change made by someone else, one taken
@@ -26,11 +26,11 @@ from thermaestro.cap.messages import (
 )
 from thermaestro.cap.model import (
     CompetingFeature,
+    ControlledSetting,
     Delivery,
     Envelope,
     Identity,
     Knowledge,
-    Lever,
     Node,
     Param,
     Persistence,
@@ -54,7 +54,7 @@ def number(low: float, high: float) -> Param:
 WORKS = Knowledge[bool](value=True, known="documented", basis="the fake's manual")
 
 LEVERS = (
-    Lever(
+    ControlledSetting(
         path="hp1/offset",
         kind="setting",
         params={"value": number(-10, 10)},
@@ -62,7 +62,7 @@ LEVERS = (
         verify=Verify(kind="readback", point="hp1/x.fake.offset"),
         touches=("x.fake.offset",),
     ),
-    Lever(
+    ControlledSetting(
         path="hp1/twin",
         kind="setting",
         params={"value": number(-10, 10)},
@@ -70,7 +70,7 @@ LEVERS = (
         verify=Verify(kind="readback", point="hp1/x.fake.offset"),
         touches=("x.fake.offset",),
     ),
-    Lever(
+    ControlledSetting(
         path="hp1/curve",
         kind="setting",
         params={"value": number(0, 15)},
@@ -79,7 +79,7 @@ LEVERS = (
         verify=Verify(kind="readback", point="hp1/x.fake.curve"),
         touches=("x.fake.curve",),
     ),
-    Lever(
+    ControlledSetting(
         path="hp1/mode",
         kind="setting",
         params={
@@ -90,35 +90,35 @@ LEVERS = (
         competing_features=(CompetingFeature(name="the schedule"),),
         touches=("x.fake.mode",),
     ),
-    Lever(
+    ControlledSetting(
         path="hp1/untested",
         kind="setting",
         params={"value": number(0, 5)},
         verify=Verify(kind="readback", point="hp1/x.fake.untested"),
         touches=("x.fake.untested",),
     ),
-    Lever(
+    ControlledSetting(
         path="hp1/block",
-        kind="hold",
+        kind="block",
         works=WORKS,
         verify=Verify(kind="effect", point="hp1/x.fake.start", expectation="no charge"),
         touches=("x.fake.start",),
     ),
-    Lever(
+    ControlledSetting(
         path="hp1/boost",
-        kind="trigger",
+        kind="one_shot",
         works=WORKS,
         verify=Verify(kind="none"),
         touches=("x.fake.boost",),
     ),
-    Lever(
+    ControlledSetting(
         path="hp1/alarm.reset",
-        kind="trigger",
+        kind="one_shot",
         works=WORKS,
         verify=Verify(kind="none"),
         touches=("x.fake.alarm",),
     ),
-    Lever(
+    ControlledSetting(
         path="hp1/leased",
         kind="setting",
         params={"value": number(0, 100)},
@@ -144,8 +144,8 @@ def now() -> datetime:
     return datetime.now(UTC)
 
 
-class LeverDevice:
-    name = "leverfake"
+class SettingDevice:
+    name = "settingfake"
     version = "0.1.0"
     features: tuple[str, ...] = ("subscribe", "write")
 
@@ -154,18 +154,18 @@ class LeverDevice:
         self.acts: list[Act] = []
         self.writes: list[Write] = []
         self.not_kept: set[str] = set()
-        """Lever paths whose writes are accepted and then dropped."""
+        """Setting paths whose writes are accepted and then dropped."""
         self.refused: set[str] = set()
         self.delay_s = 0.0
         self.held: set[str] = set()
         self.cut_off: set[str] = set()
-        """Lever paths whose next write is taken, and then the connection ends."""
+        """Setting paths whose next write is taken, and then the connection ends."""
         self.stalled: set[str] = set()
-        """Lever paths whose writes are queued and never done."""
+        """Setting paths whose writes are queued and never done."""
         self.unanswered: set[str] = set()
-        """Lever paths whose writes are done, and never answered."""
+        """Setting paths whose writes are done, and never answered."""
         self.unknowing: set[str] = set()
-        """Lever paths whose writes end `unknown`, the device unchanged."""
+        """Setting paths whose writes end `unknown`, the device unchanged."""
         self.identity = Identity(vendor="Fake", model="LF-1", firmware="1.0", serial="A1")
         self.transport: Promises | None = None
         """What its connection promises, as described."""
@@ -201,7 +201,7 @@ class LeverDevice:
                         transport=self.transport,
                     ),
                 )
-                await send(Described(id=request.id, nodes=nodes, points=points, levers=LEVERS))
+                await send(Described(id=request.id, nodes=nodes, points=points, settings=LEVERS))
             case Read():
                 if request.after is not None:
                     self.read_after.append(request.after)
@@ -270,42 +270,42 @@ class LeverDevice:
 
     async def act(self, request: Act, send: Send) -> None:
         self.acts.append(request)
-        lever = next((lv for lv in LEVERS if lv.path == request.lever), None)
-        if lever is None:
-            await send(Fate(id=request.id, stage="dropped", t=now(), detail="no such lever"))
+        setting = next((lv for lv in LEVERS if lv.path == request.setting), None)
+        if setting is None:
+            await send(Fate(id=request.id, stage="dropped", t=now(), detail="no such setting"))
             return
         await send(Fate(id=request.id, stage="queued", t=now()))
         await asyncio.sleep(self.delay_s)
-        if request.lever in self.stalled:
+        if request.setting in self.stalled:
             await asyncio.Event().wait()
-        if request.lever in self.cut_off or request.lever in self.unanswered:
-            self._apply(lever, request)
-            if request.lever in self.cut_off:
-                self.cut_off.discard(request.lever)
+        if request.setting in self.cut_off or request.setting in self.unanswered:
+            self._apply(setting, request)
+            if request.setting in self.cut_off:
+                self.cut_off.discard(request.setting)
                 self._cut.set()
             await asyncio.Event().wait()
-        if request.lever in self.unknowing:
+        if request.setting in self.unknowing:
             await send(Fate(id=request.id, stage="unknown", t=now(), detail="no answer came"))
             return
-        if request.lever in self.refused:
+        if request.setting in self.refused:
             await send(Fate(id=request.id, stage="device_refused", t=now()))
             return
         await send(Fate(id=request.id, stage="device_accepted", t=now()))
-        if request.lever in self.not_kept:
+        if request.setting in self.not_kept:
             return
-        self._apply(lever, request)
+        self._apply(setting, request)
 
-    def _apply(self, lever: Lever, request: Act) -> None:
-        register = lever.touches[0]
+    def _apply(self, setting: ControlledSetting, request: Act) -> None:
+        register = setting.touches[0]
         if request.op == "set":
             value = request.params["value"]
-            enum = lever.params["value"].enum.value
+            enum = setting.params["value"].enum.value
             self.registers[register] = enum[str(value)] if enum else value  # type: ignore[assignment]
-        elif request.op == "engage":
-            self.held.add(request.lever)
+        elif request.op == "activate":
+            self.held.add(request.setting)
             self.registers[register] = 25
         elif request.op == "release":
-            self.held.discard(request.lever)
+            self.held.discard(request.setting)
             self.registers[register] = REGISTERS[register]
 
     async def write(self, request: Write, send: Send) -> None:
@@ -319,10 +319,10 @@ class LeverDevice:
         self.registers[register] = request.value  # type: ignore[assignment]
 
     async def redescribe(self, path: str) -> None:
-        """Describe a lever anew, as a plugin does when what a hold acts on has moved."""
-        lever = next(lv for lv in LEVERS if lv.path == path)
+        """Describe a setting anew, as a plugin does when what a hold acts on has moved."""
+        setting = next(lv for lv in LEVERS if lv.path == path)
         if self._send is not None:
-            await self._send(Described(complete=False, levers=(lever,)))
+            await self._send(Described(complete=False, settings=(setting,)))
 
     async def someone_writes(self, register: str, value: int, *, tell: bool) -> None:
         """Another client, or the pump's menu, changes a register. Over a route that sees

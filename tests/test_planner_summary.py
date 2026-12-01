@@ -74,7 +74,7 @@ async def house(db: Database, days: int = 1) -> Events:
     acts += [(T1 + 60, "planner", "verified")]
     await db.run(
         lambda t: t.executemany(
-            "INSERT INTO acts (t, lever, op, params, who, mode, outcome)"
+            "INSERT INTO acts (t, setting, op, params, who, mode, outcome)"
             " VALUES (?, 'pump:hp1/cs1/heating.offset', 'set', '{}', ?, 'control', ?)",
             acts,
         )

@@ -146,26 +146,26 @@ async def set_rated(body: dict[str, Any], request: Request, who: Logged) -> dict
 # --- controlled settings ------------------------------------------------------------------
 
 
-@router.get("/levers")
-@action("levers.read")
-async def levers(request: Request, who: Logged) -> list[dict[str, Any]]:
-    return await services(request).levers(who)
+@router.get("/settings")
+@action("settings.read")
+async def settings(request: Request, who: Logged) -> list[dict[str, Any]]:
+    return await services(request).settings(who)
 
 
-@router.put("/levers/{ref:path}/mode")
-@action("lever.mode")
+@router.put("/settings/{ref:path}/mode")
+@action("setting.mode")
 async def set_mode(ref: str, body: Mode, request: Request, who: Logged) -> dict[str, str]:
     """`{"mode": "shadow"}`: `off`, `shadow` or `control`. Leaving `control` restores the
     setting to its original value."""
-    await services(request).set_lever_mode(who, ref, body.mode)
+    await services(request).set_setting_mode(who, ref, body.mode)
     return {"status": "ok"}
 
 
-@router.put("/levers/{ref:path}/confirmed-off")
-@action("lever.confirm_off")
+@router.put("/settings/{ref:path}/confirmed-off")
+@action("setting.confirm_off")
 async def confirm_off(ref: str, body: Features, request: Request, who: Logged) -> dict[str, str]:
     """`{"features": ["Smart Price Adaption"]}`: these competing features are switched off."""
-    await services(request).confirm_lever_off(who, ref, body.features)
+    await services(request).confirm_setting_off(who, ref, body.features)
     return {"status": "ok"}
 
 
@@ -173,8 +173,8 @@ class Baseline(BaseModel):
     value: float | str
 
 
-@router.put("/levers/{ref:path}/baseline")
-@action("lever.baseline")
+@router.put("/settings/{ref:path}/baseline")
+@action("setting.baseline")
 async def set_baseline(ref: str, body: Baseline, request: Request, who: Logged) -> dict[str, str]:
     """`{"value": 0}`: what a setting is restored to, instead of what it was found at."""
     await services(request).set_baseline(who, ref, body.value)
@@ -197,8 +197,8 @@ async def write_device(
     return await services(request).write_device(who, instance, body.point, body.value, body.why)
 
 
-@router.post("/levers/{ref:path}/accept-drift")
-@action("lever.accept_drift")
+@router.post("/settings/{ref:path}/accept-drift")
+@action("setting.accept_drift")
 async def accept_drift(ref: str, request: Request, who: Logged) -> dict[str, str]:
     """Keep the change made elsewhere."""
     await services(request).accept_drift(who, ref)
@@ -268,35 +268,39 @@ async def changes(request: Request, who: Logged, hours: float = 24.0) -> list[di
 @router.get("/shadow")
 @action("shadow.read")
 async def shadow(
-    request: Request, who: Logged, days: int = 7, lever: str = "", day: str = ""
+    request: Request, who: Logged, days: int = 7, setting: str = "", day: str = ""
 ) -> list[dict[str, Any]]:
     """What Shadow would have done, newest first, each with what the device showed then
     (`found`: point → `{value, unit}`): over the last `days` (at most 30), or one `day`
-    (`YYYY-MM-DD`, the house's), for one `lever` or all."""
-    return await services(request).shadow_log(who, days=days, lever=lever or None, day=day or None)
+    (`YYYY-MM-DD`, the house's), for one `setting` or all."""
+    return await services(request).shadow_log(
+        who, days=days, setting=setting or None, day=day or None
+    )
 
 
 @router.get("/shadow/series")
 @action("shadow.series")
-async def shadow_series(request: Request, who: Logged, lever: str, days: int = 7) -> dict[str, Any]:
+async def shadow_series(
+    request: Request, who: Logged, setting: str, days: int = 7
+) -> dict[str, Any]:
     """For a chart of a controlled setting in Shadow: `pump`, the history of the point it is
     checked by, and `shadow`, what Shadow would have had as steps `{t, value}` (a setting's
     value; a block's `held` or `released`; a one-shot setting's `started`)."""
-    return await services(request).shadow_series(who, lever, days)
+    return await services(request).shadow_series(who, setting, days)
 
 
 @router.get("/shadow.csv")
 @action("shadow.export")
 async def shadow_csv(
-    request: Request, who: Logged, days: int = 7, lever: str = "", day: str = ""
+    request: Request, who: Logged, days: int = 7, setting: str = "", day: str = ""
 ) -> Response:
     """The same as `GET /shadow`, as CSV: one row per decision, the time in the house's
     zone, what the device showed as `point=value unit` pairs."""
     s = services(request)
-    rows = await s.shadow_log(who, days=days, lever=lever or None, day=day or None)
+    rows = await s.shadow_log(who, days=days, setting=setting or None, day=day or None)
     out = io.StringIO()
     writer = csv.writer(out)
-    writer.writerow(["time", "lever", "asked", "value", "the device showed", "why"])
+    writer.writerow(["time", "setting", "asked", "value", "the device showed", "why"])
     for row in rows:
         local = datetime.fromisoformat(row["t"]).astimezone(s.zone)
         shown = "; ".join(
@@ -307,7 +311,7 @@ async def shadow_csv(
         writer.writerow(
             [
                 local.isoformat(timespec="seconds"),
-                row["lever"],
+                row["setting"],
                 row["op"],
                 "" if value is None else value,
                 shown,
@@ -371,7 +375,7 @@ async def read_nibepi(body: NibePiFile, request: Request, who: Logged) -> dict[s
 @action("nibepi_import.review")
 async def nibepi_review(request: Request, who: Logged) -> dict[str, Any]:
     """The review of the pump's settings after NibePi: `{pump, why, stopped, rows, reading,
-    compared, levers}`."""
+    compared, settings}`."""
     found = await services(request).nibepi_review(who)
     return {
         **found,

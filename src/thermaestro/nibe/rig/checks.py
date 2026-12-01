@@ -49,7 +49,7 @@ NEIGHBOR = {"eco": "normal", "normal": "eco", "lux": "normal", "smart": "eco"}
 @dataclass(frozen=True)
 class Check:
     about: str
-    levers: Callable[[Options], tuple[str, ...]]
+    settings: Callable[[Options], tuple[str, ...]]
     """Below the unit."""
     points: Callable[[Options], tuple[str, ...]]
     """The values it watches, besides what its controlled settings read back and rest on."""
@@ -131,22 +131,22 @@ async def mode(bench: Bench, o: Options) -> None:
 
 async def block(bench: Bench, o: Options) -> None:
     path = "dhw/block"
-    lever = bench.need(path)
+    setting = bench.need(path)
     mode_now = bench.envelope(f"dhw/x.nibe.{profile.HOT_WATER_MODE}")
     raw = None if mode_now is None else mode_now.raw
     register = None if not isinstance(raw, int | float) else profile.MODE_STARTS.get(int(raw))
     if register is None:
-        raise RigError(lever.implementation.how or "the hot-water mode can't be blocked")
+        raise RigError(setting.implementation.how or "the hot-water mode can't be blocked")
     start = bench.value(f"dhw/x.nibe.{register}")
     if not isinstance(start, int | float):
         raise RigError(f"the start temperature ({register}) can't be read now")
     await bench.consent(
-        [f"{lever.implementation.how}, then back to {start:g} °C"],
+        [f"{setting.implementation.how}, then back to {start:g} °C"],
         [path],
     )
     if not await _no_charge_running(bench, o):
         return
-    engaged = await bench.act(path, "engage", why="the pump test tool: block the pump's charges")
+    engaged = await bench.act(path, "activate", why="the pump test tool: block the pump's charges")
     if engaged.outcome not in FINE:
         return
     if not bench.write:
@@ -241,7 +241,7 @@ async def boost(bench: Bench, o: Options) -> None:
     if not await _no_charge_running(bench, o):
         return
     top = bench.value("dhw/temp.top")
-    fired = await bench.act(path, "fire", why="the pump test tool: one extra charge")
+    fired = await bench.act(path, "start", why="the pump test tool: one extra charge")
     if fired.outcome not in FINE or not bench.write:
         return
     took = await bench.watch(lambda: _charging(bench), minutes=EFFECT_S / 60, show=HOT_WATER)
@@ -279,9 +279,9 @@ def _addition_running(bench: Bench) -> bool:
 
 async def addition(bench: Bench, o: Options) -> None:
     path = f"addition/{o.setting}"
-    lever = bench.need(path)
+    setting = bench.need(path)
     found = bench.register(path)
-    limits = assume(lever).ranges.get("value")
+    limits = assume(setting).ranges.get("value")
     if not isinstance(found, int | float) or limits is None or limits.min is None:
         raise RigError(f"{path} can't be read now")
     target = limits.min
@@ -420,7 +420,7 @@ async def periodic(bench: Bench, o: Options) -> None:
             f" ({stop:g} °C): an ordinary charge couldn't be told from it. Choose a lower mode"
         )
     path = "dhw/block"
-    lever = bench.need(path)
+    setting = bench.need(path)
     now = clock.now().astimezone()
     due = due_at(o.due, now)
     engage_at = due - timedelta(seconds=LEAD_S)
@@ -432,7 +432,7 @@ async def periodic(bench: Bench, o: Options) -> None:
     start = max(engage_at, now)
     await bench.consent(
         [
-            f"{lever.implementation.how} at {start:%Y-%m-%d %H:%M %Z}, until the periodic"
+            f"{setting.implementation.how} at {start:%Y-%m-%d %H:%M %Z}, until the periodic"
             f" increase due at {due:%H:%M} is observed or {until:%H:%M} has passed, then restored"
         ],
         [path],
@@ -444,7 +444,7 @@ async def periodic(bench: Bench, o: Options) -> None:
     if not await _no_charge_running(bench, o):
         return
     engaged = await bench.act(
-        path, "engage", why="the pump test tool: the periodic increase under a block"
+        path, "activate", why="the pump test tool: the periodic increase under a block"
     )
     if engaged.outcome not in FINE:
         return
@@ -652,7 +652,7 @@ async def run(
         plugin_options=plugin_options,
     )
     check = CHECKS.get(name)
-    levers = check.levers(options) if check is not None else ()
+    settings = check.settings(options) if check is not None else ()
     try:
         left = await bench.open()
         pump = bench.pump()
@@ -665,15 +665,15 @@ async def run(
                     f"an earlier run left {', '.join(left)} changed: restore it first with"
                     " `thermaestro rig restore --write`"
                 )
-            for path in levers:
+            for path in settings:
                 bench.need(path)
-            await bench.ready(levers, check.points(options))
+            await bench.ready(settings, check.points(options))
             await _until_interrupted(bench, check.run(bench, options), interrupt)
     except Declined:
         bench.step("go ahead", "declined: nothing was written")
     finally:
         await bench.close()
-    return bench.report(name, options, levers)
+    return bench.report(name, options, settings)
 
 
 async def _until_interrupted(

@@ -172,7 +172,7 @@ async def test_the_connection_goes_on_after_a_bad_line(unix_server: Path) -> Non
 
 def test_parse_keeps_the_id_where_it_can() -> None:
     with pytest.raises(BadLine) as e:
-        parse(b'{"type": "act", "id": 3, "lever": "hp1/dhw/block"}')
+        parse(b'{"type": "act", "id": 3, "setting": "hp1/dhw/block"}')
     assert (e.value.code, e.value.id) == ("invalid", 3)
     with pytest.raises(BadLine) as e:
         parse(b'{"type": "act", "id": true}')

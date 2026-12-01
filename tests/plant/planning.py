@@ -129,16 +129,17 @@ async def intended(sim: Sim) -> list[tuple[float, str, str, str]]:
     One asked within a check of the next slot counts as that slot's (`CHECK_S`)."""
     rows = await sim.db.run(
         lambda t: t.execute(
-            "SELECT t, lever, op, params, outcome FROM acts WHERE who = 'planner' ORDER BY t, rowid"
+            "SELECT t, setting, op, params, outcome FROM acts WHERE who = 'planner'"
+            " ORDER BY t, rowid"
         ).fetchall()
     )
     return [
         (
             (t + CHECK_S) // SLOT_S * SLOT_S,
-            lever,
+            setting,
             op,
             json.dumps(json.loads(params), sort_keys=True),
         )
-        for t, lever, op, params, outcome in rows
+        for t, setting, op, params, outcome in rows
         if outcome in COUNTED
     ]

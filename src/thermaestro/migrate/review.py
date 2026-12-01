@@ -135,7 +135,7 @@ class Row:
     step: float
     names: dict[int, str] | None
     """What its values mean, where the register database says."""
-    lever: str | None
+    setting: str | None
     """The controlled setting over it, whose baseline it can become."""
     recommended: bool
 
@@ -170,10 +170,10 @@ def review(
     *,
     before: Mapping[int, float],
     usual: Mapping[int, float],
-    levers: Mapping[int, str],
+    settings: Mapping[int, str],
 ) -> list[Row]:
     """The listed registers this pump has. `usual`: per register, NibePi's own setting of
-    it; `levers`: per register, the controlled setting over it."""
+    it; `settings`: per register, the controlled setting over it."""
     rows = []
     for entry in ENTRIES:
         for register in entry.registers:
@@ -189,13 +189,13 @@ def review(
                     now,
                     before.get(register),
                     usual.get(register),
-                    levers.get(register),
+                    settings.get(register),
                 )
             )
     return rows
 
 
-def compared(model: ModelMap, seen: Mapping[int, Seen], levers: Mapping[int, str]) -> list[Row]:
+def compared(model: ModelMap, seen: Mapping[int, Seen], settings: Mapping[int, str]) -> list[Row]:
     """The registers of the full comparison read so far that differ from their default."""
     found = Entry((), mark("Differs from the factory default."), "found")
     out = []
@@ -203,7 +203,7 @@ def compared(model: ModelMap, seen: Mapping[int, Seen], levers: Mapping[int, str
         now = seen.get(register)
         if now is None:
             continue
-        row = _row(model.register(register), found, now, None, None, levers.get(register))
+        row = _row(model.register(register), found, now, None, None, settings.get(register))
         if row.differs:
             out.append(row)
     return out
@@ -215,7 +215,7 @@ def _row(
     now: Seen | None,
     before: float | None,
     usual: float | None,
-    lever: str | None,
+    setting: str | None,
 ) -> Row:
     names = None if is_switch(reg) else (reg.mappings or value_texts(reg))
     default = None if reg.default is None else reg.default / reg.factor
@@ -248,7 +248,7 @@ def _row(
         high=None if reg.max is None else reg.max / reg.factor,
         step=1 / reg.factor,
         names=dict(names) if names else None,
-        lever=lever,
+        setting=setting,
         recommended=entry.recommended and before is not None,
     )
 
@@ -262,10 +262,10 @@ def offsets_by_register(offsets: Mapping[int, float]) -> dict[int, float]:
     return out
 
 
-def touched(levers: Iterable[tuple[str, Iterable[str]]]) -> dict[int, str]:
+def touched(settings: Iterable[tuple[str, Iterable[str]]]) -> dict[int, str]:
     """Per register, the controlled setting whose `touches` name it: `(ref, touches)` pairs."""
     out: dict[int, str] = {}
-    for ref, touches in levers:
+    for ref, touches in settings:
         for datapoint in touches:
             if datapoint.startswith("x.nibe.") and datapoint[7:].isdigit():
                 out.setdefault(int(datapoint[7:]), ref)

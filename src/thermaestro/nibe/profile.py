@@ -14,9 +14,9 @@ from typing import Any, Protocol
 from .. import durations
 from ..cap.model import (
     CompetingFeature,
+    ControlledSetting,
     Implementation,
     Knowledge,
-    Lever,
     Param,
     Persistence,
     Quality,
@@ -624,7 +624,7 @@ Groups = Callable[
 """A family's points by node, with the given climate systems and pools."""
 
 
-class Levers(Protocol):
+class Settings(Protocol):
     """A family's controlled settings, from the model, the points it has, the values last
     read and its firmware, where known; and whether the gateway's fail-safe timeout covers
     them."""
@@ -661,9 +661,9 @@ class Family:
     """The heat meters, and what they count: production for this demand."""
     systems: tuple[System, ...]
     groups: Groups
-    levers: Levers
-    lever_paths: tuple[str, ...]
-    """Every controlled setting `levers` can offer, below the unit."""
+    settings: Settings
+    setting_paths: tuple[str, ...]
+    """Every controlled setting `settings` can offer, below the unit."""
     prio_hot_water: int = PRIO_HOT_WATER
     prio_elsewhere: frozenset[int] = frozenset({PRIO_HOT_WATER, *PRIO_POOL})
     """The demands that send the heating medium past the climate system: hot water, pool."""
@@ -757,7 +757,7 @@ LEVERS = (
     "addition/stop_temp",
     "addition/max_power",
 )
-"""The controlled settings `levers` offers wherever a model's map has their registers,
+"""The controlled settings `settings` offers wherever a model's map has their registers,
 below the unit. Further climate systems' offsets and the pools' controlled settings come
 with what is detected."""
 
@@ -878,7 +878,7 @@ PRICE_ADAPTION_STATE = 44908
 class Spec:
     """A controlled setting, and how the plugin carries out what is asked of it."""
 
-    lever: Lever
+    setting: ControlledSetting
     register: int | None = None
     """What a setting sets, a one-shot setting writes, or a block writes while activated."""
     names: Mapping[str, int] | None = None
@@ -894,7 +894,7 @@ class Spec:
 
     @property
     def path(self) -> str:
-        return self.lever.path
+        return self.setting.path
 
 
 def _number(low: float, high: float, step: float, unit: str | None, basis: str) -> Param:
@@ -963,7 +963,7 @@ def _setting(
 ) -> Spec:
     names = kw.pop("names", None)
     return Spec(
-        Lever(
+        ControlledSetting(
             path=f"{UNIT}/{path}",
             kind="setting",
             params={"value": param},
@@ -979,7 +979,7 @@ def _setting(
     )
 
 
-def levers(
+def settings(
     model: ModelMap,
     points: Mapping[str, PointDef],
     values: Mapping[int, float | int | None],
@@ -1043,9 +1043,9 @@ def levers(
     if mode_point in points and starts <= model.ids and "dhw/temp.charge" in points:
         out.append(
             Spec(
-                Lever(
+                ControlledSetting(
                     path=f"{UNIT}/dhw/block",
-                    kind="hold",
+                    kind="block",
                     implementation=Implementation(
                         kind="emulated",
                         how=block_how(values.get(HOT_WATER_MODE), timeout),
@@ -1078,9 +1078,9 @@ def levers(
     if f"dhw/x.nibe.{BOOST}" in points and "demand" in points:
         out.append(
             Spec(
-                Lever(
+                ControlledSetting(
                     path=f"{UNIT}/dhw/boost_once",
-                    kind="trigger",
+                    kind="one_shot",
                     works=tried(
                         "dhw/boost_once", model, firmware, _documented("firmware history, 7740R2")
                     ),
@@ -1095,9 +1095,9 @@ def levers(
     if ALARM_RESET in model:
         out.append(
             Spec(
-                Lever(
+                ControlledSetting(
                     path=f"{UNIT}/alarm.reset",
-                    kind="trigger",
+                    kind="one_shot",
                     works=_documented(f"{DATABASE}: reset alarm by setting value 1"),
                     verify=Verify(kind="none"),
                     touches=(f"x.nibe.{ALARM_RESET}",),
@@ -1168,9 +1168,9 @@ def retired_pool_blocks(points: Collection[str], held: Collection[str]) -> list[
             continue
         out.append(
             Spec(
-                Lever(
+                ControlledSetting(
                     path=path,
-                    kind="hold",
+                    kind="block",
                     implementation=Implementation(
                         kind="emulated",
                         how=f"pool heating switched off ({pool.activated} = 0) by an earlier"
@@ -1208,8 +1208,8 @@ BUS = Family(
     meters=METERS,
     systems=SYSTEMS,
     groups=definitions,
-    levers=levers,
-    lever_paths=LEVERS,
+    settings=settings,
+    setting_paths=LEVERS,
     word_swap=WORD_SWAP,
     firmware=FIRMWARE,
     unit_registers=UNIT_REGISTERS,

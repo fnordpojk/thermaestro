@@ -24,12 +24,12 @@ from thermaestro.cap.messages import (
     Values,
 )
 from thermaestro.cap.model import (
+    ControlledSetting,
     Delivery,
     Envelope,
     Identity,
     Implementation,
     Knowledge,
-    Lever,
     Node,
     Param,
     Point,
@@ -63,7 +63,7 @@ POINTS = (
 )
 
 LEVERS = (
-    Lever(
+    ControlledSetting(
         path="hp1/cs1/heating.offset",
         kind="setting",
         params={
@@ -76,9 +76,9 @@ LEVERS = (
         verify=Verify(kind="readback", point="hp1/cs1/x.fake.offset"),
         touches=("x.fake.offset",),
     ),
-    Lever(
+    ControlledSetting(
         path="hp1/dhw/block",
-        kind="hold",
+        kind="block",
         implementation=Implementation(
             kind="emulated", how="a low start temperature", side_effects=("a floor",)
         ),
@@ -137,7 +137,7 @@ class FakePump:
             points = (points[0].model_copy(update={"unit": "K"}), *points[1:])
         if "made-up-name" in self.flaws:
             points = (*points, Point(path="hp1/flow.temp", unit="degC", delivery=POLLED))
-        return Described(id=id, nodes=NODES, points=points, levers=LEVERS)
+        return Described(id=id, nodes=NODES, points=points, settings=LEVERS)
 
     def envelope(self, point: str) -> Envelope:
         if point not in READINGS:
@@ -171,9 +171,9 @@ class FakePump:
 
     async def act(self, request: Act, send: Send) -> None:
         self.acts.append(request)
-        known = any(lv.path == request.lever for lv in LEVERS)
+        known = any(lv.path == request.setting for lv in LEVERS)
         if not known and "act-accepts-anything" not in self.flaws:
-            await send(Fate(id=request.id, stage="dropped", t=now(), detail="no such lever"))
+            await send(Fate(id=request.id, stage="dropped", t=now(), detail="no such setting"))
             return
         await send(Fate(id=request.id, stage="queued", t=now()))
         await send(Fate(id=request.id, stage="sent", t=now()))

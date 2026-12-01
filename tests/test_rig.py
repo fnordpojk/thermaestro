@@ -129,7 +129,7 @@ def test_offset(tmp_path: Path) -> None:
     sent = [(register, signed(value & 0xFF, 8)) for register, value in written(r.bus)]
     assert sent == [(47011, found + 1), (47011, found)]
     assert r.report.evidence is not None
-    assert r.report.evidence["levers"] == ["hp1/cs1/heating.offset"]
+    assert r.report.evidence["settings"] == ["hp1/cs1/heating.offset"]
     assert "Go ahead?" in r.person.asked
     assert not r.report.failed
     assert "1  " in r.report.table()
@@ -145,7 +145,7 @@ def test_read_only_writes_nothing_and_says_what_it_would(tmp_path: Path) -> None
     assert r.report.evidence is None
     assert not r.report.wrote
     assert any("It would write" in line for line in r.said)
-    # A second run takes the lever over afresh: nothing is left of the first.
+    # A second run takes the setting over afresh: nothing is left of the first.
     again = rig(tmp_path, s, "offset", write=False)
     assert again.bus.writes == []
 
@@ -156,7 +156,7 @@ def test_declining_writes_nothing(tmp_path: Path) -> None:
     assert r.outcomes()[-1] == ("go ahead", "declined: nothing was written")
 
 
-def test_a_competing_feature_not_confirmed_off_refuses_the_lever(tmp_path: Path) -> None:
+def test_a_competing_feature_not_confirmed_off_refuses_the_setting(tmp_path: Path) -> None:
     r = rig(tmp_path, scenario(), "mode", person=Person({"hot-water schedule": False}))
     assert r.bus.writes == []
     refused = r.step("set dhw/mode")
@@ -218,7 +218,7 @@ def test_block_with_nothing_to_hold_off(tmp_path: Path) -> None:
 def test_boost(tmp_path: Path) -> None:
     s = scenario().set({47050: 0})
     r = rig(tmp_path, s, "boost")
-    assert r.step("fire dhw/boost_once").outcome == "awaiting_effect"
+    assert r.step("start dhw/boost_once").outcome == "awaiting_effect"
     assert r.step("a charge started").passed is True
     assert r.step("the charge ended").passed is True
     assert written(r.bus) == [(48132, 4)]
@@ -270,7 +270,7 @@ def test_pool(tmp_path: Path) -> None:
     assert not r.report.failed
 
 
-def test_a_lever_the_pump_lacks(tmp_path: Path) -> None:
+def test_a_setting_the_pump_lacks(tmp_path: Path) -> None:
     with pytest.raises(RigError, match="this pump has no pool1/start_temp"):
         rig(tmp_path, scenario(), "pool")
 
@@ -291,7 +291,7 @@ def test_stopped_by_the_person_puts_back(tmp_path: Path) -> None:
 
 
 def test_another_clients_change_is_let_go_not_written_over(tmp_path: Path) -> None:
-    """NibePi beside the rig sets the start while the block holds: the rig lets the lever
+    """NibePi beside the rig sets the start while the block holds: the rig lets the setting
     go, says so, and doesn't write over it."""
     s = scenario().set({47050: 0})
 
@@ -331,7 +331,7 @@ def test_a_killed_run_is_put_back_by_restore(tmp_path: Path) -> None:
         await bench.open()
         await bench.ready(["dhw/block"], [])
         await bench.consent([], ["dhw/block"])
-        await bench.act("dhw/block", "engage", why="a run that dies")
+        await bench.act("dhw/block", "activate", why="a run that dies")
         # Gone, without putting anything back.
         await bench.executor.stop()
         assert bench._host is not None
@@ -362,9 +362,9 @@ def test_a_killed_run_is_put_back_by_restore(tmp_path: Path) -> None:
     )
 
 
-def test_a_lever_let_go_by_a_run_that_died_is_forgotten_by_restore(tmp_path: Path) -> None:
+def test_a_setting_let_go_by_a_run_that_died_is_forgotten_by_restore(tmp_path: Path) -> None:
     """A run let the block go after someone else's change, then died. `restore` has nothing
-    to put back, but says the lever was let go and forgets it: the next check takes it over
+    to put back, but says the setting was let go and forgets it: the next check takes it over
     afresh instead of refusing it for good."""
     s = scenario().set({47050: 0})
     plant = begin(s)
@@ -384,7 +384,7 @@ def test_a_lever_let_go_by_a_run_that_died_is_forgotten_by_restore(tmp_path: Pat
         await bench.open()
         await bench.ready(["dhw/block"], [])
         await bench.consent([], ["dhw/block"])
-        await bench.act("dhw/block", "engage", why="a run that lets go and dies")
+        await bench.act("dhw/block", "activate", why="a run that lets go and dies")
         bus.foreign_write(47044, s16(40.0))
         ref = bench.ref("dhw/block")
         while bench.executor.claims[ref].drift is None:
@@ -407,7 +407,7 @@ def test_a_lever_let_go_by_a_run_that_died_is_forgotten_by_restore(tmp_path: Pat
     assert ("dhw/block was changed by something else", "released") in restored.outcomes()
     assert restored.bus.writes == []
     blocked = again("block")
-    assert blocked.step("engage dhw/block").outcome != "refused"
+    assert blocked.step("activate dhw/block").outcome != "refused"
     assert (47044, s16(35.0)) in written(blocked.bus)
 
 
@@ -434,7 +434,7 @@ def test_periodic(tmp_path: Path) -> None:
     due = datetime.fromtimestamp(s.start_time.timestamp() + 3600, UTC).astimezone()
     options = Options(due=f"{due:%Y-%m-%d %H:%M}")
     r = rig(tmp_path, s, "periodic", options=options, prepare=due_in_an_hour)
-    assert r.step("engage dhw/block").outcome == "awaiting_effect"
+    assert r.step("activate dhw/block").outcome == "awaiting_effect"
     ran = r.step("the periodic increase ran while the block was active")
     assert ran.passed is True
     assert r.report.judged is True
@@ -567,14 +567,14 @@ def test_a_block_refused_writes_nothing(tmp_path: Path) -> None:
     run fails without a write."""
     s = scenario().set({47050: 0})
     r = rig(tmp_path, s, "block", person=Person({"hot-water schedule": False}))
-    assert r.step("engage dhw/block").outcome == "refused"
+    assert r.step("activate dhw/block").outcome == "refused"
     assert r.bus.writes == []
     assert r.report.failed
     assert not [w for w, o in r.outcomes() if o in ("observed", "not observed")]  # nothing to watch
 
 
 def test_mode_from_smart_control_is_put_back_to_it(tmp_path: Path) -> None:
-    """Smart Control isn't a mode the lever offers, but it is what the pump was found in:
+    """Smart Control isn't a mode the setting offers, but it is what the pump was found in:
     the check tries Economy, and puts Smart Control back."""
     r = rig(tmp_path, scenario().set({47041: 4}), "mode")
     assert r.step("set dhw/mode to eco").outcome == "verified"

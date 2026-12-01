@@ -4,7 +4,7 @@ what the planner decided and why. The operations behind the pages and the API.
 
 Asking for an intent needs the right its kind needs; ending someone else's needs
 `intent.any.end`. Switching a controlled setting, confirming its competing features off,
-keeping a change made elsewhere, or choosing which planner drives needs `levers.control`,
+keeping a change made elsewhere, or choosing which planner drives needs `settings.control`,
 with the password entered again.
 """
 
@@ -342,7 +342,7 @@ class ControlOperations:
 
     # --- controlled settings ---------------------------------------------------------------
 
-    async def levers(self, caller: "Caller") -> list[dict[str, Any]]:
+    async def settings(self, caller: "Caller") -> list[dict[str, Any]]:
         """Every controlled setting the plugins offer, with its mode, what it was found at,
         what Thermaestro last set, any change made elsewhere, its competing features and
         whether each is confirmed off, whether a fail-safe timeout in its route restores it,
@@ -361,48 +361,48 @@ class ControlOperations:
                 for n in instance.described.nodes
                 if n.transport is not None and n.transport.deadman == "supported"
             }
-            for lever in instance.described.levers:
-                ref = f"{instance_id}:{lever.path}"
+            for setting in instance.described.settings:
+                ref = f"{instance_id}:{setting.path}"
                 claim = executor.claims.get(ref) if executor is not None else None
                 if executor is not None and instance_id not in budgets:
                     budgets[instance_id] = await executor.budget(instance_id)
                 used, soft = budgets.get(instance_id, (0, control.soft_budget))
                 confirmed = set(control.confirmed_off.get(ref, ()))
-                limits = assume(lever).ranges.get("value")
-                param = lever.params.get("value")
+                limits = assume(setting).ranges.get("value")
+                param = setting.params.get("value")
                 names = param.enum.value if param is not None and param.enum.trusted else None
                 out.append(
                     {
-                        "lever": ref,
-                        "kind": lever.kind,
-                        "mode": control.levers.get(ref, "off"),
-                        "unavailable": lever.unavailable,
-                        "works": assume(lever).works,
+                        "setting": ref,
+                        "kind": setting.kind,
+                        "mode": control.settings.get(ref, "off"),
+                        "unavailable": setting.unavailable,
+                        "works": assume(setting).works,
                         "range": None
                         if limits is None
                         else {"min": limits.min, "max": limits.max, "step": limits.step},
                         "choices": list(names) if names else None,
                         "competing": [
                             {"name": f.name, "confirmed_off": f.name in confirmed}
-                            for f in lever.competing_features
+                            for f in setting.competing_features
                         ],
                         "claimed": claim is not None,
                         "baseline": claim.baseline if claim else None,
                         "last": claim.last if claim else None,
                         "held": claim.held if claim else False,
                         "drift": claim.drift if claim else None,
-                        "deadman": lever.kind in ("setting", "hold")
-                        and lever.path.split("/")[0] in covered,
+                        "deadman": setting.kind in ("setting", "block")
+                        and setting.path.split("/")[0] in covered,
                         "writes_today": used,
                         "budget": soft,
                     }
                 )
         return out
 
-    def _lever(self, ref: str) -> None:
+    def _setting(self, ref: str) -> None:
         from .operations import NotFound
 
-        if self.executor is None or self.executor.lever(ref) is None:
+        if self.executor is None or self.executor.setting(ref) is None:
             raise NotFound(f"no controlled setting {ref}")
 
     def _executor(self) -> "Executor":
@@ -410,21 +410,21 @@ class ControlOperations:
             raise AccountError("changing settings isn't running here")
         return self.executor
 
-    async def set_lever_mode(self, caller: "Caller", ref: str, mode: str) -> None:
+    async def set_setting_mode(self, caller: "Caller", ref: str, mode: str) -> None:
         """Set a controlled setting Off, Shadow or Active. Leaving Active restores it to its
         original value."""
-        self._require(caller, "levers.control", step_up=True)
+        self._require(caller, "settings.control", step_up=True)
         if mode not in MODES:
             raise AccountError(f"a controlled setting is {', '.join(MODES)}")
-        self._lever(ref)
+        self._setting(ref)
         await self._executor().set_mode(ref, mode, who=caller.principal.name)  # type: ignore[arg-type]
 
-    async def confirm_lever_off(self, caller: "Caller", ref: str, features: list[str]) -> None:
+    async def confirm_setting_off(self, caller: "Caller", ref: str, features: list[str]) -> None:
         """The household says these competing features of a controlled setting are switched off."""
-        self._require(caller, "levers.control", step_up=True)
-        self._lever(ref)
-        lever = self._executor().lever(ref)
-        known = {f.name for f in lever.competing_features} if lever else set()
+        self._require(caller, "settings.control", step_up=True)
+        self._setting(ref)
+        setting = self._executor().setting(ref)
+        known = {f.name for f in setting.competing_features} if setting else set()
         unknown = sorted(set(features) - known)
         if unknown:
             raise AccountError(f"{ref} has no competing feature {', '.join(unknown)}")
@@ -433,15 +433,15 @@ class ControlOperations:
     async def accept_drift(self, caller: "Caller", ref: str) -> None:
         """Keep a change made elsewhere: the controlled setting is released for good, and
         Thermaestro takes control of it again from how it is now."""
-        self._require(caller, "levers.control", step_up=True)
-        self._lever(ref)
+        self._require(caller, "settings.control", step_up=True)
+        self._setting(ref)
         await self._executor().accept_drift(ref, who=caller.principal.name)
 
     async def set_baseline(self, caller: "Caller", ref: str, value: Any) -> None:
         """The restore value of a controlled setting of the `setting` kind, chosen by a person:
         a number, or one of the controlled setting's names for its values."""
-        self._require(caller, "levers.control", step_up=True)
-        self._lever(ref)
+        self._require(caller, "settings.control", step_up=True)
+        self._setting(ref)
         if isinstance(value, str):
             value = form_number(value)
         refusal = await self._executor().set_baseline(ref, value, who=caller.principal.name)
@@ -507,7 +507,7 @@ class ControlOperations:
     async def set_planner(self, caller: "Caller", planner: str) -> None:
         """Let the rules or the optimizer drive. The optimizer drives only the intents whose
         models have been validated; the rules the rest."""
-        self._require(caller, "levers.control", step_up=True)
+        self._require(caller, "settings.control", step_up=True)
         if planner not in PLANNERS:
             raise AccountError(f"a planner is {' or '.join(PLANNERS)}")
         control = await self.db.get(Control) or Control()
@@ -558,7 +558,7 @@ class ControlOperations:
             latest = (
                 list(
                     t.execute(
-                        "SELECT planner, driving, lever, op, params, rank, why, said FROM planned"
+                        "SELECT planner, driving, setting, op, params, rank, why, said FROM planned"
                         " LEFT JOIN planned_said ON planned_said.planned = planned.id"
                         " WHERE t = ? ORDER BY planner, rank",
                         (last,),
@@ -578,8 +578,8 @@ class ControlOperations:
 
         latest, counts, plans = await self.db.run(read)
         asked: dict[str, dict[str, Any]] = {}
-        for planner, driving, lever, op, params, rank, why, said in latest:
-            asked.setdefault(lever, {})[planner] = {
+        for planner, driving, setting, op, params, rank, why, said in latest:
+            asked.setdefault(setting, {})[planner] = {
                 "op": op,
                 "params": json.loads(params),
                 "rank": rank,
@@ -652,7 +652,7 @@ class ControlOperations:
         def read(t: Any) -> list[tuple[Any, ...]]:
             return list(
                 t.execute(
-                    "SELECT t, lever, op, params, who, why, mode, outcome, detail, said FROM acts"
+                    "SELECT t, setting, op, params, who, why, mode, outcome, detail, said FROM acts"
                     " LEFT JOIN act_said ON act_said.act = acts.id"
                     " WHERE t >= ? ORDER BY t DESC LIMIT 500",
                     (since,),
@@ -663,7 +663,7 @@ class ControlOperations:
         return [
             {
                 "t": datetime.fromtimestamp(t, UTC).isoformat(),
-                "lever": lever,
+                "setting": setting,
                 "op": op,
                 "params": json.loads(params),
                 "who": who,
@@ -673,7 +673,7 @@ class ControlOperations:
                 "outcome": outcome,
                 "detail": detail,
             }
-            for t, lever, op, params, who, why, mode, outcome, detail, said in rows
+            for t, setting, op, params, who, why, mode, outcome, detail, said in rows
         ]
 
     # --- Shadow alongside the pump ---------------------------------------------------------
@@ -691,7 +691,7 @@ class ControlOperations:
         return end - max(1, min(days, SHADOW_DAYS)) * 86400, end
 
     async def shadow_log(
-        self, caller: "Caller", *, days: int = 7, lever: str | None = None, day: str | None = None
+        self, caller: "Caller", *, days: int = 7, setting: str | None = None, day: str | None = None
     ) -> list[dict[str, Any]]:
         """What Shadow would have done, newest first, each with what the device showed
         then (`found`: point → value and unit): over the last `days`, at most 30, or one
@@ -701,20 +701,20 @@ class ControlOperations:
 
         def read(t: Any) -> list[tuple[Any, ...]]:
             sql = (
-                "SELECT t, lever, op, params, why, found, said FROM acts"
+                "SELECT t, setting, op, params, why, found, said FROM acts"
                 " LEFT JOIN act_found ON act_found.act = acts.id"
                 " LEFT JOIN act_said ON act_said.act = acts.id"
                 " WHERE mode = 'shadow' AND outcome = 'shadowed' AND t >= ? AND t < ?"
             )
             args: tuple[Any, ...] = (start, end)
-            if lever:
-                sql, args = sql + " AND lever = ?", (*args, lever)
+            if setting:
+                sql, args = sql + " AND setting = ?", (*args, setting)
             return list(t.execute(sql + " ORDER BY t DESC LIMIT 5000", args))
 
         return [
             {
                 "t": datetime.fromtimestamp(t, UTC).isoformat(),
-                "lever": ref,
+                "setting": ref,
                 "op": op,
                 "params": json.loads(params),
                 "why": why,
@@ -724,7 +724,7 @@ class ControlOperations:
             for t, ref, op, params, why, found, said in await self.db.run(read)
         ]
 
-    async def shadow_series(self, caller: "Caller", lever: str, days: int = 7) -> dict[str, Any]:
+    async def shadow_series(self, caller: "Caller", setting: str, days: int = 7) -> dict[str, Any]:
         """For a chart: what the device showed at the point the controlled setting is
         checked by, and what Shadow would have had, over the last `days` (at most 30).
         Shadow's are steps: a setting's value; a block's `held` or `released`; a one-shot
@@ -734,39 +734,39 @@ class ControlOperations:
 
         caller.principal.require("plan.read")
         caller.principal.require("points.read")
-        found = self._executor().lever(lever)
+        found = self._executor().setting(setting)
         if found is None or found.verify.point is None:
-            raise NotFound(f"nothing to compare {lever} with")
-        instance, _ = lever.split(":", 1)
+            raise NotFound(f"nothing to compare {setting} with")
+        instance, _ = setting.split(":", 1)
         point = found.verify.point
         start, end = self._shadow_span(days, None)
 
         def read(t: Any) -> list[tuple[Any, ...]]:
             before = t.execute(
-                "SELECT t, op, params FROM acts WHERE lever = ? AND mode = 'shadow'"
+                "SELECT t, op, params FROM acts WHERE setting = ? AND mode = 'shadow'"
                 " AND outcome = 'shadowed' AND t < ? ORDER BY t DESC LIMIT 1",
-                (lever, start),
+                (setting, start),
             ).fetchall()
             during = t.execute(
-                "SELECT t, op, params FROM acts WHERE lever = ? AND mode = 'shadow'"
+                "SELECT t, op, params FROM acts WHERE setting = ? AND mode = 'shadow'"
                 " AND outcome = 'shadowed' AND t >= ? AND t < ? ORDER BY t",
-                (lever, start, end),
+                (setting, start, end),
             ).fetchall()
             return [*before, *during]
 
         shadow: list[dict[str, Any]] = []
         for t, op, params in await self.db.run(read):
             at = max(t, start)
-            if op == "fire":
+            if op == "start":
                 shadow += [{"t": at, "value": "started"}, {"t": at + STARTED_S, "value": None}]
-            elif op in ("engage", "release"):
-                shadow.append({"t": at, "value": "held" if op == "engage" else "released"})
+            elif op in ("activate", "release"):
+                shadow.append({"t": at, "value": "held" if op == "activate" else "released"})
             else:
                 shadow.append({"t": at, "value": json.loads(params).get("value")})
         samples = await self.values.history(Key(instance, point), start, end)
         latest = self.values.latest.get(Key(instance, point))
         return {
-            "lever": lever,
+            "setting": setting,
             "point": point,
             "unit": latest.unit if latest is not None else None,
             "start": start,
@@ -777,7 +777,7 @@ class ControlOperations:
             "shadow": [s for s in shadow if s["t"] < end],
         }
 
-    async def shadow_levers(self, caller: "Caller", days: int = SHADOW_DAYS) -> list[str]:
+    async def shadow_settings(self, caller: "Caller", days: int = SHADOW_DAYS) -> list[str]:
         """The controlled settings in Shadow now, or with Shadow's decisions in the last
         `days`."""
         caller.principal.require("plan.read")
@@ -786,12 +786,12 @@ class ControlOperations:
 
         def read(t: Any) -> list[str]:
             rows = t.execute(
-                "SELECT DISTINCT lever FROM acts WHERE mode = 'shadow' AND t >= ?", (since,)
+                "SELECT DISTINCT setting FROM acts WHERE mode = 'shadow' AND t >= ?", (since,)
             )
             return [row[0] for row in rows]
 
         recorded = await self.db.run(read)
-        now = [ref for ref, mode in control.levers.items() if mode == "shadow"]
+        now = [ref for ref, mode in control.settings.items() if mode == "shadow"]
         return sorted(set(recorded) | set(now))
 
     def _driving(self) -> str:
@@ -843,7 +843,7 @@ class ControlOperations:
             "at": last.t.isoformat() if last else None,
             "decisions": [
                 {
-                    "lever": a.decision.lever,
+                    "setting": a.decision.setting,
                     "op": a.decision.op,
                     "params": a.decision.params,
                     "rank": a.decision.rank,
@@ -858,7 +858,7 @@ class ControlOperations:
             "notices": [
                 {
                     "t": n.t.isoformat(),
-                    "lever": n.lever,
+                    "setting": n.setting,
                     "text": n.text,
                     "op": n.op,
                     "params": n.params,

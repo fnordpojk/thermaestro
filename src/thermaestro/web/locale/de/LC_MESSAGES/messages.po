@@ -108,18 +108,18 @@ msgstr ""
 "oder Heizkörper so lange brauchen"
 
 #, python-format
-msgid "%(lever)s couldn't be restored to its original value (%(why)s): it is tried again"
+msgid "%(setting)s couldn't be restored to its original value (%(why)s): it is tried again"
 msgstr ""
-"%(lever)s konnte nicht auf seinen ursprünglichen Wert zurückgesetzt werden (%(why)s):"
+"%(setting)s konnte nicht auf seinen ursprünglichen Wert zurückgesetzt werden (%(why)s):"
 " es wird erneut versucht"
 
 #, python-format
-msgid "%(lever)s was released: %(why)s"
-msgstr "%(lever)s wurde freigegeben: %(why)s"
+msgid "%(setting)s was released: %(why)s"
+msgstr "%(setting)s wurde freigegeben: %(why)s"
 
 #, python-format
-msgid "%(lever)s: mode"
-msgstr "%(lever)s: Modus"
+msgid "%(setting)s: mode"
+msgstr "%(setting)s: Modus"
 
 #, python-format
 msgid "%(n)s couldn't be read, so they aren't compared."
@@ -3927,32 +3927,32 @@ msgstr "Welcher Anbieter wofür"
 
 #, python-format
 msgid ""
-"While Thermaestro was offline, the gateway found %(lever)s changed by someone else, "
+"While Thermaestro was offline, the gateway found %(setting)s changed by someone else, "
 "to %(found)s, and left it"
 msgstr ""
-"Während Thermaestro offline war, fand das Gateway %(lever)s von jemand anderem auf "
+"Während Thermaestro offline war, fand das Gateway %(setting)s von jemand anderem auf "
 "%(found)s geändert vor und ließ es so"
 
 #, python-format
-msgid "While Thermaestro was offline, the gateway restored %(lever)s to its original value"
+msgid "While Thermaestro was offline, the gateway restored %(setting)s to its original value"
 msgstr ""
-"Während Thermaestro offline war, hat das Gateway %(lever)s auf den ursprünglichen "
+"Während Thermaestro offline war, hat das Gateway %(setting)s auf den ursprünglichen "
 "Wert zurückgesetzt"
 
 #, python-format
 msgid ""
-"While Thermaestro was offline, the gateway tried to restore %(lever)s, and got no "
+"While Thermaestro was offline, the gateway tried to restore %(setting)s, and got no "
 "answer"
 msgstr ""
-"Während Thermaestro offline war, versuchte das Gateway, %(lever)s zurückzusetzen, und"
+"Während Thermaestro offline war, versuchte das Gateway, %(setting)s zurückzusetzen, und"
 " bekam keine Antwort"
 
 #, python-format
 msgid ""
-"While Thermaestro was offline, the gateway tried to restore %(lever)s, and the pump "
+"While Thermaestro was offline, the gateway tried to restore %(setting)s, and the pump "
 "refused"
 msgstr ""
-"Während Thermaestro offline war, versuchte das Gateway, %(lever)s zurückzusetzen, und"
+"Während Thermaestro offline war, versuchte das Gateway, %(setting)s zurückzusetzen, und"
 " die Pumpe lehnte ab"
 
 msgid "Who"

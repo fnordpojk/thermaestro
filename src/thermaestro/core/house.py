@@ -49,7 +49,7 @@ class House:
                 continue
             usable.update(
                 f"{instance.id}:{lv.path}"
-                for lv in instance.described.levers
+                for lv in instance.described.settings
                 if lv.unavailable is None
             )
             prices = prices or any(s.kind == "price" for s in instance.described.series)

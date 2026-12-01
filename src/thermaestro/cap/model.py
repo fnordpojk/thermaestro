@@ -264,7 +264,7 @@ class Point(Model):
 
 # --- Controlled settings------------------------------------------------------------------
 
-LeverKind = Literal["setting", "hold", "trigger", "feed"]
+SettingKind = Literal["setting", "block", "one_shot", "feed"]
 """A value that stays until changed; a state activated and then released, restoring what was
 there; a one-shot request the device completes by itself; a value supplied continuously,
 which lapses if not renewed."""
@@ -345,9 +345,9 @@ class CompetingFeature(Model):
     how: str | None = None
 
 
-class Lever(Model):
+class ControlledSetting(Model):
     path: Path
-    kind: LeverKind
+    kind: SettingKind
     params: dict[str, Param] = {}
     works: Knowledge[bool] = Knowledge[bool]()
     """Whether the controlled setting does what its name says."""
@@ -384,7 +384,7 @@ class Lever(Model):
 
     @property
     def needs_baseline(self) -> bool:
-        return self.baseline if self.baseline is not None else self.kind in ("setting", "hold")
+        return self.baseline if self.baseline is not None else self.kind in ("setting", "block")
 
 
 # --- Values -------------------------------------------------------------------------------

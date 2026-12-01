@@ -156,7 +156,7 @@ class Namer(Protocol):
         """A node's name, the household's or the built-in one."""
         ...
 
-    def lever(self, path: str, language: str) -> str:
+    def setting(self, path: str, language: str) -> str:
         """A controlled setting's name."""
         ...
 
@@ -1026,16 +1026,16 @@ class Publisher:
                         device,
                         press=json.dumps({"kind": "boost_now", "scope": scope}),
                     )
-            for lever in described.levers:
-                if lever.unavailable or lever.path.endswith("alarm.reset"):
+            for setting in described.settings:
+                if setting.unavailable or setting.path.endswith("alarm.reset"):
                     continue
-                entity_key = key("mode", id, lever.path)
-                self._modes[entity_key] = f"{id}:{lever.path}"
+                entity_key = key("mode", id, setting.path)
+                self._modes[entity_key] = f"{id}:{setting.path}"
                 model.entities[entity_key] = Entity(
                     entity_key,
                     "sensor",
-                    namer.text("mode", language, lever=namer.lever(lever.path, language)),
-                    _device_of(lever.path, devices) or me.object_id,
+                    namer.text("mode", language, setting=namer.setting(setting.path, language)),
+                    _device_of(setting.path, devices) or me.object_id,
                     device_class="enum",
                     options=MODES,
                     diagnostic=True,
@@ -1083,7 +1083,7 @@ class Publisher:
             out[key("thermaestro", "deadline")] = (due["t"], due) if due else ("None", {})
             last = state["last"]
             out[key("thermaestro", "last_change")] = (
-                f"{last['lever']}: {last['outcome']}"[:255] if last else "None",
+                f"{last['setting']}: {last['outcome']}"[:255] if last else "None",
                 last or {},
             )
             for entity_key, ref in self._modes.items():

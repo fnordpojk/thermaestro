@@ -82,7 +82,7 @@ async def test_an_instance_runs_and_its_values_arrive(db: Database, tmp_path: Pa
         await until(lambda: instance.health is not None)
     finally:
         await h.stop()
-    assert pumps[0].acts == []  # starting a plugin acts on no lever
+    assert pumps[0].acts == []  # starting a plugin acts on no setting
     assert state(h, "pump") is State.STOPPED
 
 
@@ -307,15 +307,15 @@ async def test_a_point_described_later_is_followed(db: Database, tmp_path: Path)
 
 def test_an_item_described_again_keeps_its_place() -> None:
     whole = FakePump().describe(1)
-    first, *_ = whole.levers
+    first, *_ = whole.settings
     again = first.model_copy(update={"touches": ("described again",)})
     new = whole.points[0].model_copy(update={"path": "hp1/new.temp"})
     gone = whole.points[1].path
     merged = _merge(
-        whole, Described(complete=False, levers=(again,), points=(new,), removed=(gone,))
+        whole, Described(complete=False, settings=(again,), points=(new,), removed=(gone,))
     )
-    assert [lv.path for lv in merged.levers] == [lv.path for lv in whole.levers]
-    assert merged.levers[0].touches == ("described again",)
+    assert [lv.path for lv in merged.settings] == [lv.path for lv in whole.settings]
+    assert merged.settings[0].touches == ("described again",)
     paths = [p.path for p in whole.points if p.path != gone]
     assert [p.path for p in merged.points] == [*paths, "hp1/new.temp"]
 

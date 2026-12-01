@@ -21,7 +21,7 @@ TEXTS = {
     "fireplace": mark("A fireplace is on"),
     "intents": mark("Intents in force"),
     "deadline": mark("Next hot water"),
-    "mode": mark("%(lever)s: mode"),
+    "mode": mark("%(setting)s: mode"),
     "last_change": mark("Last change"),
 }
 """Thermaestro's own entities, by the name the publisher asks for."""
@@ -65,6 +65,6 @@ class Names:
                 labels.node(node.kind if node else None, path, node.label if node else None) or path
             )
 
-    def lever(self, path: str, language: str) -> str:
+    def setting(self, path: str, language: str) -> str:
         with _speaking(language):
-            return labels.lever(path)
+            return labels.setting(path)

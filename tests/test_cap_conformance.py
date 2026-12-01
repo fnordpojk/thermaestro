@@ -17,7 +17,7 @@ from thermaestro.cap.conformance import Finding, Try, run
 from thermaestro.cap.sockets import OnPlugin, listen_tcp, listen_unix
 
 FAKE = Path(__file__).parent / "capfake.py"
-TRIES = (Try("hp1/dhw/block", "engage"), Try("hp1/cs1/heating.offset", "set", {"value": -2}))
+TRIES = (Try("hp1/dhw/block", "activate"), Try("hp1/cs1/heating.offset", "set", {"value": -2}))
 FAST = {"timeout_s": 3.0, "quiet_s": 0.3}
 
 
@@ -41,9 +41,9 @@ async def in_process(pump: FakePump) -> list[Finding]:
 async def test_conforms_in_process() -> None:
     pump = FakePump()
     assert await in_process(pump) == []
-    assert [(a.lever, a.op) for a in pump.acts] == [
+    assert [(a.setting, a.op) for a in pump.acts] == [
         ("conformance.missing/x.conformance.none", "set"),
-        ("hp1/dhw/block", "engage"),
+        ("hp1/dhw/block", "activate"),
         ("hp1/cs1/heating.offset", "set"),
     ]
 

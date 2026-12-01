@@ -55,6 +55,65 @@ what compares a stored message with the current one (a learned value's reason, w
 open event changed) still finds it."""
 
 
+SETTINGS_RENAMING = """
+    ALTER TABLE acts RENAME COLUMN lever TO setting;
+    DROP INDEX IF EXISTS acts_by_lever;
+    CREATE INDEX IF NOT EXISTS acts_by_setting ON acts (setting, t);
+    ALTER TABLE claims RENAME COLUMN lever TO setting;
+    ALTER TABLE claim_inflight RENAME COLUMN lever TO setting;
+    ALTER TABLE claim_unit RENAME COLUMN lever TO setting;
+    ALTER TABLE planned RENAME COLUMN lever TO setting;
+    UPDATE acts SET op = CASE op WHEN 'engage' THEN 'activate' ELSE 'start' END
+    WHERE op IN ('engage', 'fire');
+    UPDATE planned SET op = CASE op WHEN 'engage' THEN 'activate' ELSE 'start' END
+    WHERE op IN ('engage', 'fire');
+    UPDATE claim_inflight SET op = CASE op WHEN 'engage' THEN 'activate' ELSE 'start' END
+    WHERE op IN ('engage', 'fire');
+    UPDATE events SET kind = 'setting.' || substr(kind, 7) WHERE kind LIKE 'lever.%';
+    UPDATE events SET key = 'setting.' || substr(key, 7) WHERE key LIKE 'lever.%';
+    UPDATE events
+    SET message = replace(message, '%(lever)s', '%(setting)s'),
+        args = json_remove(json_set(args, '$.setting', json_extract(args, '$.lever')), '$.lever')
+    WHERE json_type(args, '$.lever') IS NOT NULL;
+    UPDATE config
+    SET body = json_remove(json_set(body, '$.settings', json(json_extract(body, '$.levers'))),
+        '$.levers')
+    WHERE kind = 'control' AND json_type(body, '$.levers') IS NOT NULL;
+    UPDATE config
+    SET body = json_remove(
+        json_set(body, '$.data.blocks', json(json_extract(body, '$.data.holds'))), '$.data.holds'
+    )
+    WHERE kind = 'plugin_state' AND json_type(body, '$.data.holds') IS NOT NULL;
+    UPDATE described
+    SET body = json_remove(
+        json_set(body, '$.settings', (
+            SELECT json_group_array(json(CASE json_extract(item.value, '$.kind')
+                WHEN 'hold' THEN json_set(item.value, '$.kind', 'block')
+                WHEN 'trigger' THEN json_set(item.value, '$.kind', 'one_shot')
+                ELSE item.value END))
+            FROM json_each(body, '$.levers') AS item
+        )),
+        '$.levers'
+    )
+    WHERE json_type(body, '$.levers') = 'array';
+    UPDATE planner_memory
+    SET body = json_set(body, '$.effects', (
+        SELECT json_group_array(json(CASE WHEN json_type(item.value, '$.lever') IS NULL
+            THEN item.value
+            ELSE json_remove(
+                json_set(item.value, '$.setting', json_extract(item.value, '$.lever')), '$.lever'
+            ) END))
+        FROM json_each(body, '$.effects') AS item
+    ))
+    WHERE json_type(body, '$.effects') = 'array' AND EXISTS (
+        SELECT 1 FROM json_each(body, '$.effects') AS item
+        WHERE json_type(item.value, '$.lever') IS NOT NULL
+    );
+    """
+"""Migration 39: a controlled setting is a `setting`, no longer a `lever`, wherever one is
+stored: columns, operations, kinds, event kinds and keys, and the bodies that name one."""
+
+
 def renamed_rights(names: dict[str, str]) -> str:
     """SQL that renames rights wherever they are granted: to groups, to users, in API
     tokens and in wall displays. Running it again changes nothing."""
@@ -604,8 +663,39 @@ MIGRATIONS: tuple[str, ...] = (
     )
     WHERE kind = 'plugin' AND json_type(body, '$.settings') IS NOT NULL;
     """,
+    # 39: a controlled setting is a `setting`, no longer a `lever`: in columns, operations,
+    # kinds, event kinds and keys, stored bodies and the right to control them
+    SETTINGS_RENAMING + renamed_rights({"levers.control": "settings.control"}),
 )
 VERSION = len(MIGRATIONS)
+
+RENAMED: dict[int, dict[str, str]] = {
+    37: {"settings": "config", "settings.read": "config.read", "settings.write": "config.write"},
+    38: {"plugin settings": "plugin config"},
+    39: {
+        "lever": "setting",
+        "levers": "settings",
+        "lever.*": "setting.*",
+        "levers.control": "settings.control",
+        "hold": "block",
+        "holds": "blocks",
+        "trigger": "one_shot",
+        "engage": "activate",
+        "fire": "start",
+    },
+}
+"""What each renaming migration renamed, old name to new: the audit log, which is never
+rewritten, gets one entry with these on the start where they run, so its older entries can
+be read."""
+
+
+def renamed_since(version: int) -> dict[str, str]:
+    """The renames done by the migrations after `version`, old name to new; none for a
+    database that was just made."""
+    out: dict[str, str] = {}
+    for done in range(version + 1, VERSION + 1) if version else ():
+        out.update(RENAMED.get(done, {}))
+    return out
 
 
 class Transaction:
@@ -647,9 +737,13 @@ class Transaction:
 
 
 class Database:
-    def __init__(self, executor: ThreadPoolExecutor, connection: sqlite3.Connection) -> None:
+    def __init__(
+        self, executor: ThreadPoolExecutor, connection: sqlite3.Connection, found: int = VERSION
+    ) -> None:
         self._executor = executor
         self._connection = connection
+        self.renamed = renamed_since(found)
+        """What the migrations run on opening renamed, old name to new."""
 
     @classmethod
     async def open(cls, path: Path) -> Self:
@@ -657,11 +751,13 @@ class Database:
         up to date."""
         executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="thermaestro-db")
         try:
-            connection = await asyncio.get_running_loop().run_in_executor(executor, _connect, path)
+            connection, found = await asyncio.get_running_loop().run_in_executor(
+                executor, _connect, path
+            )
         except BaseException:
             executor.shutdown(wait=False)
             raise
-        return cls(executor, connection)
+        return cls(executor, connection, found)
 
     async def close(self) -> None:
         await self._call(self._connection.close)
@@ -697,7 +793,8 @@ class Database:
         return await asyncio.get_running_loop().run_in_executor(self._executor, fn, *args)
 
 
-def _connect(path: Path) -> sqlite3.Connection:
+def _connect(path: Path) -> tuple[sqlite3.Connection, int]:
+    """The connection, and the schema version the database had before it was migrated."""
     # This user only. SQLite gives its journal files the database file's permissions.
     with contextlib.suppress(FileExistsError):
         os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
@@ -711,11 +808,12 @@ def _connect(path: Path) -> sqlite3.Connection:
         connection.execute("PRAGMA synchronous = FULL")
         connection.execute("PRAGMA foreign_keys = ON")
         connection.execute("PRAGMA busy_timeout = 5000")
+        found = _version(connection)
         _migrate(connection, path)
     except BaseException:
         connection.close()
         raise
-    return connection
+    return connection, found
 
 
 def _version(connection: sqlite3.Connection) -> int:

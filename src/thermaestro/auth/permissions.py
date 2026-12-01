@@ -29,7 +29,7 @@ PERMISSIONS: dict[str, str] = {
     "intent.price.write": mark("turn shifting by price on or off"),
     "intent.any.end": mark("end what someone else asked for"),
     "plan.read": mark("see the plan and why"),
-    "levers.control": mark("switch controlled settings Off, to Shadow or to Active"),
+    "settings.control": mark("switch controlled settings Off, to Shadow or to Active"),
     "device.write": mark("change a device's settings directly, outside the controlled settings"),
 }
 
@@ -38,7 +38,7 @@ MQTT_GROUP = "MQTT"
 some. The broker isn't trusted to say who sent a message."""
 
 STEP_UP = frozenset(
-    {"users.manage", "secrets.manage", "plugins.manage", "levers.control", "device.write"}
+    {"users.manage", "secrets.manage", "plugins.manage", "settings.control", "device.write"}
 )
 """Changes under these rights need the password entered again."""
 

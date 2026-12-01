@@ -42,7 +42,7 @@ from datetime import datetime, tzinfo
 from typing import Any
 
 from ..planner import reasons as R
-from ..planner.model import ADDITION_OFF_C, RANK_SLIDER, Decision, LeverState, part, said
+from ..planner.model import ADDITION_OFF_C, RANK_SLIDER, Decision, SettingState, part, said
 from ..planner.rules import HOLD_MARGIN
 from .problem import Plan, Problem
 
@@ -88,7 +88,7 @@ class TankNow:
 class Now:
     t: datetime
     zone: tzinfo
-    levers: dict[str, LeverState]
+    settings: dict[str, SettingState]
     tanks: dict[str, TankNow] = field(default_factory=dict)
     pools: dict[str, float | None] = field(default_factory=dict)
     rooms_below: dict[str, str] = field(default_factory=dict)
@@ -126,13 +126,13 @@ def _number(value: object, default: float = 0.0) -> float:
 
 
 def steps(
-    targets: Sequence[float], current: float, lever: LeverState, w2: float, allowed: int
+    targets: Sequence[float], current: float, setting: SettingState, w2: float, allowed: int
 ) -> list[float]:
     """The offset's steps over the slots of `targets`, starting from `current`: closest to
     the planned offsets with at most `allowed` changes, each change costing `WRITE_COST`."""
     values = sorted(
-        {lever.fit(current)}
-        | {lever.fit(t + d) for t in targets for d in (-1.0, -0.5, 0.0, 0.5, 1.0)}
+        {setting.fit(current)}
+        | {setting.fit(t + d) for t in targets for d in (-1.0, -0.5, 0.0, 0.5, 1.0)}
     )
     # By the step it is at and the changes used so far: the least cost, and the path.
     best: dict[tuple[float, int], tuple[float, list[float]]] = {(current, 0): (0.0, [])}
@@ -172,7 +172,7 @@ def decide(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
     return sorted(out, key=lambda d: d.rank)
 
 
-def _allowed(now: Now, lever: str, levers: int) -> int:
+def _allowed(now: Now, setting: str, settings: int) -> int:
     """Changes one controlled setting may make over the next four hours: what is left of its
     share of the day's soft budget, after its changes since midnight, spread over the
     hours left in the day; and no more than the budget leaves."""
@@ -183,7 +183,7 @@ def _allowed(now: Now, lever: str, levers: int) -> int:
         return 0
     local = now.t.astimezone(now.zone)
     hours = max(1.0, 24 - local.hour - local.minute / 60)
-    left = BUDGET_SHARE * soft / max(1, levers) - now.recent.get(lever, 0)
+    left = BUDGET_SHARE * soft / max(1, settings) - now.recent.get(setting, 0)
     return max(0, min(soft - used, math.ceil(left * min(1.0, 4 / hours))))
 
 
@@ -197,19 +197,19 @@ def _price_ahead(problem: Problem) -> tuple[float | None, float | None]:
 def _heating(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
     out = []
     config = sum(
-        1 for ref in now.levers if ref.endswith(("/heating.offset", "/start_temp", "/stop_temp"))
+        1 for ref in now.settings if ref.endswith(("/heating.offset", "/start_temp", "/stop_temp"))
     )
     for system in problem.systems:
         planned = plan.systems.get(system.scope)
-        lever = now.levers.get(f"{system.scope}/heating.offset")
-        if planned is None or lever is None or not planned.offset:
+        setting = now.settings.get(f"{system.scope}/heating.offset")
+        if planned is None or setting is None or not planned.offset:
             continue
-        current = _number(lever.current, system.offset_now)
+        current = _number(setting.current, system.offset_now)
         targets = [planned.offset[j // 4] for j in range(min(AHEAD, 4 * len(planned.offset)))]
-        allowed = _allowed(now, lever.ref, config)
+        allowed = _allowed(now, setting.ref, config)
         if system.scope in now.rooms_below:
             allowed = max(allowed, 1)
-        path = steps(targets, current, lever, system.water.step, allowed)
+        path = steps(targets, current, setting, system.water.step, allowed)
         value = path[0] if path else current
         # Whatever the plan expects, a room outside its comfort range now is never stepped
         # away from.
@@ -237,7 +237,7 @@ def _heating(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
                 now.shifting and price is not None and ahead is not None and price > ahead
             )
             why = part(R.USING_STORED if more_expensive else R.LESS_HEAT, temp=room)
-        out.append(Decision(lever.ref, "set", {"value": value}, rank, **said(why)))
+        out.append(Decision(setting.ref, "set", {"value": value}, rank, **said(why)))
     return out
 
 
@@ -255,8 +255,8 @@ def _tanks(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
     for tank in problem.tanks:
         planned = plan.tanks.get(tank.scope)
         state = now.tanks.get(tank.scope)
-        block = now.levers.get(f"{tank.scope}/block")
-        boost = now.levers.get(f"{tank.scope}/boost_once")
+        block = now.settings.get(f"{tank.scope}/block")
+        boost = now.settings.get(f"{tank.scope}/boost_once")
         if planned is None or state is None or (block is None and boost is None):
             continue
         top, floor = state.top, state.floor
@@ -266,7 +266,7 @@ def _tanks(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
                 out.append(Decision(block.ref, "release", rank=1, **said(near_min)))
             if boost is not None and top < floor and not state.charging:
                 charging_now = part(R.BELOW_MINIMUM_CHARGING, top=top, least=floor)
-                out.append(Decision(boost.ref, "fire", rank=1, **said(charging_now)))
+                out.append(Decision(boost.ref, "start", rank=1, **said(charging_now)))
             continue
         asked = now.boosts.get(tank.scope)
         if asked is not None and boost is not None:
@@ -274,7 +274,7 @@ def _tanks(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
                 as_asked = said(part(R.BOOST_ASKED))
                 if block is not None and block.held:
                     out.append(Decision(block.ref, "release", rank=asked, **as_asked))
-                out.append(Decision(boost.ref, "fire", rank=asked, **as_asked))
+                out.append(Decision(boost.ref, "start", rank=asked, **as_asked))
             continue
         share = planned.share
         upcoming = [d for d in tank.deadlines if d.slot >= 0]
@@ -298,7 +298,7 @@ def _tanks(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
                 )
                 if block is not None and block.held:
                     out.append(Decision(block.ref, "release", rank=rank, **planned_charge))
-                out.append(Decision(boost.ref, "fire", rank=rank, **planned_charge))
+                out.append(Decision(boost.ref, "start", rank=rank, **planned_charge))
                 fired = True
         if block is None or fired:
             continue
@@ -330,7 +330,7 @@ def _tanks(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
                 if later is not None and later < len(problem.slots)
                 else part(R.BLOCK_PLANNED_NONE)
             )
-            out.append(Decision(block.ref, "engage", rank=_price(now), **said(why)))
+            out.append(Decision(block.ref, "activate", rank=_price(now), **said(why)))
         elif not want and block.held:
             why = part(R.RELEASE_LONG if state.spent else R.RELEASE_PLANNED)
             # Blocked the longest, it is a limit respected, not price: ranked to survive a spent
@@ -349,17 +349,17 @@ def _pools(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
     out: list[Decision] = []
     for pool in problem.pools:
         planned = plan.pools.get(pool.scope)
-        start = now.levers.get(f"{pool.scope}/start_temp")
-        stop = now.levers.get(f"{pool.scope}/stop_temp")
+        start = now.settings.get(f"{pool.scope}/start_temp")
+        stop = now.settings.get(f"{pool.scope}/stop_temp")
         temp = now.pools.get(pool.scope)
         band = pool.bands[0] if pool.bands else None
         if planned is None or band is None or band.low is None or band.high is None:
             continue
         if not now.shifting:
-            for lever in (start, stop):
-                if lever is not None and _changed(lever):
+            for setting in (start, stop):
+                if setting is not None and _changed(setting):
                     why = said(part(R.POOL_NO_SHIFTING))
-                    out.append(Decision(lever.ref, "restore", rank=_price(now), **why))
+                    out.append(Decision(setting.ref, "restore", rank=_price(now), **why))
             continue
         heat = bool(planned.share) and planned.share[0] >= CHARGE_SHARE
         if start is not None:
@@ -379,21 +379,23 @@ def _pools(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
     return out
 
 
-def _changed(lever: LeverState) -> bool:
-    return lever.held or (
-        lever.current is not None
-        and lever.baseline is not None
-        and _number(lever.current) != _number(lever.baseline)
+def _changed(setting: SettingState) -> bool:
+    return setting.held or (
+        setting.current is not None
+        and setting.baseline is not None
+        and _number(setting.current) != _number(setting.baseline)
     )
 
 
 def _addition(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
     out: list[Decision] = []
     stop = next(
-        (lv for ref, lv in sorted(now.levers.items()) if ref.endswith("/addition/stop_temp")), None
+        (lv for ref, lv in sorted(now.settings.items()) if ref.endswith("/addition/stop_temp")),
+        None,
     )
     power = next(
-        (lv for ref, lv in sorted(now.levers.items()) if ref.endswith("/addition/max_power")), None
+        (lv for ref, lv in sorted(now.settings.items()) if ref.endswith("/addition/max_power")),
+        None,
     )
     if problem.addition is None:
         return out

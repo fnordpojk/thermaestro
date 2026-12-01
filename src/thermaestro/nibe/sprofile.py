@@ -12,7 +12,7 @@ and unavailable until they have been tried on a real pump.
 
 from collections.abc import Iterable, Mapping
 
-from ..cap.model import Lever, Verify
+from ..cap.model import ControlledSetting, Verify
 from .maps import ModelMap
 from .profile import (
     BRINE_STOPPED,
@@ -186,7 +186,7 @@ def definitions(
 UNAVAILABLE = "not yet read on a real S-series pump"
 
 
-def levers(
+def settings(
     model: ModelMap,
     points: Mapping[str, PointDef],
     values: Mapping[int, float | int | None],
@@ -200,14 +200,14 @@ def levers(
     for path, register in (("cs1/heating.offset", 40030), ("dhw/mode", 40056)):
         point = f"{path.split('/')[0]}/x.nibe.{register}"
         if point in points:
-            lever = Lever(
+            setting = ControlledSetting(
                 path=f"{UNIT}/{path}",
                 kind="setting",
                 verify=Verify(kind="readback", point=f"{UNIT}/{point}"),
                 touches=(f"x.nibe.{register}",),
                 unavailable=UNAVAILABLE,
             )
-            out.append(Spec(lever, register=register))
+            out.append(Spec(setting, register=register))
     return out
 
 
@@ -226,8 +226,8 @@ S_SERIES = Family(
     meters=METERS,
     systems=SYSTEMS,
     groups=definitions,
-    levers=levers,
-    lever_paths=("cs1/heating.offset", "dhw/mode"),
+    settings=settings,
+    setting_paths=("cs1/heating.offset", "dhw/mode"),
     rule_registers=(POOL_VALVE, DEFROST),
     poll_round_s=10.0,
 )

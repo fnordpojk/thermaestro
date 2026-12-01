@@ -630,7 +630,7 @@ OUTCOMES = {
 }
 
 
-def lever(path: str) -> str:
+def setting(path: str) -> str:
     name = path.rpartition("/")[2]
     return i18n._(LEVERS[name]) if name in LEVERS else name
 

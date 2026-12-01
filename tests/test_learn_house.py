@@ -360,7 +360,7 @@ async def test_a_system_without_a_room_sensor_learns_its_pumps_curve(tmp_path: P
             node(path="hp1/compressor.ep14", kind="compressor"),
         ],
         points=[node(path="hp1/compressor.ep14/state")],
-        levers=[node(path="hp1/cs1/heating.offset", verify=node(point="hp1/cs1/x.nibe.47011"))],
+        settings=[node(path="hp1/cs1/heating.offset", verify=node(point="hp1/cs1/x.nibe.47011"))],
     )
     host = cast(Any, node(instances={"dev": node(described=described)}))
 

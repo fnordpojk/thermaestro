@@ -27,7 +27,7 @@ from thermaestro.core import Key
 from thermaestro.nibe import profile
 from thermaestro.nibe.maps import load
 from thermaestro.nibe.plugin import NibePlugin
-from thermaestro.store import LeverMode
+from thermaestro.store import SettingMode
 
 
 def scenario(seed: int = 1, **changes: object) -> Scenario:
@@ -105,9 +105,9 @@ def test_the_block_holds_off_charges_for_hours(tmp_path: Path) -> None:
     s = scenario(draws=(Draw(hour=1.0, liters=30.0, minutes=4.0),)).set({47050: 0})
 
     async def body() -> None:
-        sim = Sim(s, tmp_path, levers={"dhw/block": "control"})
+        sim = Sim(s, tmp_path, settings={"dhw/block": "control"})
         async with running(sim):
-            engaged = await sim.act("dhw/block", "engage")
+            engaged = await sim.act("dhw/block", "activate")
             assert engaged.outcome == "awaiting_effect"
             assert sim.plant.registers[47044] == s16(35.0)
             await sim.run(8 / 24)
@@ -128,7 +128,7 @@ def test_price_adaption_must_be_confirmed_off(tmp_path: Path) -> None:
     s = scenario()
 
     async def body() -> None:
-        sim = Sim(s, tmp_path, levers={"cs1/heating.offset": "control"}, confirmed_off={})
+        sim = Sim(s, tmp_path, settings={"cs1/heating.offset": "control"}, confirmed_off={})
         async with running(sim):
             result = await sim.act("cs1/heating.offset", "set", {"value": 2})
             assert (result.outcome, result.detail) == (
@@ -147,9 +147,9 @@ def test_a_restart_mid_hold_puts_it_back(tmp_path: Path) -> None:
     s = scenario()
 
     async def body() -> None:
-        sim = Sim(s, tmp_path, levers={"dhw/block": "control"})
+        sim = Sim(s, tmp_path, settings={"dhw/block": "control"})
         async with running(sim):
-            await sim.act("dhw/block", "engage")
+            await sim.act("dhw/block", "activate")
             await sim.stop(restore=False)
             await sim.advance(3600)
             assert sim.plant.registers[47044] == s16(35.0)
@@ -159,7 +159,7 @@ def test_a_restart_mid_hold_puts_it_back(tmp_path: Path) -> None:
             assert not sim.executor.claims["pump:hp1/dhw/block"].held
 
     run(s, body)
-    restores = [e for e in audited(tmp_path) if e["what"] == "lever.restore"]
+    restores = [e for e in audited(tmp_path) if e["what"] == "setting.restore"]
     assert restores[0]["why"] == "Thermaestro restarted without restoring this"
 
 
@@ -169,7 +169,7 @@ def test_a_change_made_elsewhere_is_let_go(tmp_path: Path) -> None:
     s = scenario()
 
     async def body() -> None:
-        sim = Sim(s, tmp_path, levers={"cs1/heating.offset": "control"})
+        sim = Sim(s, tmp_path, settings={"cs1/heating.offset": "control"})
         async with running(sim):
             assert (await sim.act("cs1/heating.offset", "set", {"value": 2})).outcome == "verified"
             sim.bus.foreign_write(47011, 5)
@@ -186,7 +186,7 @@ def test_accepted_but_not_kept(tmp_path: Path) -> None:
     s = scenario()
 
     async def body() -> None:
-        sim = Sim(s, tmp_path, levers={"cs1/heating.offset": "control"})
+        sim = Sim(s, tmp_path, settings={"cs1/heating.offset": "control"})
         async with running(sim):
             assert isinstance(sim.plant, Plant)
             found = signed(sim.plant.registers[47011], 8)
@@ -204,7 +204,7 @@ def test_a_silent_planner_has_everything_put_back(tmp_path: Path) -> None:
     s = scenario()
 
     async def body() -> None:
-        sim = Sim(s, tmp_path, levers={"cs1/heating.offset": "control"})
+        sim = Sim(s, tmp_path, settings={"cs1/heating.offset": "control"})
         async with running(sim):
             found = signed(sim.plant.registers[47011], 8)
             sim.executor.heartbeat()
@@ -213,7 +213,7 @@ def test_a_silent_planner_has_everything_put_back(tmp_path: Path) -> None:
             assert signed(sim.plant.registers[47011], 8) == found
 
     run(s, body)
-    restores = [e for e in audited(tmp_path) if e["what"] == "lever.restore"]
+    restores = [e for e in audited(tmp_path) if e["what"] == "setting.restore"]
     assert restores[0]["why"] == "the planner stopped answering"
 
 
@@ -228,17 +228,17 @@ async def stand_in(sim: Sim) -> None:
     the addition off in the evening."""
     hour = clock.now().hour
     peak = 6 <= hour < 9 or 17 <= hour < 20
-    await sim.act("dhw/block", "engage" if peak else "release")
+    await sim.act("dhw/block", "activate" if peak else "release")
     top = sim.value("dhw/temp.top")
     if hour == 13 and top is not None and top < 49:
-        await sim.act("dhw/boost_once", "fire")
+        await sim.act("dhw/boost_once", "start")
     await sim.act("cs1/heating.offset", "set", {"value": 1 if hour < 5 else 0})
     await sim.act("addition/stop_temp", "set", {"value": -20.0 if 16 <= hour < 21 else 5.0})
 
 
 def intended(sim: Sim) -> list[tuple[float, str, str, str]]:
     return [
-        (r.slot, r.lever, r.op, json.dumps(r.params, sort_keys=True))
+        (r.slot, r.setting, r.op, json.dumps(r.params, sort_keys=True))
         for r in sim.requests
         if r.intended
     ]
@@ -247,8 +247,8 @@ def intended(sim: Sim) -> list[tuple[float, str, str, str]]:
 def shadow_equals_control(path: Path, s: Scenario, days: float) -> None:
     """The same scenario in control, then in shadow on the control run's recorded plant:
     the same intended writes, slot for slot, and none at all from shadow."""
-    controls: dict[str, LeverMode] = dict.fromkeys(LEVERS, "control")
-    shadows: dict[str, LeverMode] = dict.fromkeys(LEVERS, "shadow")
+    controls: dict[str, SettingMode] = dict.fromkeys(LEVERS, "control")
+    shadows: dict[str, SettingMode] = dict.fromkeys(LEVERS, "shadow")
 
     async def control() -> Sim:
         sim = Sim(s, path / "control", controls, record=True)
@@ -268,20 +268,20 @@ def shadow_equals_control(path: Path, s: Scenario, days: float) -> None:
     copied = run(s, lambda: shadow(done.frames))
     wanted = intended(done)
     assert len(wanted) >= 8 * days
-    assert {lever for _, lever, _, _ in wanted} >= set(LEVERS) - {"dhw/boost_once"}
+    assert {setting for _, setting, _, _ in wanted} >= set(LEVERS) - {"dhw/boost_once"}
     assert intended(copied) == wanted
     assert all(r.outcome == "shadowed" for r in copied.requests if r.intended)
     assert copied.bus.writes == []
-    # Writes stay inside the claims: only the levers' own registers, never one that is
+    # Writes stay inside the claims: only the settings' own registers, never one that is
     # never written, never an alarm reset.
     model = load("bus").model("F1245")
     specs = {
-        x.path: x for x in profile.levers(model, profile.BUS.layout(model, [1]).points, {}, None)
+        x.path: x for x in profile.settings(model, profile.BUS.layout(model, [1]).points, {}, None)
     }
     claimed = {
         int(touched.removeprefix("x.nibe."))
-        for lever in LEVERS
-        for touched in specs[f"hp1/{lever}"].lever.touches
+        for setting in LEVERS
+        for touched in specs[f"hp1/{setting}"].setting.touches
     }
     written = {register for _, register, _ in done.bus.writes}
     assert written <= claimed

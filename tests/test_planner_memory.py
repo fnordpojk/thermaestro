@@ -8,7 +8,7 @@ from typing import Any, cast
 from thermaestro.core import AuditLog, Values
 from thermaestro.intents import Calendar, Capabilities, Resolver
 from thermaestro.learn import Learnings
-from thermaestro.planner import LeverState, Planner, Situation, Tank
+from thermaestro.planner import Planner, SettingState, Situation, Tank
 from thermaestro.planner.model import FRESH_S, Effect, Memory
 from thermaestro.planner.rules import BLOCK_MOST
 from thermaestro.store import Database
@@ -83,7 +83,7 @@ async def test_how_long_a_block_holds_is_kept_whichever_planner_holds_it(tmp_pat
             prices=[],
             rooms=[],
             tanks={TANK: Tank(TANK, 48.0, 35.0, 45.0)},
-            levers={block: LeverState(block, "hold", held=held)},
+            settings={block: SettingState(block, "block", held=held)},
             demand=demand,
         )
 
@@ -171,7 +171,7 @@ async def test_an_ordinary_charge_isnt_taken_for_the_periodic_increase(tmp_path:
             prices=[],
             rooms=[],
             tanks={TANK: tank},
-            levers={},
+            settings={},
         )
 
     economy = Tank(TANK, 48.5, 41.0, 45.0, charge=44.0, periodic_stop=55.0)
@@ -186,11 +186,11 @@ async def test_an_ordinary_charge_isnt_taken_for_the_periodic_increase(tmp_path:
 
 async def test_the_offset_stays_within_three_steps_of_the_households(tmp_path: Path) -> None:
     """Both planners see the offset's range as the household's own offset, what it is put
-    back to, give or take three steps, within the lever's own: a value left behind is a few
+    back to, give or take three steps, within the setting's own: a value left behind is a few
     degrees of water."""
     from types import SimpleNamespace
 
-    from leverfake import LEVERS
+    from settingfake import LEVERS
 
     from thermaestro.cap.model import Envelope
     from thermaestro.core.executor import Claim
@@ -212,12 +212,12 @@ async def test_the_offset_stays_within_three_steps_of_the_households(tmp_path: P
             ),
         )
         p._executor = cast(Any, SimpleNamespace(claims={}))
-        found = p._lever_state("dev", ref, offset, Control())
-        assert (found.low, found.high) == (-10, -5)  # found at -8: no lower than the lever's
+        found = p._setting_state("dev", ref, offset, Control())
+        assert (found.low, found.high) == (-10, -5)  # found at -8: no lower than the setting's
         claimed = Claim(ref, NOW.timestamp(), -4, "control", last=-6)
         p._executor = cast(Any, SimpleNamespace(claims={ref: claimed}))
-        found = p._lever_state("dev", ref, offset, Control())
+        found = p._setting_state("dev", ref, offset, Control())
         assert (found.low, found.high, found.current) == (-7, -1, -6)
         other = LEVERS[0]  # not a heating offset: its own range
-        found = p._lever_state("dev", "dev:hp1/offset", other, Control())
+        found = p._setting_state("dev", "dev:hp1/offset", other, Control())
         assert (found.low, found.high) == (-10, 10)

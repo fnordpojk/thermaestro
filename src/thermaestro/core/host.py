@@ -374,7 +374,7 @@ def _merge(old: Described, change: Described) -> Described:
         update={
             "nodes": merged(old.nodes, change.nodes, "path"),
             "points": merged(old.points, change.points, "path"),
-            "levers": merged(old.levers, change.levers, "path"),
+            "settings": merged(old.settings, change.settings, "path"),
             "series": merged(old.series, change.series, "id"),
             "provider": change.provider or old.provider,
         }

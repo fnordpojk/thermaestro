@@ -1,4 +1,4 @@
-"""From the plan to the levers: the offset's steps within the write budget, a tank's
+"""From the plan to the settings: the offset's steps within the write budget, a tank's
 charges and holds, compressor starts at the pump's own pace, the addition and a pool."""
 
 from dataclasses import replace
@@ -7,18 +7,18 @@ from datetime import UTC, datetime
 import pytest
 
 from thermaestro.optimize import Addition, Band, Deadline, Plan, Pool, Problem, Slot, Tank
-from thermaestro.optimize.levers import Now, TankNow, decide, steps
 from thermaestro.optimize.problem import PoolPlan, SystemPlan, TankPlan
+from thermaestro.optimize.settings import Now, TankNow, decide, steps
 from thermaestro.planner import reasons as R
-from thermaestro.planner.model import LeverState
+from thermaestro.planner.model import SettingState
 
 T0 = datetime(2026, 1, 12, 10, 0, tzinfo=UTC)
-OFFSET = LeverState(
+OFFSET = SettingState(
     "pump:hp1/cs1/heating.offset", "setting", low=-10, high=10, step=1, current=0, baseline=0
 )
 TANK = "pump:hp1/dhw"
-BLOCK = LeverState(f"{TANK}/block", "hold")
-BOOST = LeverState(f"{TANK}/boost_once", "trigger")
+BLOCK = SettingState(f"{TANK}/block", "block")
+BOOST = SettingState(f"{TANK}/boost_once", "one_shot")
 
 
 def test_the_offset_follows_the_plan_in_whole_steps() -> None:
@@ -77,19 +77,19 @@ def now(**kw: object) -> Now:
 def test_a_charge_the_plan_makes_now_is_started() -> None:
     t = tank(deadlines=(Deadline(slot=7, at_least=52.0, rank=3),))
     [d] = decide(planned([1.0] + [0.0] * 15), problem(t), now())
-    assert (d.lever, d.op, d.rank) == (BOOST.ref, "fire", 3)
+    assert (d.setting, d.op, d.rank) == (BOOST.ref, "start", 3)
     assert d.reason.startswith("hot water 52 °C by 12:00: the plan charges now")
 
 
 def test_the_pumps_own_charges_are_held_off_until_the_plan_charges() -> None:
     [d] = decide(planned([0.0] * 8 + [1.0] + [0.0] * 7), problem(tank()), now())
-    assert (d.lever, d.op) == (BLOCK.ref, "engage")
+    assert (d.setting, d.op) == (BLOCK.ref, "activate")
     assert d.reason == "the plan: the pump's own hot-water charges blocked; it charges at 12:00"
     assert d.said == ((R.BLOCK_PLANNED, {"when": "12:00"}),)  # each reader's language
-    held = now(levers={BLOCK.ref: replace(BLOCK, held=True), BOOST.ref: BOOST})
+    held = now(settings={BLOCK.ref: replace(BLOCK, held=True), BOOST.ref: BOOST})
     # For price alone, it is let go and the pump charges by itself: no charge is started.
     found = decide(planned([0.6] + [0.0] * 15), problem(tank()), held)
-    assert [(d.lever, d.op) for d in found] == [(BLOCK.ref, "release")]
+    assert [(d.setting, d.op) for d in found] == [(BLOCK.ref, "release")]
     # Held until the plan charges within the slot after; once let go, held again only
     # while nothing is planned for an hour.
     assert decide(planned([0.0] * 3 + [1.0] + [0.0] * 12), problem(tank()), held) == []
@@ -101,22 +101,24 @@ def test_the_pumps_own_charges_are_held_off_until_the_plan_charges() -> None:
 def test_a_charge_the_plan_makes_for_price_is_the_block_let_go_where_the_tank_has_room() -> None:
     held = {BLOCK.ref: replace(BLOCK, held=True), BOOST.ref: BOOST}
     soon = planned([0.6] + [0.0] * 15)
-    room = decide(soon, problem(tank()), now(levers=held))
-    assert [(d.lever, d.op) for d in room] == [(BLOCK.ref, "release")]
+    room = decide(soon, problem(tank()), now(settings=held))
+    assert [(d.setting, d.op) for d in room] == [(BLOCK.ref, "release")]
     # The charge sensor at the mode's own start: a release would start nothing, so it holds.
-    full = now(levers=held, tanks={TANK: TankNow(52.0, 40.0, False, room=False)})
+    full = now(settings=held, tanks={TANK: TankNow(52.0, 40.0, False, room=False)})
     assert decide(soon, problem(tank()), full) == []
     # Not held, and a charge planned within the hour but no room: held off till there is.
     free = now(tanks={TANK: TankNow(52.0, 40.0, False, room=False)})
-    assert [(d.lever, d.op) for d in decide(soon, problem(tank()), free)] == [(BLOCK.ref, "engage")]
+    assert [(d.setting, d.op) for d in decide(soon, problem(tank()), free)] == [
+        (BLOCK.ref, "activate")
+    ]
 
 
 def test_a_block_held_the_longest_is_let_go_and_not_held_again_until_a_charge() -> None:
     spent = {TANK: TankNow(48.0, 40.0, False, spent=True)}
-    held = now(levers={BLOCK.ref: replace(BLOCK, held=True), BOOST.ref: BOOST}, tanks=spent)
+    held = now(settings={BLOCK.ref: replace(BLOCK, held=True), BOOST.ref: BOOST}, tanks=spent)
     # The plan would hold on: nothing is planned for hours.
     found = decide(planned([0.0] * 16), problem(tank()), held)
-    assert [(d.lever, d.op, d.reason) for d in found] == [
+    assert [(d.setting, d.op, d.reason) for d in found] == [
         (BLOCK.ref, "release", "blocked long enough: the pump may charge again")
     ]
     # A limit kept, not price: ranked to survive a spent write budget (rank 3 at most).
@@ -131,30 +133,30 @@ def test_behind_plain_nibegw_a_block_keeps_the_wider_margin() -> None:
     low = {TANK: TankNow(44.0, 40.0, False)}
     assert decide(nothing, problem(tank()), now(tanks=low)) == []
     timed = {BLOCK.ref: replace(BLOCK, deadman=True), BOOST.ref: BOOST}
-    found = decide(nothing, problem(tank()), now(levers=timed, tanks=low))
-    assert [(d.lever, d.op) for d in found] == [(BLOCK.ref, "engage")]
+    found = decide(nothing, problem(tank()), now(settings=timed, tanks=low))
+    assert [(d.setting, d.op) for d in found] == [(BLOCK.ref, "activate")]
 
 
 def test_near_its_floor_every_hold_goes_whatever_the_plan() -> None:
     held = now(
-        levers={BLOCK.ref: replace(BLOCK, held=True), BOOST.ref: BOOST},
+        settings={BLOCK.ref: replace(BLOCK, held=True), BOOST.ref: BOOST},
         tanks={TANK: TankNow(39.5, 40.0, False)},
     )
     found = decide(planned([0.0] * 16), problem(tank()), held)
-    assert [(d.op, d.rank) for d in found] == [("release", 1), ("fire", 1)]
+    assert [(d.op, d.rank) for d in found] == [("release", 1), ("start", 1)]
 
 
 def test_a_boost_asked_for_now_is_fired_whatever_the_plan() -> None:
     """The plan charges only for deadlines; a boost now, asked by the household, is carried
     out at once, a hold on the pump's charges let go for it."""
     held = now(
-        levers={BLOCK.ref: replace(BLOCK, held=True), BOOST.ref: BOOST},
+        settings={BLOCK.ref: replace(BLOCK, held=True), BOOST.ref: BOOST},
         boosts={TANK: 2},
     )
     found = decide(planned([0.0] * 16), problem(tank()), held)
-    assert [(d.lever, d.op, d.rank, d.reason) for d in found] == [
+    assert [(d.setting, d.op, d.rank, d.reason) for d in found] == [
         (BLOCK.ref, "release", 2, "boost now, as asked"),
-        (BOOST.ref, "fire", 2, "boost now, as asked"),
+        (BOOST.ref, "start", 2, "boost now, as asked"),
     ]
     # Already charging: nothing more to ask, and nothing held off for price meanwhile.
     charging = now(boosts={TANK: 2}, tanks={TANK: TankNow(48.0, 40.0, True)})
@@ -173,12 +175,12 @@ def test_starts_stay_at_the_pumps_own_pace() -> None:
     # A must deadline doesn't wait.
     urgent = tank(deadlines=(Deadline(slot=3, at_least=52.0, rank=3),))
     assert [d.op for d in decide(planned([1.0] + [0.0] * 15), problem(urgent), standing)] == [
-        "fire"
+        "start"
     ]
     # Nor does a compressor already running: no start to count.
     running = replace(standing, compressor_on=True, stopped_s=None)
     should = problem(tank(deadlines=SHOULD))
-    assert [d.op for d in decide(planned([1.0] + [0.0] * 15), should, running)] == ["fire"]
+    assert [d.op for d in decide(planned([1.0] + [0.0] * 15), should, running)] == ["start"]
 
 
 def test_a_compressor_that_just_stopped_isnt_started_for_price() -> None:
@@ -187,36 +189,36 @@ def test_a_compressor_that_just_stopped_isnt_started_for_price() -> None:
 
 
 def test_the_addition_is_kept_off_where_the_plan_needs_none() -> None:
-    stop = LeverState(
+    stop = SettingState(
         "pump:hp1/addition/stop_temp", "setting", low=-30, high=10, step=1, current=5, baseline=5
     )
     p = Problem(
         (Slot(T0.timestamp()),) * 4, addition=Addition(kw=6.0, policy="when_needed"), price=True
     )
     plan = Plan(True, systems={"pump:hp1/cs1": SystemPlan("pump:hp1/cs1", addition_kw=[0.0])})
-    [d] = decide(plan, p, now(levers={stop.ref: stop}))
-    # At -15 °C, not the lever's lowest: left there, it still helps in real cold.
+    [d] = decide(plan, p, now(settings={stop.ref: stop}))
+    # At -15 °C, not the setting's lowest: left there, it still helps in real cold.
     assert (d.op, d.params) == ("set", {"value": -15})
-    assert decide(plan, p, now(levers={stop.ref: replace(stop, current=-15)})) == []
+    assert decide(plan, p, now(settings={stop.ref: replace(stop, current=-15)})) == []
     used = Plan(True, systems={"pump:hp1/cs1": SystemPlan("pump:hp1/cs1", addition_kw=[2.0])})
     off = replace(stop, current=-15)
-    [d] = decide(used, p, now(levers={stop.ref: off}))
+    [d] = decide(used, p, now(settings={stop.ref: off}))
     assert d.op == "restore"
     # Left to the pump, as the household chose.
     pump = replace(p, addition=Addition(kw=6.0, policy="pump"))
-    assert decide(plan, pump, now(levers={stop.ref: stop})) == []
+    assert decide(plan, pump, now(settings={stop.ref: stop})) == []
 
 
 def test_a_pool_heats_when_the_plan_heats_it() -> None:
     scope = "pump:hp1/pool1"
-    start = LeverState(f"{scope}/start_temp", "setting", low=5, high=35, step=0.5, current=22)
+    start = SettingState(f"{scope}/start_temp", "setting", low=5, high=35, step=0.5, current=22)
     pool = Pool(scope, 25.0, 0.2, 0.002, (Band(24.0, 28.0),) * 16, 1.5)
     p = Problem(tuple(Slot(T0.timestamp() + 900 * j) for j in range(16)), pools=(pool,))
     heats = Plan(True, pools={scope: PoolPlan(scope, [1.0] + [0.0] * 15, [25.0] * 16)})
-    [d] = decide(heats, p, now(levers={start.ref: start}, pools={scope: 25.0}))
+    [d] = decide(heats, p, now(settings={start.ref: start}, pools={scope: 25.0}))
     assert d.params == {"value": pytest.approx(25.5)}
     rests = Plan(True, pools={scope: PoolPlan(scope, [0.0] * 16, [25.0] * 16)})
-    [d] = decide(rests, p, now(levers={start.ref: start}, pools={scope: 25.0}))
+    [d] = decide(rests, p, now(settings={start.ref: start}, pools={scope: 25.0}))
     assert d.params == {"value": 24.0}
 
 
@@ -245,9 +247,9 @@ def test_a_room_outside_its_band_is_never_stepped_away_from() -> None:
     lower = Plan(
         True, systems={system.scope: SystemPlan(system.scope, offset=[-2.0] * 4, room=[21.0] * 4)}
     )
-    cold = now(levers={OFFSET.ref: OFFSET}, rooms_below={system.scope: "Bedroom"})
+    cold = now(settings={OFFSET.ref: OFFSET}, rooms_below={system.scope: "Bedroom"})
     assert decide(lower, p, cold) == []
-    warm = now(levers={OFFSET.ref: OFFSET}, rooms_above={system.scope: "Bedroom"})
+    warm = now(settings={OFFSET.ref: OFFSET}, rooms_above={system.scope: "Bedroom"})
     higher = Plan(
         True, systems={system.scope: SystemPlan(system.scope, offset=[2.0] * 4, room=[21.0] * 4)}
     )

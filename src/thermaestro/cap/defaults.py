@@ -7,7 +7,7 @@ reported "this controlled setting works" doesn't let the planner use it unattend
 
 from dataclasses import dataclass
 
-from .model import Lever, Persistence, Range, Wear
+from .model import ControlledSetting, Persistence, Range, Wear
 
 STORED = Persistence(kind="stored")
 FLASH = Wear(kind="flash")
@@ -28,33 +28,33 @@ class Assumed:
     """None: long, so follow-up waits before evaluating."""
 
 
-def assume(lever: Lever) -> Assumed:
+def assume(setting: ControlledSetting) -> Assumed:
     return Assumed(
-        works=lever.works.trusted and lever.works.value is True,
-        persistence=_persistence(lever),
-        wear=_wear(lever),
+        works=setting.works.trusted and setting.works.value is True,
+        persistence=_persistence(setting),
+        wear=_wear(setting),
         can_disable={
             f.name: f.can_disable.trusted and f.can_disable.value is True
-            for f in lever.competing_features
+            for f in setting.competing_features
         },
         ranges={
-            name: p.range.value if p.range.trusted else None for name, p in lever.params.items()
+            name: p.range.value if p.range.trusted else None for name, p in setting.params.items()
         },
-        effect_delay_s=lever.effect_delay_s.value if lever.effect_delay_s.trusted else None,
+        effect_delay_s=setting.effect_delay_s.value if setting.effect_delay_s.trusted else None,
     )
 
 
-def _persistence(lever: Lever) -> Persistence:
+def _persistence(setting: ControlledSetting) -> Persistence:
     # Any stated persistence is careful in its own way: stored costs wear, and volatile or
     # leased means the setting must be applied again. Only a refuted one isn't used.
-    k = lever.persistence
+    k = setting.persistence
     if k.value is None or k.known == "refuted":
         return STORED
     return k.value
 
 
-def _wear(lever: Lever) -> Wear:
-    k = lever.wear
+def _wear(setting: ControlledSetting) -> Wear:
+    k = setting.wear
     if k.value is None or k.known == "refuted":
         return FLASH
     if k.trusted or k.value.kind != "none":

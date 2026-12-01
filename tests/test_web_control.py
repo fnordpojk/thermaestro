@@ -1,5 +1,5 @@
 """Control over the API: asking for intents and ending them, levels, setup's answers about
-the house, the levers' modes, and the plan."""
+the house, the settings' modes, and the plan."""
 
 import asyncio
 import html
@@ -12,7 +12,7 @@ from typing import Any, cast
 
 import httpx
 import pytest
-from leverfake import LeverDevice
+from settingfake import SettingDevice
 from test_core_executor import OFFSET, Rig, rig
 from test_web import ADMIN_PASSWORD, FAST, KEY, ORIGIN, csrf_of, form
 
@@ -44,7 +44,7 @@ MODE = "dev:hp1/mode"
 
 @asynccontextmanager
 async def site(
-    tmp_path: Path, device: LeverDevice | None = None
+    tmp_path: Path, device: SettingDevice | None = None
 ) -> AsyncIterator[tuple[Rig, Services, httpx.AsyncClient]]:
     async with rig(tmp_path, device=device) as r:
         audit = AuditLog(tmp_path / "web-audit")
@@ -126,10 +126,10 @@ async def test_the_household_asks_for_a_while_but_doesnt_set_the_stance(tmp_path
         )
         assert stance.status_code == 403
         assert "intent." in stance.json()["error"]
-        levers = await client.put(
-            f"/api/v1/levers/{OFFSET}/mode", json={"mode": "control"}, headers=headers
+        settings = await client.put(
+            f"/api/v1/settings/{OFFSET}/mode", json={"mode": "control"}, headers=headers
         )
-        assert levers.status_code == 403
+        assert settings.status_code == 403
 
 
 async def test_levels(tmp_path: Path) -> None:
@@ -166,7 +166,7 @@ async def test_setup_answers_about_the_house(tmp_path: Path) -> None:
         assert bad.status_code == 400
 
 
-class Documented(LeverDevice):
+class Documented(SettingDevice):
     """A pump with a hot-water tank and a compressor; its plugin documents only the
     compressor."""
 
@@ -215,35 +215,35 @@ async def test_what_the_documentation_says(tmp_path: Path) -> None:
         assert bad.status_code == 400
 
 
-async def test_a_lever_off_in_shadow_and_in_control(tmp_path: Path) -> None:
+async def test_a_setting_off_in_shadow_and_in_control(tmp_path: Path) -> None:
     async with site(tmp_path) as (r, _, client):
         headers = await login(client, "admin")
-        levers = {lv["lever"]: lv for lv in (await client.get("/api/v1/levers")).json()}
-        assert levers[OFFSET]["mode"] == "off"
-        assert levers[MODE]["competing"] == [{"name": "the schedule", "confirmed_off": False}]
+        settings = {lv["setting"]: lv for lv in (await client.get("/api/v1/settings")).json()}
+        assert settings[OFFSET]["mode"] == "off"
+        assert settings[MODE]["competing"] == [{"name": "the schedule", "confirmed_off": False}]
         shadow = await client.put(
-            f"/api/v1/levers/{OFFSET}/mode", json={"mode": "shadow"}, headers=headers
+            f"/api/v1/settings/{OFFSET}/mode", json={"mode": "shadow"}, headers=headers
         )
         assert shadow.status_code == 200, shadow.text
-        assert (await r.db.get(Control) or Control()).levers == {OFFSET: "shadow"}
+        assert (await r.db.get(Control) or Control()).settings == {OFFSET: "shadow"}
         unknown = await client.put(
-            f"/api/v1/levers/{MODE}/confirmed-off", json={"features": ["nope"]}, headers=headers
+            f"/api/v1/settings/{MODE}/confirmed-off", json={"features": ["nope"]}, headers=headers
         )
         assert unknown.status_code == 400
         confirmed = await client.put(
-            f"/api/v1/levers/{MODE}/confirmed-off",
+            f"/api/v1/settings/{MODE}/confirmed-off",
             json={"features": ["the schedule"]},
             headers=headers,
         )
         assert confirmed.status_code == 200
-        levers = {lv["lever"]: lv for lv in (await client.get("/api/v1/levers")).json()}
-        assert levers[MODE]["competing"] == [{"name": "the schedule", "confirmed_off": True}]
+        settings = {lv["setting"]: lv for lv in (await client.get("/api/v1/settings")).json()}
+        assert settings[MODE]["competing"] == [{"name": "the schedule", "confirmed_off": True}]
         bad = await client.put(
-            f"/api/v1/levers/{OFFSET}/mode", json={"mode": "on"}, headers=headers
+            f"/api/v1/settings/{OFFSET}/mode", json={"mode": "on"}, headers=headers
         )
         assert bad.status_code == 400
         missing = await client.put(
-            "/api/v1/levers/dev:hp1/nothing/mode", json={"mode": "shadow"}, headers=headers
+            "/api/v1/settings/dev:hp1/nothing/mode", json={"mode": "shadow"}, headers=headers
         )
         assert missing.status_code == 404
 
@@ -252,14 +252,14 @@ async def test_a_baseline_and_a_persons_write(tmp_path: Path) -> None:
     async with site(tmp_path) as (r, _, client):
         headers = await login(client, "admin")
         put = await client.put(
-            f"/api/v1/levers/{OFFSET}/baseline", json={"value": 2}, headers=headers
+            f"/api/v1/settings/{OFFSET}/baseline", json={"value": 2}, headers=headers
         )
         assert put.status_code == 200, put.text
-        levers = {lv["lever"]: lv for lv in (await client.get("/api/v1/levers")).json()}
-        assert levers[OFFSET]["baseline"] == 2
-        assert levers[MODE]["choices"] == ["eco", "normal"]
+        settings = {lv["setting"]: lv for lv in (await client.get("/api/v1/settings")).json()}
+        assert settings[OFFSET]["baseline"] == 2
+        assert settings[MODE]["choices"] == ["eco", "normal"]
         bad = await client.put(
-            f"/api/v1/levers/{OFFSET}/baseline", json={"value": 99}, headers=headers
+            f"/api/v1/settings/{OFFSET}/baseline", json={"value": 99}, headers=headers
         )
         assert (bad.status_code, bad.json()["error"]) == (400, "99 is above 10")
         wrote = await client.post(
@@ -268,8 +268,8 @@ async def test_a_baseline_and_a_persons_write(tmp_path: Path) -> None:
             headers=headers,
         )
         assert wrote.json() == {"outcome": "verified", "detail": None}
-        assert f'action="/levers/{OFFSET}/baseline"' in (await client.get("/setup/control")).text
-        done = await form(client, "/setup/control", f"/levers/{OFFSET}/baseline", value="-1")
+        assert f'action="/settings/{OFFSET}/baseline"' in (await client.get("/setup/control")).text
+        done = await form(client, "/setup/control", f"/settings/{OFFSET}/baseline", value="-1")
         assert done.status_code == 303
         assert r.executor.claims[OFFSET].baseline == -1
         await form(client, "/", "/logout")
@@ -384,7 +384,7 @@ async def test_the_plan_ahead_and_the_planners_side_by_side(tmp_path: Path) -> N
             )
             for planner, driving, value in (("rules", 1, 1), ("optimizer", 0, 2)):
                 tx.execute(
-                    "INSERT INTO planned (t, planner, driving, lever, op, params, rank, why)"
+                    "INSERT INTO planned (t, planner, driving, setting, op, params, rank, why)"
                     " VALUES (?, ?, ?, ?, 'set', ?, 7, ?)",
                     (t, planner, driving, OFFSET, json.dumps({"value": value}), f"{planner} says"),
                 )
@@ -411,34 +411,36 @@ async def test_the_plan_ahead_and_the_planners_side_by_side(tmp_path: Path) -> N
 # --- the pages ----------------------------------------------------------------------------
 
 
-async def test_the_control_page_switches_a_lever(tmp_path: Path) -> None:
+async def test_the_control_page_switches_a_setting(tmp_path: Path) -> None:
     async with site(tmp_path) as (r, _, client):
         await login(client, "admin")
         page = (await client.get("/setup/control")).text
         assert "the schedule is off" in page
-        assert f'action="/levers/{OFFSET}/mode"' in page
-        assert "alarm" not in page.lower()  # a person's lever, not a setting to hand over
-        done = await form(client, "/setup/control", f"/levers/{OFFSET}/mode", mode="shadow")
+        assert f'action="/settings/{OFFSET}/mode"' in page
+        assert "alarm" not in page.lower()  # one only a person starts, not one to hand over
+        done = await form(client, "/setup/control", f"/settings/{OFFSET}/mode", mode="shadow")
         assert done.status_code == 303
-        assert (await r.db.get(Control) or Control()).levers == {OFFSET: "shadow"}
+        assert (await r.db.get(Control) or Control()).settings == {OFFSET: "shadow"}
         confirmed = await form(
-            client, "/setup/control", f"/levers/{MODE}/confirmed-off", features="the schedule"
+            client, "/setup/control", f"/settings/{MODE}/confirmed-off", features="the schedule"
         )
         assert confirmed.status_code == 303
         assert (await r.db.get(Control) or Control()).confirmed_off == {MODE: ("the schedule",)}
-        refused = await form(client, "/setup/control", f"/levers/{OFFSET}/mode", mode="on")
+        refused = await form(client, "/setup/control", f"/settings/{OFFSET}/mode", mode="on")
         assert refused.status_code == 400
         assert "a controlled setting is off, shadow, control" in refused.text
 
 
 async def test_the_control_page_says_which_settings_the_gateway_puts_back(tmp_path: Path) -> None:
-    device = LeverDevice()
+    device = SettingDevice()
     device.transport = Promises(fate="exact", ack=Ack(means="accepted"), deadman="supported")
     async with site(tmp_path, device) as (_, _, client):
         await login(client, "admin")
         page = (await client.get("/setup/control")).text
         assert page.count("gateway restores this to its original value") == 7  # and the block
-        rows = {lv["lever"]: lv["deadman"] for lv in (await client.get("/api/v1/levers")).json()}
+        rows = {
+            lv["setting"]: lv["deadman"] for lv in (await client.get("/api/v1/settings")).json()
+        }
         assert rows[OFFSET] is True  # a setting
         assert rows["dev:hp1/block"] is True  # a hold
         assert rows["dev:hp1/boost"] is False  # a trigger ends by itself
@@ -450,7 +452,7 @@ async def test_the_household_sees_the_settings_but_cant_switch_them(tmp_path: Pa
         page = await client.get("/setup/control")
         assert page.status_code in (200, 403)
         if page.status_code == 200:
-            assert f'action="/levers/{OFFSET}/mode"' not in page.text
+            assert f'action="/settings/{OFFSET}/mode"' not in page.text
 
 
 async def test_the_house_questions(tmp_path: Path) -> None:
@@ -650,15 +652,15 @@ async def test_shadow_beside_the_pump(tmp_path: Path) -> None:
         assert "set to 2" in page.text
         assert "shadow-chart" in page.text
         logged = (await client.get("/api/v1/shadow?days=1", headers=headers)).json()
-        assert [(x["lever"], x["params"]) for x in logged] == [(OFFSET, {"value": 2})]
+        assert [(x["setting"], x["params"]) for x in logged] == [(OFFSET, {"value": 2})]
         assert logged[0]["found"]["hp1/x.fake.offset"]["value"] == -4
-        exported = await client.get(f"/api/v1/shadow.csv?lever={OFFSET}", headers=headers)
+        exported = await client.get(f"/api/v1/shadow.csv?setting={OFFSET}", headers=headers)
         assert exported.headers["content-type"].startswith("text/csv")
         lines = exported.text.splitlines()
-        assert lines[0] == "time,lever,asked,value,the device showed,why"
+        assert lines[0] == "time,setting,asked,value,the device showed,why"
         assert f"{OFFSET},set,2,hp1/x.fake.offset=-4" in lines[1]
         series = (
-            await client.get(f"/api/v1/shadow/series?lever={OFFSET}&days=1", headers=headers)
+            await client.get(f"/api/v1/shadow/series?setting={OFFSET}&days=1", headers=headers)
         ).json()
         assert series["point"] == "hp1/x.fake.offset"
         assert [s["value"] for s in series["shadow"]] == [2]
@@ -746,7 +748,7 @@ async def test_coming_from_nibepi(tmp_path: Path) -> None:
 F1245 = load("bus").model("F1245")
 
 
-class NibeLike(LeverDevice):
+class NibeLike(SettingDevice):
     """The fake, saying it is a Nibe F1245 on the bus, with a few of its registers, kept raw
     and read in their units."""
 
@@ -911,13 +913,15 @@ async def test_saying_what_you_want(tmp_path: Path) -> None:
 async def test_the_plan_page_shows_what_was_asked(tmp_path: Path) -> None:
     async with site(tmp_path) as (r, _, client):
         headers = await login(client, "admin")
-        await client.put(f"/api/v1/levers/{OFFSET}/mode", json={"mode": "shadow"}, headers=headers)
+        await client.put(
+            f"/api/v1/settings/{OFFSET}/mode", json={"mode": "shadow"}, headers=headers
+        )
         result = await r.executor.act(
             OFFSET, "set", {"value": 2}, who="planner", why="cheap hours: warming"
         )
         assert result.outcome == "shadowed"
         changes = (await client.get("/api/v1/plan/changes")).json()
-        assert [(c["lever"], c["outcome"], c["why"]) for c in changes] == [
+        assert [(c["setting"], c["outcome"], c["why"]) for c in changes] == [
             (OFFSET, "shadowed", "cheap hours: warming")
         ]
         page = await client.get("/plan")

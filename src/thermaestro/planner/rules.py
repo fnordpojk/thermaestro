@@ -55,11 +55,11 @@ from .model import (
     RANK_SLIDER,
     SLOT,
     Decision,
-    LeverState,
     Memory,
     Part,
     Price,
     RoomReading,
+    SettingState,
     Situation,
     Tank,
     part,
@@ -227,11 +227,11 @@ def _number(value: object, default: float = 0.0) -> float:
     return default
 
 
-def _changed(lever: LeverState) -> bool:
-    return lever.held or (
-        lever.current is not None
-        and lever.baseline is not None
-        and _number(lever.current) != _number(lever.baseline)
+def _changed(setting: SettingState) -> bool:
+    return setting.held or (
+        setting.current is not None
+        and setting.baseline is not None
+        and _number(setting.current) != _number(setting.baseline)
     )
 
 
@@ -298,8 +298,8 @@ def _name(scope: str) -> str:
     return scope.removeprefix("room:").replace("-", " ").replace("_", " ")
 
 
-def _restore(lever: LeverState, why: Part, rank: int = RANK_SLIDER) -> list[Decision]:
-    return [Decision(lever.ref, "restore", rank=rank, **said(why))] if _changed(lever) else []
+def _restore(setting: SettingState, why: Part, rank: int = RANK_SLIDER) -> list[Decision]:
+    return [Decision(setting.ref, "restore", rank=rank, **said(why))] if _changed(setting) else []
 
 
 # --- heating ------------------------------------------------------------------------------
@@ -308,20 +308,20 @@ def _restore(lever: LeverState, why: Part, rank: int = RANK_SLIDER) -> list[Deci
 def heating(sit: Situation) -> list[Decision]:
     out: list[Decision] = []
     for system in sorted(sit.caps.systems):
-        lever = sit.levers.get(f"{system}/heating.offset")
-        if lever is None:
+        setting = sit.settings.get(f"{system}/heating.offset")
+        if setting is None:
             continue
         if not sit.heating:
-            out += _restore(lever, part(R.HEATING_STOP))
+            out += _restore(setting, part(R.HEATING_STOP))
             continue
-        if lever.unmet:
+        if setting.unmet:
             # The pump's built-in room control is on: it undoes an offset by itself, so no
             # shifting by price. Asked every round, changed or not, so the page says why.
             said_why = said(part(R.ROOM_CONTROL_ON))
-            out.append(Decision(lever.ref, "restore", rank=_price(sit), **said_why))
+            out.append(Decision(setting.ref, "restore", rank=_price(sit), **said_why))
             continue
         rooms = [r for r in sit.rooms if r.system == system]
-        found = _steer(sit, system, lever, rooms) if rooms else _shift(sit, system, lever)
+        found = _steer(sit, system, setting, rooms) if rooms else _shift(sit, system, setting)
         out += found
     return out
 
@@ -345,11 +345,11 @@ def _response_h(sit: Situation, system: str) -> float:
 
 
 def _steer(
-    sit: Situation, system: str, lever: LeverState, rooms: list[RoomReading]
+    sit: Situation, system: str, setting: SettingState, rooms: list[RoomReading]
 ) -> list[Decision]:
     live = [r for r in rooms if r.weight > 0]
     if not live:
-        return _restore(lever, part(R.NO_FRESH_ROOM), 2)
+        return _restore(setting, part(R.NO_FRESH_ROOM), 2)
     response = _response_h(sit, system)
     half = max(WINDOW, timedelta(hours=response))
     s = signal(sit.prices, sit.now, half)
@@ -379,7 +379,7 @@ def _steer(
         dt = min(1800.0, max(0.0, (sit.now - memory.last_round).total_seconds()))
     emitter = sit.caps.emitters.get(system, "unknown")
     kp = KP.get(emitter, KP["unknown"])
-    base = _number(lever.baseline, _number(lever.current))
+    base = _number(setting.baseline, _number(setting.current))
     step = kp * error * dt / (2 * response * 3600) * room.weight
     integral = memory.integral.get(system, 0.0)
     # Outside the comfort range the integral stops pushing the wrong way, so it doesn't hold the
@@ -389,15 +389,15 @@ def _steer(
     elif temp > high:
         integral = min(integral, 0.0)
     integral += step
-    lowest = (lever.low if lever.low is not None else -10.0) - base
-    highest = (lever.high if lever.high is not None else 10.0) - base
+    lowest = (setting.low if setting.low is not None else -10.0) - base
+    highest = (setting.high if setting.high is not None else 10.0) - base
     integral = max(lowest, min(highest, integral))
     memory.integral[system] = integral
     raw = base + kp * error * room.weight + integral
-    value = lever.fit(raw)
-    current = _number(lever.current, base)
+    value = setting.fit(raw)
+    current = _number(setting.current, base)
     below = temp < low
-    if low <= temp <= high and abs(raw - current) < DEADBAND * (lever.step or 1.0):
+    if low <= temp <= high and abs(raw - current) < DEADBAND * (setting.step or 1.0):
         value = current
     held_back = None
     if value > current and not below:
@@ -438,10 +438,10 @@ def _steer(
         rank = _price(sit)
         why = part(R.KEEPING, room=name, target=target)
     parts = [why] if held_back is None else [why, part(R.NOT_RAISED, why_label=held_back)]
-    return [Decision(lever.ref, "set", {"value": value}, rank, **said(*parts))]
+    return [Decision(setting.ref, "set", {"value": value}, rank, **said(*parts))]
 
 
-def _shift(sit: Situation, system: str, lever: LeverState) -> list[Decision]:
+def _shift(sit: Situation, system: str, setting: SettingState) -> list[Decision]:
     """Without a room sensor: the offset moved by price, within the household's bound."""
     bound = sit.force.bound("offset_shift", system)
     if bound is None or bound.low is None or bound.high is None:
@@ -451,7 +451,7 @@ def _shift(sit: Situation, system: str, lever: LeverState) -> list[Decision]:
     lead, ahead, hours = sit.lead.get(system, (0, 0.0, 0.0))
     if not sit.force.price or s is None:
         if not lead:
-            return _restore(lever, part(R.NO_SHIFTING if not sit.force.price else R.NO_PRICES))
+            return _restore(setting, part(R.NO_SHIFTING if not sit.force.price else R.NO_PRICES))
         shift = 0
     else:
         steps = min(abs(bound.low), abs(bound.high))
@@ -459,8 +459,8 @@ def _shift(sit: Situation, system: str, lever: LeverState) -> list[Decision]:
     if _quiet(sit) or _over_peak(sit):
         shift = min(shift, 0)
         lead = min(lead, 0)
-    base = _number(lever.baseline, _number(lever.current))
-    value = lever.fit(base + max(bound.low, min(bound.high, shift + lead)))
+    base = _number(setting.baseline, _number(setting.current))
+    value = setting.fit(base + max(bound.low, min(bound.high, shift + lead)))
     if shift > 0:
         why = part(R.CHEAP_RAISED, shift=f"{shift:+d}")
     elif shift < 0:
@@ -472,7 +472,7 @@ def _shift(sit: Situation, system: str, lever: LeverState) -> list[Decision]:
     parts = [why]
     if lead:
         parts.append(part(R.WEATHER, lead=f"{lead:+d}", temp=round(ahead), hours=round(hours)))
-    return [Decision(lever.ref, "set", {"value": value}, _price(sit), **said(*parts))]
+    return [Decision(setting.ref, "set", {"value": value}, _price(sit), **said(*parts))]
 
 
 # --- hot water ----------------------------------------------------------------------------
@@ -581,8 +581,8 @@ def hot_water(sit: Situation) -> list[Decision]:
     out: list[Decision] = []
     charging = sit.demand == "dhw"
     for scope, tank in sorted(sit.tanks.items()):
-        block = sit.levers.get(f"{scope}/block")
-        boost = sit.levers.get(f"{scope}/boost_once")
+        block = sit.settings.get(f"{scope}/block")
+        boost = sit.settings.get(f"{scope}/boost_once")
         if block is None and boost is None:
             continue
         top = tank.top
@@ -595,7 +595,7 @@ def hot_water(sit: Situation) -> list[Decision]:
                 out.append(Decision(block.ref, "release", rank=1, **said(near_min)))
             if boost is not None and top < least and not charging:
                 charging_now = part(R.BELOW_MINIMUM_CHARGING, top=top, least=least)
-                out.append(Decision(boost.ref, "fire", rank=1, **said(charging_now)))
+                out.append(Decision(boost.ref, "start", rank=1, **said(charging_now)))
             continue
         charge_s = sit.memory.charge_s.get(scope, CHARGE_S)
         periodic = next_periodic(sit.memory, scope, tank.periodic_days)
@@ -616,7 +616,7 @@ def hot_water(sit: Situation) -> list[Decision]:
         if boost is not None and not charging:
             if scope in sit.boost_scopes:
                 rank = boosting = sit.force.rank("must_deadlines")
-                out.append(Decision(boost.ref, "fire", rank=rank, **said(part(R.BOOST_ASKED))))
+                out.append(Decision(boost.ref, "start", rank=rank, **said(part(R.BOOST_ASKED))))
             elif need is not None:
                 left = (need.t - sit.now).total_seconds()
                 late = left <= charge_s + SLOT.total_seconds()
@@ -637,7 +637,7 @@ def hot_water(sit: Situation) -> list[Decision]:
                     when = _local(sit, need.t)
                     how = R.DEADLINE_LATE if late else R.DEADLINE_CHEAPEST
                     why = part(how, least=need.at_least, when=when)
-                    out.append(Decision(boost.ref, "fire", rank=need.rank, **said(why)))
+                    out.append(Decision(boost.ref, "start", rank=need.rank, **said(why)))
         if block is None:
             continue
         unsafe = periodic_unsafe(tank)
@@ -658,7 +658,7 @@ def _hold_capped(
     sit: Situation,
     scope: str,
     tank: Tank,
-    block: LeverState,
+    block: SettingState,
     least: float | None,
     need: Deadline | None,
     boosting: int | None,
@@ -682,7 +682,7 @@ def _hold_capped(
     elif not want and not expensive:
         sit.memory.blocked_since.pop(scope, None)  # a new block may begin
     if want and not block.held:
-        return [Decision(block.ref, "engage", rank=_price(sit), **said(part(R.BLOCK_EXPENSIVE)))]
+        return [Decision(block.ref, "activate", rank=_price(sit), **said(part(R.BLOCK_EXPENSIVE)))]
     if want or not block.held:
         return []
     why = (
@@ -702,7 +702,7 @@ def _hold(
     sit: Situation,
     scope: str,
     tank: Tank,
-    block: LeverState,
+    block: SettingState,
     least: float | None,
     need: Deadline | None,
     boosting: int | None,
@@ -742,7 +742,7 @@ def _hold(
             blocked = part(R.BLOCK_AHEAD_NONE)
         else:
             blocked = part(R.BLOCK_AHEAD, when=_local(sit, ahead[1]))
-        return [Decision(block.ref, "engage", rank=_price(sit), **said(blocked))]
+        return [Decision(block.ref, "activate", rank=_price(sit), **said(blocked))]
     if want or not block.held:
         return []
     if near or boosting is not None:
@@ -764,8 +764,8 @@ def _hold(
 # --- the auxiliary heater and the pools ---------------------------------------------------
 
 
-def _find(sit: Situation, suffix: str) -> LeverState | None:
-    return next((lv for ref, lv in sorted(sit.levers.items()) if ref.endswith(suffix)), None)
+def _find(sit: Situation, suffix: str) -> SettingState | None:
+    return next((lv for ref, lv in sorted(sit.settings.items()) if ref.endswith(suffix)), None)
 
 
 def addition(sit: Situation) -> list[Decision]:
@@ -802,16 +802,16 @@ def addition(sit: Situation) -> list[Decision]:
 def pools(sit: Situation) -> list[Decision]:
     out: list[Decision] = []
     for scope in sorted(sit.pools):
-        start = sit.levers.get(f"{scope}/start_temp")
-        stop = sit.levers.get(f"{scope}/stop_temp")
+        start = sit.settings.get(f"{scope}/start_temp")
+        stop = sit.settings.get(f"{scope}/stop_temp")
         bound = sit.force.bound("pool_temp", scope)
         s = signal(sit.prices, sit.now)
         if bound is None or bound.low is None or bound.high is None:
             continue
         if not sit.force.price or s is None:
-            for lever in (start, stop):
-                if lever is not None:
-                    out += _restore(lever, part(R.POOL_NO_SHIFTING))
+            for setting in (start, stop):
+                if setting is not None:
+                    out += _restore(setting, part(R.POOL_NO_SHIFTING))
             continue
         low, high = bound.low, bound.high
         lean = max(s, 0.0)

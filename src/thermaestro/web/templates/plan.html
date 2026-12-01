@@ -8,7 +8,7 @@
 {% block main %}
 {% set names = {"house": _("The whole house")} %}
 {% for group in scopes.values() %}{% for ref, label in group %}{% set ignored = names.update({ref: label}) %}{% endfor %}{% endfor %}
-{% macro asked(op, params) %}{% if op == "set" %}{{ _("set to %(value)s", value=params.value) }}{% elif op == "engage" %}{{ _("activate") }}{% elif op == "release" %}{{ _("release") }}{% elif op == "fire" %}{{ _("start") }}{% elif op == "restore" %}{{ _("restored to its original value") }}{% elif op == "write" %}{{ _("written by hand: %(value)s", value=params.value) }}{% else %}{{ op }}{% endif %}{% endmacro %}
+{% macro asked(op, params) %}{% if op == "set" %}{{ _("set to %(value)s", value=params.value) }}{% elif op == "activate" %}{{ _("activate") }}{% elif op == "release" %}{{ _("release") }}{% elif op == "start" %}{{ _("start") }}{% elif op == "restore" %}{{ _("restored to its original value") }}{% elif op == "write" %}{{ _("written by hand: %(value)s", value=params.value) }}{% else %}{{ op }}{% endif %}{% endmacro %}
 {% macro serves(rank) %}{% if rank == 1 %}{{ _("the hot water's minimum temperature") }}{% elif plan.ranking and rank - 2 < plan.ranking | length and plan.ranking[rank - 2] in ranks %}{{ _(ranks[plan.ranking[rank - 2]]) }}{% endif %}{% endmacro %}
 <h1>{{ _("Plan") }}</h1>
 <p>{{ _("What Thermaestro decides every 15 minutes, and why.") }} <a href="/intents">{{ _("Intents") }}</a> · <a href="/shadow">{{ _("Shadow vs the pump") }}</a></p>
@@ -19,12 +19,12 @@
 <table>
   <thead><tr><th>{{ _("Setting") }}</th><th>{{ _("Mode") }}</th><th>{{ _("Asked now") }}</th><th>{{ _("Why") }}</th><th>{{ _("What became of it") }}</th></tr></thead>
   <tbody>
-  {% for lv in levers if not lv.unavailable and lv.lever.rpartition("/")[2] != "alarm.reset" %}{% set d = decided.get(lv.lever) %}
+  {% for lv in settings if not lv.unavailable and lv.setting.rpartition("/")[2] != "alarm.reset" %}{% set d = decided.get(lv.setting) %}
     <tr>
-      <td>{{ lv.lever | lever }}</td>
+      <td>{{ lv.setting | setting }}</td>
       <td>{{ _(labels.MODES[lv.mode]) if lv.mode in labels.MODES else "" }}</td>
       <td>{% if d %}{{ asked(d.op, d.params) }}{% else %}–{% endif %}</td>
-      <td>{% if d %}{{ d.reason_text }}{% if serves(d.rank) | trim %} <small>({{ serves(d.rank) | trim }})</small>{% endif %}{% if d.planner == "optimizer" %} <small>{{ _("by the optimizer") }}</small>{% endif %}{% elif lv.lever in not_blocked %}{{ not_blocked[lv.lever] }}{% elif lv.mode == "off" %}{{ _("off: the pump's built-in") }}{% else %}–{% endif %}</td>
+      <td>{% if d %}{{ d.reason_text }}{% if serves(d.rank) | trim %} <small>({{ serves(d.rank) | trim }})</small>{% endif %}{% if d.planner == "optimizer" %} <small>{{ _("by the optimizer") }}</small>{% endif %}{% elif lv.setting in not_blocked %}{{ not_blocked[lv.setting] }}{% elif lv.mode == "off" %}{{ _("off: the pump's built-in") }}{% else %}–{% endif %}</td>
       <td>{% if d %}{{ labels.choice(labels.OUTCOMES, d.outcome) }}{% if d.detail %} <small>{{ d.detail }}</small>{% endif %}{% endif %}</td>
     </tr>
   {% else %}
@@ -69,7 +69,7 @@
   <tbody>
   {% for ref, by in beside.asked.items() %}
     <tr>
-      <td>{{ ref | lever }}</td>
+      <td>{{ ref | setting }}</td>
       {% for who in ("rules", "optimizer") %}{% set a = by.get(who) %}
       <td>{% if a %}{% if a.driving %}<strong>{{ asked(a.op, a.params) }}</strong>{% else %}{{ asked(a.op, a.params) }}{% endif %} <small>{{ a.why_text }}</small>{% else %}–{% endif %}</td>
       {% endfor %}
@@ -111,7 +111,7 @@
 {% if plan.notices %}
 <section id="shadow">
 <h2>{{ _("What Shadow would have done") }}</h2>
-<ul>{% for n in plan.notices %}<li>{{ n.t | when }}: {{ n.lever | lever }}, {{ _("would %(what)s now: %(why)s; nothing was changed", what=asked(n.op, n.params) | trim, why=n.why_text) }}</li>{% endfor %}</ul>
+<ul>{% for n in plan.notices %}<li>{{ n.t | when }}: {{ n.setting | setting }}, {{ _("would %(what)s now: %(why)s; nothing was changed", what=asked(n.op, n.params) | trim, why=n.why_text) }}</li>{% endfor %}</ul>
 <p><a href="/shadow">{{ _("Compare with what the pump showed") }}</a></p>
 </section>
 {% endif %}
@@ -122,7 +122,7 @@
   <thead><tr><th>{{ _("When") }}</th><th>{{ _("Setting") }}</th><th>{{ _("Asked") }}</th><th>{{ _("Mode") }}</th><th>{{ _("What became of it") }}</th><th>{{ _("Why") }}</th></tr></thead>
   <tbody>
   {% for c in changes %}
-    <tr><td>{{ c.t | when }}</td><td>{{ c.lever | lever }}</td><td>{{ asked(c.op, c.params) }}</td><td>{{ _(labels.MODES[c.mode]) if c.mode in labels.MODES else c.mode }}</td><td>{{ labels.choice(labels.OUTCOMES, c.outcome) }}{% if c.detail %} <small>{{ c.detail }}</small>{% endif %}</td><td>{{ c.why_text }}{% if c.who != "planner" %} <small>{{ c.who }}</small>{% endif %}</td></tr>
+    <tr><td>{{ c.t | when }}</td><td>{{ c.setting | setting }}</td><td>{{ asked(c.op, c.params) }}</td><td>{{ _(labels.MODES[c.mode]) if c.mode in labels.MODES else c.mode }}</td><td>{{ labels.choice(labels.OUTCOMES, c.outcome) }}{% if c.detail %} <small>{{ c.detail }}</small>{% endif %}</td><td>{{ c.why_text }}{% if c.who != "planner" %} <small>{{ c.who }}</small>{% endif %}</td></tr>
   {% else %}
     <tr><td colspan="6">{{ _("Nothing asked in the last day.") }}</td></tr>
   {% endfor %}

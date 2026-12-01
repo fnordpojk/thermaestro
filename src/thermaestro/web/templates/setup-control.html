@@ -18,7 +18,7 @@
 <p>{{ _("Now:") }} <strong>{{ labels.choice(labels.PLANNERS, planner.planner) }}</strong></p>
 {% if o.running %}
 {% if o.ok %}
-<p>{{ _("The optimizer planned the last slot, for:") }} {% for ref in o.covered %}{{ ref | lever }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+<p>{{ _("The optimizer planned the last slot, for:") }} {% for ref in o.covered %}{{ ref | setting }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>
 {% elif o.ok is none %}
 <p class="hint">{{ _("The optimizer hasn't planned a slot yet.") }}</p>
 {% else %}
@@ -32,7 +32,7 @@
 <p class="hint">{{ _("The price both planners plan with leaves out %(parts)s: each kWh is priced too low, so a plan that uses more electricity can look cheaper than it is. Add it under Setup → Prices.", parts=o.price_left_out | join(", ")) }}</p>
 {% endif %}
 {% endif %}
-{% if can("levers.control") %}
+{% if can("settings.control") %}
 <form method="post" action="/config/planner" class="inline">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <label>{{ _("Planner") }}
@@ -46,11 +46,11 @@
 </section>
 {% endif %}
 
-<section id="levers">
+<section id="settings">
 <h2>{{ _("Settings") }}</h2>
-{% for lv in levers if not lv.unavailable and lv.lever.rpartition("/")[2] != "alarm.reset" %}
-<div class="lever">
-  <h3>{{ lv.part }} · {{ lv.lever | lever }}</h3>
+{% for lv in settings if not lv.unavailable and lv.setting.rpartition("/")[2] != "alarm.reset" %}
+<div class="setting">
+  <h3>{{ lv.part }} · {{ lv.setting | setting }}</h3>
   <p>
     {{ _("Now:") }} <strong>{{ _(modes[lv.mode]) }}</strong>
     {% if lv.claimed %}
@@ -61,8 +61,8 @@
   {% if lv.deadman %}<p class="hint">{{ _("If Thermaestro stops responding for 15 minutes, the pump's gateway restores this to its original value.") }}</p>{% endif %}
   {% if lv.drift %}
   <p class="notice">{{ _("Released after a change made elsewhere: %(why)s. Thermaestro doesn't write over it.", why=lv.drift) }}</p>
-  {% if can("levers.control") %}
-  <form method="post" action="/levers/{{ lv.lever }}/accept-drift" class="inline">
+  {% if can("settings.control") %}
+  <form method="post" action="/settings/{{ lv.setting }}/accept-drift" class="inline">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button type="submit">{{ _("Keep the change, and take control from there") }}</button>
   </form>
@@ -70,16 +70,16 @@
   {% endif %}
   {% if not lv.works %}<p class="hint">{{ _("Not known well enough to be changed unattended on this pump.") }}</p>{% endif %}
   {% if lv.competing %}
-  <form method="post" action="/levers/{{ lv.lever }}/confirmed-off" class="grid">
+  <form method="post" action="/settings/{{ lv.setting }}/confirmed-off" class="grid">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <fieldset><legend>{{ _("The pump's built-in features that change the same, and must be off") }}</legend>
-    {% for f in lv.competing %}<label class="check"><input type="checkbox" name="features" value="{{ f.name }}"{% if f.confirmed_off %} checked{% endif %}{% if not can("levers.control") %} disabled{% endif %}> {{ _("%(feature)s is off", feature=f.name) }}</label>{% endfor %}
+    {% for f in lv.competing %}<label class="check"><input type="checkbox" name="features" value="{{ f.name }}"{% if f.confirmed_off %} checked{% endif %}{% if not can("settings.control") %} disabled{% endif %}> {{ _("%(feature)s is off", feature=f.name) }}</label>{% endfor %}
     </fieldset>
-    {% if can("levers.control") %}<button type="submit">{{ _("Save") }}</button>{% endif %}
+    {% if can("settings.control") %}<button type="submit">{{ _("Save") }}</button>{% endif %}
   </form>
   {% endif %}
-  {% if can("levers.control") %}
-  <form method="post" action="/levers/{{ lv.lever }}/mode" class="inline">
+  {% if can("settings.control") %}
+  <form method="post" action="/settings/{{ lv.setting }}/mode" class="inline">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>{{ _("Mode") }}
       <select name="mode">
@@ -88,7 +88,7 @@
     <button type="submit">{{ _("Save") }}</button>
   </form>
   {% if lv.kind == "setting" and not lv.drift %}
-  <form method="post" action="/levers/{{ lv.lever }}/baseline" class="inline">
+  <form method="post" action="/settings/{{ lv.setting }}/baseline" class="inline">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>{{ _("Restore value") }} <small>{{ _("what Thermaestro sets when it releases the setting; at first, the value it found") }}</small>
       {% if lv.choices %}
@@ -112,7 +112,7 @@
 <section id="shadow">
 <h2>{{ _("What shadow would have done") }}</h2>
 <ul>
-{% for n in notices %}<li>{{ n.t | when }}: {{ n.lever | lever }}, {{ n.text }}</li>{% endfor %}
+{% for n in notices %}<li>{{ n.t | when }}: {{ n.setting | setting }}, {{ n.text }}</li>{% endfor %}
 </ul>
 <p><a href="/shadow">{{ _("Compare with what the pump showed") }}</a></p>
 </section>

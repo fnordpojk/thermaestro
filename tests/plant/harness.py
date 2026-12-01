@@ -22,7 +22,7 @@ from thermaestro.core import AuditLog, Executor, Key, PluginHost, State, Values
 from thermaestro.core.executor import COUNTED, Result
 from thermaestro.nibe import profile
 from thermaestro.nibe.plugin import NibePlugin
-from thermaestro.store import Control, Database, LeverMode, NibeGateway, Plugin, SecretStore
+from thermaestro.store import Control, Database, NibeGateway, Plugin, SecretStore, SettingMode
 
 from .bus import SimBus
 from .model import STEP_S, Plant, begin
@@ -54,7 +54,7 @@ class Request:
     """What the stand-in planner asked for, in which slot, and what came of it."""
 
     slot: float
-    lever: str
+    setting: str
     op: Op
     params: dict[str, Value]
     outcome: str
@@ -157,11 +157,11 @@ class Caught:
 class Sim:
     scenario: Scenario
     path: Path
-    levers: dict[str, LeverMode] = field(default_factory=dict)
+    settings: dict[str, SettingMode] = field(default_factory=dict)
     """By path below the pump's unit: `dhw/block`."""
     confirmed_off: dict[str, tuple[str, ...]] | None = None
-    """The competing features the household confirmed off, by lever; by default all of
-    them, for every lever."""
+    """The competing features the household confirmed off, by setting; by default all of
+    them, for every setting."""
     replay: list[Frame] | None = None
     record: bool = False
     deadman: bool = False
@@ -193,10 +193,10 @@ class Sim:
             confirmed = self.confirmed_off
             if confirmed is None:  # the pump's own schedule and price adaption are off
                 everything = (profile.SCHEDULE.name, profile.PRICE_ADAPTION.name)
-                confirmed = dict.fromkeys(self.levers, everything)
+                confirmed = dict.fromkeys(self.settings, everything)
             await self.db.put(
                 Control(
-                    levers={f"{PUMP}:hp1/{k}": v for k, v in self.levers.items()},
+                    settings={f"{PUMP}:hp1/{k}": v for k, v in self.settings.items()},
                     confirmed_off={f"{PUMP}:hp1/{k}": tuple(v) for k, v in confirmed.items()},
                 )
             )
@@ -234,14 +234,14 @@ class Sim:
         await self.executor.start()
 
     def _needed(self) -> set[str]:
-        """The points the levers read back and rest on, below the unit."""
+        """The points the settings read back and rest on, below the unit."""
         described = self.host.instances[PUMP].described
         assert described is not None
         points = set()
-        for lever in described.levers:
-            if lever.verify.kind == "readback" and lever.verify.point:
-                points.add(lever.verify.point)
-            points.update(c.split()[0] for c in lever.preconditions.value or ())
+        for setting in described.settings:
+            if setting.verify.kind == "readback" and setting.verify.point:
+                points.add(setting.verify.point)
+            points.update(c.split()[0] for c in setting.preconditions.value or ())
         return {p.removeprefix("hp1/") for p in points}
 
     async def stop(self, *, restore: bool = True) -> None:
@@ -285,14 +285,14 @@ class Sim:
     # --- asking ----------------------------------------------------------------------------
 
     async def act(
-        self, lever: str, op: Op, params: dict[str, Value] | None = None, *, who: str = "planner"
+        self, setting: str, op: Op, params: dict[str, Value] | None = None, *, who: str = "planner"
     ) -> Result:
         slot = clock.time() // SLOT_S * SLOT_S
         result = await self.executor.act(
-            f"{PUMP}:hp1/{lever}", op, dict(params or {}), who=who, why="the stand-in planner"
+            f"{PUMP}:hp1/{setting}", op, dict(params or {}), who=who, why="the stand-in planner"
         )
         self.requests.append(
-            Request(slot, lever, op, dict(params or {}), result.outcome, result.detail)
+            Request(slot, setting, op, dict(params or {}), result.outcome, result.detail)
         )
         return result
 

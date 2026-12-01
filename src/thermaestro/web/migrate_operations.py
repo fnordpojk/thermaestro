@@ -373,13 +373,13 @@ class MigrateOperations:
         except (KeyError, ValueError):
             return id, None, f"the register map has no {identity.model}"
 
-    def _levers_by_register(self, id: str) -> dict[int, str]:
+    def _settings_by_register(self, id: str) -> dict[int, str]:
         instance = (self.host.instances if self.host else {}).get(id)
         if instance is None or instance.described is None:
             return {}
         return review.touched(
             (f"{id}:{lv.path}", lv.touches)
-            for lv in instance.described.levers
+            for lv in instance.described.settings
             if lv.kind == "setting" and lv.unavailable is None
         )
 
@@ -396,11 +396,11 @@ class MigrateOperations:
             "rows": [],
             "reading": None,
             "compared": None,
-            "levers": {},
+            "settings": {},
         }
         if model is None:
             return out
-        levers = self._levers_by_register(id)
+        settings = self._settings_by_register(id)
         listed = self._readings().get("list")
         everything = self._readings().get("all")
         out["rows"] = review.review(
@@ -408,7 +408,7 @@ class MigrateOperations:
             listed.seen if listed else {},
             before=config.before,
             usual=review.offsets_by_register(config.offsets),
-            levers=levers,
+            settings=settings,
         )
         if listed is not None:
             out["reading"] = _progress(listed)
@@ -416,15 +416,15 @@ class MigrateOperations:
             out["compared"] = {
                 **_progress(everything),
                 "unread": sum(1 for s in everything.seen.values() if s.why),
-                "rows": review.compared(model, everything.seen, levers),
+                "rows": review.compared(model, everything.seen, settings),
             }
         executor = self.executor
-        for ref in set(levers.values()):
-            lever = executor.lever(ref) if executor else None
+        for ref in set(settings.values()):
+            setting = executor.setting(ref) if executor else None
             claim = executor.claims.get(ref) if executor else None
-            param = lever.params.get("value") if lever else None
+            param = setting.params.get("value") if setting else None
             names = param.enum.value if param is not None and param.enum.trusted else None
-            out["levers"][ref] = {
+            out["settings"][ref] = {
                 "baseline": claim.baseline if claim else None,
                 "choices": list(names) if names else None,
             }

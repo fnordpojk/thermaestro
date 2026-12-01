@@ -20,7 +20,7 @@ from typing import Any, Literal
 from ... import clock, durations, version
 from ...cap.client import CapError
 from ...cap.messages import Op
-from ...cap.model import Envelope, Lever, Value
+from ...cap.model import ControlledSetting, Envelope, Value
 from ...core import AuditLog, Executor, Key, PluginContext, PluginHost, Result, State, Values
 from ...core.executor import TAKEN, left_changed, reading
 from ...files import private_directory
@@ -101,7 +101,7 @@ class Report:
     """Whether the check asks a person "as expected?"."""
     judged: bool | None = None
     """The answer."""
-    levers: tuple[str, ...] = ()
+    settings: tuple[str, ...] = ()
     written: int = 0
     """The write requests sent to the pump."""
 
@@ -120,7 +120,7 @@ class Report:
         if self.judging and self.judged is not True:
             return None
         return {
-            "levers": list(self.levers),
+            "settings": list(self.settings),
             "model": self.pump.get("model"),
             "firmware": self.pump.get("firmware"),
             "made": self.made,
@@ -137,7 +137,7 @@ class Report:
             "written": self.written,
             "pump": self.pump,
             "options": self.options,
-            "levers": list(self.levers),
+            "settings": list(self.settings),
             "steps": [asdict(s) for s in self.steps],
             "judged": self.judged,
             "evidence": self.evidence,
@@ -164,9 +164,9 @@ class Report:
             if step.detail:
                 lines.append(f"{'':>{widths[0]}}  ({step.detail})")
         if self.evidence is not None:
-            verb = "works" if len(self.levers) == 1 else "work"
+            verb = "works" if len(self.settings) == 1 else "work"
             lines.append(
-                f"Every step went as it should: evidence that {', '.join(self.levers)} {verb}"
+                f"Every step went as it should: evidence that {', '.join(self.settings)} {verb}"
                 " on this model and firmware."
             )
         elif self.failed:
@@ -279,15 +279,15 @@ class Bench:
         transport = await self._connect_fn(config, **options)
         return transport if self.write else ReadOnly(transport)
 
-    async def ready(self, levers: Collection[str], points: Collection[str]) -> None:
+    async def ready(self, settings: Collection[str], points: Collection[str]) -> None:
         """Wait until the pump has given every value the check needs: its own, and what the
         controlled settings read back and rest on."""
         needed = {f"{profile.UNIT}/{p}" for p in points}
-        for path in levers:
-            lever = self.need(path)
-            if lever.verify.point is not None:
-                needed.add(lever.verify.point)
-            needed.update(c.split()[0] for c in lever.preconditions.value or ())
+        for path in settings:
+            setting = self.need(path)
+            if setting.verify.point is not None:
+                needed.add(setting.verify.point)
+            needed.update(c.split()[0] for c in setting.preconditions.value or ())
         until = clock.monotonic() + self._ready_s
         next_say = clock.monotonic() + TICK_S
         while missing := sorted(p for p in needed if not self._read(p)):
@@ -303,11 +303,11 @@ class Bench:
         found = self.values.latest.get(Key(PUMP, point))
         return found is not None and found.why != "not read yet"
 
-    async def consent(self, writes: Sequence[str], levers: Collection[str]) -> None:
+    async def consent(self, writes: Sequence[str], settings: Collection[str]) -> None:
         """Say what the check writes, have the controlled settings' competing features
         confirmed off, ask before the first change, and hand the controlled settings to the
         executor: Active with `write`, else Shadow."""
-        names = sorted({f.name for p in levers for f in self.need(p).competing_features})
+        names = sorted({f.name for p in settings for f in self.need(p).competing_features})
         confirmed = {name for name in names if await self.ask(f"Is {name} switched off?")}
         if self.write:
             self.say("This check writes to the pump:")
@@ -329,12 +329,12 @@ class Bench:
         mode = "control" if self.write else "shadow"
         await self.db.put(
             Control(
-                levers={self.ref(p): mode for p in levers},
+                settings={self.ref(p): mode for p in settings},
                 confirmed_off={
                     self.ref(p): tuple(
                         f.name for f in self.need(p).competing_features if f.name in confirmed
                     )
-                    for p in levers
+                    for p in settings
                 },
                 min_hold_s=0.0,  # the pump test tool changes a setting and restores it at once
             )
@@ -398,15 +398,15 @@ class Bench:
     def ref(path: str) -> str:
         return f"{PUMP}:{profile.UNIT}/{path}"
 
-    def lever(self, path: str) -> Lever | None:
-        return self.executor.lever(self.ref(path))
+    def setting(self, path: str) -> ControlledSetting | None:
+        return self.executor.setting(self.ref(path))
 
-    def need(self, path: str) -> Lever:
+    def need(self, path: str) -> ControlledSetting:
         """A controlled setting this pump offers, or why the check can't run."""
-        lever = self.lever(path)
-        if lever is None:
+        setting = self.setting(path)
+        if setting is None:
             raise RigError(f"this pump has no {path}")
-        return lever
+        return setting
 
     def envelope(self, point: str) -> Envelope | None:
         return self.values.latest.get(Key(PUMP, f"{profile.UNIT}/{point}"))
@@ -416,9 +416,9 @@ class Bench:
         also while a block of this run lowers it. The start point itself then gives what the
         release restores, as the planner wants it, which isn't what the pump does now."""
         if point == "dhw/temp.start" and self.plugin is not None:
-            hold = self.plugin.holds.get(f"{profile.UNIT}/dhw/block")
-            if hold is not None:
-                held = self.envelope(f"dhw/x.nibe.{hold['register']}")
+            block = self.plugin.blocks.get(f"{profile.UNIT}/dhw/block")
+            if block is not None:
+                held = self.envelope(f"dhw/x.nibe.{block['register']}")
                 if held is not None:
                     return held
         return self.envelope(point)
@@ -430,13 +430,13 @@ class Bench:
 
     def register(self, path: str) -> Value | None:
         """A `setting`-kind controlled setting's value now, in its terms."""
-        lever = self.need(path)
-        if lever.verify.point is None:
+        setting = self.need(path)
+        if setting.verify.point is None:
             return None
-        found = self.values.latest.get(Key(PUMP, lever.verify.point))
+        found = self.values.latest.get(Key(PUMP, setting.verify.point))
         if found is None or found.quality != "good":
             return None
-        return reading(found, lever.params.get("value"))
+        return reading(found, setting.params.get("value"))
 
     async def fresh(self, point: str) -> Any:
         """A point's value from a read the pump answers from now on."""
@@ -560,7 +560,7 @@ class Bench:
         self.judging = True
         self.judged = await self.ask("Did the pump do what you expected?")
 
-    def report(self, check: str, options: Options, levers: Sequence[str]) -> Report:
+    def report(self, check: str, options: Options, settings: Sequence[str]) -> Report:
         return Report(
             check=check,
             wrote=self.write,
@@ -571,7 +571,7 @@ class Bench:
             timeline=self.timeline,
             judging=self.judging,
             judged=self.judged,
-            levers=tuple(f"{profile.UNIT}/{p}" for p in levers),
+            settings=tuple(f"{profile.UNIT}/{p}" for p in settings),
             written=sum(p.writes_sent for p in self._plugins),
         )
 

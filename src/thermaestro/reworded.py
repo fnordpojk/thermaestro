@@ -5,8 +5,8 @@ is stored; what is only shown again later (summaries, plans, the planners' reaso
 said in the wording it has now through this table too."""
 
 REWORDED: dict[str, str] = {
-    "%(lever)s couldn't be put back as found (%(why)s): it is tried again": "%(lever)s couldn't be restored to its original value (%(why)s): it is tried again",
-    "%(lever)s was let go: %(why)s": "%(lever)s was released: %(why)s",
+    "%(lever)s couldn't be put back as found (%(why)s): it is tried again": "%(setting)s couldn't be restored to its original value (%(why)s): it is tried again",
+    "%(lever)s was let go: %(why)s": "%(setting)s was released: %(why)s",
     "%(n)s days judged so far, of %(least)s.": "%(n)s days evaluated so far, of %(least)s.",
     "%(n)s held-out comparisons with time away so far, of %(least)s, to judge it by.": "%(n)s held-out comparisons with time away so far, of %(least)s, to evaluate it by.",
     "%(name_label)s (%(offset)s °C) gives way for it": "%(name_label)s (%(offset)s °C) yields to it",
@@ -113,10 +113,10 @@ REWORDED: dict[str, str] = {
     "When the charge sensor was last seen at the periodic increase's stop.": "When the charge sensor was last observed at the periodic increase's stop.",
     "Where the spot price, and your supplier's price, come from. Tokens are kept in the secrets file.": "Where the spot price, and your supplier's price, come from. Tokens are stored in the secrets file.",
     "Which outdoor sensor counts for each quantity: forecasts are checked against it, and the house model learns from it. Without one for temperature, the pump's own outdoor sensor is used.": "Which outdoor sensor counts for each quantity: forecasts are checked against it, and the house model learns from it. Without one for temperature, the pump's outdoor sensor is used.",
-    "While Thermaestro was silent, the gateway found %(lever)s changed by someone else, to %(found)s, and left it": "While Thermaestro was offline, the gateway found %(lever)s changed by someone else, to %(found)s, and left it",
-    "While Thermaestro was silent, the gateway put %(lever)s back as found": "While Thermaestro was offline, the gateway restored %(lever)s to its original value",
-    "While Thermaestro was silent, the gateway tried to put %(lever)s back, and got no answer": "While Thermaestro was offline, the gateway tried to restore %(lever)s, and got no answer",
-    "While Thermaestro was silent, the gateway tried to put %(lever)s back, and the pump refused": "While Thermaestro was offline, the gateway tried to restore %(lever)s, and the pump refused",
+    "While Thermaestro was silent, the gateway found %(lever)s changed by someone else, to %(found)s, and left it": "While Thermaestro was offline, the gateway found %(setting)s changed by someone else, to %(found)s, and left it",
+    "While Thermaestro was silent, the gateway put %(lever)s back as found": "While Thermaestro was offline, the gateway restored %(setting)s to its original value",
+    "While Thermaestro was silent, the gateway tried to put %(lever)s back, and got no answer": "While Thermaestro was offline, the gateway tried to restore %(setting)s, and got no answer",
+    "While Thermaestro was silent, the gateway tried to put %(lever)s back, and the pump refused": "While Thermaestro was offline, the gateway tried to restore %(setting)s, and the pump refused",
     "Without it, the margin on firm goals comes from this house's own forecast errors only.": "Without it, the margin on firm intents comes from this house's own forecast errors only.",
     "Your grid company's rules, entered by hand: a price per kWh that changes with the time, a charge on your highest power, or a subscribed power that trips. A flat transfer fee is a fixed amount under Layers. A time-of-use price becomes a layer of its own; a rule that isn't in force is kept, to show why nothing is charged.": "Your grid company's rules, entered by hand: a price per kWh that changes with the time, a charge on your highest power, or a subscribed power that trips. A flat transfer fee is a fixed amount under Layers. A time-of-use price becomes a layer of its own; a rule that isn't in force is stored, to show why nothing is charged.",
     "a protection floor": "a protection minimum",

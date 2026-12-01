@@ -106,18 +106,18 @@ msgstr ""
 "radiatorerna tar så lång tid"
 
 #, python-format
-msgid "%(lever)s couldn't be restored to its original value (%(why)s): it is tried again"
+msgid "%(setting)s couldn't be restored to its original value (%(why)s): it is tried again"
 msgstr ""
-"%(lever)s kunde inte återställas till sitt ursprungliga värde (%(why)s): det görs nya"
+"%(setting)s kunde inte återställas till sitt ursprungliga värde (%(why)s): det görs nya"
 " försök"
 
 #, python-format
-msgid "%(lever)s was released: %(why)s"
-msgstr "%(lever)s släpptes: %(why)s"
+msgid "%(setting)s was released: %(why)s"
+msgstr "%(setting)s släpptes: %(why)s"
 
 #, python-format
-msgid "%(lever)s: mode"
-msgstr "%(lever)s: läge"
+msgid "%(setting)s: mode"
+msgstr "%(setting)s: läge"
 
 #, python-format
 msgid "%(n)s couldn't be read, so they aren't compared."
@@ -3861,32 +3861,32 @@ msgstr "Vilken leverantör för vad"
 
 #, python-format
 msgid ""
-"While Thermaestro was offline, the gateway found %(lever)s changed by someone else, "
+"While Thermaestro was offline, the gateway found %(setting)s changed by someone else, "
 "to %(found)s, and left it"
 msgstr ""
-"Medan Thermaestro var offline fann gatewayen %(lever)s ändrad av någon annan, till "
+"Medan Thermaestro var offline fann gatewayen %(setting)s ändrad av någon annan, till "
 "%(found)s, och lät den vara"
 
 #, python-format
-msgid "While Thermaestro was offline, the gateway restored %(lever)s to its original value"
+msgid "While Thermaestro was offline, the gateway restored %(setting)s to its original value"
 msgstr ""
-"Medan Thermaestro var offline återställde gatewayen %(lever)s till sitt ursprungliga "
+"Medan Thermaestro var offline återställde gatewayen %(setting)s till sitt ursprungliga "
 "värde"
 
 #, python-format
 msgid ""
-"While Thermaestro was offline, the gateway tried to restore %(lever)s, and got no "
+"While Thermaestro was offline, the gateway tried to restore %(setting)s, and got no "
 "answer"
 msgstr ""
-"Medan Thermaestro var offline försökte gatewayen återställa %(lever)s, men fick inget"
+"Medan Thermaestro var offline försökte gatewayen återställa %(setting)s, men fick inget"
 " svar"
 
 #, python-format
 msgid ""
-"While Thermaestro was offline, the gateway tried to restore %(lever)s, and the pump "
+"While Thermaestro was offline, the gateway tried to restore %(setting)s, and the pump "
 "refused"
 msgstr ""
-"Medan Thermaestro var offline försökte gatewayen återställa %(lever)s, och pumpen "
+"Medan Thermaestro var offline försökte gatewayen återställa %(setting)s, och pumpen "
 "vägrade"
 
 msgid "Who"

@@ -170,7 +170,7 @@ async def export(db: Database, out: Path, start: float, end: float) -> dict[str,
                 put(f, "forecast_lead", row=list(row))
             for row in _rows(
                 t,
-                "SELECT a.t, a.lever, a.op, a.params, a.who, a.why, a.mode, a.outcome,"
+                "SELECT a.t, a.setting, a.op, a.params, a.who, a.why, a.mode, a.outcome,"
                 " a.detail, f.found FROM acts a LEFT JOIN act_found f ON f.act = a.id"
                 " WHERE a.t >= ? AND a.t < ? ORDER BY a.t",
                 (start, end),

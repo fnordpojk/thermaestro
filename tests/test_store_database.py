@@ -29,12 +29,19 @@ def mode(path: Path) -> int:
 
 
 RENAMED = 37
-"""The migration that named the configuration's table `config`: below it, it is `config`."""
+"""The migration that named the configuration's table `config`: below it, it is `settings`."""
+SETTINGS = 39
+"""The migration that named the controlled settings' columns `setting`: below it, `lever`."""
+COLUMNS = ("acts", "claims", "claim_inflight", "claim_unit", "planned")
 
 
 def back(raw: sqlite3.Connection, version: int) -> None:
     """The database as at `version`, so that the migrations after it run again: below the
-    rename, with its configuration's table under its old name."""
+    renames, with its tables and columns under their old names."""
+    named = raw.execute("SELECT 1 FROM pragma_table_info('acts') WHERE name = 'setting'").fetchone()
+    if version < SETTINGS and named:
+        for table in COLUMNS:
+            raw.execute(f"ALTER TABLE {table} RENAME COLUMN setting TO lever")
     renamed = raw.execute("SELECT 1 FROM sqlite_schema WHERE name = 'config'").fetchone()
     if version < RENAMED and renamed:
         raw.execute("ALTER TABLE config RENAME TO settings")
@@ -373,7 +380,7 @@ async def test_the_houses_recent_days_are_read_again(tmp_path: Path) -> None:
     assert left == [("day", 3), ("house_day", 20)]
 
 
-async def test_the_device_a_lever_was_taken_over_on_is_kept(tmp_path: Path) -> None:
+async def test_the_device_a_setting_was_taken_over_on_is_kept(tmp_path: Path) -> None:
     path = tmp_path / "thermaestro.db"
     async with await Database.open(path):
         pass
@@ -549,7 +556,161 @@ async def test_messages_stored_in_their_earlier_wording_are_reworded(tmp_path: P
         why = await db.run(lambda t: t.execute("SELECT why FROM occupancy").fetchone()[0])
     assert json.loads(body)["why"] == KEPT_PROOF
     assert message == (
-        "While Thermaestro was offline, the gateway restored %(lever)s to its original value"
+        "While Thermaestro was offline, the gateway restored %(setting)s to its original value"
     )
     assert checks == {"a": "Not observed enough yet", "b": untouched}
     assert why == "Not observed enough yet"
+
+
+REF = "pump:hp1/dhw/block"
+
+
+def _as_levers(t: sqlite3.Connection) -> None:
+    """What a version-38 database holds of its controlled settings, under their old names."""
+    t.execute(
+        "INSERT INTO acts (t, lever, op, params, who, why, mode, outcome)"
+        " VALUES (1, ?, 'engage', '{}', 'planner', 'w', 'control', 'verified'),"
+        " (2, 'pump:hp1/dhw/boost_once', 'fire', '{}', 'planner', 'w', 'control', 'verified'),"
+        " (3, 'pump:hp1/cs1/heating.offset', 'set', '{\"value\": 1}', 'planner', 'w',"
+        " 'control', 'verified')",
+        (REF,),
+    )
+    t.execute("INSERT INTO claims (lever, claimed, mode, held) VALUES (?, 1, 'control', 1)", (REF,))
+    t.execute("INSERT INTO claim_inflight (lever, op, params) VALUES (?, 'engage', '{}')", (REF,))
+    t.execute("INSERT INTO claim_unit (lever, identity) VALUES (?, '{}')", (REF,))
+    t.execute(
+        "INSERT INTO planned (t, planner, driving, lever, op, params, rank, why)"
+        " VALUES (1, 'rules', 1, ?, 'engage', '{}', 3, 'w')",
+        (REF,),
+    )
+    t.execute(
+        "INSERT INTO events (key, kind, scope, audience, principal, message, args, raised,"
+        " changed, cleared) VALUES (?, 'lever.not_back', ?, 'house', NULL, ?, ?, 1, 1, NULL)",
+        (
+            f"lever.not_back:{REF}",
+            REF,
+            "%(lever)s couldn't be restored to its original value (%(why)s): it is tried again",
+            json.dumps({"lever": REF, "why": "w"}),
+        ),
+    )
+    t.executemany(
+        "INSERT INTO config (kind, id, body, updated) VALUES (?, ?, ?, '')",
+        [
+            ("control", "", json.dumps({"levers": {REF: "control"}, "guard": 100})),
+            ("plugin_state", "pump", json.dumps({"data": {"holds": {"hp1/dhw/block": {}}}})),
+        ],
+    )
+    described = {
+        "type": "described",
+        "levers": [
+            {"path": "hp1/dhw/block", "kind": "hold"},
+            {"path": "hp1/dhw/boost_once", "kind": "trigger"},
+            {"path": "hp1/cs1/heating.offset", "kind": "setting"},
+        ],
+    }
+    t.execute(
+        "INSERT INTO described (instance, body, updated) VALUES ('pump', ?, 1)",
+        (json.dumps(described),),
+    )
+    effect = {"lever": REF, "reason": "r", "since": "2026-12-01T00:00:00+00:00", "wait_s": 60}
+    t.execute(
+        "INSERT INTO planner_memory (id, kept, body) VALUES (1, 1, ?)",
+        (json.dumps({"effects": [effect], "fired": {}}),),
+    )
+    t.execute("INSERT INTO group_permissions VALUES ('Household', 'levers.control')")
+    t.execute("INSERT INTO users (id, name, password, created) VALUES (7, 'a', 'x', 1)")
+    t.execute(
+        "INSERT INTO tokens (hash, user_id, name, permissions, created, expires)"
+        " VALUES ('h', 7, 't', '[\"plan.read\", \"levers.control\"]', 1, 2)"
+    )
+
+
+async def test_levers_are_settings_wherever_they_are_stored(tmp_path: Path) -> None:
+    """Migration 39: the columns, operations, kinds, event kinds and keys, stored bodies and
+    the right take their new names; what else they hold stays, and a second run changes
+    nothing."""
+    path = tmp_path / "thermaestro.db"
+    async with await Database.open(path):
+        pass
+    with closing(sqlite3.connect(path, autocommit=True)) as raw:
+        back(raw, SETTINGS - 1)
+        _as_levers(raw)
+    for _ in range(2):
+        with closing(sqlite3.connect(path, autocommit=True)) as raw:
+            back(raw, SETTINGS - 1)
+        async with await Database.open(path) as db:
+            assert db.renamed["lever"] == "setting"
+            assert db.renamed["engage"] == "activate"
+
+            def read(t: Transaction) -> dict[str, object]:
+                one = t.execute
+                return {
+                    "acts": one("SELECT setting, op FROM acts ORDER BY t").fetchall(),
+                    "claims": one("SELECT setting FROM claims").fetchall(),
+                    "inflight": one("SELECT setting, op FROM claim_inflight").fetchall(),
+                    "unit": one("SELECT setting FROM claim_unit").fetchall(),
+                    "planned": one("SELECT setting, op FROM planned").fetchall(),
+                    "event": one("SELECT key, kind, message, args FROM events").fetchone(),
+                    "config": dict(one("SELECT kind, body FROM config").fetchall()),
+                    "described": one("SELECT body FROM described").fetchone()[0],
+                    "memory": one("SELECT body FROM planner_memory").fetchone()[0],
+                    "granted": one(
+                        "SELECT permission FROM group_permissions WHERE permission LIKE '%.control'"
+                    ).fetchall(),
+                    "token": one("SELECT permissions FROM tokens").fetchone()[0],
+                    "indexes": one(
+                        "SELECT name FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'acts'"
+                    ).fetchall(),
+                }
+
+            found = await db.run(read)
+        assert found["acts"] == [
+            (REF, "activate"),
+            ("pump:hp1/dhw/boost_once", "start"),
+            ("pump:hp1/cs1/heating.offset", "set"),
+        ]
+        assert found["claims"] == found["unit"] == [(REF,)]
+        assert found["inflight"] == found["planned"] == [(REF, "activate")]
+        event = found["event"]
+        assert isinstance(event, tuple)
+        key, kind, message, args = event
+        assert (key, kind) == (f"setting.not_back:{REF}", "setting.not_back")
+        assert message == (
+            "%(setting)s couldn't be restored to its original value (%(why)s): it is tried again"
+        )
+        assert json.loads(args) == {"setting": REF, "why": "w"}
+        config = found["config"]
+        assert isinstance(config, dict)
+        assert json.loads(config["control"]) == {"settings": {REF: "control"}, "guard": 100}
+        assert json.loads(config["plugin_state"]) == {"data": {"blocks": {"hp1/dhw/block": {}}}}
+        described = json.loads(str(found["described"]))
+        assert "levers" not in described
+        assert [(s["path"], s["kind"]) for s in described["settings"]] == [
+            ("hp1/dhw/block", "block"),
+            ("hp1/dhw/boost_once", "one_shot"),
+            ("hp1/cs1/heating.offset", "setting"),
+        ]
+        memory = json.loads(str(found["memory"]))
+        assert memory["effects"] == [
+            {"setting": REF, "reason": "r", "since": "2026-12-01T00:00:00+00:00", "wait_s": 60}
+        ]
+        assert memory["fired"] == {}
+        assert found["granted"] == [("settings.control",)]
+        assert json.loads(str(found["token"])) == ["plan.read", "settings.control"]
+        assert found["indexes"] == [("acts_by_setting",)]
+
+
+async def test_what_the_migrations_renamed_is_known_once(tmp_path: Path) -> None:
+    """For the audit log: what was renamed on the start that ran the migrations, nothing on
+    the next, and nothing for a database just made."""
+    path = tmp_path / "thermaestro.db"
+    async with await Database.open(path) as db:
+        assert db.renamed == {}
+    with closing(sqlite3.connect(path, autocommit=True)) as raw:
+        back(raw, RENAMED - 1)
+    async with await Database.open(path) as db:
+        assert db.renamed["settings.read"] == "config.read"
+        assert db.renamed["plugin settings"] == "plugin config"
+        assert db.renamed["levers.control"] == "settings.control"
+    async with await Database.open(path) as db:
+        assert db.renamed == {}

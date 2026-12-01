@@ -55,8 +55,8 @@ A **controlled setting** is something the core can change. It has one of four ki
 | Kind | What it is | Operations |
 |---|---|---|
 | `setting` | a value that stays until changed | `set` |
-| `hold` | a block: a state activated and then released, restoring what was there | `engage`, `release` |
-| `trigger` | a one-shot request the device completes by itself | `fire`, `cancel` |
+| `block` | a state activated and then released, restoring what was there | `activate`, `release` |
+| `one_shot` | a one-shot request the device completes by itself | `start`, `cancel` |
 | `feed` | a value supplied continuously, which lapses if not renewed | `feed` |
 
 A controlled setting must list the datapoints it writes, in the plugin's own terms (`touches`). The core can't take control of two controlled settings whose lists overlap at the same time. A controlled setting that can't be used on this connection says why in `unavailable` instead.
@@ -110,7 +110,7 @@ Standard names make points and controlled settings findable. They are listed in 
 - **Sensor quantities**, by Home Assistant's sensor device classes, with the unit Thermaestro stores: `temperature` in `degC`, `humidity` in `%`, `carbon_dioxide` in `ppm`, and so on. Plugins convert.
 - **Forecast quantities**, with the unit a forecast series gives them in.
 - **On/off states**, by Home Assistant's binary sensor device classes, and a burglar alarm's state (`alarm_panel`, one of Home Assistant's alarm panel states).
-- **Controlled settings**, with the kinds each may have: `heating.offset` is a `setting`, `dhw.block` a `hold`, `dhw.boost_once` a `trigger`. A name ending in `_input`, such as `room.temp_input`, is a `feed`.
+- **Controlled settings**, with the kinds each may have: `heating.offset` is a `setting`, `dhw.block` a `block`, `dhw.boost_once` a `one_shot`. A name ending in `_input`, such as `room.temp_input`, is a `feed`.
 
 Names are `area.quantity`. On a node of the area's own kind the area may be left out: `dhw.block` on a hot-water tank is written `hp1/dhw/block`. A name may carry qualifiers in braces, `heat.produced{purpose=dhw}`, and a suffix telling several of the same apart, `temperature#2`.
 
@@ -144,7 +144,7 @@ Every request carries an `id` the core chooses, and everything that answers it c
 | `health` | the plugin's or a unit's state: `up`, `down` or `contended`; last traffic; counters; why a person must act; series whose publication is late |
 | `device_event` | an alarm or warning from a device, and when it ends |
 | `foreign_write` | another client wrote a datapoint, where the connection can observe it |
-| `deadman.fired` | while the core was not responding, the route's fail-safe timeout was triggered for a `lever`: `put_back` (restored to its original value), `skipped` (someone else's value was `found` there and left), `refused` or `no_answer`; `fired` is when, where known, and `t` when the route's report came in. Sent at least once: a plugin stores a report until it is notified that the core has it, and the core takes one received twice as once. A change the core sent after the fail-safe timeout was triggered (or after `t`, where `fired` isn't known) isn't the one a report is about. For `put_back`, `put` lists every value the fail-safe timeout may have written: what its entry was armed with, and any the route sent it and can't say it holds no longer, such as a baseline the core sent and didn't take, the route's answers lost or the plugin stopped while awaiting them. Where one isn't the core's baseline, the core reads the setting, and restores its baseline where it finds that value, unless it has sent a newer change meanwhile |
+| `deadman.fired` | while the core was not responding, the route's fail-safe timeout was triggered for a `setting`: `put_back` (restored to its original value), `skipped` (someone else's value was `found` there and left), `refused` or `no_answer`; `fired` is when, where known, and `t` when the route's report came in. Sent at least once: a plugin stores a report until it is notified that the core has it, and the core takes one received twice as once. A change the core sent after the fail-safe timeout was triggered (or after `t`, where `fired` isn't known) isn't the one a report is about. For `put_back`, `put` lists every value the fail-safe timeout may have written: what its entry was armed with, and any the route sent it and can't say it holds no longer, such as a baseline the core sent and didn't take, the route's answers lost or the plugin stopped while awaiting them. Where one isn't the core's baseline, the core reads the setting, and restores its baseline where it finds that value, unless it has sent a newer change meanwhile |
 | `described` | changed parts of the description, with `complete` false and no `id` |
 
 ### Fates
@@ -163,14 +163,14 @@ A plugin answers a request it can't serve with `error`, with the code `version`,
 These lines were produced by the message types themselves:
 
 ```json
-{"type":"hello","id":1,"protocol":"thermaestro-cap","version":"0.10","role":"core","plugin":null,"plugin_version":null,"features":["subscribe","forecast","write","notify"]}
-{"type":"hello","id":1,"protocol":"thermaestro-cap","version":"0.10","role":"plugin","plugin":"omie","plugin_version":"0.1.0","features":["subscribe"]}
+{"type":"hello","id":1,"protocol":"thermaestro-cap","version":"0.11","role":"core","plugin":null,"plugin_version":null,"features":["subscribe","forecast","write","notify"]}
+{"type":"hello","id":1,"protocol":"thermaestro-cap","version":"0.11","role":"plugin","plugin":"omie","plugin_version":"0.1.0","features":["subscribe"]}
 {"type":"read","id":3,"points":["hp1/dhw/temp.top"],"after":null}
 {"type":"values","id":3,"values":[{"point":"hp1/dhw/temp.top","value":52.3,"unit":"degC","raw":null,"t_observed":"2026-10-09T12:00:00Z","t_received":"2026-10-09T12:00:00Z","quality":"good","source":"measured","resolution":null,"why":null}]}
-{"type":"act","id":4,"lever":"hp1/dhw/block","op":"engage","params":{},"baseline":null}
-{"type":"act","id":4,"lever":"hp1/cs1/heating.offset","op":"set","params":{"value":-2},"baseline":1}
-{"type":"act","id":4,"lever":"hp1/cs1/heating.offset","op":"baseline","params":{"value":0},"baseline":null}
-{"type":"deadman.fired","t":"2026-10-09T12:00:00Z","lever":"hp1/cs1/heating.offset","outcome":"put_back","found":null,"fired":"2026-10-09T11:40:00Z","put":null}
+{"type":"act","id":4,"setting":"hp1/dhw/block","op":"activate","params":{},"baseline":null}
+{"type":"act","id":4,"setting":"hp1/cs1/heating.offset","op":"set","params":{"value":-2},"baseline":1}
+{"type":"act","id":4,"setting":"hp1/cs1/heating.offset","op":"baseline","params":{"value":0},"baseline":null}
+{"type":"deadman.fired","t":"2026-10-09T12:00:00Z","setting":"hp1/cs1/heating.offset","outcome":"put_back","found":null,"fired":"2026-10-09T11:40:00Z","put":null}
 {"type":"fate","id":4,"stage":"device_accepted","t":"2026-10-09T12:00:00Z","detail":null}
 {"type":"write","id":5,"point":"hp1/x.nibe.47134","value":30.0}
 {"type":"series.get","id":5,"series":"spot","from":"2026-10-09T12:00:00Z","to":"2026-10-09T12:00:00Z"}
@@ -185,7 +185,7 @@ Times are ISO 8601 with a time zone. Fields with defaults may be left out.
 
 ### The JSON Schema
 
-For plugins written in other languages, the JSON Schema of every message is [`src/thermaestro/cap/data/thermaestro-cap-0.10.schema.json`](../src/thermaestro/cap/data/thermaestro-cap-0.10.schema.json). It is generated from the message types:
+For plugins written in other languages, the JSON Schema of every message is [`src/thermaestro/cap/data/thermaestro-cap-0.11.schema.json`](../src/thermaestro/cap/data/thermaestro-cap-0.11.schema.json). It is generated from the message types:
 
 ```sh
 uv run python scripts/make-capschema.py          # write it
@@ -196,7 +196,7 @@ The test suite fails if the checked-in copy differs from the types.
 
 ### Versions
 
-The protocol is `thermaestro-cap`, version `0.10`. The core says `hello` first, and the plugin answers with its own, naming itself (`plugin`, matching `^[a-z0-9_]+$`) and its version. Major versions must match; a plugin answers a different major version with error `version`. A plugin speaking an older minor version still talks to a newer core: `0.2` added the provider description and the forecast fields of `SeriesInfo`, `0.3` the `write` message, offered with the `write` feature, `0.4` a node's `rating`, `0.5` the `notify.targets` and `notify` messages, offered with the `notify` feature, `0.6` a climate system's `offset_step_k` in its rating, `0.7` an act's `baseline` and the `deadman.fired` message, for a route with a fail-safe timeout, `0.8` the `baseline` op, a baseline chosen anew for that fail-safe timeout, `0.9` `deadman.fired`'s `put`, what the fail-safe timeout may have restored in place of the baseline, and `0.10` `put` as a list of every value it may have written, its entry's own included; a single value, as `0.9` sends it, is still taken.
+The protocol is `thermaestro-cap`, version `0.11`. The core says `hello` first, and the plugin answers with its own, naming itself (`plugin`, matching `^[a-z0-9_]+$`) and its version. Major versions must match; a plugin answers a different major version with error `version`. `0.11` renamed what was a lever to a setting (`Described.settings`, an act's `setting`), the kinds `hold` and `trigger` to `block` and `one_shot`, and the ops `engage` and `fire` to `activate` and `start`: a plugin older than `0.11` no longer talks to this core. Up to `0.10`, a plugin speaking an older minor version still talked to a newer core: `0.2` added the provider description and the forecast fields of `SeriesInfo`, `0.3` the `write` message, offered with the `write` feature, `0.4` a node's `rating`, `0.5` the `notify.targets` and `notify` messages, offered with the `notify` feature, `0.6` a climate system's `offset_step_k` in its rating, `0.7` an act's `baseline` and the `deadman.fired` message, for a route with a fail-safe timeout, `0.8` the `baseline` op, a baseline chosen anew for that fail-safe timeout, `0.9` `deadman.fired`'s `put`, what the fail-safe timeout may have restored in place of the baseline, and `0.10` `put` as a list of every value it may have written, its entry's own included; a single value, as `0.9` sends it, is still taken.
 
 ## Running a plugin
 
@@ -320,7 +320,7 @@ Options:
 - `--tcp FILE`: listen on TCP `127.0.0.1` instead, writing the connection file;
 - `--timeout S`: seconds to wait for each answer (default 5);
 - `--wait S`: seconds to wait for the plugin to connect (default 60);
-- `--tries JSON`: controlled settings to act on, such as `[["hp1/dhw/block", "engage", {}]]`.
+- `--tries JSON`: controlled settings to act on, such as `[["hp1/dhw/block", "activate", {}]]`.
 
 It prints `FAIL` and the problem for each finding, then `conforms` or the number of problems, and exits with 0 if the plugin conforms.
 

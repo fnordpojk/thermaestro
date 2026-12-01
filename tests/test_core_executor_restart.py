@@ -1,5 +1,5 @@
 """The executor after a restart, and putting back when it doesn't go as it should: what a
-read after the restart says, a change in flight on a lever that can't be read, a hold
+read after the restart says, a change in flight on a setting that can't be read, a hold
 whose move fails, a baseline the dead-man can't be told, the watchdog's event."""
 
 import asyncio
@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from leverfake import LeverDevice
+from settingfake import SettingDevice
 from test_core_executor import BLOCK, OFFSET, Rig, covered, rig, until
 
 from thermaestro.cap.messages import Op, Values
@@ -34,7 +34,7 @@ def fresh_reads(r: Rig) -> None:
     link.read = fresh  # type: ignore[method-assign]
 
 
-async def left_set_to_2(tmp_path: Path, device: LeverDevice) -> None:
+async def left_set_to_2(tmp_path: Path, device: SettingDevice) -> None:
     """The offset set to 2, and the process gone without putting it back."""
     async with rig(tmp_path, {OFFSET: "control"}, device) as r:
         assert (await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")).outcome == (
@@ -46,7 +46,7 @@ async def left_set_to_2(tmp_path: Path, device: LeverDevice) -> None:
 async def test_a_setting_put_back_by_hand_while_down_is_found_as_found(tmp_path: Path) -> None:
     """Someone set it back to what it was found at while Thermaestro was down: a read after
     the restart says so, and nothing is written, nor let go."""
-    device = LeverDevice()
+    device = SettingDevice()
     await left_set_to_2(tmp_path, device)
     device.registers["x.fake.offset"] = -4
     device.stale["x.fake.offset"] = -4
@@ -58,7 +58,7 @@ async def test_a_setting_put_back_by_hand_while_down_is_found_as_found(tmp_path:
 
 
 async def test_a_setting_changed_while_down_is_let_go_not_written_over(tmp_path: Path) -> None:
-    device = LeverDevice()
+    device = SettingDevice()
     await left_set_to_2(tmp_path, device)
     device.registers["x.fake.offset"] = 0
     device.stale["x.fake.offset"] = 0
@@ -72,7 +72,7 @@ async def test_a_setting_changed_while_down_is_let_go_not_written_over(tmp_path:
 
 
 async def test_a_device_replaced_while_down_isnt_written_after_a_restart(tmp_path: Path) -> None:
-    device = LeverDevice()
+    device = SettingDevice()
     await left_set_to_2(tmp_path, device)
     device.identity = device.identity.model_copy(update={"serial": "B2"})
     async with rig(tmp_path, {OFFSET: "control"}, device) as r:
@@ -85,16 +85,16 @@ async def test_a_device_replaced_while_down_isnt_written_after_a_restart(tmp_pat
     assert [a.op for a in device.acts] == ["set"]
 
 
-@pytest.mark.parametrize(("op", "how"), [("engage", "unanswered"), ("release", "stalled")])
+@pytest.mark.parametrize(("op", "how"), [("activate", "unanswered"), ("release", "stalled")])
 async def test_a_holds_change_in_flight_at_a_crash_is_released_after_a_restart(
     tmp_path: Path, op: Op, how: str
 ) -> None:
     """A hold can't be read back: a change of it in flight is taken as made, an engage as
     engaged and a release as not yet done, so the restart releases it either way."""
-    device = LeverDevice()
+    device = SettingDevice()
     async with rig(tmp_path, {BLOCK: "control"}, device) as r:
         if op == "release":
-            await r.executor.act(BLOCK, "engage", who="planner")
+            await r.executor.act(BLOCK, "activate", who="planner")
         getattr(device, how).add("hp1/block")
         acting = asyncio.create_task(r.executor.act(BLOCK, op, who="planner"))
         await until(lambda: bool(device.acts) and device.acts[-1].op == op)
@@ -114,12 +114,12 @@ async def test_a_hold_that_cant_be_released_to_move_stays_where_it_is(tmp_path: 
     """What the hold acts on moved, and its release is refused: it isn't engaged again,
     so nothing is held twice, and it stays held, to be put back."""
     async with rig(tmp_path, {BLOCK: "control"}) as r:
-        await r.executor.act(BLOCK, "engage", who="planner")
+        await r.executor.act(BLOCK, "activate", who="planner")
         r.device.refused.add("hp1/block")
         await r.device.redescribe("hp1/block")
         await until(lambda: len(r.device.acts) == 2)
         await asyncio.sleep(0.2)
-        assert [a.op for a in r.device.acts] == ["engage", "release"]
+        assert [a.op for a in r.device.acts] == ["activate", "release"]
         assert r.executor.claims[BLOCK].held
 
 

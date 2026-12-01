@@ -1,5 +1,5 @@
 """The Nibe plugin's write side, against the simulated pump through the Python gateway:
-every lever over both routes, the hot-water block and what it keeps, another client's
+every setting over both routes, the hot-water block and what it keeps, another client's
 writes, and the executor driving it all from shadow to control and back."""
 
 import asyncio
@@ -100,9 +100,9 @@ async def served(p: NibePlugin, events: list[object] | None = None) -> AsyncIter
         await asyncio.gather(task, return_exceptions=True)
 
 
-async def act(link: Link, lever: str, op: Op, params: dict[str, Value] | None = None) -> Fate:
+async def act(link: Link, setting: str, op: Op, params: dict[str, Value] | None = None) -> Fate:
     """The final fate of an act."""
-    fates = [f async for f in link.act(f"hp1/{lever}", op, params or {}, timeout=20)]
+    fates = [f async for f in link.act(f"hp1/{setting}", op, params or {}, timeout=20)]
     return fates[-1]
 
 
@@ -111,26 +111,26 @@ def signed(word: int) -> int:
     return word - 0x1_0000 if word & 0x8000 else word
 
 
-async def test_the_levers_on_offer(stocked: SimPump, gateway: Gateway) -> None:
+async def test_the_settings_on_offer(stocked: SimPump, gateway: Gateway) -> None:
     async with served(plugin(gateway)) as link:
         described = await link.describe(timeout=5)
-    levers = {lv.path.removeprefix("hp1/"): lv for lv in described.levers}
-    assert set(levers) == {
+    settings = {lv.path.removeprefix("hp1/"): lv for lv in described.settings}
+    assert set(settings) == {
         *profile.LEVERS,
         "pool1/start_temp",
         "pool1/stop_temp",
     }  # a pool has no block: switched off and left so, it would stay off
-    offset = levers["cs1/heating.offset"]
+    offset = settings["cs1/heating.offset"]
     assert offset.preconditions.value == ("hp1/cs1/x.nibe.47394 == 0",)
     assert [f.name for f in offset.competing_features] == [PRICED]
-    mode = levers["dhw/mode"]
+    mode = settings["dhw/mode"]
     assert mode.params["value"].enum.value == {"eco": 0, "normal": 1, "lux": 2}
     assert [f.name for f in mode.competing_features] == [SCHEDULE, PRICED]
-    block = levers["dhw/block"]
+    block = settings["dhw/block"]
     assert block.implementation.how == "Normal's start temperature (47044) lowered to 35.0 °C"
     assert [f.name for f in block.competing_features] == [SCHEDULE, PRICED]
-    assert levers["addition/stop_temp"].competing_features == ()
-    assert levers["addition/stop_temp"].preconditions.value == ("hp1/x.nibe.47137 == 0",)
+    assert settings["addition/stop_temp"].competing_features == ()
+    assert settings["addition/stop_temp"].preconditions.value == ("hp1/x.nibe.47137 == 0",)
     nodes = {n.path: n for n in described.nodes}
     assert nodes["hp1/pool1"].kind == "pool"
     assert nodes["hp1/pool1"].presence.rule == "48088 = 1 and pool sensor 40042 connected"
@@ -139,13 +139,13 @@ async def test_the_levers_on_offer(stocked: SimPump, gateway: Gateway) -> None:
     assert points["hp1/pool1/temp"].unit == "degC"
 
 
-def test_no_lever_writes_what_is_never_written() -> None:
+def test_no_setting_writes_what_is_never_written() -> None:
     maps = load("bus")
     for name in maps.models:
         model = maps.model(name)
         layout = profile.BUS.layout(model, list(range(1, 9)), [1, 2])
-        for spec in profile.levers(model, layout.points, {}, None):
-            registers = {int(t.removeprefix("x.nibe.")) for t in spec.lever.touches}
+        for spec in profile.settings(model, layout.points, {}, None):
+            registers = {int(t.removeprefix("x.nibe.")) for t in spec.setting.touches}
             assert not registers & profile.NEVER_WRITTEN, (name, spec.path)
             assert all(model.register(r).writable for r in registers), (name, spec.path)
 
@@ -171,16 +171,16 @@ async def over_the_protocol(
     )
 
 
-def test_every_lever_fits_its_register_on_every_model() -> None:
-    """The model-table check: each number a lever takes fits its register's range and
+def test_every_setting_fits_its_register_on_every_model() -> None:
+    """The model-table check: each number a setting takes fits its register's range and
     size, and both ends encode and decode back to themselves."""
     maps = load("bus")
     checked = 0
     for name in maps.models:
         model = maps.model(name)
         layout = profile.BUS.layout(model, list(range(1, 9)), [1, 2])
-        for spec in profile.levers(model, layout.points, {}, None):
-            param = spec.lever.params.get("value")
+        for spec in profile.settings(model, layout.points, {}, None):
+            param = spec.setting.params.get("value")
             if param is None or param.type != "number" or spec.register is None:
                 continue
             limits = param.range.value
@@ -223,35 +223,35 @@ async def routed(
 
 
 @pytest.mark.parametrize(
-    ("lever", "op", "params", "register", "word"),
+    ("setting", "op", "params", "register", "word"),
     [
         ("cs1/heating.offset", "set", {"value": 2}, 47011, 2),
         ("cs1/heating.offset", "set", {"value": -7}, 47011, -7),
         ("dhw/mode", "set", {"value": "eco"}, 47041, 0),
-        ("dhw/block", "engage", {}, 47044, PLAIN),
-        ("dhw/boost_once", "fire", {}, 48132, 4),
+        ("dhw/block", "activate", {}, 47044, PLAIN),
+        ("dhw/boost_once", "start", {}, 48132, 4),
         ("dhw/boost_once", "cancel", {}, 48132, 0),
-        ("alarm.reset", "fire", {}, 45171, 1),
+        ("alarm.reset", "start", {}, 45171, 1),
         ("addition/stop_temp", "set", {"value": -10.5}, 47376, -105),
         ("addition/max_power", "set", {"value": 3.5}, 47212, 350),
         ("pool1/start_temp", "set", {"value": 21.5}, 48090, 215),
         ("pool1/stop_temp", "set", {"value": 29}, 48092, 290),
     ],
 )
-async def test_each_lever_over_each_route(
+async def test_each_setting_over_each_route(
     request: pytest.FixtureRequest,
     stocked: SimPump,
     routed: NibePlugin,
-    lever: str,
+    setting: str,
     op: Op,
     params: dict[str, Value],
     register: int,
     word: int,
 ) -> None:
-    if lever == "dhw/block" and request.node.callspec.params["routed"] == "thermaestro-gw":
+    if setting == "dhw/block" and request.node.callspec.params["routed"] == "thermaestro-gw":
         word = TIMED
     async with served(routed) as link:
-        fate = await act(link, lever, op, params)
+        fate = await act(link, setting, op, params)
     assert fate.stage == "device_accepted", fate.detail
     assert [r for r, _ in stocked.taken_writes] == [register]
     assert signed(stocked.registers[register]) == word
@@ -266,7 +266,7 @@ async def test_over_the_gateway_protocol(
         assert (await act(link, "cs1/heating.offset", "set", {"value": 3})).stage == (
             "device_accepted"
         )
-        assert (await act(link, "dhw/block", "engage")).stage == "device_accepted"
+        assert (await act(link, "dhw/block", "activate")).stage == "device_accepted"
         assert stocked.registers[47044] == TIMED
         assert (await act(link, "dhw/block", "release")).stage == "device_accepted"
         stocked.refuse.add(47041)
@@ -278,10 +278,10 @@ async def test_over_the_gateway_protocol(
 
 
 async def act_from(
-    link: Link, lever: str, op: Op, params: dict[str, Value], baseline: Value
+    link: Link, setting: str, op: Op, params: dict[str, Value], baseline: Value
 ) -> Fate:
     """The final fate of an act that gives the setting as found, as the executor does."""
-    fates = [f async for f in link.act(f"hp1/{lever}", op, params, timeout=20, baseline=baseline)]
+    fates = [f async for f in link.act(f"hp1/{setting}", op, params, timeout=20, baseline=baseline)]
     return fates[-1]
 
 
@@ -348,7 +348,7 @@ async def test_each_change_arms_the_gateways_dead_man(
         assert unit.transport.deadman == "supported"
         offset = await act_from(link, "cs1/heating.offset", "set", {"value": 3}, -4)
         assert offset.stage == "device_accepted"
-        assert (await act(link, "dhw/block", "engage")).stage == "device_accepted"
+        assert (await act(link, "dhw/block", "activate")).stage == "device_accepted"
         assert armed(gateway_with_psk) == [(47011, 3, 0xFFFF_FFFC), (47044, TIMED, 450)]
         back = await act_from(link, "cs1/heating.offset", "set", {"value": -4}, -4)
         assert back.stage == "device_accepted"
@@ -405,7 +405,11 @@ async def test_the_gateway_puts_back_what_a_silent_thermaestro_left(
             await until(lambda: any(isinstance(e, DeadmanFired) for e in events), 10)
             await until(lambda: not fired(gateway_with_psk))
         told = next(e for e in events if isinstance(e, DeadmanFired))
-        assert (told.lever, told.outcome, told.found) == ("hp1/cs1/heating.offset", outcome, found)
+        assert (told.setting, told.outcome, told.found) == (
+            "hp1/cs1/heating.offset",
+            outcome,
+            found,
+        )
         assert told.fired is not None
         assert again.armed == {}
 
@@ -469,7 +473,7 @@ async def test_a_block_the_gateway_put_back_is_released_with_nothing_written(
 
         async def engage() -> None:
             async with served(p) as link:
-                assert (await act(link, "dhw/block", "engage")).stage == "device_accepted"
+                assert (await act(link, "dhw/block", "activate")).stage == "device_accepted"
 
         writes = await silenced_with_the_block_engaged(stocked, gateway_with_psk, engage)
         events: list[object] = []
@@ -517,7 +521,7 @@ async def test_a_killed_rigs_block_the_gateway_put_back_is_found_so_by_restore(
         await bench.open()
         await bench.ready(["dhw/block"], [])
         await bench.consent([], ["dhw/block"])
-        await bench.act("dhw/block", "engage", why="a run that is killed")
+        await bench.act("dhw/block", "activate", why="a run that is killed")
         # Killed, without putting anything back.
         await bench.executor.stop()
         assert bench._host is not None
@@ -550,7 +554,7 @@ async def test_a_killed_rigs_block_the_gateway_put_back_is_found_so_by_restore(
     audit = [
         json.loads(line) for line in (state / "audit" / "audit.jsonl").read_text().splitlines()
     ]
-    told = [e["outcome"] for e in audit if e["what"] == "lever.deadman"]
+    told = [e["outcome"] for e in audit if e["what"] == "setting.deadman"]
     assert told == ["put_back"]
 
 
@@ -691,7 +695,7 @@ async def test_a_report_outlives_a_stop_before_the_core_was_told(
         again = await over_the_protocol(gateway_with_psk, tmp_path, state)
         async with served(again, events):
             await until(lambda: not fired(gateway_with_psk), 10)
-        told = [(e.lever, e.outcome) for e in events if isinstance(e, DeadmanFired)]
+        told = [(e.setting, e.outcome) for e in events if isinstance(e, DeadmanFired)]
         assert told == [("hp1/cs1/heating.offset", "put_back")]
         assert again.reported == {}
 
@@ -720,7 +724,7 @@ async def test_a_baseline_chosen_anew_is_what_the_dead_man_puts_back(
 
 
 async def test_a_dead_man_kept_by_an_earlier_version_is_read(tmp_path: Path) -> None:
-    """It kept one entry per lever, not a list."""
+    """It kept one entry per setting, not a list."""
     async with await Database.open(tmp_path / "db.sqlite") as db:
         state = PluginStore(db, "pump")
         kept = {"entry": 2, "register": 47011, "expected": 3, "back": 0xFFFF_FFFC}
@@ -744,7 +748,7 @@ async def test_what_was_kept_and_cant_be_read_is_left_out(
             {
                 "deadman_client": "not hex",
                 "meters": {"40000": {"words": [1], "idle": 0.0}},
-                "holds": {"hp1/dhw/block": hold, "hp1/pool1/block": {"register": "47044"}},
+                "blocks": {"hp1/dhw/block": hold, "hp1/pool1/block": {"register": "47044"}},
                 "deadman": {"hp1/cs1/heating.offset": [entry], "hp1/addition/stop_temp": []},
                 "deadman_reported": {"0": {"path": "hp1/cs1/heating.offset"}},
                 "deadman_disarming": "3",
@@ -756,7 +760,7 @@ async def test_what_was_kept_and_cant_be_read_is_left_out(
         assert (await state.load())["deadman_client"] == p._client_id.hex()
     assert len(p._client_id) == 16
     assert p._restored == {}
-    assert p.holds == {"hp1/dhw/block": hold}
+    assert p.blocks == {"hp1/dhw/block": hold}
     assert p.armed == {"hp1/cs1/heating.offset": [entry]}
     assert (p.reported, p.disarming, p.may_hold) == ({}, set(), {})
     said = [r.getMessage() for r in caplog.records if r.name == plugin_module.__name__]
@@ -772,7 +776,7 @@ async def uncertain(register: int, raw: int) -> WriteOutcome:
 async def test_a_number_still_owed_a_report_isnt_given_to_a_new_value(
     stocked: SimPump, gateway_with_psk: Gateway, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The gateway puts the offset back from one of the lever's entries while the other is
+    """The gateway puts the offset back from one of the setting's entries while the other is
     still under way as Thermaestro returns. A change made before the core is told gets a
     number of its own: clearing up the old entries leaves it armed."""
     held = gateway_with_psk.control.deadman
@@ -827,7 +831,7 @@ async def test_a_number_still_owed_a_report_isnt_given_to_a_new_value(
             await until(lambda: not fired(gateway_with_psk), 10)
             await asyncio.sleep(0.3)
             assert armed(gateway_with_psk) == [(47011, 7, 0xFFFF_FFFC)]
-        told = [(e.lever, e.outcome) for e in events if isinstance(e, DeadmanFired)]
+        told = [(e.setting, e.outcome) for e in events if isinstance(e, DeadmanFired)]
         assert told == [("hp1/cs1/heating.offset", "put_back")]
         set_silence(gateway_with_psk, 200_000)
         await until(lambda: signed(stocked.registers[47011]) == -4, 10)
@@ -883,7 +887,7 @@ async def test_a_value_held_taken_as_the_baseline_waits_for_the_gateway_to_disar
     disarming: str,
 ) -> None:
     """The value the pump holds chosen as the baseline: refused unless the gateway confirms
-    its entry disarmed, and the lever's other entries then left putting back the old one."""
+    its entry disarmed, and the setting's other entries then left putting back the old one."""
     p = await over_the_protocol(gateway_with_psk, tmp_path)
     async with served(p) as link:
         assert (await act_from(link, "cs1/heating.offset", "set", {"value": 3}, -4)).stage == (
@@ -1161,7 +1165,7 @@ async def test_a_put_back_the_pump_refused_is_armed_again_once_told(
         async with served(again, events):
             await until(lambda: not fired(gateway_with_psk), 10)
             await until(lambda: armed(gateway_with_psk) == [(47011, 3, 0xFFFF_FFFC)], 10)
-        told = [(e.lever, e.outcome) for e in events if isinstance(e, DeadmanFired)]
+        told = [(e.setting, e.outcome) for e in events if isinstance(e, DeadmanFired)]
         assert told == [("hp1/cs1/heating.offset", "refused")]
 
 
@@ -1219,10 +1223,10 @@ async def test_what_isnt_sent(stocked: SimPump, gateway: Gateway) -> None:
             ("dhw/block", "release", {}, "no block activated by this plugin"),
             ("cs9/heating.offset", "set", {"value": 1}, "no such controlled setting"),
         ]
-        for lever, op, params, why in cases:
-            fate = await act(link, lever, op, params)
-            assert fate.stage == "dropped", lever
-            assert why in (fate.detail or ""), (lever, fate.detail)
+        for setting, op, params, why in cases:
+            fate = await act(link, setting, op, params)
+            assert fate.stage == "dropped", setting
+            assert why in (fate.detail or ""), (setting, fate.detail)
     assert stocked.taken_writes == []
 
 
@@ -1240,21 +1244,21 @@ async def test_a_refused_write_and_one_not_kept(stocked: SimPump, gateway: Gatew
 async def test_the_hot_water_block(stocked: SimPump, gateway: Gateway) -> None:
     p = plugin(gateway)
     async with served(p) as link:
-        assert (await act(link, "dhw/block", "engage")).stage == "device_accepted"
+        assert (await act(link, "dhw/block", "activate")).stage == "device_accepted"
         assert stocked.registers[47044] == 350
-        assert p.holds == {"hp1/dhw/block": {"register": 47044, "value": 45.0, "mode": 1}}
+        assert p.blocks == {"hp1/dhw/block": {"register": 47044, "value": 45.0, "mode": 1}}
         assert (await act(link, "dhw/block", "release")).stage == "device_accepted"
         assert stocked.registers[47044] == 450
-        assert p.holds == {}
+        assert p.blocks == {}
         # A start already as low as the block's: what to put back isn't known.
         stocked.registers[47045] = 350
         stocked.registers[47041] = 0
-        fate = await act(link, "dhw/block", "engage")
+        fate = await act(link, "dhw/block", "activate")
         assert fate.stage == "dropped"
         assert "already reads 35 °C" in (fate.detail or "")
         # Smart Control has no start of its own.
         stocked.registers[47041] = 4
-        fate = await act(link, "dhw/block", "engage")
+        fate = await act(link, "dhw/block", "activate")
         assert (fate.stage, fate.detail) == (
             "dropped",
             "Smart Control has no start temperature of its own to lower",
@@ -1276,7 +1280,7 @@ async def test_the_start_and_stop_under_standard_names(stocked: SimPump, gateway
         await until(lambda: edges("pool1") == (22.0, 28.0))
         points = {pt.path for pt in p.describe().points}
         assert {"hp1/dhw/temp.start", "hp1/dhw/temp.stop", "hp1/pool1/temp.start"} <= points
-        assert (await act(link, "dhw/block", "engage")).stage == "device_accepted"
+        assert (await act(link, "dhw/block", "activate")).stage == "device_accepted"
         await until(lambda: p.envelope("hp1/dhw/x.nibe.47044").value == 35.0)
         assert edges() == (45.0, 50.0)
         stocked.registers[47041] = 0
@@ -1295,16 +1299,16 @@ async def test_a_blocks_release_outlives_a_restart(
     async with await Database.open(tmp_path / "db.sqlite") as db:
         state = PluginStore(db, "pump")
         async with served(plugin(gateway, state)) as link:
-            assert (await act(link, "dhw/block", "engage")).stage == "device_accepted"
+            assert (await act(link, "dhw/block", "activate")).stage == "device_accepted"
         assert stocked.registers[47044] == 350
-        assert (await state.load())["holds"] == {
+        assert (await state.load())["blocks"] == {
             "hp1/dhw/block": {"register": 47044, "value": 45.0, "mode": 1}
         }
         again = plugin(gateway, state)
         async with served(again) as link:
             assert (await act(link, "dhw/block", "release")).stage == "device_accepted"
         assert stocked.registers[47044] == 450
-        assert (await state.load())["holds"] == {}
+        assert (await state.load())["blocks"] == {}
 
 
 async def test_the_block_moves_with_the_mode(stocked: SimPump, gateway: Gateway) -> None:
@@ -1312,16 +1316,16 @@ async def test_the_block_moves_with_the_mode(stocked: SimPump, gateway: Gateway)
     engage lowers Economy's."""
     events: list[object] = []
     async with served(plugin(gateway), events) as link:
-        await act(link, "dhw/block", "engage")
+        await act(link, "dhw/block", "activate")
         stocked.registers[47041] = 0
         await until(lambda: any(isinstance(e, Described) for e in events))
         anew = next(e for e in events if isinstance(e, Described))
         assert not anew.complete
-        assert [lv.implementation.how for lv in anew.levers] == [
+        assert [lv.implementation.how for lv in anew.settings] == [
             "Economy's start temperature (47045) lowered to 35.0 °C"
         ]
         await act(link, "dhw/block", "release")
-        await act(link, "dhw/block", "engage")
+        await act(link, "dhw/block", "activate")
     assert (stocked.registers[47044], stocked.registers[47045]) == (450, 350)
 
 
@@ -1329,11 +1333,11 @@ async def test_an_engage_puts_a_stray_block_back_first(stocked: SimPump, gateway
     """A block left engaged on another mode's start is put back before the next one."""
     p = plugin(gateway)
     async with served(p) as link:
-        await act(link, "dhw/block", "engage")
+        await act(link, "dhw/block", "activate")
         stocked.registers[47041] = 0
-        assert (await act(link, "dhw/block", "engage")).stage == "device_accepted"
+        assert (await act(link, "dhw/block", "activate")).stage == "device_accepted"
     assert (stocked.registers[47044], stocked.registers[47045]) == (450, 350)
-    assert p.holds == {"hp1/dhw/block": {"register": 47045, "value": 42.0, "mode": 0}}
+    assert p.blocks == {"hp1/dhw/block": {"register": 47045, "value": 42.0, "mode": 0}}
 
 
 async def test_a_block_the_pump_refuses_keeps_nothing(stocked: SimPump, gateway: Gateway) -> None:
@@ -1341,11 +1345,11 @@ async def test_a_block_the_pump_refuses_keeps_nothing(stocked: SimPump, gateway:
     p = plugin(gateway)
     stocked.refuse.add(47044)
     async with served(p) as link:
-        assert (await act(link, "dhw/block", "engage")).stage == "device_refused"
-        assert p.holds == {}
+        assert (await act(link, "dhw/block", "activate")).stage == "device_refused"
+        assert p.blocks == {}
         stocked.refuse.clear()
-        assert (await act(link, "dhw/block", "engage")).stage == "device_accepted"
-    assert p.holds == {"hp1/dhw/block": {"register": 47044, "value": 45.0, "mode": 1}}
+        assert (await act(link, "dhw/block", "activate")).stage == "device_accepted"
+    assert p.blocks == {"hp1/dhw/block": {"register": 47044, "value": 45.0, "mode": 1}}
 
 
 async def test_a_block_engaged_again_and_refused_keeps_what_to_put_back(
@@ -1355,10 +1359,10 @@ async def test_a_block_engaged_again_and_refused_keeps_what_to_put_back(
     engaged, and what its release puts back is still the start found before it."""
     p = plugin(gateway)
     async with served(p) as link:
-        await act(link, "dhw/block", "engage")
+        await act(link, "dhw/block", "activate")
         stocked.refuse.add(47044)
-        assert (await act(link, "dhw/block", "engage")).stage == "device_refused"
-    assert p.holds == {"hp1/dhw/block": {"register": 47044, "value": 45.0, "mode": 1}}
+        assert (await act(link, "dhw/block", "activate")).stage == "device_refused"
+    assert p.blocks == {"hp1/dhw/block": {"register": 47044, "value": 45.0, "mode": 1}}
     assert stocked.registers[47044] == 350
 
 
@@ -1369,12 +1373,12 @@ async def test_a_stray_block_that_cant_be_put_back_stops_the_next(
     isn't lowered, and the hold stays on Normal's, to be put back later."""
     p = plugin(gateway)
     async with served(p) as link:
-        await act(link, "dhw/block", "engage")
+        await act(link, "dhw/block", "activate")
         stocked.registers[47041] = 0
         stocked.refuse.add(47044)
-        assert (await act(link, "dhw/block", "engage")).stage == "device_refused"
+        assert (await act(link, "dhw/block", "activate")).stage == "device_refused"
     assert (stocked.registers[47044], stocked.registers[47045]) == (350, 420)
-    assert p.holds == {"hp1/dhw/block": {"register": 47044, "value": 45.0, "mode": 1}}
+    assert p.blocks == {"hp1/dhw/block": {"register": 47044, "value": 45.0, "mode": 1}}
 
 
 async def test_a_block_the_dead_man_isnt_armed_for_keeps_nothing(
@@ -1389,10 +1393,10 @@ async def test_a_block_the_dead_man_isnt_armed_for_keeps_nothing(
             return Armed(entry=entry, result=ArmResult.REFUSED, detail=ArmRefusal.NOT_GRANTED)
 
         monkeypatch.setattr(client, "arm", arm)
-        fate = await act(link, "dhw/block", "engage")
+        fate = await act(link, "dhw/block", "activate")
         assert fate.stage == "dropped"
         assert "fail-safe" in str(fate.detail)
-        assert p.holds == {}
+        assert p.blocks == {}
     assert 47044 not in [r for r, _ in stocked.taken_writes]
     assert stocked.registers[47044] == 450
 
@@ -1405,7 +1409,7 @@ async def test_a_block_engaged_again_the_dead_man_wont_arm_stays_as_it_was(
     puts back."""
     p = await over_the_protocol(gateway_with_psk, tmp_path)
     async with served(p) as link:
-        assert (await act(link, "dhw/block", "engage")).stage == "device_accepted"
+        assert (await act(link, "dhw/block", "activate")).stage == "device_accepted"
         client = p._transport
         assert isinstance(client, TgwClient)
 
@@ -1414,10 +1418,10 @@ async def test_a_block_engaged_again_the_dead_man_wont_arm_stays_as_it_was(
 
         monkeypatch.setattr(client, "arm", arm)
         p._confirmed.clear()
-        fate = await act(link, "dhw/block", "engage")
+        fate = await act(link, "dhw/block", "activate")
         assert fate.stage == "dropped"
         assert "fail-safe" in str(fate.detail)
-        assert p.holds == {"hp1/dhw/block": {"register": 47044, "value": 45.0, "mode": 1}}
+        assert p.blocks == {"hp1/dhw/block": {"register": 47044, "value": 45.0, "mode": 1}}
     assert [r for r, _ in stocked.taken_writes] == [47044]
     assert stocked.registers[47044] == TIMED
 
@@ -1429,13 +1433,13 @@ async def test_a_stray_block_put_back_meanwhile_isnt_written_again(
     Economy's start is written, and Normal's is left as they set it."""
     p = plugin(gateway)
     async with served(p) as link:
-        await act(link, "dhw/block", "engage")
+        await act(link, "dhw/block", "activate")
         stocked.registers[47044] = 460
         stocked.registers[47041] = 0
-        assert (await act(link, "dhw/block", "engage")).stage == "device_accepted"
+        assert (await act(link, "dhw/block", "activate")).stage == "device_accepted"
     assert [r for r, _ in stocked.taken_writes] == [47044, 47045]
     assert (stocked.registers[47044], stocked.registers[47045]) == (460, PLAIN)
-    assert p.holds == {"hp1/dhw/block": {"register": 47045, "value": 42.0, "mode": 0}}
+    assert p.blocks == {"hp1/dhw/block": {"register": 47045, "value": 42.0, "mode": 0}}
 
 
 async def test_a_block_isnt_engaged_on_a_mode_or_start_it_cant_read(
@@ -1453,26 +1457,28 @@ async def test_a_block_isnt_engaged_on_a_mode_or_start_it_cant_read(
 
     async with served(p) as link:
         monkeypatch.setattr(p, "_read", mode_unread)
-        fate = await act(link, "dhw/block", "engage")
+        fate = await act(link, "dhw/block", "activate")
         assert (fate.stage, fate.detail) == ("dropped", "47041 can't be read now")
         monkeypatch.setattr(p, "_read", read)
         stocked.registers[47044] = 0x8000
-        fate = await act(link, "dhw/block", "engage")
+        fate = await act(link, "dhw/block", "activate")
         assert (fate.stage, fate.detail) == ("dropped", "47044 gives no good value now")
     assert stocked.taken_writes == []
-    assert p.holds == {}
+    assert p.blocks == {}
 
 
-async def test_a_lever_writes_only_its_own_registers(stocked: SimPump, gateway: Gateway) -> None:
-    """The last check before a write: a register outside the lever, one never written, or a
+async def test_a_setting_writes_only_its_own_registers(stocked: SimPump, gateway: Gateway) -> None:
+    """The last check before a write: a register outside the setting, one never written, or a
     value the register can't take is refused, and nothing is sent; nor without a route."""
     p = plugin(gateway)
     async with served(p):
         spec = p._specs()["hp1/cs1/heating.offset"]
         with pytest.raises(plugin_module.Refused, match="isn't one hp1/cs1/heating"):
             await p._write(spec, 47041, 0)
-        touches = [*spec.lever.touches, "x.nibe.47137"]
-        wider = dataclasses.replace(spec, lever=spec.lever.model_copy(update={"touches": touches}))
+        touches = [*spec.setting.touches, "x.nibe.47137"]
+        wider = dataclasses.replace(
+            spec, setting=spec.setting.model_copy(update={"touches": touches})
+        )
         with pytest.raises(plugin_module.Refused, match="47137 is never written"):
             await p._write(wider, 47137, 1)
         with pytest.raises(plugin_module.Refused):
@@ -1542,17 +1548,17 @@ async def test_another_clients_value_ends_a_hold_and_disarms_its_entries(
     await other.start()
     try:
         async with served(p, events) as link:
-            assert (await act(link, "dhw/block", "engage")).stage == "device_accepted"
+            assert (await act(link, "dhw/block", "activate")).stage == "device_accepted"
             assert armed(gateway) == [(47044, TIMED, 450)]
             other.write(47044, word)
             await until(lambda: any(isinstance(e, ForeignWrite) for e in events))
             if ends:
-                await until(lambda: not p.holds and not armed(gateway))
+                await until(lambda: not p.blocks and not armed(gateway))
                 fates = [f async for f in link.write("hp1/x.nibe.47044", 44, timeout=20)]
                 assert fates[-1].stage == "device_accepted"
             else:
                 await asyncio.sleep(0.5)
-                assert "hp1/dhw/block" in p.holds
+                assert "hp1/dhw/block" in p.blocks
                 assert armed(gateway) == [(47044, TIMED, 450)]
     finally:
         other.close()
@@ -1561,7 +1567,7 @@ async def test_another_clients_value_ends_a_hold_and_disarms_its_entries(
 async def test_a_persons_write_of_the_pumps_own_settings(
     stocked: SimPump, gateway: Gateway
 ) -> None:
-    """Any writable register, even one no lever writes, read back though no point describes
+    """Any writable register, even one no setting writes, read back though no point describes
     it; never the word order, a register a hold has engaged, or a value it doesn't take."""
     stocked.registers[47134] = 0  # the hot-water period, as NibePi's learning left it
     p = plugin(gateway)
@@ -1575,7 +1581,7 @@ async def test_a_persons_write_of_the_pumps_own_settings(
         assert accepted.stage == "device_accepted"
         back = await link.read(["hp1/x.nibe.47134"], after=accepted.t, timeout=10)
         assert (back.values[0].value, back.values[0].quality) == (30, "good")
-        assert (await act(link, "dhw/block", "engage")).stage == "device_accepted"
+        assert (await act(link, "dhw/block", "activate")).stage == "device_accepted"
         cases = [
             ("x.nibe.48852", 1, "the word order other clients decode by is never written"),
             ("x.nibe.47044", 30, "hp1/dhw/block has it now"),
@@ -1632,7 +1638,7 @@ def free_port() -> int:
 async def daemon(
     tmp_path: Path,
     gateway: Gateway,
-    levers: dict[str, Any],
+    settings: dict[str, Any],
     started: Any,
     prepare: Any = None,
 ) -> None:
@@ -1652,9 +1658,11 @@ async def daemon(
             "pump",
         )
         # The household has confirmed the pump's own schedule and price adaption are off.
-        confirmed = {f"pump:hp1/{lv}": (SCHEDULE, PRICED) for lv in levers}
+        confirmed = {f"pump:hp1/{lv}": (SCHEDULE, PRICED) for lv in settings}
         await db.put(
-            Control(levers={f"pump:hp1/{k}": v for k, v in levers.items()}, confirmed_off=confirmed)
+            Control(
+                settings={f"pump:hp1/{k}": v for k, v in settings.items()}, confirmed_off=confirmed
+            )
         )
         if prepare is not None:
             await prepare(db)
@@ -1672,7 +1680,7 @@ async def daemon(
 
     async def then(core: Core) -> None:
         try:
-            async with asyncio.timeout(20):  # the points the levers read back and rest on
+            async with asyncio.timeout(20):  # the points the settings read back and rest on
                 while not all(good(core, p) for p in READ):
                     await asyncio.sleep(0.05)
             await started(core)
@@ -1692,13 +1700,13 @@ async def test_the_executor_in_control_and_putting_back(
     async def started(core: Core) -> None:
         requests: list[tuple[str, str, Op, dict[str, Value]]] = [
             ("offset", "cs1/heating.offset", "set", {"value": 2}),
-            ("block", "dhw/block", "engage", {}),
+            ("block", "dhw/block", "activate", {}),
             ("smart", "dhw/mode", "set", {"value": "smart"}),
             ("eco", "dhw/mode", "set", {"value": "eco"}),
-            ("reset", "alarm.reset", "fire", {}),
+            ("reset", "alarm.reset", "start", {}),
         ]
-        for name, lever, op, params in requests:
-            result = await core.executor.act(f"pump:hp1/{lever}", op, params, who="planner")
+        for name, setting, op, params in requests:
+            result = await core.executor.act(f"pump:hp1/{setting}", op, params, who="planner")
             outcomes[name] = f"{result.outcome}: {result.detail}"
         # The mode changed under the block: it moves to Economy's start.
         async with asyncio.timeout(20):
@@ -1751,13 +1759,13 @@ async def test_shadow_sends_nothing(stocked: SimPump, gateway: Gateway, tmp_path
     async def started(core: Core) -> None:
         requests: list[tuple[str, Op, dict[str, Value]]] = [
             ("cs1/heating.offset", "set", {"value": 2}),
-            ("dhw/block", "engage", {}),
+            ("dhw/block", "activate", {}),
             ("dhw/mode", "set", {"value": "eco"}),
             ("addition/stop_temp", "set", {"value": -20}),
             ("addition/max_power", "set", {"value": 3.5}),
         ]
-        for lever, op, params in requests:
-            result = await core.executor.act(f"pump:hp1/{lever}", op, params, who="planner")
+        for setting, op, params in requests:
+            result = await core.executor.act(f"pump:hp1/{setting}", op, params, who="planner")
             outcomes.append(result.outcome)
 
     shadow = (
@@ -1772,7 +1780,7 @@ async def test_shadow_sends_nothing(stocked: SimPump, gateway: Gateway, tmp_path
     assert stocked.taken_writes == []
 
 
-def test_levers_tried_on_a_pump_are_verified_on_that_model_and_firmware_only() -> None:
+def test_settings_tried_on_a_pump_are_verified_on_that_model_and_firmware_only() -> None:
     """What the rig showed on a real pump counts for that model on that firmware; elsewhere,
     and where the firmware isn't known, as documented."""
     maps = load("bus")
@@ -1793,30 +1801,30 @@ def test_levers_tried_on_a_pump_are_verified_on_that_model_and_firmware_only() -
 async def test_a_pool_block_left_by_an_earlier_version_is_released(
     stocked: SimPump, gateway: Gateway, tmp_path: Path
 ) -> None:
-    """An earlier version switched pool heating off and kept the hold: the lever is offered
+    """An earlier version switched pool heating off and kept the hold: the setting is offered
     again for its release only, and goes once released. Switched on meanwhile by someone
     else, it is let be: nothing is written."""
     for meanwhile, writes in ((0, [(48094, 1)]), (1, [])):
         async with await Database.open(tmp_path / f"db{meanwhile}.sqlite") as db:
             state = PluginStore(db, "pump")
-            await state.save({"holds": {"hp1/pool1/block": {"register": 48094, "value": 1}}})
+            await state.save({"blocks": {"hp1/pool1/block": {"register": 48094, "value": 1}}})
             stocked.registers[48094] = meanwhile
             stocked.taken_writes.clear()
             p = plugin(gateway, state)
             async with served(p) as link:
-                offered = {lv.path for lv in (await link.describe(timeout=5)).levers}
+                offered = {lv.path for lv in (await link.describe(timeout=5)).settings}
                 assert "hp1/pool1/block" in offered
-                refused = await act(link, "pool1/block", "engage")
+                refused = await act(link, "pool1/block", "activate")
                 assert (refused.stage, refused.detail) == (
                     "dropped",
                     "no longer activated; offered only to release what was activated before",
                 )
                 assert (await act(link, "pool1/block", "release")).stage == "device_accepted"
-                after = {lv.path for lv in (await link.describe(timeout=5)).levers}
+                after = {lv.path for lv in (await link.describe(timeout=5)).settings}
                 assert "hp1/pool1/block" not in after
             assert stocked.registers[48094] == 1
             assert [(r, v) for r, v in stocked.taken_writes] == writes
-            assert (await state.load())["holds"] == {}
+            assert (await state.load())["blocks"] == {}
 
 
 async def test_an_upgrade_puts_back_a_pool_block_an_earlier_version_left(
@@ -1836,7 +1844,7 @@ async def test_an_upgrade_puts_back_a_pool_block_an_earlier_version_left(
             claim = Claim(ref, 1.0, None, "control", held=True, last_t=1.0)
             await db.run(lambda t: _store_claim(t, claim))
             hold = {"hp1/pool1/block": {"register": 48094, "value": 1}}
-            await PluginStore(db, "pump").save({"holds": hold})
+            await PluginStore(db, "pump").save({"blocks": hold})
 
         async def started(core: Core) -> None:
             async with asyncio.timeout(30):

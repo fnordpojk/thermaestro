@@ -207,6 +207,9 @@ async def _serve(
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
     await core.audit.record("core", "core.start")
+    if core.db.renamed:
+        # Entries before this one keep the names they were written with.
+        await core.audit.record("core", "core.renamed", details={"renamed": core.db.renamed})
     if core.events is not None:
         await failures.attach(core.events)
     history = core.startup.history
@@ -339,7 +342,7 @@ def _control_state(db: Database, intents: "Intents") -> Callable[[], Awaitable[d
         control = await db.get(Control) or Control()
         last = await db.run(
             lambda t: t.execute(
-                "SELECT t, lever, op, outcome, why FROM acts ORDER BY t DESC LIMIT 1"
+                "SELECT t, setting, op, outcome, why FROM acts ORDER BY t DESC LIMIT 1"
             ).fetchone()
         )
         return {
@@ -349,9 +352,9 @@ def _control_state(db: Database, intents: "Intents") -> Callable[[], Awaitable[d
                 if due
                 else None
             ),
-            "modes": dict(control.levers),
+            "modes": dict(control.settings),
             "last": (
-                {"lever": last[1], "op": last[2], "outcome": last[3], "why": last[4]}
+                {"setting": last[1], "op": last[2], "outcome": last[3], "why": last[4]}
                 if last
                 else None
             ),

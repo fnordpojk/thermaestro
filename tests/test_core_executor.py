@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from leverfake import LeverDevice
+from settingfake import SettingDevice
 
 import thermaestro.core.executor as executor_module
 from thermaestro.cap import Closed, Message, Send
@@ -19,7 +19,7 @@ from thermaestro.cap.model import Ack, Promises, Value
 from thermaestro.core import AuditLog, Executor, Key, PluginHost, State, Values
 from thermaestro.core.events import Events
 from thermaestro.core.executor import _not_before, _Owed, left_changed
-from thermaestro.store import Control, Database, LeverMode, Plugin, SecretStore
+from thermaestro.store import Control, Database, Plugin, SecretStore, SettingMode
 
 OFFSET = "dev:hp1/offset"
 BLOCK = "dev:hp1/block"
@@ -30,7 +30,7 @@ class Rig:
     db: Database
     host: PluginHost
     executor: Executor
-    device: LeverDevice
+    device: SettingDevice
     clock: list[float]
     """Seconds added to the real time: moves the executor's day and holds on."""
     audit: Path
@@ -45,16 +45,16 @@ async def until(condition: Callable[[], bool], timeout: float = 5.0) -> None:
 @asynccontextmanager
 async def rig(
     tmp_path: Path,
-    modes: dict[str, LeverMode] | None = None,
-    device: LeverDevice | None = None,
+    modes: dict[str, SettingMode] | None = None,
+    device: SettingDevice | None = None,
     act_timeout_s: float = 60.0,
     watchdog_s: float = 0.3,
     **control: object,
 ) -> AsyncIterator[Rig]:
-    device = device or LeverDevice()
+    device = device or SettingDevice()
     async with await Database.open(tmp_path / "t.db") as db:
-        await db.put(Plugin(plugin="leverfake"), "dev")
-        await db.put(Control.model_validate({"levers": modes or {}, **control}))
+        await db.put(Plugin(plugin="settingfake"), "dev")
+        await db.put(Control.model_validate({"settings": modes or {}, **control}))
         audit = AuditLog(tmp_path / "audit")
         values = Values(db)
         host = PluginHost(
@@ -62,7 +62,7 @@ async def rig(
             secrets=SecretStore(tmp_path / "secrets.json"),
             values=values,
             audit=audit,
-            factories={"leverfake": lambda c: device},
+            factories={"settingfake": lambda c: device},
             backoff_s=(0.01, 0.05),
             timeout_s=2.0,
         )
@@ -92,7 +92,7 @@ async def rig(
 
 def acts(db_path: Path) -> list[tuple[str, str, str, str]]:
     with closing(sqlite3.connect(db_path)) as raw:
-        rows = raw.execute("SELECT lever, op, params, outcome FROM acts ORDER BY id")
+        rows = raw.execute("SELECT setting, op, params, outcome FROM acts ORDER BY id")
         return list(rows)
 
 
@@ -100,7 +100,7 @@ def audited(r: Rig) -> list[dict[str, object]]:
     return [json.loads(line) for line in r.audit.read_text().splitlines()]
 
 
-async def test_a_lever_is_off_until_the_household_turns_it_on(tmp_path: Path) -> None:
+async def test_a_setting_is_off_until_the_household_turns_it_on(tmp_path: Path) -> None:
     async with rig(tmp_path) as r:
         result = await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         assert (result.outcome, result.detail) == ("refused", "this controlled setting is off")
@@ -112,12 +112,12 @@ async def test_what_the_device_showed_is_kept_with_each_change(tmp_path: Path) -
     """In shadow as in control: to compare what was asked with what the device had."""
     async with rig(tmp_path, {OFFSET: "shadow", BLOCK: "control"}) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
-        await r.executor.act(BLOCK, "engage", who="planner")
+        await r.executor.act(BLOCK, "activate", who="planner")
         with closing(sqlite3.connect(tmp_path / "t.db")) as raw:
             found = {
-                lever: json.loads(f)
-                for lever, f in raw.execute(
-                    "SELECT lever, found FROM acts JOIN act_found ON act_found.act = acts.id"
+                setting: json.loads(f)
+                for setting, f in raw.execute(
+                    "SELECT setting, found FROM acts JOIN act_found ON act_found.act = acts.id"
                 )
             }
         assert {p: v["value"] for p, v in found[OFFSET].items()} == {"hp1/x.fake.offset": -4}
@@ -132,8 +132,8 @@ async def test_a_change_is_claimed_sent_and_read_back(tmp_path: Path) -> None:
         claim = r.executor.claims[OFFSET]
         assert (claim.baseline, claim.last, claim.mode) == (-4, 2, "control")
         assert acts(tmp_path / "t.db") == [(OFFSET, "set", '{"value": 2}', "verified")]
-        entries = [e for e in audited(r) if str(e["what"]).startswith("lever.")]
-        assert [e["what"] for e in entries] == ["lever.claim", "lever.act"]
+        entries = [e for e in audited(r) if str(e["what"]).startswith("setting.")]
+        assert [e["what"] for e in entries] == ["setting.claim", "setting.act"]
         assert entries[1]["who"] == "planner"
         assert entries[1]["why"] == "cheap"
         # The same again changes nothing and isn't sent.
@@ -146,13 +146,13 @@ async def test_shadow_decides_as_control_and_sends_nothing(tmp_path: Path) -> No
     requests: list[tuple[str, Op, dict[str, Value]]] = [
         (OFFSET, "set", {"value": 2}),
         (OFFSET, "set", {"value": 3}),  # held: changed less than 15 min ago
-        (BLOCK, "engage", {}),
-        (BLOCK, "engage", {}),  # already engaged
+        (BLOCK, "activate", {}),
+        (BLOCK, "activate", {}),  # already engaged
         (OFFSET, "set", {"value": 11}),  # out of range
         (BLOCK, "release", {}),
     ]
     decided: dict[str, list[tuple[str, str, str]]] = {}
-    modes: tuple[LeverMode, ...] = ("control", "shadow")
+    modes: tuple[SettingMode, ...] = ("control", "shadow")
     for mode in modes:
         path = tmp_path / mode
         path.mkdir()
@@ -160,8 +160,8 @@ async def test_shadow_decides_as_control_and_sends_nothing(tmp_path: Path) -> No
             for ref, op, params in requests:
                 await r.executor.act(ref, op, params, who="planner")
             decided[mode] = [
-                (lever, op, p)
-                for lever, op, p, outcome in acts(path / "t.db")
+                (setting, op, p)
+                for setting, op, p, outcome in acts(path / "t.db")
                 if outcome not in ("refused",)
             ]
             if mode == "shadow":
@@ -172,7 +172,7 @@ async def test_shadow_decides_as_control_and_sends_nothing(tmp_path: Path) -> No
     assert len(decided["control"]) == 3
 
 
-async def test_values_outside_what_the_lever_takes_are_refused(tmp_path: Path) -> None:
+async def test_values_outside_what_the_setting_takes_are_refused(tmp_path: Path) -> None:
     async with rig(tmp_path, {OFFSET: "control", "dev:hp1/mode": "control"}) as r:
         await r.executor.confirm_off("dev:hp1/mode", ["the schedule"], who="anna")
         high = await r.executor.act(OFFSET, "set", {"value": 11}, who="planner")
@@ -188,7 +188,7 @@ async def test_values_outside_what_the_lever_takes_are_refused(tmp_path: Path) -
 
 
 async def test_what_isnt_known_well_enough_isnt_used(tmp_path: Path) -> None:
-    modes: dict[str, LeverMode] = {"dev:hp1/untested": "control", "dev:hp1/mode": "control"}
+    modes: dict[str, SettingMode] = {"dev:hp1/untested": "control", "dev:hp1/mode": "control"}
     async with rig(tmp_path, modes) as r:
         untested = await r.executor.act("dev:hp1/untested", "set", {"value": 3}, who="planner")
         assert untested.detail == (
@@ -199,7 +199,7 @@ async def test_what_isnt_known_well_enough_isnt_used(tmp_path: Path) -> None:
         await r.executor.confirm_off("dev:hp1/mode", ["the schedule"], who="anna")
         confirmed = await r.executor.act("dev:hp1/mode", "set", {"value": "eco"}, who="planner")
         assert confirmed.outcome == "verified"
-        assert [a.lever for a in r.device.acts] == ["hp1/mode"]
+        assert [a.setting for a in r.device.acts] == ["hp1/mode"]
 
 
 async def test_a_precondition_must_hold(tmp_path: Path) -> None:
@@ -219,7 +219,7 @@ async def test_a_precondition_must_hold(tmp_path: Path) -> None:
         assert r.executor.unmet("dev:hp1/curve") == ()  # unread: not known to fail
 
 
-async def test_two_levers_that_change_the_same_thing(tmp_path: Path) -> None:
+async def test_two_settings_that_change_the_same_thing(tmp_path: Path) -> None:
     async with rig(tmp_path, {OFFSET: "control", "dev:hp1/twin": "control"}) as r:
         assert (await r.executor.act(OFFSET, "set", {"value": 1}, who="planner")).outcome == (
             "verified"
@@ -261,23 +261,23 @@ async def test_the_runaway_guard(tmp_path: Path) -> None:
         stopped = await r.executor.act(OFFSET, "set", {"value": 4}, who="p")
         assert stopped.detail == "stopped by the runaway guard: 3 writes in a day"
         assert await r.executor.budget("dev") == (3, 50)
-        assert any(e["outcome"] == "refused" for e in audited(r) if e["what"] == "lever.act")
+        assert any(e["outcome"] == "refused" for e in audited(r) if e["what"] == "setting.act")
         r.clock[0] += 86_401
         again = await r.executor.act(OFFSET, "set", {"value": 4}, who="p")
         assert again.outcome == "verified"
 
 
 async def test_the_runaway_guard_never_stops_a_way_back(tmp_path: Path) -> None:
-    """Released or set to its baseline, a lever is as found: the guard counts the changes
-    away from that, and a lever at its limit still goes back."""
-    modes: dict[str, LeverMode] = {OFFSET: "control", BLOCK: "control"}
+    """Released or set to its baseline, a setting is as found: the guard counts the changes
+    away from that, and a setting at its limit still goes back."""
+    modes: dict[str, SettingMode] = {OFFSET: "control", BLOCK: "control"}
     async with rig(tmp_path, modes, guard=3, min_hold_s=0) as r:
-        for op in ("engage", "release", "engage"):
+        for op in ("activate", "release", "activate"):
             done = await r.executor.act(BLOCK, op, who="p")
             assert done.outcome in ("verified", "awaiting_effect"), done.detail
         released = await r.executor.act(BLOCK, "release", who="p")
         assert released.outcome != "refused", released.detail
-        engaged = await r.executor.act(BLOCK, "engage", who="p")
+        engaged = await r.executor.act(BLOCK, "activate", who="p")
         assert engaged.detail == "stopped by the runaway guard: 3 writes in a day"
         for value in (1, 2, 3):
             await r.executor.act(OFFSET, "set", {"value": value}, who="p")
@@ -288,7 +288,7 @@ async def test_the_runaway_guard_never_stops_a_way_back(tmp_path: Path) -> None:
 async def test_restore_puts_everything_back(tmp_path: Path) -> None:
     async with rig(tmp_path, {OFFSET: "control", BLOCK: "control"}) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
-        engaged = await r.executor.act(BLOCK, "engage", who="planner")
+        engaged = await r.executor.act(BLOCK, "activate", who="planner")
         assert engaged.outcome == "awaiting_effect"
         assert engaged.detail is not None
         assert r.device.registers["x.fake.start"] == 25
@@ -301,13 +301,13 @@ async def test_restore_puts_everything_back(tmp_path: Path) -> None:
         assert r.device.registers["x.fake.offset"] == -4
         assert r.device.held == set()
         assert not any(c.changed for c in r.executor.claims.values())
-        restore = [e for e in audited(r) if e["what"] == "lever.restore"]
+        restore = [e for e in audited(r) if e["what"] == "setting.restore"]
         assert restore[-1]["why"] == "Thermaestro is stopping"
         assert restore[-1]["outcome"] == "ok"
 
 
-def covered() -> LeverDevice:
-    device = LeverDevice()
+def covered() -> SettingDevice:
+    device = SettingDevice()
     device.transport = Promises(fate="exact", ack=Ack(means="accepted"), deadman="supported")
     return device
 
@@ -316,31 +316,31 @@ async def test_a_stop_leaves_a_hold_the_dead_man_covers_engaged(tmp_path: Path) 
     device = covered()
     async with rig(tmp_path, {OFFSET: "control", BLOCK: "control"}, device) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
-        await r.executor.act(BLOCK, "engage", who="planner")
+        await r.executor.act(BLOCK, "activate", who="planner")
         r.executor.manages({BLOCK})
         results = await r.executor.stopping("Thermaestro is stopping")
         assert set(results) == {OFFSET}
         assert device.registers["x.fake.offset"] == -4  # a setting is put back as before
         assert device.held == {"hp1/block"}
         assert r.executor.claims[BLOCK].held
-        [left] = [e for e in audited(r) if e["what"] == "lever.left"]
+        [left] = [e for e in audited(r) if e["what"] == "setting.left"]
         assert left["why"] == "Thermaestro is stopping"
-        assert left["details"] == {"levers": [BLOCK], "to": "dead-man"}
+        assert left["details"] == {"settings": [BLOCK], "to": "dead-man"}
 
 
-@pytest.mark.parametrize(("device", "managed"), [(LeverDevice, {BLOCK}), (covered, set())])
+@pytest.mark.parametrize(("device", "managed"), [(SettingDevice, {BLOCK}), (covered, set())])
 async def test_a_stop_releases_a_hold_left_to_no_one(
-    tmp_path: Path, device: Callable[[], LeverDevice], managed: set[str]
+    tmp_path: Path, device: Callable[[], SettingDevice], managed: set[str]
 ) -> None:
     """No dead-man covers it, or the planner doesn't manage it (one offered only to be
     released, say): put back as Thermaestro stops."""
     async with rig(tmp_path, {BLOCK: "control"}, device()) as r:
-        await r.executor.act(BLOCK, "engage", who="planner")
+        await r.executor.act(BLOCK, "activate", who="planner")
         r.executor.manages(managed)
         results = await r.executor.stopping("Thermaestro is stopping")
         assert [(ref, res.outcome) for ref, res in results.items()] == [(BLOCK, "awaiting_effect")]
         assert r.device.held == set()
-        assert not any(e["what"] == "lever.left" for e in audited(r))
+        assert not any(e["what"] == "setting.left" for e in audited(r))
 
 
 async def beating(r: Rig, seconds: float, managed: frozenset[str] = frozenset({BLOCK})) -> None:
@@ -356,13 +356,13 @@ async def beating(r: Rig, seconds: float, managed: frozenset[str] = frozenset({B
 def restored(r: Rig) -> bool:
     """Whether a restore is recorded: the device lets go of a hold before the audit log
     says so."""
-    return any(e["what"] == "lever.restore" for e in audited(r))
+    return any(e["what"] == "setting.restore" for e in audited(r))
 
 
-async def left_under_the_dead_man(tmp_path: Path, device: LeverDevice) -> None:
+async def left_under_the_dead_man(tmp_path: Path, device: SettingDevice) -> None:
     """The block engaged, the planner managing it, and Thermaestro stopped: left engaged."""
     async with rig(tmp_path, {BLOCK: "control"}, device) as r:
-        await r.executor.act(BLOCK, "engage", who="planner")
+        await r.executor.act(BLOCK, "activate", who="planner")
         r.executor.manages({BLOCK})
         await r.executor.stopping("Thermaestro is stopping")
     assert device.held == {"hp1/block"}
@@ -377,8 +377,8 @@ async def test_a_hold_left_under_the_dead_man_is_the_planners_after_a_restart(
         await beating(r, 0.8)
         assert device.held == {"hp1/block"}
         assert r.executor.claims[BLOCK].held
-        assert not any(e["what"] == "lever.restore" for e in audited(r))
-        assert [a.op for a in device.acts] == ["engage"]  # nothing sent since
+        assert not any(e["what"] == "setting.restore" for e in audited(r))
+        assert [a.op for a in device.acts] == ["activate"]  # nothing sent since
 
 
 async def test_a_hold_left_under_the_dead_man_no_planner_takes_over_is_put_back(
@@ -388,7 +388,7 @@ async def test_a_hold_left_under_the_dead_man_no_planner_takes_over_is_put_back(
     await left_under_the_dead_man(tmp_path, device)
     async with rig(tmp_path, {BLOCK: "control"}, device) as r:
         await until(lambda: device.held == set() and restored(r))
-        [restore] = [e for e in audited(r) if e["what"] == "lever.restore"]
+        [restore] = [e for e in audited(r) if e["what"] == "setting.restore"]
         assert restore["why"] == "the planner didn't take control of a block left active"
         assert not r.executor.claims[BLOCK].held
 
@@ -407,7 +407,7 @@ async def test_a_hold_left_under_the_dead_man_the_planner_doesnt_manage_is_put_b
         r.executor.manages({"dev:hp1/other_block"})
         r.executor.heartbeat()
         await until(lambda: device.held == set() and restored(r))
-        [restore] = [e for e in audited(r) if e["what"] == "lever.restore"]
+        [restore] = [e for e in audited(r) if e["what"] == "setting.restore"]
         assert restore["why"] == "the planner doesn't manage a block left active"
         assert not r.executor.claims[BLOCK].held
 
@@ -426,16 +426,16 @@ async def test_a_check_in_from_before_the_plugin_came_up_doesnt_put_a_hold_back(
         r.executor.heartbeat()
         await asyncio.sleep(0.3)
         assert device.held == {"hp1/block"}
-        assert not any(e["what"] == "lever.restore" for e in audited(r))
+        assert not any(e["what"] == "setting.restore" for e in audited(r))
         r.executor.manages({BLOCK} if names else set())  # a look now
         r.executor.heartbeat()
         if names:
             await asyncio.sleep(0.3)
             assert device.held == {"hp1/block"}
-            assert [a.op for a in device.acts] == ["engage"]
+            assert [a.op for a in device.acts] == ["activate"]
         else:
             await until(lambda: device.held == set() and restored(r))
-            [restore] = [e for e in audited(r) if e["what"] == "lever.restore"]
+            [restore] = [e for e in audited(r) if e["what"] == "setting.restore"]
             assert restore["why"] == "the planner doesn't manage a block left active"
 
 
@@ -454,7 +454,7 @@ async def test_a_look_taken_once_the_plugin_is_up_counts_before_the_hold_is_look
         r.executor.manages(set())  # before the hold's first look
         r.executor.heartbeat()
         await until(lambda: device.held == set() and restored(r))
-        [restore] = [e for e in audited(r) if e["what"] == "lever.restore"]
+        [restore] = [e for e in audited(r) if e["what"] == "setting.restore"]
         assert restore["why"] == "the planner doesn't manage a block left active"
 
 
@@ -464,7 +464,7 @@ async def test_a_release_whose_fate_isnt_known_leaves_the_hold_to_put_back(
     """The plugin says it doesn't know what became of a release, and the device is still
     held: the hold may be engaged, so it is still Thermaestro's to put back."""
     async with rig(tmp_path, {BLOCK: "control"}) as r:
-        engaged = await r.executor.act(BLOCK, "engage", who="planner")
+        engaged = await r.executor.act(BLOCK, "activate", who="planner")
         assert engaged.accepted is not None  # when the device took it
         r.device.unknowing.add("hp1/block")
         released = await r.executor.act(BLOCK, "release", who="planner")
@@ -477,10 +477,10 @@ async def test_a_release_whose_fate_isnt_known_leaves_the_hold_to_put_back(
         results = await r.executor.restore("Thermaestro is stopping")
         assert results[BLOCK].outcome == "awaiting_effect"
         assert r.device.held == set()
-        assert [a.op for a in r.device.acts] == ["engage", "release", "release"]
+        assert [a.op for a in r.device.acts] == ["activate", "release", "release"]
 
 
-async def test_leaving_control_restores_the_lever(tmp_path: Path) -> None:
+async def test_leaving_control_restores_the_setting(tmp_path: Path) -> None:
     async with rig(tmp_path, {OFFSET: "control"}) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         await r.executor.set_mode(OFFSET, "shadow", who="anna")
@@ -490,7 +490,7 @@ async def test_leaving_control_restores_the_lever(tmp_path: Path) -> None:
         assert r.device.registers["x.fake.offset"] == -4
 
 
-async def test_a_change_someone_else_made_lets_go_of_the_lever(tmp_path: Path) -> None:
+async def test_a_change_someone_else_made_lets_go_of_the_setting(tmp_path: Path) -> None:
     async with rig(tmp_path, {OFFSET: "control"}) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         await asyncio.sleep(0.1)
@@ -504,7 +504,7 @@ async def test_a_change_someone_else_made_lets_go_of_the_lever(tmp_path: Path) -
         )
         assert await r.executor.restore("Thermaestro is stopping") == {}
         assert r.device.registers["x.fake.offset"] == 0  # never written over
-        await until(lambda: any(e["what"] == "lever.drift" for e in audited(r)))
+        await until(lambda: any(e["what"] == "setting.drift" for e in audited(r)))
         await r.executor.accept_drift(OFFSET, who="anna")
         r.clock[0] += 901
         taken = await r.executor.act(OFFSET, "set", {"value": 1}, who="planner")
@@ -516,14 +516,14 @@ async def test_a_setting_is_sent_with_its_baseline(tmp_path: Path) -> None:
     """For a dead-man in the route: what it would put back."""
     async with rig(tmp_path, {OFFSET: "control", BLOCK: "control"}) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
-        await r.executor.act(BLOCK, "engage", who="planner")
-        assert [(a.op, a.baseline) for a in r.device.acts] == [("set", -4), ("engage", None)]
+        await r.executor.act(BLOCK, "activate", who="planner")
+        assert [(a.op, a.baseline) for a in r.device.acts] == [("set", -4), ("activate", None)]
 
 
 def fired(
     outcome: str, found: Value | None = None, put: Value | list[Value] | None = None
 ) -> DeadmanFired:
-    report = {"t": datetime.now(UTC), "lever": "hp1/offset", "outcome": outcome, "found": found}
+    report = {"t": datetime.now(UTC), "setting": "hp1/offset", "outcome": outcome, "found": found}
     if put is not None:
         report["put"] = put
     return DeadmanFired.model_validate(report)
@@ -531,7 +531,7 @@ def fired(
 
 async def test_a_gateways_put_back_isnt_taken_for_someone_elses(tmp_path: Path) -> None:
     """While Thermaestro was silent, the gateway put the offset back. Its reading came
-    before the report and let go of the lever; the report takes that back."""
+    before the report and let go of the setting; the report takes that back."""
     async with rig(tmp_path, {OFFSET: "control"}) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         await asyncio.sleep(0.1)
@@ -542,7 +542,7 @@ async def test_a_gateways_put_back_isnt_taken_for_someone_elses(tmp_path: Path) 
         assert not r.executor.claims[OFFSET].changed
         await until(
             lambda: any(
-                e["what"] == "lever.deadman" and e["outcome"] == "put_back" for e in audited(r)
+                e["what"] == "setting.deadman" and e["outcome"] == "put_back" for e in audited(r)
             )
         )
         r.clock[0] += 901
@@ -566,9 +566,9 @@ async def test_a_refused_baseline_the_gateway_put_back_is_set_back_to_the_baseli
 ) -> None:
     """The gateway may have put back a baseline the core refused (its answers lost): the
     core reads which it put back, and where it was that one, puts its own baseline back.
-    Its reading may come before the report and let the lever go: the report takes that
+    Its reading may come before the report and let the setting go: the report takes that
     back."""
-    device = LeverDevice()
+    device = SettingDevice()
     async with rig(tmp_path, {OFFSET: "control"}, device) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         await asyncio.sleep(0.1)
@@ -583,9 +583,9 @@ async def test_a_refused_baseline_the_gateway_put_back_is_set_back_to_the_baseli
         await until(lambda: device.registers["x.fake.offset"] == -4)
         await until(lambda: not r.executor.claims[OFFSET].changed)
         assert r.executor.claims[OFFSET].drift is None
-        # Kept in the audit log once the restore is over: after the lever is let go.
-        await until(lambda: any(e["what"] == "lever.restore" for e in audited(r)))
-        restore = [e for e in audited(r) if e["what"] == "lever.restore"]
+        # Kept in the audit log once the restore is over: after the setting is let go.
+        await until(lambda: any(e["what"] == "setting.restore" for e in audited(r)))
+        restore = [e for e in audited(r) if e["what"] == "setting.restore"]
         assert restore[-1]["why"] == (
             "the gateway's fail-safe timeout restored a value that isn't its baseline"
         )
@@ -596,8 +596,8 @@ async def test_a_put_back_that_may_not_be_the_baseline_is_read_first(
     tmp_path: Path, found: int, drift: bool
 ) -> None:
     """Found at the baseline, nothing is left to do; found at someone else's value, the
-    lever is let go and that value stands."""
-    device = LeverDevice()
+    setting is let go and that value stands."""
+    device = SettingDevice()
     async with rig(tmp_path, {OFFSET: "control"}, device) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         device.quiet = True
@@ -605,7 +605,9 @@ async def test_a_put_back_that_may_not_be_the_baseline_is_read_first(
         r.executor._on_event("dev", fired("put_back", put=1))
         claim = r.executor.claims[OFFSET]
         await until(
-            lambda: claim.pending is None and any(e["what"] == "lever.deadman" for e in audited(r))
+            lambda: (
+                claim.pending is None and any(e["what"] == "setting.deadman" for e in audited(r))
+            )
         )
         await asyncio.sleep(0.2)
         assert (claim.drift is not None) == drift
@@ -624,14 +626,14 @@ async def test_a_put_back_names_every_value_it_may_have_written(
     them, which an edit stopped half-way may have left other than the core's baseline:
     any that isn't the baseline is read for, and set back; only the baseline is a plain
     put-back. One value alone, as protocol 0.9 sent it, is taken as before."""
-    device = LeverDevice()
+    device = SettingDevice()
     async with rig(tmp_path, {OFFSET: "control"}, device) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         device.quiet = True
         device.registers["x.fake.offset"] = 1 if written else -4
         r.executor._on_event("dev", fired("put_back", put=put))
         device.quiet = False
-        await until(lambda: any(e["what"] == "lever.deadman" for e in audited(r)))
+        await until(lambda: any(e["what"] == "setting.deadman" for e in audited(r)))
         await until(lambda: not r.executor.claims[OFFSET].changed)
         await asyncio.sleep(0.2)
         assert device.registers["x.fake.offset"] == -4
@@ -644,14 +646,14 @@ async def test_a_newer_change_ends_the_recovery_of_a_put_back(
 ) -> None:
     """A change sent while a put-back's recovery waits is newer: it stands, and the recovery
     doesn't set the baseline over it. Sent after the recovery, it stands too."""
-    device = LeverDevice()
+    device = SettingDevice()
     async with rig(tmp_path, {OFFSET: "control"}, device, min_hold_s=0) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         device.registers["x.fake.offset"] = 1  # the gateway put back a refused baseline
         if overlap:
             r.executor._poll_s = 0.5  # the recovery waits: the change comes first
         r.executor._on_event("dev", fired("put_back", put=1))
-        await until(lambda: any(e["what"] == "lever.deadman" for e in audited(r)))
+        await until(lambda: any(e["what"] == "setting.deadman" for e in audited(r)))
         if not overlap:
             await until(lambda: device.registers["x.fake.offset"] == -4)
         newer = await r.executor.act(OFFSET, "set", {"value": 3}, who="planner")
@@ -666,8 +668,8 @@ async def test_a_change_sent_after_a_restart_isnt_put_back_by_the_reconciliation
 ) -> None:
     """What an earlier run left changed is put back once a reading says so; a change sent
     in this run before then is newer, and stands."""
-    device = LeverDevice()
-    modes: dict[str, LeverMode] = {OFFSET: "control"}
+    device = SettingDevice()
+    modes: dict[str, SettingMode] = {OFFSET: "control"}
     async with rig(tmp_path, modes, device, min_hold_s=0) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         await r.executor.stop()  # no restore: as if the process died
@@ -686,13 +688,13 @@ async def test_a_put_back_that_may_not_be_the_baseline_outlives_a_restart(
     """Stopped before a reading says which the gateway put back, the core reads it when it
     starts again, and puts its baseline back, whichever of the values it may have written
     the device holds."""
-    device = LeverDevice()
+    device = SettingDevice()
     async with rig(tmp_path, {OFFSET: "control"}, device) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         device.registers["x.fake.offset"] = 1
         device.stale["x.fake.offset"] = 1  # only a reading from before: nothing settles it
         r.executor._on_event("dev", fired("put_back", put=put))
-        await until(lambda: any(e["what"] == "lever.deadman" for e in audited(r)))
+        await until(lambda: any(e["what"] == "setting.deadman" for e in audited(r)))
         await asyncio.sleep(0.2)
         values = put if isinstance(put, list) else [put]
         pending = {"op": "set", "params": {"value": values[-1], "or": values}}
@@ -707,23 +709,23 @@ async def test_a_put_back_that_may_not_be_the_baseline_outlives_a_restart(
 async def test_a_put_back_told_as_the_plugin_comes_up_is_heard(tmp_path: Path) -> None:
     """Thermaestro stopped without putting the offset back, and the gateway did. Started
     again, the plugin tells so as soon as it is up, and only once: the core hears it before
-    it starts, and the lever is as found, put back by the gateway."""
-    device = LeverDevice()
+    it starts, and the setting is as found, put back by the gateway."""
+    device = SettingDevice()
     async with rig(tmp_path, {OFFSET: "control"}, device) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         await r.executor.stop()  # no restore: as if the process died
     device.registers["x.fake.offset"] = -4  # the gateway
     device.told = [fired("put_back")]
     async with rig(tmp_path, {OFFSET: "control"}, device) as r:
-        await until(lambda: any(e["what"] == "lever.deadman" for e in audited(r)))
+        await until(lambda: any(e["what"] == "setting.deadman" for e in audited(r)))
         assert not r.executor.claims[OFFSET].changed
-        told = [e for e in audited(r) if e["what"] == "lever.deadman"]
+        told = [e for e in audited(r) if e["what"] == "setting.deadman"]
         assert [e["outcome"] for e in told] == ["put_back"]
         assert len(device.acts) == 1  # nothing written
 
 
-class SlowToDescribe(LeverDevice):
-    """Describes its levers a while after it is up, as a plugin identifying its device does."""
+class SlowToDescribe(SettingDevice):
+    """Describes its settings a while after it is up, as a plugin identifying its device does."""
 
     async def handle(self, request: Message, send: Send) -> None:
         if isinstance(request, Describe):
@@ -733,11 +735,11 @@ class SlowToDescribe(LeverDevice):
 
 @pytest.mark.parametrize(("put", "found"), [([1, -4], 1), ([1, -4, 3], 1), ([1, -4, 3], 3)])
 @pytest.mark.parametrize("waits", [True, False])
-async def test_a_put_back_told_before_the_lever_is_described_is_still_read_for(
+async def test_a_put_back_told_before_the_setting_is_described_is_still_read_for(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, waits: bool, put: list[Value], found: int
 ) -> None:
-    """The plugin tells of the put-back as it comes up, before it describes its levers, and
-    the gateway may have put back any of the baselines the core refused: once the lever is
+    """The plugin tells of the put-back as it comes up, before it describes its settings, and
+    the gateway may have put back any of the baselines the core refused: once the setting is
     described, the core reads which, and sets its own baseline back. Not described in
     time, the values are taken as they are, rather than let go."""
     if not waits:
@@ -766,10 +768,10 @@ async def test_a_value_the_gateway_found_and_left_lets_go(tmp_path: Path) -> Non
 
 @pytest.mark.parametrize("fate", ["verified", "in_flight"])
 async def test_a_report_from_before_a_newer_change_leaves_it(tmp_path: Path, fate: str) -> None:
-    """The plugin took in a put-back before Thermaestro changed the lever again, and the
+    """The plugin took in a put-back before Thermaestro changed the setting again, and the
     core hears of it after: the newer change, taken or still in flight, stands and is put
     back."""
-    device = LeverDevice()
+    device = SettingDevice()
     async with rig(tmp_path, {OFFSET: "control"}, device, act_timeout_s=0.5) as r:
         report = fired("put_back")  # taken in now, before the change
         await asyncio.sleep(0.01)
@@ -779,7 +781,7 @@ async def test_a_report_from_before_a_newer_change_leaves_it(tmp_path: Path, fat
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         device.unanswered.clear()
         r.executor._on_event("dev", report)
-        await until(lambda: any(e["what"] == "lever.deadman" for e in audited(r)))
+        await until(lambda: any(e["what"] == "setting.deadman" for e in audited(r)))
         claim = r.executor.claims[OFFSET]
         assert claim.changed
         assert (claim.last, claim.pending) == (
@@ -792,9 +794,9 @@ async def test_a_report_from_before_a_newer_change_leaves_it(tmp_path: Path, fat
 
 
 async def test_a_baseline_chosen_anew_reaches_the_dead_man(tmp_path: Path) -> None:
-    """In a route with a dead-man, a baseline chosen while the lever is changed is told to
+    """In a route with a dead-man, a baseline chosen while the setting is changed is told to
     the plugin first; one it can't be told is not taken."""
-    device = LeverDevice()
+    device = SettingDevice()
     device.transport = Promises(fate="exact", ack=Ack(means="accepted"), deadman="supported")
     async with rig(tmp_path, {OFFSET: "control"}, device) as r:
         assert await r.executor.set_baseline(OFFSET, 0, who="anna") is None
@@ -814,7 +816,7 @@ async def test_a_baseline_chosen_anew_reaches_the_dead_man(tmp_path: Path) -> No
 
 async def test_another_clients_write_lets_go_of_a_hold(tmp_path: Path) -> None:
     async with rig(tmp_path, {BLOCK: "control"}) as r:
-        await r.executor.act(BLOCK, "engage", who="planner")
+        await r.executor.act(BLOCK, "activate", who="planner")
         await r.device.someone_writes("x.fake.start", 44, tell=True)
         await until(lambda: r.executor.claims[BLOCK].drift is not None)
         assert r.executor.claims[BLOCK].drift == "another client wrote x.fake.start"
@@ -822,43 +824,43 @@ async def test_another_clients_write_lets_go_of_a_hold(tmp_path: Path) -> None:
 
 async def test_a_hold_described_anew_is_moved(tmp_path: Path) -> None:
     """What the hold acts on moved: released and engaged again, in shadow as in control."""
-    modes: tuple[LeverMode, ...] = ("control", "shadow")
+    modes: tuple[SettingMode, ...] = ("control", "shadow")
     for mode in modes:
         path = tmp_path / mode
         path.mkdir()
         async with rig(path, {BLOCK: mode}) as r:
             await r.device.redescribe("hp1/block")  # not held: nothing to move
-            await r.executor.act(BLOCK, "engage", who="planner")
+            await r.executor.act(BLOCK, "activate", who="planner")
             await r.device.redescribe("hp1/block")
             async with asyncio.timeout(5):
                 while len(acts(path / "t.db")) < 3:
                     await asyncio.sleep(0.02)
             outcome = "awaiting_effect" if mode == "control" else "shadowed"
             assert [(op, o) for _, op, _, o in acts(path / "t.db")] == [
-                ("engage", outcome),
+                ("activate", outcome),
                 ("release", outcome),
-                ("engage", outcome),
+                ("activate", outcome),
             ]
             assert r.executor.claims[BLOCK].held
-            sent = ["engage", "release", "engage"] if mode == "control" else []
+            sent = ["activate", "release", "activate"] if mode == "control" else []
             assert [a.op for a in r.device.acts] == sent
 
 
-async def test_a_lever_kept_for_people(tmp_path: Path) -> None:
+async def test_a_setting_kept_for_people(tmp_path: Path) -> None:
     reset = "dev:hp1/alarm.reset"
     async with rig(tmp_path, {reset: "control"}) as r:
         for who in ("planner", "core", "mqtt"):
-            result = await r.executor.act(reset, "fire", who=who)
+            result = await r.executor.act(reset, "start", who=who)
             assert (result.outcome, result.detail) == (
                 "refused",
                 "only a person may use this controlled setting",
             )
-        assert (await r.executor.act(reset, "fire", who="anna")).outcome == "unverifiable"
-        assert [a.lever for a in r.device.acts] == ["hp1/alarm.reset"]
+        assert (await r.executor.act(reset, "start", who="anna")).outcome == "unverifiable"
+        assert [a.setting for a in r.device.acts] == ["hp1/alarm.reset"]
 
 
 async def test_after_a_crash_what_was_left_changed_is_put_back(tmp_path: Path) -> None:
-    device = LeverDevice()
+    device = SettingDevice()
     async with rig(tmp_path, {OFFSET: "control", "dev:hp1/curve": "control"}, device) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         await r.executor.act("dev:hp1/curve", "set", {"value": 9}, who="planner")
@@ -874,12 +876,12 @@ async def test_after_a_crash_what_was_left_changed_is_put_back(tmp_path: Path) -
 
 
 async def test_what_was_left_changed_and_forgetting(tmp_path: Path) -> None:
-    """What a start would put back is known before it; levers as they were found, or let
+    """What a start would put back is known before it; settings as they were found, or let
     go, are forgotten, so the next request takes them over afresh."""
     curve = "dev:hp1/curve"
     async with rig(tmp_path, {OFFSET: "control", BLOCK: "control", curve: "control"}) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
-        await r.executor.act(BLOCK, "engage", who="planner")
+        await r.executor.act(BLOCK, "activate", who="planner")
         await r.executor.act(curve, "set", {"value": 9}, who="planner")
         await r.device.someone_writes("x.fake.curve", 12, tell=True)
         await until(lambda: r.executor.claims[curve].drift is not None)
@@ -889,15 +891,15 @@ async def test_what_was_left_changed_and_forgetting(tmp_path: Path) -> None:
         assert set(r.executor.claims) == {BLOCK}  # still held: kept
         assert await left_changed(r.db) == [BLOCK]
         with closing(sqlite3.connect(tmp_path / "t.db")) as raw:
-            assert [lever for (lever,) in raw.execute("SELECT lever FROM claims")] == [BLOCK]
+            assert [setting for (setting,) in raw.execute("SELECT setting FROM claims")] == [BLOCK]
 
 
 async def test_a_silent_planner_has_everything_put_back(tmp_path: Path) -> None:
     async with rig(tmp_path, {OFFSET: "control"}) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         r.executor.heartbeat()
-        await until(lambda: any(e["what"] == "lever.restore" for e in audited(r)), timeout=5)
-        restore = [e for e in audited(r) if e["what"] == "lever.restore"]
+        await until(lambda: any(e["what"] == "setting.restore" for e in audited(r)), timeout=5)
+        restore = [e for e in audited(r) if e["what"] == "setting.restore"]
         assert restore[-1]["why"] == "the planner stopped answering"
         assert r.device.registers["x.fake.offset"] == -4
 
@@ -925,7 +927,7 @@ async def test_a_lease_is_renewed_only_while_held(tmp_path: Path) -> None:
         assert sum(a.op == "renew" for a in r.device.acts) == renewed
 
 
-async def test_a_lever_whose_plugin_is_down(tmp_path: Path) -> None:
+async def test_a_setting_whose_plugin_is_down(tmp_path: Path) -> None:
     async with rig(tmp_path, {OFFSET: "control"}) as r:
         await r.host.stop()
         result = await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
@@ -938,7 +940,7 @@ async def test_a_lever_whose_plugin_is_down(tmp_path: Path) -> None:
 CURVE = "dev:hp1/curve"
 
 
-async def test_a_person_writes_a_setting_outside_the_levers(tmp_path: Path) -> None:
+async def test_a_person_writes_a_setting_outside_the_settings(tmp_path: Path) -> None:
     async with rig(tmp_path) as r:
         refused = await r.executor.write("dev", "hp1/x.fake.start", 50, who="planner")
         assert (refused.outcome, refused.detail) == (
@@ -961,7 +963,7 @@ async def test_a_person_writes_a_setting_outside_the_levers(tmp_path: Path) -> N
         ]
 
 
-async def test_a_lever_in_control_keeps_its_setting(tmp_path: Path) -> None:
+async def test_a_setting_in_control_keeps_its_setting(tmp_path: Path) -> None:
     """Changing it would only be put back: its baseline is the way."""
     async with rig(tmp_path, {CURVE: "control"}) as r:
         assert (await r.executor.act(CURVE, "set", {"value": 9}, who="planner")).outcome == (
@@ -975,7 +977,7 @@ async def test_a_lever_in_control_keeps_its_setting(tmp_path: Path) -> None:
         assert r.device.writes == []
 
 
-async def test_a_write_under_a_lever_in_shadow_starts_it_afresh(tmp_path: Path) -> None:
+async def test_a_write_under_a_setting_in_shadow_starts_it_afresh(tmp_path: Path) -> None:
     async with rig(tmp_path, {CURVE: "shadow"}) as r:
         await r.executor.act(CURVE, "set", {"value": 9}, who="planner")
         assert r.executor.claims[CURVE].baseline == 7
@@ -1003,8 +1005,8 @@ async def test_a_baseline_a_person_sets_is_what_is_put_back(tmp_path: Path) -> N
         assert r.executor.claims[CURVE].baseline == 8
         await r.executor.restore("stopping")
         assert r.device.registers["x.fake.curve"] == 8
-        changes = [e["details"] for e in audited(r) if e["what"] == "lever.baseline"]
-        assert changes == [{"lever": CURVE, "from": None, "to": 8}]
+        changes = [e["details"] for e in audited(r) if e["what"] == "setting.baseline"]
+        assert changes == [{"setting": CURVE, "from": None, "to": 8}]
 
 
 async def test_a_connection_ending_during_the_read_back(tmp_path: Path) -> None:
@@ -1028,10 +1030,10 @@ async def test_a_connection_ending_during_the_read_back(tmp_path: Path) -> None:
         assert (claim.last, claim.drift) == (2, None)
 
 
-async def test_one_lever_failing_to_go_back_leaves_the_others_put_back(tmp_path: Path) -> None:
+async def test_one_setting_failing_to_go_back_leaves_the_others_put_back(tmp_path: Path) -> None:
     async with rig(tmp_path, {OFFSET: "control", BLOCK: "control"}) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
-        await r.executor.act(BLOCK, "engage", who="planner")
+        await r.executor.act(BLOCK, "activate", who="planner")
         acting = r.executor._act
 
         async def failing(ref: str, *args: object, **kwargs: object) -> object:
@@ -1049,10 +1051,10 @@ async def test_one_lever_failing_to_go_back_leaves_the_others_put_back(tmp_path:
 # --- Putting back, when it doesn't go as it should -----------------------------------------
 
 
-async def test_a_baseline_changed_after_the_lever_was_taken_over_outlasts_a_restart(
+async def test_a_baseline_changed_after_the_setting_was_taken_over_outlasts_a_restart(
     tmp_path: Path,
 ) -> None:
-    device = LeverDevice()
+    device = SettingDevice()
     async with rig(tmp_path, {CURVE: "control"}, device) as r:
         assert (await r.executor.act(CURVE, "set", {"value": 10}, who="planner")).outcome == (
             "verified"
@@ -1064,8 +1066,8 @@ async def test_a_baseline_changed_after_the_lever_was_taken_over_outlasts_a_rest
         await until(lambda: device.registers["x.fake.curve"] == 8)
 
 
-async def test_a_lever_taken_out_of_control_while_its_plugin_is_down(tmp_path: Path) -> None:
-    """Off or in shadow, a lever not put back is still owed: tried again once its plugin is
+async def test_a_setting_taken_out_of_control_while_its_plugin_is_down(tmp_path: Path) -> None:
+    """Off or in shadow, a setting not put back is still owed: tried again once its plugin is
     back, and until then not decided on in shadow, so what it was found at isn't lost."""
     async with rig(tmp_path, {OFFSET: "control", CURVE: "control"}) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
@@ -1086,10 +1088,10 @@ async def test_a_lever_taken_out_of_control_while_its_plugin_is_down(tmp_path: P
         assert r.device.registers["x.fake.curve"] == 7
 
 
-async def test_a_lever_taken_out_of_control_while_its_plugin_is_down_then_a_restart(
+async def test_a_setting_taken_out_of_control_while_its_plugin_is_down_then_a_restart(
     tmp_path: Path,
 ) -> None:
-    device = LeverDevice()
+    device = SettingDevice()
     async with rig(tmp_path, {OFFSET: "control"}, device) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         await r.host.stop()
@@ -1101,26 +1103,26 @@ async def test_a_lever_taken_out_of_control_while_its_plugin_is_down_then_a_rest
 
 
 async def test_a_watchdog_restore_that_failed_is_tried_again(tmp_path: Path) -> None:
-    """The planner stopped while the plugin was down: once the plugin is back, the lever is
+    """The planner stopped while the plugin was down: once the plugin is back, the setting is
     put back, the planner still stopped; meanwhile it is an event."""
     async with rig(tmp_path, {OFFSET: "control"}) as r:
         events = r.executor.events = Events(r.db)
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         await r.host.stop()
         r.executor.heartbeat()
-        await until(lambda: any(e["what"] == "lever.restore" for e in audited(r)))
+        await until(lambda: any(e["what"] == "setting.restore" for e in audited(r)))
         await asyncio.sleep(1.0)  # several of the watchdog's periods
         assert r.device.registers["x.fake.offset"] == 2
-        [owed] = await events.open("lever.not_back:")
-        assert owed.args == {"lever": OFFSET, "why": "its plugin isn't running"}
+        [owed] = await events.open("setting.not_back:")
+        assert owed.args == {"setting": OFFSET, "why": "its plugin isn't running"}
         await r.host.start()
         await until(lambda: r.device.registers["x.fake.offset"] == -4)
         # Recorded once the event is cleared.
         await until(
-            lambda: any(e["what"] == "lever.restore" and e["outcome"] == "ok" for e in audited(r))
+            lambda: any(e["what"] == "setting.restore" and e["outcome"] == "ok" for e in audited(r))
         )
         assert not r.executor.claims[OFFSET].changed
-        assert await events.open("lever.not_back:") == []
+        assert await events.open("setting.not_back:") == []
 
 
 async def test_a_change_cut_off_after_the_device_took_it_is_put_back_after_a_restart(
@@ -1128,7 +1130,7 @@ async def test_a_change_cut_off_after_the_device_took_it_is_put_back_after_a_res
 ) -> None:
     """The process stopped after the device took a change and before its fate was kept:
     kept as in flight before it was sent, it is put back on the next start."""
-    device = LeverDevice()
+    device = SettingDevice()
     async with rig(tmp_path, {OFFSET: "control"}, device) as r:
         link = r.host.instances["dev"].link
         assert link is not None
@@ -1154,13 +1156,13 @@ async def test_a_change_in_flight_that_never_came_isnt_taken_for_someone_elses(
 ) -> None:
     """The device still reads what Thermaestro set before: the change in flight didn't
     reach it, and nobody else changed anything."""
-    device = LeverDevice()
+    device = SettingDevice()
     async with rig(tmp_path, {OFFSET: "control"}, device) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         await r.executor.stop()
     with closing(sqlite3.connect(tmp_path / "t.db", autocommit=True)) as raw:
         raw.execute(
-            "INSERT INTO claim_inflight (lever, op, params) VALUES (?, 'set', ?)",
+            "INSERT INTO claim_inflight (setting, op, params) VALUES (?, 'set', ?)",
             (OFFSET, json.dumps({"value": 3})),
         )
     async with rig(tmp_path, {OFFSET: "control"}, device) as r:
@@ -1213,7 +1215,7 @@ async def test_a_change_whose_connection_ends_is_settled_by_the_next_reading(
 async def test_a_change_whose_connection_ends_is_put_back_after_a_restart(
     tmp_path: Path,
 ) -> None:
-    device = LeverDevice()
+    device = SettingDevice()
     async with rig(tmp_path, {OFFSET: "control"}, device) as r:
         device.cut_off.add("hp1/offset")
         assert (await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")).outcome == (
@@ -1227,7 +1229,7 @@ async def test_a_change_whose_connection_ends_is_put_back_after_a_restart(
 
 
 async def test_a_restore_queued_and_never_done_stays_owed(tmp_path: Path) -> None:
-    """No answer in time isn't put back: the lever stays owed, and goes back once the
+    """No answer in time isn't put back: the setting stays owed, and goes back once the
     device takes it."""
     async with rig(tmp_path, {OFFSET: "control"}, act_timeout_s=0.3) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
@@ -1267,24 +1269,24 @@ async def test_a_restore_done_but_unanswered_is_settled_by_reading(tmp_path: Pat
         assert r.device.registers["x.fake.offset"] == -4
 
 
-async def test_someone_changing_a_lever_still_owed_lets_go_of_it(tmp_path: Path) -> None:
+async def test_someone_changing_a_setting_still_owed_lets_go_of_it(tmp_path: Path) -> None:
     """Put back by hand while Thermaestro couldn't: never written over, no longer owed."""
     async with rig(tmp_path, {OFFSET: "control"}) as r:
         events = r.executor.events = Events(r.db)
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         r.device.refused.add("hp1/offset")
         await r.executor.restore("Thermaestro is stopping")
-        assert len(await events.open("lever.not_back:")) == 1
+        assert len(await events.open("setting.not_back:")) == 1
         await r.device.someone_writes("x.fake.offset", 0, tell=False)
         await until(lambda: r.executor.readiness()["not_put_back"] == 0)
         assert r.executor.claims[OFFSET].drift == "it reads 0, not 2 as set"
         r.device.refused.clear()
         await asyncio.sleep(0.5)
-        assert await events.open("lever.not_back:") == []
+        assert await events.open("setting.not_back:") == []
         assert r.device.registers["x.fake.offset"] == 0
 
 
-async def test_a_lever_on_another_device_by_now_is_let_go_not_put_back(tmp_path: Path) -> None:
+async def test_a_setting_on_another_device_by_now_is_let_go_not_put_back(tmp_path: Path) -> None:
     """The pump was replaced while its plugin was down: its old value isn't written to the
     new one."""
     async with rig(tmp_path, {OFFSET: "control"}) as r:
@@ -1335,7 +1337,7 @@ async def test_a_restore_right_after_a_lost_change_reads_the_device_afresh(
 async def test_a_lost_change_with_no_way_to_the_device_stays_owed(tmp_path: Path) -> None:
     """Put back, or taken out of control, before anything says what became of it, with the
     plugin down: it stays in flight and owed, and a restart puts it back."""
-    device = LeverDevice()
+    device = SettingDevice()
     for leave in ("restore", "off"):
         path = tmp_path / leave
         path.mkdir()
@@ -1385,7 +1387,7 @@ async def test_after_a_restart_only_a_reading_taken_since_counts(tmp_path: Path)
     for how in ("lost", "verified"):
         path = tmp_path / how
         path.mkdir()
-        device = LeverDevice()
+        device = SettingDevice()
         async with rig(path, {OFFSET: "control"}, device) as r:
             if how == "lost":
                 device.cut_off.add("hp1/offset")
@@ -1436,7 +1438,7 @@ async def test_a_fresh_reading_is_asked_for_from_no_earlier_than_the_start(
 ) -> None:
     """A time as a datetime is rounded to the microsecond, at times down: the fence asked
     of the device is never earlier than the moment it stands for."""
-    device = LeverDevice()
+    device = SettingDevice()
     for start in range(6):  # each start a new moment, and a new rounding
         async with rig(tmp_path, {OFFSET: "control"}, device, min_hold_s=0) as r:
             if start:
