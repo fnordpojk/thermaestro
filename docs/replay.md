@@ -30,6 +30,8 @@ thermaestro replay week.jsonl.gz replayed/ --labels hot-water.csv
 
 The replay loads the export into a new database in `replayed/` and steps through it a day at a time: at each day's end, an hour on, it adds what had been recorded by then, evaluates the inputs and runs every learner with the clock at that moment. The raw readings are stored as long as on the installation (14 days, or `--raw-days`) and older ones folded into 15-minute aggregates, so the learners get what they would have had then; the export's own aggregates come in day by day too. Nothing learns from what came after, so replaying fewer days (`--days 3`) gives the same values for those days. It needs no plugin and touches no device.
 
+An export holds what was stored when it was made, so it is replayed only by a Thermaestro at the same database version: its header says which, and the replay refuses an export made at another, rather than skip or misread what a migration has since renamed or reshaped. Export the period again, or convert the file and its header's version.
+
 Whether anyone was home is worked out as it would have been, minute by minute in between, with the readings added every five minutes and only what had been learned by then (see [Whether anyone is home](setup.md#whether-anyone-is-home)). Each conclusion is written with when what it concluded began, by the evidence, and when it was concluded.
 
 Each day replayed is then labeled as the learners read it at the end, by its waking hours (07:00 to 22:00 in the house's time):

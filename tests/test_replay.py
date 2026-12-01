@@ -15,7 +15,9 @@ from thermaestro.core.values import Key
 from thermaestro.learn.records import HOUSE_DAY, HouseDay, HouseHour
 from thermaestro.replay import export, replay
 from thermaestro.replay.labels import Label, read_labels
+from thermaestro.replay.run import ReplayError, read
 from thermaestro.store import Database, Home, Location, Plugin, Sensor
+from thermaestro.store.database import VERSION
 
 KEYS = {
     "top": Key("dev", "hp1/dhw/temp.top"),
@@ -242,6 +244,39 @@ def test_labels_are_read_in_the_houses_time(tmp_path: Path) -> None:
     bad.write_text("time,what\nyesterday,shower\n")
     with pytest.raises(ValueError, match="a time such as"):
         read_labels(bad, UTC)
+
+
+def made_at(path: Path, database: object) -> Path:
+    """An export's header, and a record of the configuration as named before migration 37."""
+    out = path / "old.jsonl.gz"
+    header = {"record": "header", "format": "thermaestro-export", "version": 1}
+    with gzip.open(out, "wt", encoding="utf-8") as f:
+        f.write(json.dumps({**header, "database": database, "start": 0.0, "end": 1.0}) + "\n")
+        f.write(json.dumps({"record": "setting", "kind": "control", "id": "", "body": {}}) + "\n")
+    return out
+
+
+@pytest.mark.parametrize(
+    ("database", "why"),
+    [
+        (
+            32,
+            r"made at database version 32, and this Thermaestro reads exports made at"
+            rf" version {VERSION}: export the period again, or convert",
+        ),
+        (VERSION - 1, rf"made at database version {VERSION - 1}, and"),
+        (VERSION + 1, rf"made at database version {VERSION + 1}, and"),
+        (None, "doesn't say which database version"),
+        (True, "doesn't say which database version"),
+    ],
+)
+def test_an_export_made_at_another_version_is_refused(
+    tmp_path: Path, database: object, why: str
+) -> None:
+    """Its records are as stored then, and would be skipped or misread: refused before
+    anything is replayed."""
+    with pytest.raises(ReplayError, match=why):
+        read(made_at(tmp_path, database))
 
 
 async def test_the_replay_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

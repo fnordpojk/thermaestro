@@ -49,6 +49,7 @@ from ..learn import Learning, occupied
 from ..occupancy import PRESENCE, TICK_S, Occupancy
 from ..store import Database, Location, Transaction
 from ..store.config import CONFIGS
+from ..store.database import VERSION
 from ..store.startup import History
 from .conditions import Conditions
 from .export import FORMAT
@@ -128,6 +129,7 @@ def read(path: Path) -> Export:
         if kind == "header":
             if item.get("format") != FORMAT:
                 raise ReplayError(f"{path} isn't a Thermaestro export")
+            _version(path, item.get("database"))
             found = Export(item, sha256=digest.hexdigest())
         elif found is None:
             raise ReplayError(f"{path} doesn't start with its header")
@@ -138,6 +140,20 @@ def read(path: Path) -> Export:
     if found is None:
         raise ReplayError(f"{path} is empty")
     return found
+
+
+def _version(path: Path, made: object) -> None:
+    """Refuse an export made at another database version than this Thermaestro's: what it
+    holds is as stored then, and a migration since may have renamed or reshaped it, so its
+    records would be skipped or misread without a word."""
+    if not isinstance(made, int) or isinstance(made, bool) or made < 1:
+        raise ReplayError(f"{path} doesn't say which database version it was made at")
+    if made != VERSION:
+        raise ReplayError(
+            f"{path} was made at database version {made}, and this Thermaestro reads exports"
+            f" made at version {VERSION}: export the period again, or convert the file to"
+            f" version {VERSION} and set its header's database to {VERSION}"
+        )
 
 
 def _fresh(out: Path) -> Path:
