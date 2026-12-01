@@ -570,10 +570,10 @@ def brine_derived(brine_in: int, brine_out: int, pump_speed: int) -> tuple[Deriv
 
 BRINE_DERIVED = brine_derived(BRINE_IN, BRINE_OUT, BRINE_PUMP_SPEED)
 
-ADDITION_POINTS = (
-    PointDef("addition/power", 43084),
-    PointDef("addition/x.nibe.47376", 47376),  # stop of the auxiliary heater, auto mode
-    PointDef("addition/x.nibe.47212", 47212),  # most power the internal auxiliary heater may use
+AUXILIARY_POINTS = (
+    PointDef("auxiliary/power", 43084),
+    PointDef("auxiliary/x.nibe.47376", 47376),  # stop of the auxiliary heater, auto mode
+    PointDef("auxiliary/x.nibe.47212", 47212),  # most power the internal auxiliary heater may use
 )
 
 LOG_SET = (
@@ -607,7 +607,7 @@ def definitions(
         ("dhw", "dhw_tank", DHW_POINTS),
         ("compressor.ep14", "compressor", COMPRESSOR_POINTS),
         ("brine", "brine_circuit", BRINE_POINTS),
-        ("addition", "addition", ADDITION_POINTS),
+        ("auxiliary", "auxiliary", AUXILIARY_POINTS),
     ]
     for number in sorted(set(systems)):
         system = SYSTEMS[number - 1]
@@ -754,8 +754,8 @@ LEVERS = (
     "dhw/block",
     "dhw/boost_once",
     "alarm.reset",
-    "addition/stop_temp",
-    "addition/max_power",
+    "auxiliary/stop_temp",
+    "auxiliary/max_power",
 )
 """The controlled settings `settings` offers wherever a model's map has their registers,
 below the unit. Further climate systems' offsets and the pools' controlled settings come
@@ -846,8 +846,8 @@ BOOST = 48132
 BOOST_ONCE = 4
 """48132's "one time increase": a charge until the need is met, from firmware 7740R2."""
 ALARM_RESET = 45171
-ADDITION_STOP = 47376
-ADDITION_MAX_POWER = 47212
+AUXILIARY_STOP = 47376
+AUXILIARY_MAX_POWER = 47212
 
 NEVER_WRITTEN = frozenset(
     {
@@ -1111,12 +1111,12 @@ def settings(
         known="documented",
         basis="user manual, menu 4.9.2: the auxiliary heater's stop applies in auto mode",
     )
-    if f"addition/x.nibe.{ADDITION_STOP}" in points and "x.nibe.47137" in points:
+    if f"auxiliary/x.nibe.{AUXILIARY_STOP}" in points and "x.nibe.47137" in points:
         out.append(
             _setting(
-                "addition/stop_temp",
-                ADDITION_STOP,
-                f"addition/x.nibe.{ADDITION_STOP}",
+                "auxiliary/stop_temp",
+                AUXILIARY_STOP,
+                f"auxiliary/x.nibe.{AUXILIARY_STOP}",
                 _number(-25, 40, 0.1, "degC", DATABASE),
                 _documented(
                     "user manual, menu 4.9.2: above this mean outdoor temperature the"
@@ -1125,14 +1125,14 @@ def settings(
                 preconditions=auto,
             )
         )
-    if f"addition/x.nibe.{ADDITION_MAX_POWER}" in points:
+    if f"auxiliary/x.nibe.{AUXILIARY_MAX_POWER}" in points:
         out.append(
             _setting(
-                "addition/max_power",
-                ADDITION_MAX_POWER,
-                f"addition/x.nibe.{ADDITION_MAX_POWER}",
+                "auxiliary/max_power",
+                AUXILIARY_MAX_POWER,
+                f"auxiliary/x.nibe.{AUXILIARY_MAX_POWER}",
                 _number(0, 45, 0.01, "kW", DATABASE),
-                _documented(f"{DATABASE}: the internal addition's most power"),
+                _documented(f"{DATABASE}: the internal auxiliary heater's most power"),
             )
         )
     untried = (DATABASE, "not yet tried on a real pool")

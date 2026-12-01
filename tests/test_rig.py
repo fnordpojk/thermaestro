@@ -196,7 +196,7 @@ def test_block(tmp_path: Path) -> None:
     assert starts[0] == starts[-1] == 45.0
 
 
-def test_a_block_is_a_floor_too(tmp_path: Path) -> None:
+def test_a_block_is_a_minimum_too(tmp_path: Path) -> None:
     """A big draw takes the charge sensor below the start the block sets: the pump charges
     anyway, so a block left held can't let the tank fall further."""
     s = scenario(draws=(Draw(hour=1.0, liters=120.0, minutes=10.0),)).set({47050: 0})
@@ -226,36 +226,36 @@ def test_boost(tmp_path: Path) -> None:
 
 
 def cold(s: Scenario) -> Scenario:
-    """A pump too small for its house in the cold: the addition runs."""
+    """A pump too small for its house in the cold: the auxiliary heater runs."""
     return replace(s, heat_kw=1.5, weather=replace(s.weather, mean_c=-15.0, swing_c=1.0))
 
 
-def test_addition(tmp_path: Path) -> None:
+def test_auxiliary(tmp_path: Path) -> None:
     def deep(plant: Plant) -> None:
         plant.dm = -900.0
 
-    r = rig(tmp_path, cold(scenario()).set({47050: 0}), "addition", prepare=deep)
-    assert r.step("set addition/stop_temp to -25").outcome == "verified"
+    r = rig(tmp_path, cold(scenario()).set({47050: 0}), "auxiliary", prepare=deep)
+    assert r.step("set auxiliary/stop_temp to -25").outcome == "verified"
     assert r.step("the auxiliary heater stopped").passed is True
-    assert r.step("restore addition/stop_temp").outcome == "verified"
+    assert r.step("restore auxiliary/stop_temp").outcome == "verified"
     assert r.plant.registers[47376] == s16(5.0)
     assert not r.report.failed
 
 
-def test_addition_max_power(tmp_path: Path) -> None:
+def test_auxiliary_max_power(tmp_path: Path) -> None:
     def deep(plant: Plant) -> None:
         plant.dm = -900.0
 
     options = Options(setting="max_power")
-    r = rig(tmp_path, cold(scenario()).set({47050: 0}), "addition", options=options, prepare=deep)
-    assert r.step("set addition/max_power to 0").outcome == "verified"
+    r = rig(tmp_path, cold(scenario()).set({47050: 0}), "auxiliary", options=options, prepare=deep)
+    assert r.step("set auxiliary/max_power to 0").outcome == "verified"
     assert r.step("the auxiliary heater stopped").passed is True
     assert r.plant.registers[47212] == 650
 
 
-def test_addition_that_doesnt_run(tmp_path: Path) -> None:
+def test_auxiliary_that_doesnt_run(tmp_path: Path) -> None:
     s = scenario(weather=replace(scenario().weather, mean_c=10.0)).set({47050: 0})
-    r = rig(tmp_path, s, "addition", options=Options(minutes=20))
+    r = rig(tmp_path, s, "auxiliary", options=Options(minutes=20))
     assert r.step("the auxiliary heater didn't run").outcome == "not observed"
     assert r.bus.writes == []
 
@@ -419,7 +419,7 @@ def test_the_rig_writes_only_through_the_executor() -> None:
 
 
 def test_every_check_is_listed() -> None:
-    assert set(CHECKS) == {"offset", "mode", "block", "boost", "addition", "pool", "periodic"}
+    assert set(CHECKS) == {"offset", "mode", "block", "boost", "auxiliary", "pool", "periodic"}
 
 
 def due_in_an_hour(plant: Plant) -> None:
@@ -517,7 +517,7 @@ def due_in_an_hour_told(s: Scenario) -> Options:
     return Options(due=f"{due:%Y-%m-%d %H:%M}")
 
 
-@pytest.mark.parametrize("check", ["mode", "block", "boost", "addition", "pool", "periodic"])
+@pytest.mark.parametrize("check", ["mode", "block", "boost", "auxiliary", "pool", "periodic"])
 def test_each_check_read_only_writes_nothing(tmp_path: Path, check: str) -> None:
     """Read-only, each check goes as far as the executor's shadow goes: it says what it
     would write, and writes nothing, nor waits on the pump for what it would see."""

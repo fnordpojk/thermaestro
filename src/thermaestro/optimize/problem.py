@@ -39,7 +39,7 @@ class Slot:
 
 
 @dataclass(frozen=True)
-class Band:
+class ComfortRange:
     low: float | None = None
     high: float | None = None
 
@@ -49,7 +49,7 @@ class Room:
     scope: str
     off: float
     """How far it sits from its climate system's rooms' mean, now: kept so."""
-    bands: tuple[Band, ...]
+    comfort_ranges: tuple[ComfortRange, ...]
     """Per hour of the horizon."""
     name: str = ""
 
@@ -110,7 +110,7 @@ class Tank:
     """The warmest a charge by the compressor alone makes it."""
     share: float
     draw_kw: float
-    floor: float | None = None
+    minimum: float | None = None
     """The protection minimum, °C."""
     least: float | None = None
     """Where the pump starts its own charges, for a tank that can't be blocked: the plan
@@ -127,13 +127,13 @@ class Pool:
     """K an hour of the compressor's full heating gives it."""
     b: float
     """The share of its lead over outdoors it loses an hour."""
-    bands: tuple[Band, ...]
+    comfort_ranges: tuple[ComfortRange, ...]
     """Per slot."""
     draw_kw: float
 
 
 @dataclass(frozen=True)
-class Addition:
+class Auxiliary:
     kw: float
     """The most it gives, kW."""
     policy: str = "pump"
@@ -154,8 +154,8 @@ class Problem:
     systems: tuple[System, ...] = ()
     tanks: tuple[Tank, ...] = ()
     pools: tuple[Pool, ...] = ()
-    addition: Addition | None = None
-    ranking: tuple[str, ...] = (
+    auxiliary: Auxiliary | None = None
+    order: tuple[str, ...] = (
         "comfort_low",
         "must_deadlines",
         "should_deadlines",
@@ -182,7 +182,7 @@ class SystemPlan:
     room: list[float] = field(default_factory=list)
     """The rooms' mean, per hour, at its end."""
     heat_kw: list[float] = field(default_factory=list)
-    addition_kw: list[float] = field(default_factory=list)
+    auxiliary_kw: list[float] = field(default_factory=list)
     share: list[float] = field(default_factory=list)
     """Per slot: the share of it the compressor heats this system."""
 

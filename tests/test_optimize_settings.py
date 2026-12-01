@@ -1,12 +1,12 @@
 """From the plan to the settings: the offset's steps within the write budget, a tank's
-charges and holds, compressor starts at the pump's own pace, the addition and a pool."""
+charges and holds, compressor starts at the pump's own pace, the auxiliary heater and a pool."""
 
 from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
 
-from thermaestro.optimize import Addition, Band, Deadline, Plan, Pool, Problem, Slot, Tank
+from thermaestro.optimize import Auxiliary, ComfortRange, Deadline, Plan, Pool, Problem, Slot, Tank
 from thermaestro.optimize.problem import PoolPlan, SystemPlan, TankPlan
 from thermaestro.optimize.settings import Now, TankNow, decide, steps
 from thermaestro.planner import reasons as R
@@ -49,7 +49,7 @@ def test_with_little_budget_left_the_offset_changes_less() -> None:
 
 
 def tank(**kw: object) -> Tank:
-    base = Tank(TANK, 47.0, 0.21, 0.01, (0.0,) * 16, 55.0, 0.47, 1.6, floor=40.0)
+    base = Tank(TANK, 47.0, 0.21, 0.01, (0.0,) * 16, 55.0, 0.47, 1.6, minimum=40.0)
     return replace(base, **kw)  # type: ignore[arg-type]
 
 
@@ -137,7 +137,7 @@ def test_behind_plain_nibegw_a_block_keeps_the_wider_margin() -> None:
     assert [(d.setting, d.op) for d in found] == [(BLOCK.ref, "activate")]
 
 
-def test_near_its_floor_every_hold_goes_whatever_the_plan() -> None:
+def test_near_its_minimum_every_hold_goes_whatever_the_plan() -> None:
     held = now(
         settings={BLOCK.ref: replace(BLOCK, active=True), BOOST.ref: BOOST},
         tanks={TANK: TankNow(39.5, 40.0, False)},
@@ -188,31 +188,31 @@ def test_a_compressor_that_just_stopped_isnt_started_for_price() -> None:
     assert decide(planned([1.0] + [0.0] * 15), problem(tank(deadlines=SHOULD)), just) == []
 
 
-def test_the_addition_is_kept_off_where_the_plan_needs_none() -> None:
+def test_the_auxiliary_is_kept_off_where_the_plan_needs_none() -> None:
     stop = SettingState(
-        "pump:hp1/addition/stop_temp", "setting", low=-30, high=10, step=1, current=5, baseline=5
+        "pump:hp1/auxiliary/stop_temp", "setting", low=-30, high=10, step=1, current=5, baseline=5
     )
     p = Problem(
-        (Slot(T0.timestamp()),) * 4, addition=Addition(kw=6.0, policy="when_needed"), price=True
+        (Slot(T0.timestamp()),) * 4, auxiliary=Auxiliary(kw=6.0, policy="when_needed"), price=True
     )
-    plan = Plan(True, systems={"pump:hp1/cs1": SystemPlan("pump:hp1/cs1", addition_kw=[0.0])})
+    plan = Plan(True, systems={"pump:hp1/cs1": SystemPlan("pump:hp1/cs1", auxiliary_kw=[0.0])})
     [d] = decide(plan, p, now(settings={stop.ref: stop}))
     # At -15 °C, not the setting's lowest: left there, it still helps in real cold.
     assert (d.op, d.params) == ("set", {"value": -15})
     assert decide(plan, p, now(settings={stop.ref: replace(stop, current=-15)})) == []
-    used = Plan(True, systems={"pump:hp1/cs1": SystemPlan("pump:hp1/cs1", addition_kw=[2.0])})
+    used = Plan(True, systems={"pump:hp1/cs1": SystemPlan("pump:hp1/cs1", auxiliary_kw=[2.0])})
     off = replace(stop, current=-15)
     [d] = decide(used, p, now(settings={stop.ref: off}))
     assert d.op == "restore"
     # Left to the pump, as the household chose.
-    pump = replace(p, addition=Addition(kw=6.0, policy="pump"))
+    pump = replace(p, auxiliary=Auxiliary(kw=6.0, policy="pump"))
     assert decide(plan, pump, now(settings={stop.ref: stop})) == []
 
 
 def test_a_pool_heats_when_the_plan_heats_it() -> None:
     scope = "pump:hp1/pool1"
     start = SettingState(f"{scope}/start_temp", "setting", low=5, high=35, step=0.5, current=22)
-    pool = Pool(scope, 25.0, 0.2, 0.002, (Band(24.0, 28.0),) * 16, 1.5)
+    pool = Pool(scope, 25.0, 0.2, 0.002, (ComfortRange(24.0, 28.0),) * 16, 1.5)
     p = Problem(tuple(Slot(T0.timestamp() + 900 * j) for j in range(16)), pools=(pool,))
     heats = Plan(True, pools={scope: PoolPlan(scope, [1.0] + [0.0] * 15, [25.0] * 16)})
     [d] = decide(heats, p, now(settings={start.ref: start}, pools={scope: 25.0}))
@@ -222,7 +222,7 @@ def test_a_pool_heats_when_the_plan_heats_it() -> None:
     assert d.params == {"value": 24.0}
 
 
-def test_a_room_outside_its_band_is_never_stepped_away_from() -> None:
+def test_a_room_outside_its_comfort_range_is_never_stepped_away_from() -> None:
     from thermaestro.learn.house import Fit
     from thermaestro.learn.pump import Water
     from thermaestro.optimize import Room, System
@@ -239,7 +239,7 @@ def test_a_room_outside_its_band_is_never_stepped_away_from() -> None:
         0,
         20.0,
         (28.0,),
-        (Room("room:r1", 0.0, (Band(20.5, 22.0),) * 4),),
+        (Room("room:r1", 0.0, (ComfortRange(20.5, 22.0),) * 4),),
         0.5,
         1.5,
     )

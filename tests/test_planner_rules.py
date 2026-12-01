@@ -5,7 +5,15 @@ from datetime import UTC, datetime, time, timedelta
 
 import pytest
 
-from thermaestro.intents import RANKS, Calendar, Capabilities, Intent, Level, Resolver, kinds
+from thermaestro.intents import (
+    PRIORITY_ORDER,
+    Calendar,
+    Capabilities,
+    Intent,
+    Preset,
+    Resolver,
+    kinds,
+)
 from thermaestro.planner import (
     Decision,
     GridLimit,
@@ -27,10 +35,10 @@ TANK = "pump:hp1/dhw"
 OFFSET = f"{CS}/heating.offset"
 BLOCK = f"{TANK}/block"
 BOOST = f"{TANK}/boost_once"
-LEVELS = {
-    "day": Level(id="day", name="Day", scope=CS, low=20.5, high=22.0),
-    "wide": Level(id="wide", name="Wide", scope=CS, low=20.0, high=23.0),
-    "tank": Level(id="tank", name="Tank", scope=TANK, top=50.0),
+PRESETS = {
+    "day": Preset(id="day", name="Day", scope=CS, low=20.5, high=22.0),
+    "wide": Preset(id="wide", name="Wide", scope=CS, low=20.0, high=23.0),
+    "tank": Preset(id="tank", name="Tank", scope=TANK, top=50.0),
 }
 CAPS = Capabilities(
     systems=frozenset({CS}),
@@ -46,16 +54,18 @@ def who(**kw: object) -> dict[str, object]:
     return {"principal": "user:a", "created": BEFORE, **kw}
 
 
-def band(level: str = "day") -> Intent:
-    return kinds.comfort_band(CS, [(level, ((), None, None))], principal="user:a", created=BEFORE)
+def comfort_range(preset: str = "day") -> Intent:
+    return kinds.comfort_range(CS, [(preset, ((), None, None))], principal="user:a", created=BEFORE)
 
 
 def stance(slider: float = 1.0) -> Intent:
-    return kinds.cost_stance(ranking=RANKS, price=True, principal="user:a", created=BEFORE)
+    return kinds.priority_order(
+        order=PRIORITY_ORDER, price=True, principal="user:a", created=BEFORE
+    )
 
 
-def floor(temp: float = 40.0) -> Intent:
-    return kinds.hot_water_floor(TANK, temp, principal="user:a", created=BEFORE)
+def minimum(temp: float = 40.0) -> Intent:
+    return kinds.hot_water_minimum(TANK, temp, principal="user:a", created=BEFORE)
 
 
 def prices(cheap_now: bool | None = None) -> list[Price]:
@@ -87,7 +97,7 @@ def situation(
     memory: Memory | None = None,
     **kw: object,
 ) -> Situation:
-    resolver = Resolver(intents, LEVELS, Calendar("UTC"), {ROOM: CS})
+    resolver = Resolver(intents, PRESETS, Calendar("UTC"), {ROOM: CS})
     force = resolver.in_force(NOW)
     return Situation(
         now=NOW,
@@ -152,14 +162,14 @@ def test_the_cheapest_start_before_a_deadline() -> None:
 
 
 def test_a_cold_room_gets_more_heat_first() -> None:
-    d = offset(rules.plan(situation([band()], temp=19.5)))
+    d = offset(rules.plan(situation([comfort_range()], temp=19.5)))
     assert value(d) > 0
     assert d.rank == 2  # comfort's low edge
     assert "below its 20.5 °C" in d.reason
 
 
-def test_cheap_hours_aim_high_in_the_band_and_expensive_ones_low() -> None:
-    wide = band("wide")
+def test_cheap_hours_aim_high_in_the_comfort_range_and_expensive_ones_low() -> None:
+    wide = comfort_range("wide")
     cheap = offset(rules.plan(situation([wide, stance()], temp=21.5, price=prices(cheap_now=True))))
     expensive = offset(
         rules.plan(situation([wide, stance()], temp=21.5, price=prices(cheap_now=False)))
@@ -170,44 +180,48 @@ def test_cheap_hours_aim_high_in_the_band_and_expensive_ones_low() -> None:
     assert "expensive hours" in expensive.reason
 
 
-def test_without_a_cost_stance_price_moves_nothing() -> None:
-    cheap = offset(rules.plan(situation([band()], price=prices(cheap_now=True))))
-    expensive = offset(rules.plan(situation([band()], price=prices(cheap_now=False))))
+def test_without_a_priority_order_price_moves_nothing() -> None:
+    cheap = offset(rules.plan(situation([comfort_range()], price=prices(cheap_now=True))))
+    expensive = offset(rules.plan(situation([comfort_range()], price=prices(cheap_now=False))))
     assert cheap.params == expensive.params
 
 
 def test_an_old_reading_counts_less() -> None:
-    fresh = offset(rules.plan(situation([band()], temp=19.5, age_s=60)))
-    old = offset(rules.plan(situation([band()], temp=19.5, age_s=2700)))
+    fresh = offset(rules.plan(situation([comfort_range()], temp=19.5, age_s=60)))
+    old = offset(rules.plan(situation([comfort_range()], temp=19.5, age_s=2700)))
     assert 0 < value(old) < value(fresh)
 
 
 def test_no_fresh_room_puts_the_offset_back() -> None:
     changed = SettingState(OFFSET, "setting", -10, 10, 1, current=3, baseline=0)
-    found = rules.plan(situation([band()], temp=None, settings={OFFSET: changed}))
+    found = rules.plan(situation([comfort_range()], temp=None, settings={OFFSET: changed}))
     assert [(d.setting, d.op) for d in found] == [(OFFSET, "restore")]
-    assert rules.plan(situation([band()], temp=None)) == []  # as found already
+    assert rules.plan(situation([comfort_range()], temp=None)) == []  # as found already
 
 
 def test_quiet_hours_raise_nothing_unless_a_room_is_cold() -> None:
     quiet = kinds.quiet_hours([((), None, None)], principal="user:a", created=BEFORE)
     warm = offset(
-        rules.plan(situation([band("wide"), stance(), quiet], temp=21.5, price=prices(True)))
+        rules.plan(
+            situation([comfort_range("wide"), stance(), quiet], temp=21.5, price=prices(True))
+        )
     )
     assert value(warm) <= 0
     assert "quiet hours" in warm.reason
-    cold = offset(rules.plan(situation([band(), quiet], temp=19.0)))
+    cold = offset(rules.plan(situation([comfort_range(), quiet], temp=19.0)))
     assert value(cold) > 0
 
 
 def test_the_heating_stop_leaves_the_offset_to_the_pump() -> None:
     changed = SettingState(OFFSET, "setting", -10, 10, 1, current=2, baseline=0)
-    found = rules.plan(situation([band()], temp=19.0, settings={OFFSET: changed}, heating=False))
+    found = rules.plan(
+        situation([comfort_range()], temp=19.0, settings={OFFSET: changed}, heating=False)
+    )
     assert [(d.setting, d.op) for d in found] == [(OFFSET, "restore")]
 
 
 def test_without_a_room_sensor_price_shifts_within_the_bound() -> None:
-    shift = kinds.no_sensor_band(CS, steps=2, principal="user:a", created=BEFORE)
+    shift = kinds.no_sensor_comfort_range(CS, steps=2, principal="user:a", created=BEFORE)
     no_rooms = replace(CAPS, rooms={})
 
     def at(cheap: bool) -> float:
@@ -220,7 +234,7 @@ def test_without_a_room_sensor_price_shifts_within_the_bound() -> None:
 
 
 def test_a_slow_system_without_a_room_sensor_heats_ahead_of_the_weather() -> None:
-    shift = kinds.no_sensor_band(CS, steps=2, principal="user:a", created=BEFORE)
+    shift = kinds.no_sensor_comfort_range(CS, steps=2, principal="user:a", created=BEFORE)
     no_rooms = replace(CAPS, rooms={})
 
     def at(intents: list[Intent], lead: int, cheap: bool = True) -> Decision:
@@ -240,26 +254,26 @@ def test_a_slow_system_without_a_room_sensor_heats_ahead_of_the_weather() -> Non
 
 def test_the_integral_builds_while_a_room_stays_cold() -> None:
     memory = Memory(last_round=NOW - timedelta(minutes=15))
-    rules.plan(situation([band()], temp=20.0, memory=memory))
+    rules.plan(situation([comfort_range()], temp=20.0, memory=memory))
     first = memory.integral[CS]
     memory.last_round = NOW - timedelta(minutes=15)
-    rules.plan(situation([band()], temp=20.0, memory=memory))
+    rules.plan(situation([comfort_range()], temp=20.0, memory=memory))
     assert memory.integral[CS] > first > 0
 
 
 # --- hot water ----------------------------------------------------------------------------
 
 
-def test_the_floor_releases_a_hold_and_charges_below_it() -> None:
+def test_the_minimum_releases_a_hold_and_charges_below_it() -> None:
     held = {
         BLOCK: SettingState(BLOCK, "block", active=True),
         BOOST: SettingState(BOOST, "one_shot"),
     }
-    near = rules.plan(situation([floor(40.0)], top=41.5, settings=held))
+    near = rules.plan(situation([minimum(40.0)], top=41.5, settings=held))
     assert [(d.setting, d.op, d.rank) for d in near] == [(BLOCK, "release", 1)]
-    below = rules.plan(situation([floor(40.0)], top=39.0, settings=held))
+    below = rules.plan(situation([minimum(40.0)], top=39.0, settings=held))
     assert [(d.op, d.rank) for d in below] == [("release", 1), ("start", 1)]
-    charging = rules.plan(situation([floor(40.0)], top=39.0, settings=held, demand="dhw"))
+    charging = rules.plan(situation([minimum(40.0)], top=39.0, settings=held, demand="dhw"))
     assert [d.op for d in charging] == ["release"]
 
 
@@ -363,7 +377,7 @@ def test_a_trough_is_the_cheapest_quarter_of_the_known_prices_around_now() -> No
 
 
 def test_the_block_holds_the_pumps_own_charges_off_by_default() -> None:
-    intents = [floor(40.0), stance()]
+    intents = [minimum(40.0), stance()]
     found = rules.plan(situation(intents, top=48.0, charge=44.0, settings=free()))
     assert block(found) == [("activate", RANK_SLIDER)]
     assert "blocked until a cheap hour" in next(d.reason for d in found if d.setting == BLOCK)
@@ -373,7 +387,7 @@ def test_the_block_holds_the_pumps_own_charges_off_by_default() -> None:
 
 
 def test_the_periodic_increase_must_run_at_most_seven_days_apart() -> None:
-    intents = [floor(40.0), stance()]
+    intents = [minimum(40.0), stance()]
 
     def pump_says(sit: Situation, **kw: object) -> Situation:
         return replace(sit, tanks={TANK: replace(sit.tanks[TANK], **kw)})  # type: ignore[arg-type]
@@ -393,7 +407,7 @@ def test_the_periodic_increase_must_run_at_most_seven_days_apart() -> None:
 
 
 def test_behind_the_fail_safe_timeout_only_the_minimums_own_margin_counts() -> None:
-    intents = [floor(40.0), stance()]
+    intents = [minimum(40.0), stance()]
     expensive = prices(cheap_now=False)
     # 3 °C above the minimum: blocked behind the timeout, which restores the block if
     # Thermaestro stops; behind plain NibeGW the 5 °C margin still applies.
@@ -406,7 +420,7 @@ def test_behind_the_fail_safe_timeout_only_the_minimums_own_margin_counts() -> N
 
 
 def test_a_cheap_hour_charges_where_the_tank_has_room() -> None:
-    intents = [floor(40.0), stance()]
+    intents = [minimum(40.0), stance()]
     cheap = prices(cheap_now=True)
     room = rules.plan(situation(intents, top=48.0, charge=42.0, settings=held(), price=cheap))
     assert block(room) == [("release", RANK_SLIDER)]
@@ -418,7 +432,7 @@ def test_a_cheap_hour_charges_where_the_tank_has_room() -> None:
 
 
 def test_the_room_is_the_current_modes_start() -> None:
-    intents = [floor(40.0), stance()]
+    intents = [minimum(40.0), stance()]
     cheap = prices(cheap_now=True)
     # Luxury: a start of 47 °C, so a charge sensor at 45 has room. Economy's 41 doesn't.
     luxury = situation(intents, charge=45.0, start=47.0, settings=held(), price=cheap)
@@ -441,7 +455,7 @@ def reason(decisions: list[Decision]) -> str:
 def test_planned_ahead_the_cheapest_charge_before_the_minimum() -> None:
     """48 °C falling 1.28 °C an hour reaches 42, its minimum's margin, at 16:45: the cheapest
     hour before then is 13:00, not noon's ordinary price."""
-    intents = [floor(40.0), stance()]
+    intents = [minimum(40.0), stance()]
     sit = learned(situation(intents, top=48.0, charge=42.0, settings=free()))
     assert rules.charge_ahead(sit, sit.tanks[TANK], 40.0, 3600.0) == (
         NOW.replace(hour=16, minute=45),
@@ -463,7 +477,7 @@ def test_planned_ahead_the_cheapest_charge_before_the_minimum() -> None:
 
 def test_planned_ahead_the_charge_is_outside_quiet_hours() -> None:
     """13:00 to 14:00 quiet: the cheapest hour before 16:45 outside them starts at 14:00."""
-    intents = [floor(40.0), stance()]
+    intents = [minimum(40.0), stance()]
     sit = learned(situation(intents, top=48.0, charge=42.0, settings=free()))
     sit = replace(sit, quiet_ahead=frozenset({NOW.replace(hour=13)}))
     assert rules.charge_ahead(sit, sit.tanks[TANK], 40.0, 3600.0) == (
@@ -474,7 +488,7 @@ def test_planned_ahead_the_charge_is_outside_quiet_hours() -> None:
 
 def test_quiet_hours_ahead_from_the_intents() -> None:
     quiet = kinds.quiet_hours([((), time(22), time(6))], principal="user:a", created=BEFORE)
-    resolver = Resolver([quiet], LEVELS, Calendar("UTC"), {ROOM: CS})
+    resolver = Resolver([quiet], PRESETS, Calendar("UTC"), {ROOM: CS})
     found = rules.quiet_hours(resolver, NOW)
     assert NOW.replace(hour=22) in found
     assert NOW.replace(hour=21) not in found
@@ -506,7 +520,7 @@ FIRST_PRICE = (
 
 
 def price_first() -> Intent:
-    return kinds.cost_stance(ranking=FIRST_PRICE, price=True, principal="user:a", created=BEFORE)
+    return kinds.priority_order(order=FIRST_PRICE, price=True, principal="user:a", created=BEFORE)
 
 
 def test_with_the_pumps_room_control_on_nothing_is_shifted_by_price() -> None:
@@ -516,7 +530,7 @@ def test_with_the_pumps_room_control_on_nothing_is_shifted_by_price() -> None:
             OFFSET, "setting", -10, 10, 1, current=0, baseline=0, unmet=("cs1/x == 0",)
         )
     }
-    found = rules.plan(situation([band(), stance()], temp=20.0, settings=on))
+    found = rules.plan(situation([comfort_range(), stance()], temp=20.0, settings=on))
     assert [(d.setting, d.op) for d in found] == [(OFFSET, "restore")]
     assert found[0].reason.startswith("the pump's built-in room control is on")
 
@@ -535,22 +549,24 @@ def test_a_should_time_below_price_is_met_only_where_the_price_allows() -> None:
 
 def test_a_comfort_range_below_price_isnt_kept_in_an_expensive_hour() -> None:
     expensive = prices(cheap_now=False)
-    kept = offset(rules.plan(situation([band(), stance()], temp=20.0, price=expensive)))
+    kept = offset(rules.plan(situation([comfort_range(), stance()], temp=20.0, price=expensive)))
     assert value(kept) > 0  # below its 20.5: more heat, whatever the price
-    yielded = offset(rules.plan(situation([band(), price_first()], temp=20.0, price=expensive)))
+    yielded = offset(
+        rules.plan(situation([comfort_range(), price_first()], temp=20.0, price=expensive))
+    )
     assert value(yielded) == 0
     assert yielded.reason.endswith("comes after price: not warmed in an expensive hour")
     assert yielded.rank == 3  # price's place in that order
 
 
 def test_planned_ahead_a_charge_with_little_time_left_starts_now() -> None:
-    intents = [floor(40.0), stance()]
+    intents = [minimum(40.0), stance()]
     late = rules.plan(learned(situation(intents, top=43.0, charge=41.0, settings=held())))
     assert block(late) == [("release", RANK_SLIDER)]
 
 
 def test_planned_ahead_a_tank_that_stays_warm_keeps_its_block() -> None:
-    intents = [floor(40.0), stance()]
+    intents = [minimum(40.0), stance()]
     warm = learned(situation(intents, top=55.0, charge=42.0, settings=free()), draws=0.0)
     assert rules.charge_ahead(warm, warm.tanks[TANK], 40.0, 3600.0) == (None, None)
     found = rules.plan(warm)
@@ -564,20 +580,20 @@ def test_planned_ahead_a_tank_that_stays_warm_keeps_its_block() -> None:
 
 
 def test_planned_ahead_away_still_charges_to_keep_the_minimum() -> None:
-    intents = [floor(40.0), stance()]
+    intents = [minimum(40.0), stance()]
     sit = learned(situation(intents, charge=42.0, settings=held(), away=True))
     assert block(rules.plan(replace(sit, now=NOW.replace(hour=13)))) == [("release", RANK_SLIDER)]
 
 
 def test_a_charge_under_way_is_left_to_finish() -> None:
-    intents = [floor(40.0), stance()]
+    intents = [minimum(40.0), stance()]
     charging = situation(intents, top=50.0, charge=47.0, settings=free(), demand="dhw")
     assert block(rules.plan(charging)) == []  # engaged once it has ended
 
 
 def test_quiet_hours_away_and_the_power_limit_keep_a_cheap_hours_charge_off() -> None:
     cheap = prices(cheap_now=True)
-    base = [floor(40.0), stance()]
+    base = [minimum(40.0), stance()]
     quiet = kinds.quiet_hours([((), None, None)], principal="user:a", created=BEFORE)
     assert (
         block(rules.plan(situation([*base, quiet], charge=42.0, settings=held(), price=cheap)))
@@ -590,20 +606,20 @@ def test_quiet_hours_away_and_the_power_limit_keep_a_cheap_hours_charge_off() ->
     assert block(rules.plan(over)) == []  # 2.5 kW and a charge's 2 is over 3
 
 
-def test_without_a_cost_stance_or_prices_the_pump_charges_on_its_own() -> None:
-    no_stance = rules.plan(situation([floor(40.0)], charge=44.0, settings=held()))
+def test_without_a_priority_order_or_prices_the_pump_charges_on_its_own() -> None:
+    no_stance = rules.plan(situation([minimum(40.0)], charge=44.0, settings=held()))
     assert block(no_stance) == [("release", RANK_SLIDER)]
-    assert block(rules.plan(situation([floor(40.0)], charge=44.0, settings=free()))) == []
+    assert block(rules.plan(situation([minimum(40.0)], charge=44.0, settings=free()))) == []
     no_prices = rules.plan(
-        situation([floor(40.0), stance()], charge=44.0, settings=held(), price=[])
+        situation([minimum(40.0), stance()], charge=44.0, settings=held(), price=[])
     )
     assert block(no_prices) == [("release", RANK_SLIDER)]
 
 
-def test_near_the_floor_the_block_is_let_go_whatever_the_price() -> None:
-    near = rules.plan(situation([floor(40.0), stance()], top=41.5, charge=40.0, settings=held()))
+def test_near_the_minimum_the_block_is_let_go_whatever_the_price() -> None:
+    near = rules.plan(situation([minimum(40.0), stance()], top=41.5, charge=40.0, settings=held()))
     assert block(near) == [("release", 1)]
-    assert block(rules.plan(situation([floor(40.0), stance()], top=41.5, settings=free()))) == []
+    assert block(rules.plan(situation([minimum(40.0), stance()], top=41.5, settings=free()))) == []
 
 
 def periodic(sit: Situation, *, days: float | None = 7.0) -> Situation:
@@ -627,7 +643,7 @@ def test_the_block_holds_whenever_the_periodic_increase_is_due(
 ) -> None:
     # The pump starts its periodic increase by its own schedule, not by the start
     # temperature the block lowers: the block has no reason to let go for it.
-    intents = [floor(40.0), stance()]
+    intents = [minimum(40.0), stance()]
     memory = Memory(periodic={TANK: seen} if seen is not None else {})
     sit = periodic(situation(intents, charge=46.0, settings=held(), memory=memory), days=days)
     assert block(rules.plan(replace(sit, now=now))) == []
@@ -641,7 +657,7 @@ def test_the_block_holds_whenever_the_periodic_increase_is_due(
 
 
 def test_behind_a_gateway_without_a_failsafe_charges_are_held_off_in_expensive_hours_only() -> None:
-    intents = [floor(40.0), stance()]
+    intents = [minimum(40.0), stance()]
     plain = free(failsafe=False)
     expensive = rules.plan(
         situation(intents, top=48.0, charge=44.0, settings=plain, price=prices(cheap_now=False))
@@ -661,7 +677,7 @@ def test_behind_a_gateway_without_a_failsafe_charges_are_held_off_in_expensive_h
 
 
 def test_behind_a_gateway_without_a_failsafe_a_hold_lasts_three_hours_at_most() -> None:
-    intents = [floor(40.0), stance()]
+    intents = [minimum(40.0), stance()]
     spent = Memory(spent={TANK: NOW})
     found = rules.plan(situation(intents, charge=44.0, settings=held(failsafe=False), memory=spent))
     assert block(found) == [("release", 1)]
@@ -673,7 +689,7 @@ def test_behind_a_gateway_without_a_failsafe_a_hold_lasts_three_hours_at_most() 
         intents, charge=44.0, settings=held(failsafe=False), memory=spent, budget=(50, 50)
     )
     assert block(rules.plan(budget)) == [("release", 1)]
-    # Behind it, the margin above the floor stays too: 5 °C, so 44 °C over a floor of 40 isn't.
+    # Behind it, the margin above the minimum stays too: 5 °C, so 44 °C over a minimum of 40 isn't.
     near = situation(intents, top=44.0, charge=40.0, settings=free(failsafe=False))
     assert block(rules.plan(near)) == []
 
@@ -686,42 +702,47 @@ def test_boost_now() -> None:
 # --- what holds everything back -----------------------------------------------------------
 
 
-def test_hands_off_asks_for_nothing() -> None:
-    hands_off = kinds.hands_off(NOW + timedelta(hours=2), principal="user:a", created=NOW)
-    assert rules.plan(situation([band(), floor(40.0), hands_off], temp=18.0, top=30.0)) == []
+def test_control_paused_asks_for_nothing() -> None:
+    control_paused = kinds.control_paused(NOW + timedelta(hours=2), principal="user:a", created=NOW)
+    assert (
+        rules.plan(situation([comfort_range(), minimum(40.0), control_paused], temp=18.0, top=30.0))
+        == []
+    )
 
 
 def test_a_spent_budget_leaves_only_the_top_ranks() -> None:
     expensive = prices(cheap_now=False)
-    spent = rules.plan(situation([band(), floor(40.0), stance()], price=expensive, budget=(50, 50)))
+    spent = rules.plan(
+        situation([comfort_range(), minimum(40.0), stance()], price=expensive, budget=(50, 50))
+    )
     assert spent == []
-    cold = rules.plan(situation([band(), floor(40.0)], temp=19.0, budget=(50, 50)))
+    cold = rules.plan(situation([comfort_range(), minimum(40.0)], temp=19.0, budget=(50, 50)))
     assert [d.setting for d in cold] == [OFFSET]
 
 
-def test_the_addition_by_policy() -> None:
-    stop = "pump:hp1/addition/stop_temp"
-    power = "pump:hp1/addition/max_power"
+def test_the_auxiliary_by_policy() -> None:
+    stop = "pump:hp1/auxiliary/stop_temp"
+    power = "pump:hp1/auxiliary/max_power"
     settings = {
         stop: SettingState(stop, "setting", -25, 40, 1, current=5, baseline=5),
         power: SettingState(power, "setting", 0, 45, 0.5, current=6, baseline=6),
     }
     expensive = prices(cheap_now=False)
-    not_expensive = kinds.addition_policy("not_when_expensive", **who())  # type: ignore[arg-type]
+    not_expensive = kinds.auxiliary_policy("not_when_expensive", **who())  # type: ignore[arg-type]
     found = rules.plan(situation([not_expensive], settings=settings, price=expensive))
     # Kept off at -15 °C, not the setting's -25: left there, it still helps in real cold.
     assert [(d.setting, d.params) for d in found] == [(stop, {"value": -15})]
     cold = rules.plan(
-        situation([not_expensive, band()], temp=19.0, settings=settings, price=expensive)
+        situation([not_expensive, comfort_range()], temp=19.0, settings=settings, price=expensive)
     )
     assert all(d.setting != stop for d in cold)
-    limit = kinds.addition_policy("limit", kw=3.0, **who())  # type: ignore[arg-type]
+    limit = kinds.auxiliary_policy("limit", kw=3.0, **who())  # type: ignore[arg-type]
     found = rules.plan(situation([limit], settings=settings))
     assert [(d.setting, d.params) for d in found] == [(power, {"value": 3.0})]
 
 
 def test_an_aired_room_isnt_heated_harder() -> None:
-    sit = situation([band()], temp=19.0)
+    sit = situation([comfort_range()], temp=19.0)
     aired = replace(sit, rooms=[replace(sit.rooms[0], airing=True)])
     assert rules.plan(aired) == []
     assert value(offset(rules.plan(sit))) > 0
@@ -729,14 +750,14 @@ def test_an_aired_room_isnt_heated_harder() -> None:
 
 def test_a_pool_by_price() -> None:
     pool = "pump:hp1/pool1"
-    levels = {**LEVELS, "warm": Level(id="warm", name="Warm", scope=pool, low=26.0, high=29.0)}
+    presets = {**PRESETS, "warm": Preset(id="warm", name="Warm", scope=pool, low=26.0, high=29.0)}
     intent = kinds.pool(pool, "warm", **who())  # type: ignore[arg-type]
     start, stop = f"{pool}/start_temp", f"{pool}/stop_temp"
     settings = {
         start: SettingState(start, "setting", 5, 80, 0.5, current=26, baseline=26),
         stop: SettingState(stop, "setting", 5, 80, 0.5, current=29, baseline=29),
     }
-    resolver = Resolver([intent, stance()], levels, Calendar("UTC"))
+    resolver = Resolver([intent, stance()], presets, Calendar("UTC"))
 
     def at(cheap: bool) -> dict[str, object]:
         sit = situation([], settings=settings, price=prices(cheap_now=cheap))

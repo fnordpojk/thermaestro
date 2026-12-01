@@ -6,17 +6,17 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from thermaestro.intents import Level
+from thermaestro.intents import Preset
 from thermaestro.intents.understand import understand
 
 ZONE = ZoneInfo("Europe/Stockholm")
 NOW = datetime(2026, 10, 10, 15, 0, tzinfo=ZONE)  # a Saturday afternoon
 CS1, CS2, TANK = "pump:hp1/cs1", "pump:hp1/cs2", "pump:hp1/dhw"
 SYSTEMS = [(CS1, "Climate system 1"), (CS2, "Upstairs")]
-LEVELS = {
-    "home": Level(id="home", name="Home", scope="house", low=20.5, high=22.0),
-    "frost": Level(id="frost", name="Away", scope="house", low=15.0, high=17.0),
-    "cozy": Level(id="cozy", name="Cozy", scope=CS1, low=21.5, high=23.0),
+PRESETS = {
+    "home": Preset(id="home", name="Home", scope="house", low=20.5, high=22.0),
+    "frost": Preset(id="frost", name="Away", scope="house", low=15.0, high=17.0),
+    "cozy": Preset(id="cozy", name="Cozy", scope=CS1, low=21.5, high=23.0),
 }
 
 
@@ -30,7 +30,7 @@ def read(text: str, **kw: Any) -> tuple[str | None, dict[str, Any], tuple[str, .
         now=NOW,
         systems=kw.get("systems", SYSTEMS),
         tanks=[(TANK, "Hot water")],
-        levels=kw.get("levels", LEVELS),
+        presets=kw.get("presets", PRESETS),
     )
     return found.kind, found.request, found.missing
 
@@ -108,28 +108,28 @@ def test_one_extra_charge(text: str) -> None:
 def test_away(text: str, until: str) -> None:
     kind, request, missing = read(text)
     assert (kind, request["until"]) == ("away", until)
-    assert request["levels"] == {CS1: "frost", CS2: "frost"}  # the level named for it
+    assert request["presets"] == {CS1: "frost", CS2: "frost"}  # the preset named for it
     assert missing == ()
 
 
-def test_away_without_a_time_or_levels() -> None:
-    kind, request, missing = read("vi är borta", levels={})
-    assert (kind, missing) == ("away", ("until", "levels"))
-    assert request["levels"] == {}
+def test_away_without_a_time_or_presets() -> None:
+    kind, request, missing = read("vi är borta", presets={})
+    assert (kind, missing) == ("away", ("until", "presets"))
+    assert request["presets"] == {}
 
 
-def test_guests_get_the_warmest_level() -> None:
+def test_guests_get_the_warmest_preset() -> None:
     kind, request, missing = read("Gäste bis morgen 18 Uhr")
     assert (kind, request["until"]) == ("guests", at(11, 18))
-    assert request["levels"] == {CS1: "cozy", CS2: "home"}
+    assert request["presets"] == {CS1: "cozy", CS2: "home"}
     assert missing == ()
 
 
-def test_hands_off_and_a_fireplace() -> None:
-    assert read("hands off for 2 days")[1] == {"kind": "hands_off", "until": at(12, 15)}
-    assert read("control paused for 2 days")[1] == {"kind": "hands_off", "until": at(12, 15)}
-    assert read("pausa styrningen i 2 dagar")[0] == "hands_off"
-    assert read("Steuerung pausieren für 2 Tage")[0] == "hands_off"
+def test_control_paused_and_a_fireplace() -> None:
+    assert read("hands off for 2 days")[1] == {"kind": "control_paused", "until": at(12, 15)}
+    assert read("control paused for 2 days")[1] == {"kind": "control_paused", "until": at(12, 15)}
+    assert read("pausa styrningen i 2 dagar")[0] == "control_paused"
+    assert read("Steuerung pausieren für 2 Tage")[0] == "control_paused"
     assert read("rör inte pumpen")[2] == ("until",)
     assert read("brasan är tänd") == ("fireplace", {"kind": "fireplace"}, ())
     assert read("Der Kamin brennt")[0] == "fireplace"
@@ -147,7 +147,7 @@ EXAMPLES = {
     "away until Sunday": "away",
     "guests until tomorrow 18:00": "guests",
     "the fireplace is lit": "fireplace",
-    "control paused for 2 days": "hands_off",
+    "control paused for 2 days": "control_paused",
 }
 
 
@@ -173,7 +173,7 @@ def test_hours_count_as_the_clock_runs_across_a_change() -> None:
 
     def until(text: str) -> datetime:
         found = understand(
-            text, now=now, systems=[("pump:hp1/cs1", "Heating")], tanks=[], levels={}
+            text, now=now, systems=[("pump:hp1/cs1", "Heating")], tanks=[], presets={}
         )
         return datetime.fromisoformat(found.request["until"])
 

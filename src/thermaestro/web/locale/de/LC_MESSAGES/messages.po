@@ -3255,8 +3255,8 @@ msgid "The highest, how many"
 msgstr "Die höchsten, wie viele"
 
 #, python-format
-msgid "The hot water fell below its minimum temperature of %(floor)s °C"
-msgstr "Das Warmwasser fiel unter seine Mindesttemperatur von %(floor)s °C"
+msgid "The hot water fell below its minimum temperature of %(minimum)s °C"
+msgstr "Das Warmwasser fiel unter seine Mindesttemperatur von %(minimum)s °C"
 
 #, python-format
 msgid "The hot water was %(top)s °C at its latest, short of %(least)s °C"
@@ -3303,10 +3303,10 @@ msgstr "Der Mittelwert der beobachteten Ladungen, die neueste zählt am meisten.
 #, python-format
 msgid ""
 "The mean over the last %(days)s days, from the electricity meter on the pump's "
-"supply; %(addition)s kWh a day of it while the auxiliary heater ran."
+"supply; %(auxiliary)s kWh a day of it while the auxiliary heater ran."
 msgstr ""
 "Der Mittelwert der letzten %(days)s Tage, vom Stromzähler an der Zuleitung der "
-"Wärmepumpe; %(addition)s kWh am Tag davon, während der Zuheizer lief."
+"Wärmepumpe; %(auxiliary)s kWh am Tag davon, während der Zuheizer lief."
 
 #, python-format
 msgid "The mean over the last %(days)s days."
@@ -5307,8 +5307,8 @@ msgid "there is already an administrator"
 msgstr "es gibt bereits einen Administrator"
 
 #, python-format
-msgid "there is no preset '%(level)s'"
-msgstr "es gibt keine Voreinstellung '%(level)s'"
+msgid "there is no preset '%(preset)s'"
+msgstr "es gibt keine Voreinstellung '%(preset)s'"
 
 msgid "this display link has been used, has expired, or was revoked"
 msgstr "der Display-Link wurde schon verwendet, ist abgelaufen oder wurde widerrufen"

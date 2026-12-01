@@ -58,7 +58,7 @@ def test_firms_up_once_tomorrows_prices_are_out() -> None:
     assert found[-1] == "The plan firms up when tomorrow's prices are published"
 
 
-def test_a_room_short_of_its_band() -> None:
+def test_a_room_short_of_its_comfort_range() -> None:
     hours = 6
     cold = replace(system(hours, room=20.0), offset_high=10, draw_kw=0.6)
     problem = Problem(hourly([0.5] * hours, outdoor=-25.0), systems=(cold,), price=True)
@@ -75,11 +75,15 @@ def test_what_gives_way_for_it() -> None:
     hours = 2
     s = replace(system(hours, low=21.0, high=22.0, room=20.0), offset_low=-10, offset_high=10)
     t = tank(level=30.0, deadlines=(Deadline(slot=7, at_least=59.0, rank=3, by="bath-1"),))
-    with_band = Problem(hourly([0.5] * hours, outdoor=-15.0), systems=(s,), tanks=(t,), price=True)
+    with_comfort_range = Problem(
+        hourly([0.5] * hours, outdoor=-15.0), systems=(s,), tanks=(t,), price=True
+    )
     deadline = [DeadlineGoal("bath-1", TANK, 7, 59.0, "must")]
-    preview = planned(with_band, Watched({ROOM: room(hours)}, deadline))
-    alone = Problem(with_band.slots, tanks=(t,), price=True)
+    preview = planned(with_comfort_range, Watched({ROOM: room(hours)}, deadline))
+    alone = Problem(with_comfort_range.slots, tanks=(t,), price=True)
     current = planned(alone, Watched(deadlines=deadline))
-    band = kinds.comfort_band(CS, [("day", ((), None, None))], principal="user:a", created=T)
-    found = said(band.model_copy(update={"id": "band-1"}), preview, current)
+    comfort_range = kinds.comfort_range(
+        CS, [("day", ((), None, None))], principal="user:a", created=T
+    )
+    found = said(comfort_range.model_copy(update={"id": "band-1"}), preview, current)
     assert "Bath yields to it" in found

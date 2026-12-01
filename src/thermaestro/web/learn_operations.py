@@ -175,14 +175,14 @@ class LearnOperations:
         return tanks
 
     async def learned_offers(self, caller: "Caller") -> list[dict[str, Any]]:
-        levels: dict[str, Any] = await self.intents.levels() if self.intents is not None else {}
-        return [self._offer(caller, o, levels) for o in await self.offers(caller)]
+        presets: dict[str, Any] = await self.intents.presets() if self.intents is not None else {}
+        return [self._offer(caller, o, presets) for o in await self.offers(caller)]
 
-    def _offer(self, caller: "Caller", o: Offer, levels: dict[str, Any]) -> dict[str, Any]:
+    def _offer(self, caller: "Caller", o: Offer, presets: dict[str, Any]) -> dict[str, Any]:
         instance, path = split(o.scope)
-        level = levels.get(o.level) if o.level is not None else None
+        preset = presets.get(o.preset) if o.preset is not None else None
         days = ", ".join(i18n.weekday(d) for d in o.days)
-        what = level.name if level is not None else f"{i18n.number(o.temp or 0.0, 0)} °C"
+        what = preset.name if preset is not None else f"{i18n.number(o.temp or 0.0, 0)} °C"
         return {
             "id": o.id,
             "scope": o.scope,
@@ -204,7 +204,7 @@ class LearnOperations:
         now = clock.now()
         resolver = await self.intents.resolver()
         zone = resolver.calendar.zone
-        levels = await self.intents.levels()
+        presets = await self.intents.presets()
         since = clock.time() - DISMISSED_S
         for keys in learning.hot_water.tanks():
             learned = learning.learnings.get(DEMAND, keys.scope)
@@ -217,14 +217,14 @@ class LearnOperations:
                     local = d.t.astimezone(zone)
                     covered.add((resolver.calendar.weekday(local.date()), local.hour))
             dismissed = await learning.hot_water.dismissed(keys.scope, since)
-            level = next(
-                (lv.id for lv in levels.values() if lv.scope == keys.scope and lv.top is not None),
+            preset = next(
+                (lv.id for lv in presets.values() if lv.scope == keys.scope and lv.top is not None),
                 None,
             )
             stop = self.values.latest.get(keys.stop)
             temp = float(stop.value) if stop and isinstance(stop.value, int | float) else 50.0
             week = Demand.from_value(proved)
-            found += offers(keys.scope, week, covered, dismissed, level=level, temp=temp)
+            found += offers(keys.scope, week, covered, dismissed, preset=preset, temp=temp)
         return found
 
     async def accept_offer(self, caller: "Caller", id: str) -> dict[str, Any]:

@@ -46,18 +46,18 @@ def test_the_peaks_of_each_day() -> None:
 
 def test_offers_by_hour_left_out_where_covered_or_turned_down() -> None:
     week = week_with({d: (7, 3.0) for d in range(5)} | {5: (9, 2.0), 6: (9, 2.0)})
-    found = offers(TANK, week, set(), set(), level="hot", temp=None)
+    found = offers(TANK, week, set(), set(), preset="hot", temp=None)
     assert [(o.by, o.days) for o in found] == [(time(7), (0, 1, 2, 3, 4)), (time(9), (5, 6))]
     assert found[0].request() == {
         "kind": "hot_water_by",
         "scope": TANK,
-        "deadlines": [{"days": [0, 1, 2, 3, 4], "by": "07:00", "level": "hot"}],
+        "deadlines": [{"days": [0, 1, 2, 3, 4], "by": "07:00", "preset": "hot"}],
         "strength": "should",
     }
-    covered = offers(TANK, week, {(0, 6)}, set(), level=None, temp=50.0)  # 06:00 Monday
+    covered = offers(TANK, week, {(0, 6)}, set(), preset=None, temp=50.0)  # 06:00 Monday
     assert covered[0].days == (1, 2, 3, 4)
     assert covered[0].request()["deadlines"][0]["temp"] == 50.0
-    turned_down = offers(TANK, week, set(), {found[1].id}, level="hot", temp=None)
+    turned_down = offers(TANK, week, set(), {found[1].id}, preset="hot", temp=None)
     assert [o.by for o in turned_down] == [time(7)]
 
 

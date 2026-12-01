@@ -1,6 +1,6 @@
 """Events: what happened that a person may want to know, raised once and cleared once.
 
-An event is about a condition, named by its key (`floor.broken:pump:hp1/dhw`): raised
+An event is about a condition, named by its key (`minimum.broken:pump:hp1/dhw`): raised
 while the condition holds, cleared when it ends. Raised again while open, it changes
 nothing, unless what it says changed; raised after it cleared, it is a new event. A moment,
 such as a setting restored, is raised and cleared at once.
@@ -43,7 +43,7 @@ class Event:
     id: int
     key: str
     kind: str
-    """What it is about, without its scope: `floor.broken`, `intent.at_risk`."""
+    """What it is about, without its scope: `minimum.broken`, `intent.at_risk`."""
     scope: str
     audience: Audience
     message: str

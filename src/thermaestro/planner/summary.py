@@ -173,7 +173,7 @@ class Summaries:
             "day": day.isoformat(),
             "ended": [_ended(i) for i in ended],
             "rooms": await self._below("comfort.missed:", t0, t1, "room", MISSED_S),
-            "floors": await self._below("floor.broken:", t0, t1, None, 0.0),
+            "minimums": await self._below("minimum.broken:", t0, t1, None, 0.0),
             "temporary": [
                 {
                     "kind": i.kind,
@@ -234,16 +234,16 @@ class Summaries:
             dhw = float(draws.get("dhw") or heating)
             ran = await self._values.history(pump.compressor, slots[0] - 3600, end)
             added = await self._values.history(
-                Key(instance, f"{path}/addition/power"), slots[0] - 3600, end
+                Key(instance, f"{path}/auxiliary/power"), slots[0] - 3600, end
             )
             for i, s in enumerate(slots):
                 running = held_mean(ran, s, s + SLOT_S, _running) or 0.0
                 charging = held_mean(demand, s, s + SLOT_S, _charging) or 0.0
-                addition = held_mean(added, s, s + SLOT_S) or 0.0
-                kw = running * ((1 - charging) * heating + charging * dhw) + addition
+                auxiliary = held_mean(added, s, s + SLOT_S) or 0.0
+                kw = running * ((1 - charging) * heating + charging * dhw) + auxiliary
                 out[i] += kw * SLOT_S / 3600
                 if dhw_out is not None:
-                    dhw_out[i] += (running * dhw + addition) * charging * SLOT_S / 3600
+                    dhw_out[i] += (running * dhw + auxiliary) * charging * SLOT_S / 3600
         if not found or None in found:
             return out, None, None
         return out, dhw_out, max(found, key=lambda b: ("meter", "draw", "maker").index(str(b)))

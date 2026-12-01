@@ -345,7 +345,7 @@ class Sim:
                 compressor=p.compressor_on,
                 dm=round(p.dm),
                 house_kw=round(p.house_kw, 3),
-                addition_kw=p.addition_kw,
+                auxiliary_kw=p.auxiliary_kw,
                 pump_kwh=round(p.pump_kwh, 4),
             )
         self.trace.append(row)

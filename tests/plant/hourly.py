@@ -42,12 +42,12 @@ def hour(plant: Plant, offset: int, out: Recorded) -> None:
         heating = plant.compressor_on and plant.demand == "heating"
         sums[4] += heating
         brine = signed(plant.registers[40015]) / 10
-        if heating and plant.addition_kw == 0:
+        if heating and plant.auxiliary_kw == 0:
             out.drawn_kw.append(plant.pump_kw)
             if plant.cop:
                 supply = zone.emitter + zone.heat_w / (2 * FLOW_W_K)
                 out.heating_share.append(plant.cop / carnot(supply, brine))
-        if plant.compressor_on and plant.demand == "dhw" and plant.addition_kw == 0:
+        if plant.compressor_on and plant.demand == "dhw" and plant.auxiliary_kw == 0:
             out.dhw_kw.append(plant.pump_kw)
             if plant.cop:
                 out.dhw_share.append(plant.cop / carnot(plant.bottom + 5, brine))

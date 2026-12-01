@@ -1,5 +1,5 @@
 """The planner against the plant, over simulated days: the behavior contracts that need a
-planner. Comfort and the hot-water floor hold, extreme prices buy neither cold nor heat,
+planner. Comfort and the hot-water minimum hold, extreme prices buy neither cold nor heat,
 shifting nets out, the write budget holds, the heating stop is followed, a lost room sensor
 puts the offset back, a value not kept isn't asked for again, and shadow decides as
 control would."""
@@ -28,7 +28,7 @@ from plant.vloop import simulate
 from thermaestro import clock
 from thermaestro.core import AuditLog, Values
 from thermaestro.core.events import Event, Events
-from thermaestro.intents import RANKS, Intent, Intents, Level, kinds
+from thermaestro.intents import PRIORITY_ORDER, Intent, Intents, Preset, kinds
 from thermaestro.learn import Learnings
 from thermaestro.learn.heating import MODEL
 from thermaestro.planner.model import Price
@@ -40,8 +40,8 @@ LEVERS: dict[str, SettingMode] = {
     "dhw/block": "control",
     "dhw/boost_once": "control",
 }
-LEVELS = [Level(id="day", name="Day", scope=CS, low=20.5, high=22.0)]
-FLOOR = 42.0
+PRESETS = [Preset(id="day", name="Day", scope=CS, low=20.5, high=22.0)]
+MINIMUM = 42.0
 DAY_S = 86_400.0
 OFFSET = "pump:hp1/cs1/heating.offset"
 
@@ -68,13 +68,13 @@ def run[T](s: Scenario, body: Callable[[], Awaitable[T]]) -> T:
 
 def household(*, price: bool | None = True, rooms: bool = True) -> list[Intent]:
     made = {"principal": "user:test", "created": clock.now() - timedelta(minutes=1)}
-    out = [kinds.hot_water_floor(TANK, FLOOR, **made)]  # type: ignore[arg-type]
+    out = [kinds.hot_water_minimum(TANK, MINIMUM, **made)]  # type: ignore[arg-type]
     if rooms:
-        out.append(kinds.comfort_band(CS, [("day", ((), None, None))], **made))  # type: ignore[arg-type]
+        out.append(kinds.comfort_range(CS, [("day", ((), None, None))], **made))  # type: ignore[arg-type]
     else:
-        out.append(kinds.no_sensor_band(CS, steps=2, **made))  # type: ignore[arg-type]
+        out.append(kinds.no_sensor_comfort_range(CS, steps=2, **made))  # type: ignore[arg-type]
     if price is not None:
-        out.append(kinds.cost_stance(ranking=RANKS, price=price, **made))  # type: ignore[arg-type]
+        out.append(kinds.priority_order(order=PRIORITY_ORDER, price=price, **made))  # type: ignore[arg-type]
     return out
 
 
@@ -141,7 +141,7 @@ def simulated(
                 await sim.db.put(control.model_copy(update={"planner": "optimizer"}))
                 weather = PlantWeather(s, truth=hindsight)
             async with planning(
-                sim, intents, LEVELS, prices, rooms=rooms, learnings=learnings, weather=weather
+                sim, intents, PRESETS, prices, rooms=rooms, learnings=learnings, weather=weather
             ) as planned:
                 PLANNED_SERVICES[sim.path] = planned.intents
                 if during is not None:
@@ -165,13 +165,13 @@ def indoor(sim: Sim, start: datetime, after_days: float) -> list[float]:
     return [sum(air[i - 3 : i + 1]) / 4 for i in range(3, len(air))]
 
 
-def floor_holds(sim: Sim, start: datetime) -> bool:
-    """The tank's top below its floor (and the measuring's degree) only for as long as a
+def minimum_holds(sim: Sim, start: datetime) -> bool:
+    """The tank's top below its minimum (and the measuring's degree) only for as long as a
     draw takes to recover from: at most two slots in a row."""
     tops = traced(sim, start, 0.0, "top")
     run = 0
     for top in tops:
-        run = run + 1 if top < FLOOR - 1.0 else 0
+        run = run + 1 if top < MINIMUM - 1.0 else 0
         if run > 2:
             return False
     return True
@@ -209,13 +209,13 @@ def test_the_planner_says_which_holds_it_manages(tmp_path: Path) -> None:
     assert managed == [frozenset({"pump:hp1/dhw/block"})]
 
 
-def test_comfort_the_floor_and_the_budget_hold(tmp_path: Path) -> None:
+def test_comfort_the_minimum_and_the_budget_hold(tmp_path: Path) -> None:
     s = draw(3, emitter="radiators")
     sim, writes = simulated(tmp_path, s, 2.0)
     temps = indoor(sim, s.start_time, 1.0)
     inside = sum(20.0 <= t <= 22.5 for t in temps) / len(temps)
     assert inside >= 0.9, (min(temps), max(temps))
-    assert floor_holds(sim, s.start_time)
+    assert minimum_holds(sim, s.start_time)
     assert offsets(writes)  # it steered
     assert max(per_day(writes, s.start_time)) <= 50  # the soft budget
 
@@ -238,15 +238,15 @@ def longest_hold(writes: Intended) -> float:
 
 @pytest.mark.parametrize("optimizer", BOTH)
 @pytest.mark.parametrize("failsafe", [False, True], ids=["plain", "failsafe"])
-def test_the_tank_charges_in_cheap_hours_and_keeps_its_floor(
+def test_the_tank_charges_in_cheap_hours_and_keeps_its_minimum(
     tmp_path: Path, failsafe: bool, optimizer: bool
 ) -> None:
-    """The pump's own charges held off by the block and let go in cheap hours: the floor
+    """The pump's own charges held off by the block and let go in cheap hours: the minimum
     holds, and only where the gateway's fail-safe timeout covers the block does a hold outlast three
     hours."""
     s = draw(9, emitter="radiators")
     sim, writes = simulated(tmp_path, s, 2.0, price=True, failsafe=failsafe, optimizer=optimizer)
-    assert floor_holds(sim, s.start_time)
+    assert minimum_holds(sim, s.start_time)
     longest = longest_hold(writes)
     # Three hours from when the block was first seen held, give or take the slots the
     # planner sees it in.
@@ -263,7 +263,7 @@ def test_extreme_prices_buy_neither_cold_nor_heat(tmp_path: Path, optimizer: boo
     temps = indoor(sim, s.start_time, 1.0)
     assert min(temps) >= 19.5
     assert max(temps) <= 23.0
-    assert floor_holds(sim, s.start_time)
+    assert minimum_holds(sim, s.start_time)
 
 
 def test_without_a_room_sensor_the_shift_nets_out(tmp_path: Path) -> None:
@@ -379,13 +379,13 @@ async def driven(sim: Sim) -> list[tuple[str, int]]:
     return [(planner, driving) for planner, driving in rows]
 
 
-def test_the_optimizer_keeps_comfort_the_floor_and_the_budget(tmp_path: Path) -> None:
+def test_the_optimizer_keeps_comfort_the_minimum_and_the_budget(tmp_path: Path) -> None:
     s = draw(3, emitter="radiators")
     sim, writes = simulated(tmp_path, s, 2.0, optimizer=True)
     temps = indoor(sim, s.start_time, 1.0)
     inside = sum(20.0 <= t <= 22.5 for t in temps) / len(temps)
     assert inside >= 0.9, (min(temps), max(temps))
-    assert floor_holds(sim, s.start_time)
+    assert minimum_holds(sim, s.start_time)
     assert offsets(writes)  # it steered
     from collections import Counter
 
@@ -589,7 +589,7 @@ def test_the_planner_over_days(tmp_path: Path, seed: int) -> None:
     temps = indoor(sim, s.start_time, 2.0)
     inside = sum(19.5 <= t <= 23.0 for t in temps) / len(temps)
     assert inside >= 0.9, (emitter, min(temps), max(temps))
-    assert floor_holds(sim, s.start_time)
+    assert minimum_holds(sim, s.start_time)
     assert max(per_day(writes, s.start_time)) <= 50
     shadow_equals_control(tmp_path / "pair", s, days=2.0)
 
@@ -616,7 +616,7 @@ def scored(sim: Sim, s: Scenario, after_days: float) -> tuple[float, float]:
     for row, after in itertools.pairwise(rows):
         slot = row["t"] // 900 * 900
         cost += (after["pump_kwh"] - row["pump_kwh"]) * prices.get(slot, 0.0)
-    level = LEVELS[0]
+    level = PRESETS[0]
     assert level.low is not None
     assert level.high is not None
     outside = sum(

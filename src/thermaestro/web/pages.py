@@ -366,8 +366,8 @@ async def _asking(request: Request, who: Caller) -> dict[str, Any]:
     views = await s.intent_views(who)
     return {
         "scopes": s.intent_scopes(who),
-        "levels": await s.level_list(who),
-        "temporary": [v for v in views if v["intent"].tier in ("temporary", "hands_off")],
+        "presets": await s.preset_list(who),
+        "temporary": [v for v in views if v["intent"].tier in ("temporary", "control_paused")],
     }
 
 

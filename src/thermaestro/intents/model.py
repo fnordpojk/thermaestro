@@ -30,23 +30,30 @@ class Model(BaseModel):
 
 Scope = Annotated[str, StringConstraints(pattern=r"^(house|room:[a-z0-9_-]+|[a-z0-9_]+:[^\s]+)$")]
 
-Tier = Literal["protection", "wear", "hands_off", "temporary", "standing", "default"]
+Tier = Literal["protection", "wear", "control_paused", "temporary", "standing", "default"]
 """P0 to P5: what an intent is decides its place, not a number anyone picks."""
-TIERS: tuple[Tier, ...] = ("protection", "wear", "hands_off", "temporary", "standing", "default")
+TIERS: tuple[Tier, ...] = (
+    "protection",
+    "wear",
+    "control_paused",
+    "temporary",
+    "standing",
+    "default",
+)
 
 Strength = Literal["must", "should"]
 
 Standing = Literal[
-    "comfort_band",
+    "comfort_range",
     "hot_water_by",
-    "hot_water_floor",
-    "cost_stance",
-    "addition_policy",
+    "hot_water_minimum",
+    "priority_order",
+    "auxiliary_policy",
     "pool",
     "power_peak",
     "quiet_hours",
 ]
-Temporary = Literal["warmer", "bath", "guests", "away", "hands_off", "fireplace", "boost_now"]
+Temporary = Literal["warmer", "bath", "guests", "away", "control_paused", "fireplace", "boost_now"]
 Kind = Standing | Temporary
 STANDING: frozenset[str] = frozenset(Standing.__args__)  # type: ignore[attr-defined]
 TEMPORARY: frozenset[str] = frozenset(Temporary.__args__)  # type: ignore[attr-defined]
@@ -72,7 +79,7 @@ TargetName = Literal[
     "tank_top_temp",
     "pool_temp",
     "house_power",
-    "addition",
+    "auxiliary",
     "quiet",
 ]
 Condition = Literal["within", "at_least", "at_most", "equals"]
@@ -84,14 +91,14 @@ class Target(Model):
     low: float | None = None
     high: float | None = None
     value: float | str | bool | None = None
-    level: str | None = None
+    preset: str | None = None
     """A preset's id, standing for its numbers: changing the preset changes every target
     that names it."""
     unit: str | None = None
 
     @model_validator(mode="after")
     def _says_what(self) -> Self:
-        if self.level is not None:
+        if self.preset is not None:
             return self
         if self.condition == "within" and (self.low is None or self.high is None):
             raise ValueError("a range has a low and a high end, or names a preset")
@@ -174,7 +181,7 @@ class Intent(Model):
     expectations: tuple[Expectation, ...] = ()
     parameters: dict[str, JsonValue] = Field(default_factory=dict)
     """What the kind takes besides targets: the offset of "warmer", the priority order and
-    whether `cost_stance` shifts by price, the presets "away" picks."""
+    whether `priority_order` shifts by price, the presets "away" picks."""
     state: State = "received"
     why: str | None = None
     """What the state means here: why it was rejected, what it is short by."""
@@ -188,11 +195,11 @@ class Intent(Model):
     @model_validator(mode="after")
     def _kind_fits_its_tier(self) -> Self:
         temporary = self.kind in TEMPORARY
-        if temporary and self.tier not in ("temporary", "hands_off"):
+        if temporary and self.tier not in ("temporary", "control_paused"):
             raise ValueError(f"{self.kind} is a temporary intent")
-        if self.kind == "hands_off" and self.tier != "hands_off":
+        if self.kind == "control_paused" and self.tier != "control_paused":
             raise ValueError("a pause in control has its own tier")
-        if not temporary and self.tier in ("temporary", "hands_off"):
+        if not temporary and self.tier in ("temporary", "control_paused"):
             raise ValueError(f"{self.kind} is a permanent intent")
         if temporary and self.validity.ends == "never":
             raise ValueError("a temporary intent always has an end")
@@ -203,7 +210,7 @@ class Intent(Model):
         return self.state in OPEN
 
 
-class Level(Model):
+class Preset(Model):
     """A named comfort range for a climate system or a room, or a named top temperature for
     the tank or a pool's temperature range: the household's own, used by name in patterns
     and intents."""
@@ -217,13 +224,13 @@ class Level(Model):
     """For the tank: the top temperature."""
 
     @model_validator(mode="after")
-    def _band_or_top(self) -> Self:
-        band = self.low is not None and self.high is not None
-        if band == (self.top is not None):
+    def _comfort_range_or_top(self) -> Self:
+        comfort_range = self.low is not None and self.high is not None
+        if comfort_range == (self.top is not None):
             raise ValueError(
                 "a preset is a comfort range (low and high) or a tank's top temperature"
             )
-        if band and self.low > self.high:  # type: ignore[operator]
+        if comfort_range and self.low > self.high:  # type: ignore[operator]
             raise ValueError(f"the low end {self.low:g} is above the high end {self.high:g}")
         return self
 

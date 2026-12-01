@@ -54,8 +54,8 @@ STOCK = {
     47045: 420,
     47137: 0,  # auto mode
     47375: 170,  # heating stop 17.0
-    47376: 50,  # addition stop 5.0
-    47212: 650,  # most internal addition power 6.5 kW
+    47376: 50,  # auxiliary heater's stop 5.0
+    47212: 650,  # most internal auxiliary heater power 6.5 kW
     48088: 1,  # pool 1: accessory on, BT51 25.0, start 22.0, stop 28.0, activated
     40042: 250,
     48090: 220,
@@ -129,8 +129,8 @@ async def test_the_settings_on_offer(stocked: SimPump, gateway: Gateway) -> None
     block = settings["dhw/block"]
     assert block.implementation.how == "Normal's start temperature (47044) lowered to 35.0 °C"
     assert [f.name for f in block.competing_features] == [SCHEDULE, PRICED]
-    assert settings["addition/stop_temp"].competing_features == ()
-    assert settings["addition/stop_temp"].preconditions.value == ("hp1/x.nibe.47137 == 0",)
+    assert settings["auxiliary/stop_temp"].competing_features == ()
+    assert settings["auxiliary/stop_temp"].preconditions.value == ("hp1/x.nibe.47137 == 0",)
     nodes = {n.path: n for n in described.nodes}
     assert nodes["hp1/pool1"].kind == "pool"
     assert nodes["hp1/pool1"].presence.rule == "48088 = 1 and pool sensor 40042 connected"
@@ -232,8 +232,8 @@ async def routed(
         ("dhw/boost_once", "start", {}, 48132, 4),
         ("dhw/boost_once", "cancel", {}, 48132, 0),
         ("alarm.reset", "start", {}, 45171, 1),
-        ("addition/stop_temp", "set", {"value": -10.5}, 47376, -105),
-        ("addition/max_power", "set", {"value": 3.5}, 47212, 350),
+        ("auxiliary/stop_temp", "set", {"value": -10.5}, 47376, -105),
+        ("auxiliary/max_power", "set", {"value": 3.5}, 47212, 350),
         ("pool1/start_temp", "set", {"value": 21.5}, 48090, 215),
         ("pool1/stop_temp", "set", {"value": 29}, 48092, 290),
     ],
@@ -642,7 +642,7 @@ async def test_a_change_the_failsafe_isnt_armed_for_isnt_made(
         assert client.failsafe is not None
         if arming == "no_entry_left":
             client.failsafe = dataclasses.replace(client.failsafe, entries=1)
-            other = await act_from(link, "addition/stop_temp", "set", {"value": -10}, 5)
+            other = await act_from(link, "auxiliary/stop_temp", "set", {"value": -10}, 5)
             assert other.stage == "device_accepted"
         else:
 
@@ -751,7 +751,7 @@ async def test_what_was_kept_and_cant_be_read_is_left_out(
                 "failsafe_client": "not hex",
                 "meters": {"40000": {"words": [1], "idle": 0.0}},
                 "blocks": {"hp1/dhw/block": hold, "hp1/pool1/block": {"register": "47044"}},
-                "failsafe": {"hp1/cs1/heating.offset": [entry], "hp1/addition/stop_temp": []},
+                "failsafe": {"hp1/cs1/heating.offset": [entry], "hp1/auxiliary/stop_temp": []},
                 "failsafe_reported": {"0": {"path": "hp1/cs1/heating.offset"}},
                 "failsafe_disarming": "3",
                 "failsafe_may_hold": {"1": []},
@@ -1623,7 +1623,7 @@ READ = (
     "cs1/x.nibe.47394",
     "dhw/x.nibe.47041",
     "x.nibe.47137",
-    "addition/x.nibe.47376",
+    "auxiliary/x.nibe.47376",
 )
 
 
@@ -1765,8 +1765,8 @@ async def test_shadow_sends_nothing(stocked: SimPump, gateway: Gateway, tmp_path
             ("cs1/heating.offset", "set", {"value": 2}),
             ("dhw/block", "activate", {}),
             ("dhw/mode", "set", {"value": "eco"}),
-            ("addition/stop_temp", "set", {"value": -20}),
-            ("addition/max_power", "set", {"value": 3.5}),
+            ("auxiliary/stop_temp", "set", {"value": -20}),
+            ("auxiliary/max_power", "set", {"value": 3.5}),
         ]
         for setting, op, params in requests:
             result = await core.executor.act(f"pump:hp1/{setting}", op, params, who="planner")
@@ -1776,8 +1776,8 @@ async def test_shadow_sends_nothing(stocked: SimPump, gateway: Gateway, tmp_path
         "cs1/heating.offset",
         "dhw/block",
         "dhw/mode",
-        "addition/stop_temp",
-        "addition/max_power",
+        "auxiliary/stop_temp",
+        "auxiliary/max_power",
     )
     await daemon(tmp_path, gateway, dict.fromkeys(shadow, "shadow"), started)
     assert outcomes == ["shadowed"] * 5
@@ -1799,7 +1799,7 @@ def test_settings_tried_on_a_pump_are_verified_on_that_model_and_firmware_only()
         assert profile.tried(path, f1245, None, documented) == documented
     # Only climate system 1's offset was tried.
     assert profile.tried("cs2/heating.offset", f1245, "9721R4", documented) == documented
-    assert profile.tried("addition/stop_temp", f1245, "9721R4", documented) == documented
+    assert profile.tried("auxiliary/stop_temp", f1245, "9721R4", documented) == documented
 
 
 async def test_a_pool_block_left_by_an_earlier_version_is_released(

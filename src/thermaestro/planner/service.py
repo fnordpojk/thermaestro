@@ -168,14 +168,16 @@ class Plan:
 
 
 MISSED_WATER = mark("The hot water was %(top)s °C at its latest, short of %(least)s °C")
-KEPT_BAND = mark("Its rooms stayed in their comfort range throughout")
-BELOW_BAND = mark("Its rooms were below their comfort range for %(minutes)s minutes in all")
+KEPT_COMFORT_RANGE = mark("Its rooms stayed in their comfort range throughout")
+BELOW_COMFORT_RANGE = mark(
+    "Its rooms were below their comfort range for %(minutes)s minutes in all"
+)
 INTENT_MISSED = mark("%(name_label)s was missed")
 INTENT_MISSED_WATER = mark(
     "%(name_label)s was missed: the hot water was %(top)s °C at its latest, short of %(least)s °C"
 )
 COMFORT_KINDS = frozenset({"warmer", "guests", "away"})
-ANSWERED = frozenset({"bath", "hot_water_by", "warmer", "guests", "away", "comfort_band"})
+ANSWERED = frozenset({"bath", "hot_water_by", "warmer", "guests", "away", "comfort_range"})
 """The kinds the optimizer's plan can answer for as they are asked."""
 
 
@@ -235,7 +237,7 @@ class Planner:
         self._last_intents: frozenset[str] = frozenset()
         self._last_demand: str | None = None
         self._last_notice: dict[str, str] = {}
-        self._floors: dict[str, float] = {}
+        self._minimums: dict[str, float] = {}
         """Each tank's minimum temperature as the last round observed it."""
         self._near: dict[str, bool] = {}
         """Whether the last round observed the tank near it."""
@@ -308,7 +310,7 @@ class Planner:
             or open_ids != self._last_intents
             or demand != self._last_demand
             or retanked
-            or self._near_floor()
+            or self._near_minimum()
         )
         planned = None
         if due:
@@ -366,10 +368,10 @@ class Planner:
             else:
                 failures.worked("planning.watch")
         for scope, tank in sit.tanks.items():
-            floor = sit.force.bound("tank_top_temp", scope)
-            if floor is not None and floor.low is not None:
-                self._floors[scope] = floor.low
-                near = tank.top is not None and tank.top <= floor.low + rules.FLOOR_MARGIN
+            minimum = sit.force.bound("tank_top_temp", scope)
+            if minimum is not None and minimum.low is not None:
+                self._minimums[scope] = minimum.low
+                near = tank.top is not None and tank.top <= minimum.low + rules.MINIMUM_MARGIN
                 self._near[scope] = near
         decisions = await self._decide(sit, slot)
         self._situation_settings = sit.settings
@@ -450,7 +452,9 @@ class Planner:
             return ruled
         control = await self._db.get(Control) or Control()
         self.chosen = control.planner
-        hands_off = sit.force.hands_off_until is not None and sit.now < sit.force.hands_off_until
+        control_paused = (
+            sit.force.control_paused_until is not None and sit.now < sit.force.control_paused_until
+        )
         optimized: Optimized | None = None
         theirs: list[Decision] = []
         if slot:
@@ -467,14 +471,14 @@ class Planner:
                     )
                     optimized = self.optimizer.last = Optimized(False, OVER)
                 self.optimized = optimized
-                theirs = [] if hands_off else optimized.decisions
+                theirs = [] if control_paused else optimized.decisions
                 try:
                     await self._assure(optimized, sit)
                 except Exception as e:  # noqa: BLE001 - logged and raised as an event
                     failures.failed("planning.assure", JUDGING, e, logger=log)
                 else:
                     failures.worked("planning.assure")
-        elif self.optimizer.last is not None and self.optimizer.last.ok and not hands_off:
+        elif self.optimizer.last is not None and self.optimizer.last.ok and not control_paused:
             optimized = self.optimizer.last
             theirs = await self.optimizer.between(sit)
         if sit.budget is not None and sit.budget[0] >= sit.budget[1]:
@@ -626,8 +630,8 @@ class Planner:
             ended = min(event.cleared if event.cleared is not None else now, now)
             seconds += max(0.0, ended - began)
         if seconds <= 0:
-            return KEPT_BAND, {}
-        return BELOW_BAND, {"minutes": round(seconds / 60)}
+            return KEPT_COMFORT_RANGE, {}
+        return BELOW_COMFORT_RANGE, {"minutes": round(seconds / 60)}
 
     def _follow(self, sit: Situation, covered: frozenset[str], theirs: list[Decision]) -> None:
         """While the optimizer drives a climate system's offset, the rules' loop follows
@@ -1036,13 +1040,13 @@ class Planner:
             return value != 0
         return None
 
-    def _near_floor(self) -> bool:
+    def _near_minimum(self) -> bool:
         """Whether a tank's top has come near the minimum temperature the last round
         observed, since that round: plan at once."""
-        for scope, least in self._floors.items():
+        for scope, least in self._minimums.items():
             instance, path = split(scope)
             top = self._number(self._values.latest.get(Key(instance, f"{path}/temp.top")))
-            near = top is not None and top <= least + rules.FLOOR_MARGIN
+            near = top is not None and top <= least + rules.MINIMUM_MARGIN
             if near and not self._near.get(scope, False):
                 return True
         return False

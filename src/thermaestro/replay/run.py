@@ -330,8 +330,8 @@ async def _load(db: Database, found: Export) -> None:
             ],
         )
         t.executemany(
-            "INSERT OR REPLACE INTO levels (id, body) VALUES (?, ?)",
-            [(r["id"], json.dumps(r["body"])) for r in found.records.get("level", [])],
+            "INSERT OR REPLACE INTO presets (id, body) VALUES (?, ?)",
+            [(r["id"], json.dumps(r["body"])) for r in found.records.get("preset", [])],
         )
         t.execute(
             "CREATE TABLE replay_leads (source TEXT, quantity TEXT, valid REAL, lead INTEGER,"

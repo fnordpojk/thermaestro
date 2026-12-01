@@ -7,19 +7,19 @@ from typing import Any
 
 from pydantic.json_schema import models_json_schema
 
-from .model import Intent, Level
+from .model import Intent, Preset
 
 FILE = "intent.schema.json"
 
 
 def generate() -> dict[str, Any]:
-    _, top = models_json_schema([(Intent, "validation"), (Level, "validation")])
+    _, top = models_json_schema([(Intent, "validation"), (Preset, "validation")])
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "Thermaestro intent",
         "description": "What a household wants, and the presets it names.",
         "$defs": top["$defs"],
-        "oneOf": [{"$ref": "#/$defs/Intent"}, {"$ref": "#/$defs/Level"}],
+        "oneOf": [{"$ref": "#/$defs/Intent"}, {"$ref": "#/$defs/Preset"}],
     }
 
 

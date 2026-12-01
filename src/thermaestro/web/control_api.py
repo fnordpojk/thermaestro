@@ -57,7 +57,7 @@ async def understand(body: Said, request: Request, who: Logged) -> dict[str, Any
     """Read what was typed ("a bath at 19:30", "borta till söndag", "Gäste bis morgen") as a
     temporary request, in English, Swedish or German. Nothing is asked: the answer is
     `{kind, request, missing}`, the request to check and send to `POST /intents` once
-    `missing` (`until`, `by`, `levels`) is filled in. `kind` is null when it wasn't
+    `missing` (`until`, `by`, `presets`) is filled in. `kind` is null when it wasn't
     understood."""
     return await services(request).understand(who, body.text)
 
@@ -89,25 +89,27 @@ async def in_force(request: Request, who: Logged) -> dict[str, Any]:
     return await services(request).in_force(who)
 
 
-@router.get("/levels")
-@action("levels.read")
-async def levels(request: Request, who: Logged) -> list[dict[str, Any]]:
-    found = await services(request).level_list(who)
-    return [level.model_dump(mode="json") for level in found.values()]
+@router.get("/presets")
+@action("presets.read")
+async def presets(request: Request, who: Logged) -> list[dict[str, Any]]:
+    found = await services(request).preset_list(who)
+    return [preset.model_dump(mode="json") for preset in found.values()]
 
 
-@router.put("/levels/{id}")
-@action("level.write")
-async def put_level(id: str, body: dict[str, Any], request: Request, who: Logged) -> dict[str, Any]:
+@router.put("/presets/{id}")
+@action("preset.write")
+async def put_preset(
+    id: str, body: dict[str, Any], request: Request, who: Logged
+) -> dict[str, Any]:
     """`{"name": "Day", "scope": "pump:hp1/cs1", "low": 20.5, "high": 22}`, or a tank's
     `{"name": "Normal", "scope": "pump:hp1/dhw", "top": 50}`."""
-    return (await services(request).put_level(who, id, body)).model_dump(mode="json")
+    return (await services(request).put_preset(who, id, body)).model_dump(mode="json")
 
 
-@router.delete("/levels/{id}")
-@action("level.delete")
-async def delete_level(id: str, request: Request, who: Logged) -> dict[str, str]:
-    await services(request).delete_level(who, id)
+@router.delete("/presets/{id}")
+@action("preset.delete")
+async def delete_preset(id: str, request: Request, who: Logged) -> dict[str, str]:
+    await services(request).delete_preset(who, id)
     return {"status": "ok"}
 
 

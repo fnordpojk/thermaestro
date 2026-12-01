@@ -37,8 +37,8 @@ HOT_WATER = {
     "start": "dhw/temp.start",
     "demand": "demand",
 }
-ADDITION = {
-    "addition": "addition/power",
+AUXILIARY = {
+    "auxiliary": "auxiliary/power",
     "demand": "demand",
     "outdoor mean": "outdoor.temp.mean",
 }
@@ -271,16 +271,16 @@ async def boost(bench: Bench, o: Options) -> None:
     await bench.judge(f"One extra charge: the top from {top} to {after} °C.")
 
 
-# --- addition -------------------------------------------------------------------------------
+# --- auxiliary -------------------------------------------------------------------------------
 
 
-def _addition_running(bench: Bench) -> bool:
-    power = bench.value("addition/power")
+def _auxiliary_running(bench: Bench) -> bool:
+    power = bench.value("auxiliary/power")
     return isinstance(power, int | float) and power > 0
 
 
-async def addition(bench: Bench, o: Options) -> None:
-    path = f"addition/{o.setting}"
+async def auxiliary(bench: Bench, o: Options) -> None:
+    path = f"auxiliary/{o.setting}"
     setting = bench.need(path)
     found = bench.register(path)
     limits = assume(setting).ranges.get("value")
@@ -298,10 +298,12 @@ async def addition(bench: Bench, o: Options) -> None:
         ],
         [path],
     )
-    if bench.write and not _addition_running(bench):
+    if bench.write and not _auxiliary_running(bench):
         span = durations.text(o.minutes * 60)
         bench.say(f"The auxiliary heater isn't running. Waiting up to {span} for it to start.")
-        ran = await bench.watch(lambda: _addition_running(bench), minutes=o.minutes, show=ADDITION)
+        ran = await bench.watch(
+            lambda: _auxiliary_running(bench), minutes=o.minutes, show=AUXILIARY
+        )
         if ran is None:
             bench.step(f"the auxiliary heater didn't run in {span}: nothing to see", "not observed")
             return
@@ -315,7 +317,7 @@ async def addition(bench: Bench, o: Options) -> None:
         await bench.put_back([path])
         return
     took = await bench.watch(
-        lambda: not _addition_running(bench), minutes=EFFECT_S / 60, show=ADDITION
+        lambda: not _auxiliary_running(bench), minutes=EFFECT_S / 60, show=AUXILIARY
     )
     if took is None:
         bench.step(
@@ -333,7 +335,7 @@ async def addition(bench: Bench, o: Options) -> None:
         )
     await bench.put_back([path])
     again = await bench.watch(
-        lambda: _addition_running(bench), minutes=EFFECT_S / 60, show=ADDITION
+        lambda: _auxiliary_running(bench), minutes=EFFECT_S / 60, show=AUXILIARY
     )
     if again is None:
         bench.step(
@@ -590,12 +592,12 @@ CHECKS: dict[str, Check] = {
         lambda o: tuple(HOT_WATER.values()),
         boost,
     ),
-    "addition": Check(
+    "auxiliary": Check(
         "the auxiliary heater's stop temperature (or --setting max_power) set to keep it off"
         " while it runs, then restored",
-        lambda o: (f"addition/{o.setting}",),
-        lambda o: tuple(ADDITION.values()),
-        addition,
+        lambda o: (f"auxiliary/{o.setting}",),
+        lambda o: tuple(AUXILIARY.values()),
+        auxiliary,
     ),
     "pool": Check(
         "a pool's start and stop, each changed and restored",

@@ -35,7 +35,7 @@ def hours(plant: Plant, n: float, every_s: float = 60.0) -> list[dict[str, float
                 "demand": plant.demand,
                 "on": plant.compressor_on,
                 "dm": plant.dm,
-                "add": plant.addition_kw,
+                "add": plant.auxiliary_kw,
                 "pool": plant.pool or 0.0,
                 "kw": plant.house_kw,
                 "pump_kw": plant.pump_kw,
@@ -153,13 +153,13 @@ def test_degree_minutes_start_and_stop_the_compressor() -> None:
 
 
 def cold(registers: dict[int, int]) -> Plant:
-    """A house too big for its pump on a very cold day: the addition is needed."""
+    """A house too big for its pump on a very cold day: the auxiliary heater is needed."""
     freezing = Weather(mean_c=-22, swing_c=0, drift_c=0, clear=0, wind_m_s=6)
     s = quiet(replace(draw(6, emitter="radiators"), heat_kw=4.0), freezing)
     return begin(s.set(registers))
 
 
-def test_the_addition_keeps_to_its_stop_and_its_power() -> None:
+def test_the_auxiliary_keeps_to_its_stop_and_its_power() -> None:
     plant = cold({47212: 300})
     rows = hours(plant, 24)
     assert max(float(r["add"]) for r in rows) == pytest.approx(3.0)

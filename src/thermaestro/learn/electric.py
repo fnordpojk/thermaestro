@@ -91,7 +91,7 @@ def steps(
     demand: Sequence[Sample],
     *,
     factor: float = 1.0,
-    addition: Sequence[Span] = (),
+    auxiliary: Sequence[Span] = (),
     start: float = float("-inf"),
     end: float = float("inf"),
 ) -> list[Step]:
@@ -108,7 +108,7 @@ def steps(
         near = [u for u, _ in edges[max(0, i - 1) : i + 2] if u != t]
         if any(abs(u - t) < CLEAR_S for u in near):
             continue
-        if any(a0 < t + CLEAR_S and t - CLEAR_S < a1 for a0, a1 in addition):
+        if any(a0 < t + CLEAR_S and t - CLEAR_S < a1 for a0, a1 in auxiliary):
             continue
         before = _mean(house, t - CLEAR_S, t - GAP_S)
         after = _mean(house, t + GAP_S, t + CLEAR_S)
@@ -221,7 +221,7 @@ def meter_runs(
     counter: Series,
     standby: float,
     *,
-    addition: Sequence[Span] = (),
+    auxiliary: Sequence[Span] = (),
     start: float = float("-inf"),
     end: float = float("inf"),
 ) -> list[Step]:
@@ -232,7 +232,7 @@ def meter_runs(
         for t0, t1 in stretches:
             if not start <= t0 < end or t1 - t0 < RUN_LEAST_S:
                 continue
-            if any(a0 < t1 and t0 < a1 for a0, a1 in addition):
+            if any(a0 < t1 and t0 < a1 for a0, a1 in auxiliary):
                 continue
             kwh = counter_kwh(counter, t0 + TRIM_S, t1)
             if kwh is None:

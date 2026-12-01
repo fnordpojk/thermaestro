@@ -1,4 +1,4 @@
-"""Control over the API: asking for intents and ending them, levels, setup's answers about
+"""Control over the API: asking for intents and ending them, presets, setup's answers about
 the house, the settings' modes, and the plan."""
 
 import asyncio
@@ -31,8 +31,8 @@ from thermaestro.cap.model import (
 )
 from thermaestro.core import AuditLog, Values
 from thermaestro.core.events import Events, Raise
-from thermaestro.intents import Capabilities, Intents, Level, kinds
-from thermaestro.intents.resolve import RANKS
+from thermaestro.intents import Capabilities, Intents, Preset, kinds
+from thermaestro.intents.resolve import PRIORITY_ORDER
 from thermaestro.nibe.maps import load
 from thermaestro.planner.watch import PERIODIC_OFF
 from thermaestro.store import Control, Home, NibePiReview, Rated, SecretStore
@@ -122,7 +122,7 @@ async def test_the_household_asks_for_a_while_but_doesnt_set_the_stance(tmp_path
         )
         assert warmer.status_code == 201
         stance = await client.post(
-            "/api/v1/intents", json={"kind": "cost_stance", "price": True}, headers=headers
+            "/api/v1/intents", json={"kind": "priority_order", "price": True}, headers=headers
         )
         assert stance.status_code == 403
         assert "intent." in stance.json()["error"]
@@ -132,23 +132,25 @@ async def test_the_household_asks_for_a_while_but_doesnt_set_the_stance(tmp_path
         assert settings.status_code == 403
 
 
-async def test_levels(tmp_path: Path) -> None:
+async def test_presets(tmp_path: Path) -> None:
     async with site(tmp_path) as (_, _, client):
         headers = await login(client, "admin")
         put = await client.put(
-            "/api/v1/levels/day",
+            "/api/v1/presets/day",
             json={"name": "Day", "scope": CS, "low": 20.5, "high": 22},
             headers=headers,
         )
         assert put.json()["id"] == "day"
-        assert [lv["id"] for lv in (await client.get("/api/v1/levels")).json()] == ["day"]
-        band = {
-            "kind": "comfort_band",
+        assert [lv["id"] for lv in (await client.get("/api/v1/presets")).json()] == ["day"]
+        comfort_range = {
+            "kind": "comfort_range",
             "scope": CS,
-            "pattern": [{"level": "day", "days": [0, 1, 2, 3, 4]}],
+            "pattern": [{"preset": "day", "days": [0, 1, 2, 3, 4]}],
         }
-        assert (await client.post("/api/v1/intents", json=band, headers=headers)).json()["accepted"]
-        in_use = await client.delete("/api/v1/levels/day", headers=headers)
+        assert (await client.post("/api/v1/intents", json=comfort_range, headers=headers)).json()[
+            "accepted"
+        ]
+        in_use = await client.delete("/api/v1/presets/day", headers=headers)
         assert in_use.status_code == 400
         assert "is used by" in in_use.json()["error"]
         bounds = (await client.get("/api/v1/intents/in-force")).json()["bounds"]
@@ -283,7 +285,7 @@ async def test_a_baseline_and_a_persons_write(tmp_path: Path) -> None:
         assert r.device.registers["x.fake.start"] == 50
 
 
-@pytest.mark.parametrize("path", ["/api/v1/plan", "/api/v1/intents", "/api/v1/levels"])
+@pytest.mark.parametrize("path", ["/api/v1/plan", "/api/v1/intents", "/api/v1/presets"])
 async def test_a_viewer_sees_nothing_of_control(tmp_path: Path, path: str) -> None:
     async with site(tmp_path) as (_, services, client):
         await services.accounts.create_user("guest", ADMIN_PASSWORD, ["Viewers"], by="cli")
@@ -301,7 +303,7 @@ async def test_the_plan_before_the_planner_runs(tmp_path: Path) -> None:
             "house_kw": None,
             "limit_kw": None,
             "limit_why": None,
-            "ranking": [],
+            "order": [],
             "at": None,
             "decisions": [],
             "notices": [],
@@ -490,21 +492,21 @@ async def test_asking_from_the_intents_page(tmp_path: Path) -> None:
         await login(client, "admin")
         assert services.intents is not None
         assert (await client.get("/intents")).status_code == 200
-        level = await form(
-            client, "/intents", "/levels/new", name="Day time", scope=CS, low="20,5", high="22"
+        preset = await form(
+            client, "/intents", "/presets/new", name="Day time", scope=CS, low="20,5", high="22"
         )
-        assert level.status_code == 303
-        assert set(await services.intents.levels()) == {"day-time"}
-        band = await form(
+        assert preset.status_code == 303
+        assert set(await services.intents.presets()) == {"day-time"}
+        comfort_range = await form(
             client,
             "/intents",
             "/intents",
-            kind="comfort_band",
+            kind="comfort_range",
             scope=CS,
-            **{"p0.level": "day-time", "p0.days": "0", "p0.start": "06:00", "p0.end": "22:00"},
+            **{"p0.preset": "day-time", "p0.days": "0", "p0.start": "06:00", "p0.end": "22:00"},
         )
-        assert band.status_code == 200, band.text
-        assert "Asked for." in band.text
+        assert comfort_range.status_code == 200, comfort_range.text
+        assert "Asked for." in comfort_range.text
         warmer = await form(client, "/intents", "/intents", kind="warmer", scope=CS, offset="1")
         assert warmer.status_code == 200
         assert "Warmer, please (+1 °C): until the next change" in warmer.text
@@ -514,8 +516,8 @@ async def test_asking_from_the_intents_page(tmp_path: Path) -> None:
         assert "<summary>Cooler, please (-1 °C)" in listed
         assert "Warmer, please (-1 °C)" not in listed
         kinds = {i.kind: i for i in await services.intents.all()}
-        assert set(kinds) == {"comfort_band", "warmer"}
-        assert kinds["comfort_band"].expectations[0].contexts[0].days == (0,)
+        assert set(kinds) == {"comfort_range", "warmer"}
+        assert kinds["comfort_range"].expectations[0].contexts[0].days == (0,)
         ended = await form(client, "/intents", f"/intents/{kinds['warmer'].id}/end", next="/")
         assert ended.status_code == 303
         assert ended.headers["location"] == "/"
@@ -529,36 +531,38 @@ async def test_what_was_asked_for_folds_out(tmp_path: Path) -> None:
         assert services.intents is not None
         await login(client, "admin")
         await form(
-            client, "/intents", "/levels/new", name="Day time", scope=CS, low="20,5", high="22"
+            client, "/intents", "/presets/new", name="Day time", scope=CS, low="20,5", high="22"
         )
         await form(
             client,
             "/intents",
             "/intents",
-            kind="comfort_band",
+            kind="comfort_range",
             scope=CS,
-            **{"p0.level": "day-time", "p0.days": "0", "p0.start": "06:00", "p0.end": "22:00"},
+            **{"p0.preset": "day-time", "p0.days": "0", "p0.start": "06:00", "p0.end": "22:00"},
         )
         ranks = ["comfort_low", "must_deadlines", "should_deadlines", "comfort_high", "power_peak"]
         await form(
             client,
             "/intents",
             "/intents",
-            kind="cost_stance",
+            kind="priority_order",
             price="on",
             **{f"rank{n}": key for n, key in enumerate(ranks, 1)},
         )
         page = (await client.get("/intents")).text
         assert page.count('class="intent"') == 2
-        band = "<li>Day time: rooms 20.5\N{EN DASH}22.0 °C: Monday, 6:00"  # the clock's own
-        assert band in page
+        comfort_range = (
+            "<li>Day time: rooms 20.5\N{EN DASH}22.0 °C: Monday, 6:00"  # the clock's own
+        )
+        assert comfort_range in page
         assert "<li>Should be met; may yield.</li>" in page
         assert "<li>Shift by price: on</li>" in page
         assert "<li>Rooms not below their comfort range</li>" in page
         # The five rows given, then the pools and price, which an order lacking them puts last.
         assert "price comes last: it decides only what everything else leaves open" in page
-        stance = next(i for i in await services.intents.all() if i.kind == "cost_stance")
-        assert stance.parameters["ranking"] == [*ranks, "pools", "price"]
+        stance = next(i for i in await services.intents.all() if i.kind == "priority_order")
+        assert stance.parameters["order"] == [*ranks, "pools", "price"]
 
 
 async def test_changing_what_was_asked_for(tmp_path: Path) -> None:
@@ -566,25 +570,25 @@ async def test_changing_what_was_asked_for(tmp_path: Path) -> None:
         headers = await login(client, "admin")
         assert services.intents is not None
         await form(
-            client, "/intents", "/levels/new", name="Day time", scope=CS, low="20,5", high="22"
+            client, "/intents", "/presets/new", name="Day time", scope=CS, low="20,5", high="22"
         )
-        day = {"p0.level": "day-time", "p0.start": "06:00", "p0.end": "22:00"}
-        await form(client, "/intents", "/intents", kind="comfort_band", scope=CS, **day)
+        day = {"p0.preset": "day-time", "p0.start": "06:00", "p0.end": "22:00"}
+        await form(client, "/intents", "/intents", kind="comfort_range", scope=CS, **day)
         await form(client, "/intents", "/intents", kind="warmer", scope=CS, offset="1")
         found = {i.kind: i for i in await services.intents.all()}
-        band, warmer = found["comfort_band"], found["warmer"]
+        comfort_range, warmer = found["comfort_range"], found["warmer"]
         page = (await client.get("/intents")).text
-        assert f'action="/intents/{band.id}/edit"' in page
+        assert f'action="/intents/{comfort_range.id}/edit"' in page
         assert 'name="p0.start" value="06:00"' in page  # filled in with what it holds
         # A step added in the spare row.
-        saturday = {"p1.level": "day-time", "p1.days": "5", "p1.start": "08:00", "p1.end": "23:00"}
+        saturday = {"p1.preset": "day-time", "p1.days": "5", "p1.start": "08:00", "p1.end": "23:00"}
         changed = await form(
-            client, "/intents", f"/intents/{band.id}/edit", scope=CS, **day, **saturday
+            client, "/intents", f"/intents/{comfort_range.id}/edit", scope=CS, **day, **saturday
         )
         assert changed.status_code == 200, changed.text
         assert "Asked for." in changed.text
-        kept = await services.intents.get(band.id)
-        assert (kept.id, len(kept.expectations)) == (band.id, 2)
+        kept = await services.intents.get(comfort_range.id)
+        assert (kept.id, len(kept.expectations)) == (comfort_range.id, 2)
         # Over the API: the whole request, its kind left out.
         put = await client.put(
             f"/api/v1/intents/{warmer.id}", json={"scope": CS, "offset": -1}, headers=headers
@@ -592,14 +596,14 @@ async def test_changing_what_was_asked_for(tmp_path: Path) -> None:
         assert put.status_code == 200, put.text
         assert put.json()["accepted"]
         assert (await services.intents.get(warmer.id)).parameters == {"offset": -1.0}
-        # A level changed in place: every intent naming it follows.
-        assert 'action="/levels/day-time"' in page
+        # A preset changed in place: every intent naming it follows.
+        assert 'action="/presets/day-time"' in page
         moved = await form(
-            client, "/intents", "/levels/day-time", name="Day", scope=CS, low="21", high="22,5"
+            client, "/intents", "/presets/day-time", name="Day", scope=CS, low="21", high="22,5"
         )
         assert moved.status_code == 303
-        level = (await services.intents.levels())["day-time"]
-        assert (level.name, level.low, level.high) == ("Day", 21, 22.5)
+        preset = (await services.intents.presets())["day-time"]
+        assert (preset.name, preset.low, preset.high) == ("Day", 21, 22.5)
 
 
 async def test_every_kind_can_be_changed_on_the_page(tmp_path: Path) -> None:
@@ -608,25 +612,25 @@ async def test_every_kind_can_be_changed_on_the_page(tmp_path: Path) -> None:
         intents = services.intents
         assert intents is not None
         admin = frozenset({"*"})
-        for level in (
-            Level(id="day", name="Day", scope=CS, low=20.5, high=22.0),
-            Level(id="more", name="More", scope=CS, top=55.0),
+        for preset in (
+            Preset(id="day", name="Day", scope=CS, low=20.5, high=22.0),
+            Preset(id="more", name="More", scope=CS, top=55.0),
         ):
-            await intents.put_level(level, who="admin", granted=admin)
+            await intents.put_preset(preset, who="admin", granted=admin)
         now = datetime.now(UTC)
         who: dict[str, Any] = {"principal": "user:admin", "created": now}
         soon = now + timedelta(hours=20)
         asked = [
-            kinds.comfort_band(CS, [("day", ((0,), time(6), time(22)))], **who),
+            kinds.comfort_range(CS, [("day", ((0,), time(6), time(22)))], **who),
             kinds.hot_water_by(CS, [("more", (5,), time(7)), (52.0, (), time(19))], **who),
-            kinds.hot_water_floor(CS, 40.0, **who),
-            kinds.cost_stance(ranking=RANKS, price=True, **who),
-            kinds.addition_policy("limit", kw=3.0, **who),
+            kinds.hot_water_minimum(CS, 40.0, **who),
+            kinds.priority_order(order=PRIORITY_ORDER, price=True, **who),
+            kinds.auxiliary_policy("limit", kw=3.0, **who),
             kinds.quiet_hours([((), time(22), time(7))], **who),
             kinds.warmer(CS, 1.0, until=soon, **who),
             kinds.bath(CS, 52, soon, **who),
             kinds.guests(soon, {CS: "day"}, hot_water="more", **who),
-            kinds.hands_off(soon, **who),
+            kinds.control_paused(soon, **who),
             kinds.fireplace(CS, **who),
             kinds.boost_now(CS, **who),
         ]
@@ -635,7 +639,7 @@ async def test_every_kind_can_be_changed_on_the_page(tmp_path: Path) -> None:
         page = await client.get("/intents")
         assert page.status_code == 200
         kept = await intents.all()
-        assert {i.kind for i in kept} >= {"hot_water_by", "cost_stance", "guests", "bath"}
+        assert {i.kind for i in kept} >= {"hot_water_by", "priority_order", "guests", "bath"}
         for intent in kept:
             assert f'action="/intents/{intent.id}/edit"' in page.text, intent.kind
 
@@ -672,16 +676,21 @@ async def test_now_says_how_far_price_may_move_the_target(tmp_path: Path) -> Non
         await login(client, "admin")
         assert services.intents is not None
         await form(
-            client, "/intents", "/levels/new", name="Narrow", scope=CS, low="19", high="19,5"
+            client, "/intents", "/presets/new", name="Narrow", scope=CS, low="19", high="19,5"
         )
         await form(
-            client, "/intents", "/intents", kind="comfort_band", scope=CS, **{"p0.level": "narrow"}
+            client,
+            "/intents",
+            "/intents",
+            kind="comfort_range",
+            scope=CS,
+            **{"p0.preset": "narrow"},
         )
-        await form(client, "/intents", "/intents", kind="cost_stance", price="on")
+        await form(client, "/intents", "/intents", kind="priority_order", price="on")
         page = (await client.get("/intents")).text
         assert "the band is too narrow for price to move the target" in page
         await form(
-            client, "/intents", "/levels/narrow", name="Narrow", scope=CS, low="19", high="21"
+            client, "/intents", "/presets/narrow", name="Narrow", scope=CS, low="19", high="21"
         )
         page = (await client.get("/intents")).text
         assert "price may move the target up to 0.75 °C either way" in page  # 1 - 0.25
@@ -755,7 +764,7 @@ class NibeLike(SettingDevice):
     def __init__(self) -> None:
         super().__init__()
         # The hot-water period 0 min; heating stop 17.0 °C and word order 0, as from the
-        # factory; the addition's stop 6.0 °C, not its 5.0.
+        # factory; the auxiliary heater's stop 6.0 °C, not its 5.0.
         self.registers.update(
             {"x.nibe.47134": 0, "x.nibe.47375": 170, "x.nibe.48852": 0, "x.nibe.47376": 60}
         )
@@ -863,7 +872,7 @@ async def test_the_overview_asks_for_a_while(
         assert 'value="fireplace"' in page.text
         assert "Warmer" in page.text
         assert 'value="boost_now"' not in page.text  # no tank
-        assert 'value="hands_off"' not in page.text  # the household has no right to it
+        assert 'value="control_paused"' not in page.text  # the household has no right to it
 
 
 async def test_saying_what_you_want(tmp_path: Path) -> None:

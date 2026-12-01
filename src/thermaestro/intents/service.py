@@ -1,6 +1,6 @@
 """Intents managed: asked for, checked, stored, ended, confirmed, and moved along with time.
 
-Rights decide who may ask for what (the kind, and for `cost_stance`, which part of it);
+Rights decide who may ask for what (the kind, and for `priority_order`, which part of it);
 they don't decide what wins. Every change is in the audit log.
 """
 
@@ -19,7 +19,7 @@ from ..core.failures import failures
 from ..store import Database, Home, Location, Transaction
 from .calendar import Calendar
 from .entry import Capabilities, Said, Verdict, check
-from .model import OPEN, Intent, Level, State
+from .model import OPEN, Intent, Preset, State
 from .resolve import InForce, Resolver
 from .seed import SEED, Found, seed
 
@@ -57,7 +57,7 @@ TEMPORARY_RIGHTS = {
     "fireplace": "intent.temporary.create",
     "away": "intent.temporary.create.away",
     "guests": "intent.temporary.create.guests",
-    "hands_off": "intent.handsoff.create",
+    "control_paused": "intent.pause.create",
 }
 
 
@@ -65,11 +65,11 @@ def rights_for(intent: Intent, previous: Intent | None = None) -> set[str]:
     """What it takes to ask for an intent, or to change `previous` into it."""
     if intent.kind in TEMPORARY_RIGHTS:
         return {TEMPORARY_RIGHTS[intent.kind]}
-    if intent.kind == "cost_stance":
+    if intent.kind == "priority_order":
         needed = set()
         before = previous.parameters if previous is not None else {}
-        if before.get("ranking") != intent.parameters.get("ranking"):
-            needed.add("intent.ranking.write")
+        if before.get("order") != intent.parameters.get("order"):
+            needed.add("intent.order.write")
         if before.get("price") != intent.parameters.get("price"):
             needed.add("intent.price.write")
         return needed or {"intent.price.write"}
@@ -122,10 +122,12 @@ class Intents:
             raise NotFound(id)
         return found
 
-    async def levels(self) -> dict[str, Level]:
-        def read(t: Transaction) -> dict[str, Level]:
-            rows = t.execute("SELECT body FROM levels ORDER BY id")
-            return {level.id: level for level in (Level.model_validate_json(b) for (b,) in rows)}
+    async def presets(self) -> dict[str, Preset]:
+        def read(t: Transaction) -> dict[str, Preset]:
+            rows = t.execute("SELECT body FROM presets ORDER BY id")
+            return {
+                preset.id: preset for preset in (Preset.model_validate_json(b) for (b,) in rows)
+            }
 
         return await self._db.run(read)
 
@@ -138,7 +140,7 @@ class Intents:
     async def resolver(self) -> Resolver:
         return Resolver(
             await self.all(),
-            await self.levels(),
+            await self.presets(),
             await self.calendar(),
             dict(self._capabilities().rooms),
         )
@@ -160,7 +162,7 @@ class Intents:
         now = now or clock.now()
         others = await self.all()
         verdict = check(
-            intent, others, await self.levels(), self._capabilities(), await self.calendar(), now
+            intent, others, await self.presets(), self._capabilities(), await self.calendar(), now
         )
         if verdict.accepted:
             await self._db.run(lambda t: _store(t, verdict.intent, now))
@@ -206,7 +208,7 @@ class Intents:
         now = now or clock.now()
         others = [i for i in await self.all() if i.id != id]
         verdict = check(
-            changed, others, await self.levels(), self._capabilities(), await self.calendar(), now
+            changed, others, await self.presets(), self._capabilities(), await self.calendar(), now
         )
         if verdict.accepted:
             await self._db.run(lambda t: _store(t, verdict.intent, now))
@@ -278,50 +280,50 @@ class Intents:
         found = await self.get(id)
         return await self._change(found, state, why, "planner", message=message, args=args)
 
-    async def put_level(self, level: Level, *, who: str, granted: frozenset[str]) -> None:
-        _require(granted, "intent.levels.write")
+    async def put_preset(self, preset: Preset, *, who: str, granted: frozenset[str]) -> None:
+        _require(granted, "intent.presets.write")
         await self._db.run(
             lambda t: t.execute(
-                "INSERT INTO levels (id, body) VALUES (?, ?)"
+                "INSERT INTO presets (id, body) VALUES (?, ?)"
                 " ON CONFLICT (id) DO UPDATE SET body = excluded.body",
-                (level.id, level.model_dump_json()),
+                (preset.id, preset.model_dump_json()),
             )
         )
-        await self._audit.record(who, "intent.level", details=level.model_dump(mode="json"))
+        await self._audit.record(who, "intent.preset", details=preset.model_dump(mode="json"))
 
-    async def delete_level(self, id: str, *, who: str, granted: frozenset[str]) -> None:
-        _require(granted, "intent.levels.write")
+    async def delete_preset(self, id: str, *, who: str, granted: frozenset[str]) -> None:
+        _require(granted, "intent.presets.write")
         using = [i.id for i in await self.all() if _names(i, id)]
         if using:
             raise ValueError(f"preset {id!r} is used by {', '.join(using)}")
-        await self._db.run(lambda t: t.execute("DELETE FROM levels WHERE id = ?", (id,)))
-        await self._audit.record(who, "intent.level.delete", details={"id": id})
+        await self._db.run(lambda t: t.execute("DELETE FROM presets WHERE id = ?", (id,)))
+        await self._audit.record(who, "intent.preset.delete", details={"id": id})
 
     async def seed(self, found: Found, now: datetime | None = None) -> list[Intent]:
         """Seed defaults from how the house runs now, where nothing of the kind is there;
         they apply until confirmed or replaced."""
         now = now or clock.now()
-        known = await self.levels()
-        new_levels, drafts = seed(found, await self.all(), now)
-        new_levels = [level for level in new_levels if level.id not in known]
+        known = await self.presets()
+        new_presets, drafts = seed(found, await self.all(), now)
+        new_presets = [preset for preset in new_presets if preset.id not in known]
         active = [d.model_copy(update={"state": "active"}) for d in drafts]
 
         def write(t: Transaction) -> None:
-            for level in new_levels:
+            for preset in new_presets:
                 t.execute(
-                    "INSERT OR IGNORE INTO levels (id, body) VALUES (?, ?)",
-                    (level.id, level.model_dump_json()),
+                    "INSERT OR IGNORE INTO presets (id, body) VALUES (?, ?)",
+                    (preset.id, preset.model_dump_json()),
                 )
             for intent in active:
                 _store(t, intent, now)
 
         await self._db.run(write)
-        if active or new_levels:
+        if active or new_presets:
             await self._audit.record(
                 SEED,
                 "intent.seed",
                 details={
-                    "levels": [level.model_dump(mode="json") for level in new_levels],
+                    "presets": [preset.model_dump(mode="json") for preset in new_presets],
                     "intents": [{"id": i.id, "kind": i.kind, "scope": i.scope} for i in active],
                 },
             )
@@ -383,12 +385,12 @@ def _require(granted: frozenset[str], right: str) -> None:
         raise Forbidden(right)
 
 
-def _names(intent: Intent, level: str) -> bool:
-    if any(t.level == level for e in intent.expectations for t in e.targets):
+def _names(intent: Intent, preset: str) -> bool:
+    if any(t.preset == preset for e in intent.expectations for t in e.targets):
         return True
-    chosen = intent.parameters.get("levels")
-    in_chosen = isinstance(chosen, dict) and level in chosen.values()
-    return in_chosen or intent.parameters.get("hot_water") == level
+    chosen = intent.parameters.get("presets")
+    in_chosen = isinstance(chosen, dict) and preset in chosen.values()
+    return in_chosen or intent.parameters.get("hot_water") == preset
 
 
 def _store(t: Transaction, intent: Intent, now: datetime) -> None:

@@ -188,8 +188,8 @@ async def export(db: Database, out: Path, start: float, end: float) -> dict[str,
                     created=created,
                     ended=ended,
                 )
-            for id, body in _rows(t, "SELECT id, body FROM levels ORDER BY id"):
-                put(f, "level", id=id, body=json.loads(body))
+            for id, body in _rows(t, "SELECT id, body FROM presets ORDER BY id"):
+                put(f, "preset", id=id, body=json.loads(body))
             for key, body in _rows(t, "SELECT key, body FROM learned ORDER BY key"):
                 put(f, "learned", key=key, body=json.loads(body))
             for row in _rows(

@@ -14,9 +14,9 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 
 from .calendar import Calendar
-from .model import Context, Intent, Level, Target, TargetName
+from .model import Context, Intent, Preset, Target, TargetName
 
-RANKS = (
+PRIORITY_ORDER = (
     "comfort_low",
     "must_deadlines",
     "should_deadlines",
@@ -83,16 +83,16 @@ class InForce:
     bounds: dict[tuple[str, str], Bound] = field(default_factory=dict)
     paused: dict[str, str] = field(default_factory=dict)
     """Intent id to why it doesn't apply now: shadowed, control paused, the heating stop."""
-    hands_off_until: datetime | None = None
+    control_paused_until: datetime | None = None
     fireplace: frozenset[str] = frozenset()
     boost: tuple[str, ...] = ()
     """Boost-now intents still waiting for their charge."""
-    ranking: tuple[str, ...] = RANKS
+    order: tuple[str, ...] = PRIORITY_ORDER
     price: bool = False
     """Shifting by price, the switch on price's row: off, nothing is moved by price."""
 
     def rank(self, item: str) -> int:
-        return 2 + self.ranking.index(item)
+        return 2 + self.order.index(item)
 
     def bound(self, target: str, scope: str) -> Bound | None:
         return self.bounds.get((target, scope))
@@ -101,7 +101,7 @@ class InForce:
 @dataclass
 class Resolver:
     intents: list[Intent]
-    levels: Mapping[str, Level]
+    presets: Mapping[str, Preset]
     calendar: Calendar = field(default_factory=Calendar)
     rooms: Mapping[str, str] = field(default_factory=dict)
     """Room scope to its climate system's: a room inherits the system's comfort range and its
@@ -178,14 +178,14 @@ class Resolver:
         while off, comfort is scheduled, not in force."""
         result = InForce(at)
         live = [i for i in self.intents if self.live(i, at)]
-        result.ranking, result.price = _stance(live)
+        result.order, result.price = _stance(live)
         for intent in live:
-            if intent.kind == "hands_off":
+            if intent.kind == "control_paused":
                 end = self.end(intent)
                 if end is not None and (
-                    result.hands_off_until is None or end > result.hands_off_until
+                    result.control_paused_until is None or end > result.control_paused_until
                 ):
-                    result.hands_off_until = end
+                    result.control_paused_until = end
         result.fireplace = frozenset(i.scope for i in live if i.kind == "fireplace")
         result.boost = tuple(i.id for i in live if i.kind == "boost_now")
         standing = self._standing(live, at, outdoor, result)
@@ -208,14 +208,14 @@ class Resolver:
         layers: dict[str, dict[tuple[str, str], Bound]] = {"standing": {}, "default": {}}
         floors: dict[tuple[str, str], Bound] = {}
         for intent in live:
-            if intent.tier in ("temporary", "hands_off"):
+            if intent.tier in ("temporary", "control_paused"):
                 continue
             for target in self.applies(intent, at, outdoor):
                 bound = self._bound(intent, target, result)
                 if bound is None:
                     continue
                 key: tuple[str, str] = (target.name, intent.scope)
-                if intent.kind == "hot_water_floor":
+                if intent.kind == "hot_water_minimum":
                     layer = floors
                 else:
                     layer = layers["standing" if intent.confirmed else "default"]
@@ -233,17 +233,17 @@ class Resolver:
 
     def _bound(self, intent: Intent, target: Target, result: InForce) -> Bound | None:
         low, high, value = target.low, target.high, target.value
-        if target.level is not None:
-            level = self.levels.get(target.level)
-            if level is None:
+        if target.preset is not None:
+            preset = self.presets.get(target.preset)
+            if preset is None:
                 return None
-            low, high = (level.low, level.high) if level.top is None else (level.top, None)
+            low, high = (preset.low, preset.high) if preset.top is None else (preset.top, None)
         if target.condition == "at_least":
             low, high = (float(value) if isinstance(value, int | float) else low), None
         elif target.condition == "at_most":
             low, high = None, (float(value) if isinstance(value, int | float) else high)
         low_rank = high_rank = None
-        if intent.kind == "hot_water_floor":
+        if intent.kind == "hot_water_minimum":
             low_rank = PROTECTION
         elif target.name in COMFORT:
             low_rank, high_rank = result.rank("comfort_low"), result.rank("comfort_high")
@@ -283,9 +283,9 @@ class Resolver:
         base = bound
         replacing = next((i for i in stack if i.kind in REPLACING), None)
         if replacing is not None:
-            level = self._level_for(replacing, key[1])
-            if level is not None and level.low is not None:
-                base = replace(bound, low=level.low, high=level.high, by=(replacing.id,))
+            preset = self._preset_for(replacing, key[1])
+            if preset is not None and preset.low is not None:
+                base = replace(bound, low=preset.low, high=preset.high, by=(replacing.id,))
                 end = self.end(replacing)
                 until = f" until {self.calendar.local(end):%Y-%m-%d %H:%M}" if end else ""
                 for standing in bound.by:
@@ -311,12 +311,12 @@ class Resolver:
             result.paused[intent.id] = f"shadowed by {winner.kind} ({winner.principal}){until}"
         return base
 
-    def _level_for(self, intent: Intent, scope: str) -> Level | None:
-        levels = intent.parameters.get("levels")
-        if not isinstance(levels, dict):
+    def _preset_for(self, intent: Intent, scope: str) -> Preset | None:
+        presets = intent.parameters.get("presets")
+        if not isinstance(presets, dict):
             return None
-        chosen = levels.get(scope) or levels.get(self.rooms.get(scope, ""))
-        return self.levels.get(chosen) if isinstance(chosen, str) else None
+        chosen = presets.get(scope) or presets.get(self.rooms.get(scope, ""))
+        return self.presets.get(chosen) if isinstance(chosen, str) else None
 
     # --- deadlines -------------------------------------------------------------------------
 
@@ -325,7 +325,7 @@ class Resolver:
         "away" only the minimum temperature holds, and the house is ready by its return."""
         out: list[Deadline] = []
         result = InForce(start)
-        result.ranking, _ = _stance([i for i in self.intents if self.live(i, start)])
+        result.order, _ = _stance([i for i in self.intents if self.live(i, start)])
         aways = [i for i in self.intents if i.kind == "away" and i.open]
         guests = [i for i in self.intents if i.kind == "guests" and i.open]
         for intent in self.intents:
@@ -362,7 +362,7 @@ class Resolver:
     def _standing_deadlines_around(self, t: datetime) -> list[Deadline]:
         """The permanent hot-water deadlines of the day around `t`, ignoring any away."""
         others = Resolver(
-            [i for i in self.intents if i.kind == "hot_water_by"], self.levels, self.calendar
+            [i for i in self.intents if i.kind == "hot_water_by"], self.presets, self.calendar
         )
         return others.deadlines(t - timedelta(hours=12), t + timedelta(hours=12))
 
@@ -386,14 +386,14 @@ class Resolver:
             day += timedelta(days=1)
 
     def _at_least(self, target: Target) -> float | None:
-        if target.level is not None:
-            level = self.levels.get(target.level)
-            return None if level is None else level.top if level.top is not None else level.low
+        if target.preset is not None:
+            preset = self.presets.get(target.preset)
+            return None if preset is None else preset.top if preset.top is not None else preset.low
         return float(target.value) if isinstance(target.value, int | float) else target.low
 
     def _guest_hot_water(self, guest: Intent) -> float | None:
-        level = self.levels.get(str(guest.parameters.get("hot_water")))
-        return None if level is None else level.top
+        preset = self.presets.get(str(guest.parameters.get("hot_water")))
+        return None if preset is None else preset.top
 
     # --- the next change -------------------------------------------------------------------
 
@@ -404,7 +404,7 @@ class Resolver:
         scope = intent.scope
         standing = Resolver(
             [i for i in self.intents if i.tier in ("standing", "default", "protection")],
-            self.levels,
+            self.presets,
             self.calendar,
             self.rooms,
         )
@@ -432,36 +432,36 @@ def _newest(intents: Iterable[Intent]) -> Intent | None:
     return max(intents, key=lambda i: i.created, default=None)
 
 
-def ordered(ranking: Iterable[str]) -> tuple[str, ...]:
+def ordered(order: Iterable[str]) -> tuple[str, ...]:
     """A priority order as given, with the rows an older one lacks (`ADDED`) placed last.
     ValueError where it doesn't order every row once, or puts price above `must` hot
     water."""
-    order = [str(r) for r in ranking]
-    order += [r for r in ADDED if r not in order]
-    if sorted(order) != sorted(RANKS):
-        raise ValueError(f"the order ranks these, each once: {', '.join(RANKS)}")
-    if order.index("price") < order.index(BELOW_PRICE_NEVER):
+    rows = [str(r) for r in order]
+    rows += [r for r in ADDED if r not in rows]
+    if sorted(rows) != sorted(PRIORITY_ORDER):
+        raise ValueError(f"the order ranks these, each once: {', '.join(PRIORITY_ORDER)}")
+    if rows.index("price") < rows.index(BELOW_PRICE_NEVER):
         raise ValueError("price can't come before hot water that must be ready")
-    return tuple(order)
+    return tuple(rows)
 
 
 def _stance(live: list[Intent]) -> tuple[tuple[str, ...], bool]:
-    """The priority order and whether to shift by price, of the `cost_stance` intent in
+    """The priority order and whether to shift by price, of the `priority_order` intent in
     force: a confirmed one before a seeded one. Without one, the default priority order and
     no shifting by price."""
-    stance = _newest(i for i in live if i.kind == "cost_stance" and i.confirmed) or _newest(
-        i for i in live if i.kind == "cost_stance"
+    stance = _newest(i for i in live if i.kind == "priority_order" and i.confirmed) or _newest(
+        i for i in live if i.kind == "priority_order"
     )
     if stance is None:
-        return RANKS, False
-    ranking = stance.parameters.get("ranking")
-    order: tuple[str, ...] = RANKS
-    if isinstance(ranking, list):
+        return PRIORITY_ORDER, False
+    order = stance.parameters.get("order")
+    found: tuple[str, ...] = PRIORITY_ORDER
+    if isinstance(order, list):
         try:
-            order = ordered(map(str, ranking))
+            found = ordered(map(str, order))
         except ValueError:
-            order = RANKS  # checked when entered: only a hand-edited store gets here
-    return order, stance.parameters.get("price") is True
+            found = PRIORITY_ORDER  # checked when entered: only a hand-edited store gets here
+    return found, stance.parameters.get("price") is True
 
 
 def _in_span(now: time, start: time, end: time) -> bool:

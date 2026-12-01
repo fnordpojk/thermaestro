@@ -16,7 +16,7 @@ from thermaestro import clock
 from thermaestro.auth import Accounts, AddressLimiter, SetupCode
 from thermaestro.core import AuditLog, Values
 from thermaestro.core.events import Events, Raise
-from thermaestro.planner.watch import COMFORT_MISSED, FLOOR_BROKEN
+from thermaestro.planner.watch import COMFORT_MISSED, MINIMUM_BROKEN
 from thermaestro.store import Database, SecretStore
 from thermaestro.web import Services, create_app
 
@@ -33,7 +33,7 @@ DAY = {
         }
     ],
     "rooms": [{"name": "Living room", "minutes": 40}],
-    "floors": [],
+    "minimums": [],
     "temporary": [{"kind": "guests", "name": {"name_label": "Guests"}, "kwh": 38.2, "cost": 61.4}],
     "kwh": 52.0,
     "cost": 80.25,
@@ -78,8 +78,8 @@ async def site(tmp_path: Path) -> AsyncIterator[tuple[Events, httpx.AsyncClient]
 
 async def raised(events: Events) -> None:
     now = clock.time()
-    floor = Raise("floor.broken", "pump:hp1/dhw", FLOOR_BROKEN, {"floor": 42.0})
-    await events.raise_("floor.broken:pump:hp1/dhw", floor, now=now - 600)
+    minimum = Raise("minimum.broken", "pump:hp1/dhw", MINIMUM_BROKEN, {"minimum": 42.0})
+    await events.raise_("minimum.broken:pump:hp1/dhw", minimum, now=now - 600)
     room = Raise(
         "comfort.missed",
         "room:living",
@@ -99,7 +99,7 @@ async def test_the_household_sees_its_own_events(tmp_path: Path) -> None:
         assert found[0]["text"] == "Living room has been below its 20.5 °C for over half an hour"
         page = (await client.get("/events")).text
         assert "Living room has been below its 20.5 °C for over half an hour" in page
-        assert "floor" not in page
+        assert "minimum" not in page
 
 
 async def test_an_administrator_sees_the_house_too_in_their_language(tmp_path: Path) -> None:
@@ -107,7 +107,7 @@ async def test_an_administrator_sees_the_house_too_in_their_language(tmp_path: P
         await raised(events)
         await login(client, "admin")
         found = (await client.get("/api/v1/events")).json()
-        assert [e["kind"] for e in found] == ["floor.broken", "comfort.missed"]
+        assert [e["kind"] for e in found] == ["minimum.broken", "comfort.missed"]
         assert found[0]["cleared"] is None
         page = (await client.get("/events")).text
         assert "The hot water fell below its minimum temperature of 42.0 °C" in page
@@ -123,7 +123,7 @@ async def test_a_failure_cleared_by_hand_from_the_page(tmp_path: Path) -> None:
         failed = Raise("failure", "web:/x", "Showing a page failed (error %(id)s)", {"id": "ab"})
         failure = await events.raise_("failure:web:/x", failed)
         assert failure is not None
-        floor = next(e for e in await events.open() if e.kind == "floor.broken")
+        minimum = next(e for e in await events.open() if e.kind == "minimum.broken")
         household = await login(client, "kid")
         assert f"/events/{failure.id}/clear" not in (await client.get("/events")).text
         not_theirs = await client.post(f"/api/v1/events/{failure.id}/clear", headers=household)
@@ -132,12 +132,12 @@ async def test_a_failure_cleared_by_hand_from_the_page(tmp_path: Path) -> None:
         headers = await login(client, "admin")
         page = (await client.get("/events")).text
         assert f'action="/events/{failure.id}/clear"' in page
-        assert f"/events/{floor.id}/clear" not in page  # a condition, not a failure
-        refused = await client.post(f"/api/v1/events/{floor.id}/clear", headers=headers)
+        assert f"/events/{minimum.id}/clear" not in page  # a condition, not a failure
+        refused = await client.post(f"/api/v1/events/{minimum.id}/clear", headers=headers)
         assert refused.status_code == 400
         done = await form(client, "/events", f"/events/{failure.id}/clear")
         assert done.status_code == 303
-        assert [e.kind for e in await events.open()] == ["floor.broken"]
+        assert [e.kind for e in await events.open()] == ["minimum.broken"]
         audit = (await client.get("/api/v1/audit")).json()
         entry = next(a for a in audit if a["what"] == "event.clear")
         assert entry["who"] == "user:admin"

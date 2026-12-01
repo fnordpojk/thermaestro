@@ -174,11 +174,11 @@
           "anyOf": [
             {
               "enum": [
-                "comfort_band",
+                "comfort_range",
                 "hot_water_by",
-                "hot_water_floor",
-                "cost_stance",
-                "addition_policy",
+                "hot_water_minimum",
+                "priority_order",
+                "auxiliary_policy",
                 "pool",
                 "power_peak",
                 "quiet_hours"
@@ -191,7 +191,7 @@
                 "bath",
                 "guests",
                 "away",
-                "hands_off",
+                "control_paused",
                 "fireplace",
                 "boost_now"
               ],
@@ -252,7 +252,7 @@
           "enum": [
             "protection",
             "wear",
-            "hands_off",
+            "control_paused",
             "temporary",
             "standing",
             "default"
@@ -312,7 +312,7 @@
       "type": "object"
     },
     "JsonValue": {},
-    "Level": {
+    "Preset": {
       "additionalProperties": false,
       "description": "A named comfort range for a climate system or a room, or a named top temperature for\nthe tank or a pool's temperature range: the household's own, used by name in patterns\nand intents.",
       "properties": {
@@ -374,7 +374,7 @@
         "name",
         "scope"
       ],
-      "title": "Level",
+      "title": "Preset",
       "type": "object"
     },
     "Target": {
@@ -402,18 +402,6 @@
           "default": null,
           "title": "High"
         },
-        "level": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Level"
-        },
         "low": {
           "anyOf": [
             {
@@ -433,11 +421,23 @@
             "tank_top_temp",
             "pool_temp",
             "house_power",
-            "addition",
+            "auxiliary",
             "quiet"
           ],
           "title": "Name",
           "type": "string"
+        },
+        "preset": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Preset"
         },
         "unit": {
           "anyOf": [
@@ -529,7 +529,7 @@
       "$ref": "#/$defs/Intent"
     },
     {
-      "$ref": "#/$defs/Level"
+      "$ref": "#/$defs/Preset"
     }
   ],
   "title": "Thermaestro intent"

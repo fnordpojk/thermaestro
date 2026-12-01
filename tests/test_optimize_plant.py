@@ -10,7 +10,7 @@ from plant.hourly import Recorded, hour, shifted
 from plant.optimizing import emitter_pairs
 
 from thermaestro.learn import emitters, house, pump
-from thermaestro.optimize import Band, Problem, Room, Slot, System, plan
+from thermaestro.optimize import ComfortRange, Problem, Room, Slot, System, plan
 
 START = datetime(2026, 1, 12, tzinfo=UTC)
 PRICES = [0.4] * 6 + [1.2] * 3 + [0.9] * 7 + [1.8] * 4 + [1.0] * 4
@@ -52,7 +52,7 @@ def test_the_plan_comes_true_in_the_simulated_house() -> None:
         offset_now=last.offset or 0.0,
         room=plant.zones[0].air,
         water_before=tuple(x.water or 0.0 for x in seen.hours[-24:]),
-        rooms=(Room("room:r1", 0.0, tuple(Band(20.5, 22.0) for _ in range(24))),),
+        rooms=(Room("room:r1", 0.0, tuple(ComfortRange(20.5, 22.0) for _ in range(24))),),
         share=0.5,
         draw_kw=statistics.median(seen.drawn_kw),
         emitters_kwh_k=c,

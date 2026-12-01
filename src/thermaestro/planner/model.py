@@ -23,7 +23,7 @@ place in the order in force (`InForce.rank("price")`)."""
 OFFSET_REACH = 3.0
 """How far from the household's own heating offset (what Thermaestro restores it to) either
 planner moves it: left there by a Thermaestro that stopped, it is a few degrees of water."""
-ADDITION_OFF_C = -15.0
+AUXILIARY_OFF_C = -15.0
 """The auxiliary heater's stop temperature the planners set to keep it off, and no lower:
 left there by a Thermaestro that stopped, it still lets the auxiliary heater help in real
 cold."""

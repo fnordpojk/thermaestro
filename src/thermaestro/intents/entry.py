@@ -23,7 +23,7 @@ from pydantic import JsonValue
 from ..store import Emitter
 from .calendar import Calendar
 from .kinds import HANDS_OFF_MOST
-from .model import STANDING, TEMPORARY, Intent, Level, Validity
+from .model import STANDING, TEMPORARY, Intent, Preset, Validity
 from .resolve import STEP, Resolver
 
 CHECK_SPAN = timedelta(days=7)
@@ -59,14 +59,14 @@ NAMES = {
     "bath": mark("Bath"),
     "guests": mark("Guests"),
     "away": mark("Away"),
-    "hands_off": mark("Control paused"),
+    "control_paused": mark("Control paused"),
     "fireplace": mark("Fireplace"),
     "boost_now": mark("Boost now"),
-    "comfort_band": mark("Comfort range"),
+    "comfort_range": mark("Comfort range"),
     "hot_water_by": mark("Hot water by"),
-    "hot_water_floor": mark("Hot-water minimum temperature"),
-    "cost_stance": mark("Cost stance"),
-    "addition_policy": mark("Auxiliary heater policy"),
+    "hot_water_minimum": mark("Hot-water minimum temperature"),
+    "priority_order": mark("Cost stance"),
+    "auxiliary_policy": mark("Auxiliary heater policy"),
     "pool": mark("Pool"),
     "power_peak": mark("Power peak"),
     "quiet_hours": mark("Quiet hours"),
@@ -77,7 +77,7 @@ COOLER = mark("Cooler, please")
 MQTT_STANDING = mark("a request over MQTT is temporary: permanent intents are set in the UI")
 NO_POWER = mark("a power limit needs a whole-house power reading; there is none yet")
 ENDED = mark("it would already have ended")
-NO_LEVEL = mark("there is no preset '%(level)s'")
+NO_PRESET = mark("there is no preset '%(preset)s'")
 CONTRADICTS = mark(
     "it contradicts what is set for %(scope)s: %(target)s at least %(low)s and at most %(high)s,"
     " %(when)s"
@@ -98,7 +98,7 @@ NO_ROOM_SENSOR = mark(
 )
 NO_BLOCK = mark("without a hot-water block, charges can only be added when cheap, not blocked")
 NO_PRICES = mark("no prices yet: comfort only, no shifting by price")
-NO_ADDITION = mark("the auxiliary heater can't be changed here: the pump's built-in logic stays")
+NO_AUXILIARY = mark("the auxiliary heater can't be changed here: the pump's built-in logic stays")
 NO_POOL = mark("the pool can't be changed here: the pump's built-in pool control stays")
 WARMER_IN = mark("%(emitter_label)s will be %(offset)s °C warmer in about %(hours)s hours")
 COOLER_IN = mark("%(emitter_label)s will be %(offset)s °C cooler in about %(hours)s hours")
@@ -133,7 +133,7 @@ class Capabilities:
     block: frozenset[str] = frozenset()
     """Tanks whose charges can be blocked."""
     pools: frozenset[str] = frozenset()
-    addition: bool = False
+    auxiliary: bool = False
     power: bool = False
     """A whole-house power reading."""
     prices: bool = False
@@ -158,7 +158,7 @@ class Verdict:
 def check(
     intent: Intent,
     others: list[Intent],
-    levels: Mapping[str, Level],
+    presets: Mapping[str, Preset],
     caps: Capabilities,
     calendar: Calendar,
     now: datetime,
@@ -181,19 +181,19 @@ def check(
     intent, clipped = _definite_end(intent)
     if clipped:
         messages.append(clipped)
-    end = Resolver([intent], levels, calendar).end(intent)
+    end = Resolver([intent], presets, calendar).end(intent)
     if end is not None and end <= now:
         return refuse(say(ENDED))
-    missing = _missing_levels(intent, levels)
+    missing = _missing_presets(intent, presets)
     if missing:
         return refuse(missing)
-    contradiction = _contradiction(intent, others, levels, calendar, now)
+    contradiction = _contradiction(intent, others, presets, calendar, now)
     if contradiction:
         return refuse(contradiction)
     messages.extend(_gaps(intent, caps))
-    resolver = Resolver([*others, intent], levels, calendar, dict(caps.rooms))
+    resolver = Resolver([*others, intent], presets, calendar, dict(caps.rooms))
     at = max(intent.validity.starts or now, now)
-    before = Resolver(others, levels, calendar, dict(caps.rooms)).in_force(at).paused
+    before = Resolver(others, presets, calendar, dict(caps.rooms)).in_force(at).paused
     after = resolver.in_force(at).paused
     for other in others:
         if other.id in after and other.id not in before:
@@ -212,7 +212,7 @@ def check(
 
 def _definite_end(intent: Intent) -> tuple[Intent, Said | None]:
     v = intent.validity
-    if intent.kind == "hands_off":
+    if intent.kind == "control_paused":
         start = v.starts or intent.created
         latest = start + HANDS_OFF_MOST
         if v.at is None or v.at > latest:
@@ -221,25 +221,25 @@ def _definite_end(intent: Intent) -> tuple[Intent, Said | None]:
     return intent, None
 
 
-def _missing_levels(intent: Intent, levels: Mapping[str, Level]) -> Said | None:
-    named = [t.level for e in intent.expectations for t in e.targets if t.level]
+def _missing_presets(intent: Intent, presets: Mapping[str, Preset]) -> Said | None:
+    named = [t.preset for e in intent.expectations for t in e.targets if t.preset]
     for key in ("hot_water",):
         value = intent.parameters.get(key)
         if isinstance(value, str):
             named.append(value)
-    chosen = intent.parameters.get("levels")
+    chosen = intent.parameters.get("presets")
     if isinstance(chosen, dict):
         named.extend(str(v) for v in chosen.values())
-    for level_id in named:
-        if level_id not in levels:
-            return say(NO_LEVEL, level=level_id)
+    for preset_id in named:
+        if preset_id not in presets:
+            return say(NO_PRESET, preset=preset_id)
     return None
 
 
 def _contradiction(
     intent: Intent,
     others: list[Intent],
-    levels: Mapping[str, Level],
+    presets: Mapping[str, Preset],
     calendar: Calendar,
     now: datetime,
 ) -> Said | None:
@@ -247,7 +247,7 @@ def _contradiction(
     same = [o for o in others if o.open and o.tier == intent.tier and o.id != intent.id]
     if intent.kind in TEMPORARY or not intent.expectations:
         return None
-    resolver = Resolver([*same, intent], levels, calendar)
+    resolver = Resolver([*same, intent], presets, calendar)
     t = max(now, intent.validity.starts or now)
     stop = t + CHECK_SPAN
     while t < stop:
@@ -270,7 +270,7 @@ def _gaps(intent: Intent, caps: Capabilities) -> list[Said]:
     """What the house lacks for the intent, and what happens instead."""
     out = []
     systems = caps.systems if intent.scope == "house" else {intent.scope} & caps.systems
-    if intent.kind in ("comfort_band", "warmer"):
+    if intent.kind in ("comfort_range", "warmer"):
         for system in sorted(systems):
             if system not in caps.offset:
                 out.append(say(NOT_CHANGEABLE, system=system))
@@ -280,10 +280,10 @@ def _gaps(intent: Intent, caps: Capabilities) -> list[Said]:
                 out.append(say(NO_ROOM_SENSOR, system=system))
     if intent.kind in ("hot_water_by", "bath") and intent.scope not in caps.block:
         out.append(say(NO_BLOCK))
-    if intent.kind == "cost_stance" and not caps.prices:
+    if intent.kind == "priority_order" and not caps.prices:
         out.append(say(NO_PRICES))
-    if intent.kind == "addition_policy" and not caps.addition:
-        out.append(say(NO_ADDITION))
+    if intent.kind == "auxiliary_policy" and not caps.auxiliary:
+        out.append(say(NO_AUXILIARY))
     if intent.kind == "pool" and intent.scope not in caps.pools:
         out.append(say(NO_POOL))
     return out

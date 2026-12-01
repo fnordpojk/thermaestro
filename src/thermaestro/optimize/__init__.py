@@ -6,8 +6,8 @@ It needs numpy and HiGHS, imported only once it runs.
 
 from .lp import plan
 from .problem import (
-    Addition,
-    Band,
+    Auxiliary,
+    ComfortRange,
     Deadline,
     Plan,
     Pool,
@@ -19,8 +19,8 @@ from .problem import (
 )
 
 __all__ = [
-    "Addition",
-    "Band",
+    "Auxiliary",
+    "ComfortRange",
     "Deadline",
     "Plan",
     "Pool",

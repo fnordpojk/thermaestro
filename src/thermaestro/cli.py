@@ -299,7 +299,7 @@ def _rig_arguments(commands: Any) -> None:
         "--setting",
         choices=["stop_temp", "max_power"],
         default="stop_temp",
-        help="addition: the setting to try",
+        help="auxiliary: the setting to try",
     )
     rig.add_argument("--pool", type=int, default=1, help="pool: which pool")
     rig.add_argument(

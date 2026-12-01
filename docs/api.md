@@ -80,10 +80,10 @@ A user has the rights of its groups, plus its own. A new installation has three 
 | `audit.read` | read the audit log |
 | `intent.temporary.create` | make a temporary request: warmer, a bath, a boost, a fireplace |
 | `intent.temporary.create.away`, `.guests` | say the house is away, or has guests, until a date |
-| `intent.handsoff.create` | stop Thermaestro changing the pump for up to 48 hours |
+| `intent.pause.create` | stop Thermaestro changing the pump for up to 48 hours |
 | `intent.standing.write` | set what the household always wants: comfort ranges, hot water, limits |
-| `intent.levels.write` | add, change and remove presets |
-| `intent.ranking.write`, `intent.price.write` | change what yields first, and turn shifting by price on or off |
+| `intent.presets.write` | add, change and remove presets |
+| `intent.order.write`, `intent.price.write` | change what yields first, and turn shifting by price on or off |
 | `intent.any.end` | end what someone else asked for |
 | `plan.read` | see the intents, the presets and the plan, and why |
 | `settings.control` | put controlled settings in Off, Shadow or Active, and set the values they are restored to ⚿ |
@@ -279,7 +279,7 @@ Every change through the API is in the audit log, with who made it and from whic
 
 | Method and path | Right | Answer |
 |---|---|---|
-| `GET /events?days=7` | `plan.read` | What is open, and what was over the last 1 to 90 days, oldest first: `[{id, key, kind, scope, audience, principal, text, message, args, raised, changed, cleared}]`. `key` names the condition (`floor.broken:pump:hp1/dhw`); `text` is what it says in English, `message` the same marked for translation with its values in `args`; `raised`, `changed` (what it says, last) and `cleared` are seconds since the epoch, `cleared` `null` while it lasts and the same as `raised` for a moment. Events of `audience` `technical` (minimum temperatures, released settings, plugins, device warnings, failures) need `config.read` as well; `household` ones (intents, rooms) don't. A failure (`kind` `failure`, `key` `failure:<part>`) has in `args` what was being done (`what_label`), the error (`error`), its `id`, and where there is one, what it was done for (`where`); it clears when the part next works, or by hand (below). |
+| `GET /events?days=7` | `plan.read` | What is open, and what was over the last 1 to 90 days, oldest first: `[{id, key, kind, scope, audience, principal, text, message, args, raised, changed, cleared}]`. `key` names the condition (`minimum.broken:pump:hp1/dhw`); `text` is what it says in English, `message` the same marked for translation with its values in `args`; `raised`, `changed` (what it says, last) and `cleared` are seconds since the epoch, `cleared` `null` while it lasts and the same as `raised` for a moment. Events of `audience` `technical` (minimum temperatures, released settings, plugins, device warnings, failures) need `config.read` as well; `household` ones (intents, rooms) don't. A failure (`kind` `failure`, `key` `failure:<part>`) has in `args` what was being done (`what_label`), the error (`error`), its `id`, and where there is one, what it was done for (`where`); it clears when the part next works, or by hand (below). |
 | `POST /events/{id}/clear` | `config.write` | Clears an open failure by hand: one whose part may never run again to clear it, as a form sent once. Only failures; another event, or one already cleared, is refused. Should the fault happen again, it is raised anew. Recorded in the audit log as `event.clear`, with the event's key and text. The Events page has a button for it. |
 | `GET /summaries?days=7` | `plan.read` | The daily summaries of the last 1 to 90 days, newest first. Each is made from 07:00 for the day before, once the pump has been read and the day's prices are in (or at noon without them); days missed while Thermaestro wasn't running are made then too, up to a week back: `[{day, kwh, energy_from, cost, hot_water, currency, ended, temporary, rooms, floors, writes, starts}]`. `kwh` and `cost` are the pump's for the day (`cost` `null` without prices; both `null` where nothing tells its electricity); `hot_water` the share while the pump's demand was hot water, `{kwh, cost, paid, mean}`: `paid` the price per kWh, `mean` the day's mean price (both `null` without prices; `hot_water` `null` where the demand wasn't read); `energy_from` says how: `meter` (an electricity meter on the pump's supply), `draw` (the compressor's learned draw for the time it ran) or `maker` (the maker's figures for that time); `ended` the intents that ended that day, `{kind, name, state, why, why_message, why_args}`; `temporary` each temporary request that ran, `{kind, name, kwh, cost}`, what the pump used while it ran; `rooms` and `floors` the minutes below, `{name, minutes}`. `writes` (the changes the planner asked for) and `starts` (the compressor's) need `config.read`. |
 
@@ -293,12 +293,12 @@ What the household wants. A request is in household terms, one `kind` with only 
 | `POST /intents` | the kind's | A request → `201`, `{accepted, intent, messages, said}`. `messages` say when it ends, what it sets aside, what the house can't do, and where the optimizer plans it, what a plan made with it makes of it: ready by its time, how late or how warm instead, a room short of its comfort range, what yields to it. `said` is the same, each as `[message, values]` with the message marked for translation. A refused one has `accepted: false` and says why. |
 | `PUT /intents/{id}` | as ending it, plus the kind's for the new contents | The whole request, as for `POST /intents` (`kind` may be left out; it can't change) → `{accepted, intent, messages, said}`. Changed in place: the same id, asker and time asked; checked as a new request would be; an open intent only. A seeded one becomes the household's own. Audited with before and after. |
 | `DELETE /intents/{id}` | one's own: the kind's right; anyone's: `intent.any.end` | → the intent, finished |
-| `POST /intents/understand` | `plan.read` | `{text}` → `{kind, request, missing}`: what was typed ("a bath at 19:30", "borta till söndag", "Gäste bis morgen"), read as a temporary request, in English, Swedish or German. Nothing is asked: send `request` to `POST /intents` once `missing` (`until`, `by`, `levels`) is filled in. `kind` is `null` when it wasn't understood. |
+| `POST /intents/understand` | `plan.read` | `{text}` → `{kind, request, missing}`: what was typed ("a bath at 19:30", "borta till söndag", "Gäste bis morgen"), read as a temporary request, in English, Swedish or German. Nothing is asked: send `request` to `POST /intents` once `missing` (`until`, `by`, `presets`) is filled in. `kind` is `null` when it wasn't understood. |
 | `POST /intents/{id}/confirm` | `intent.standing.write` | → a seeded intent, now the household's own |
-| `GET /intents/in-force` | `plan.read` | What applies now: `bounds` (`target`, `scope`, `low`, `high`, `value`, the edges' ranks, the intents behind it), `paused` (intent id → why), `hands_off_until`, `ranking` (the priority order, price and the pools among its rows), `price` (shifting by price on or off) |
-| `GET /levels` | `plan.read` | `[{id, name, scope, low, high, top}]` |
-| `PUT /levels/{id}` | `intent.levels.write` | `{"name": "Day", "scope": "pump:hp1/cs1", "low": 20.5, "high": 22}`, or a tank's `{"name": "Normal", "scope": "pump:hp1/dhw", "top": 50}` |
-| `DELETE /levels/{id}` | `intent.levels.write` | Refused while an intent names it |
+| `GET /intents/in-force` | `plan.read` | What applies now: `bounds` (`target`, `scope`, `low`, `high`, `value`, the edges' ranks, the intents behind it), `paused` (intent id → why), `control_paused_until`, `order` (the priority order, price and the pools among its rows), `price` (shifting by price on or off) |
+| `GET /presets` | `plan.read` | `[{id, name, scope, low, high, top}]` |
+| `PUT /presets/{id}` | `intent.presets.write` | `{"name": "Day", "scope": "pump:hp1/cs1", "low": 20.5, "high": 22}`, or a tank's `{"name": "Normal", "scope": "pump:hp1/dhw", "top": 50}` |
+| `DELETE /presets/{id}` | `intent.presets.write` | Refused while an intent names it |
 
 An intent's `state` is `received`, `rejected`, `scheduled`, `active`, `at_risk`, `giving_way`, `met`, `missed` or `finished`. `why` says what the state means here in English: why it was refused, what the plan expects it short by, what came of it. Where it was made from a message, `why_message` is that message, marked for translation, and `why_args` its values.
 
@@ -308,16 +308,16 @@ The requests, each with what it takes besides `kind` (times are ISO 8601 with an
 |---|---|
 | `warmer` | `scope` (a climate system or room), `offset` (°C, negative for cooler), `until` (else the next change of the pattern, at most a day later) |
 | `bath` | `scope` (the tank), `at_least` (°C), `by`, `strength` (`must`, the default, or `should`) |
-| `guests` | `until`, `levels` (climate system → preset), `hot_water` (a tank preset) |
-| `away` | `until`, `levels` |
-| `hands_off` | `until`, at most 48 hours ahead |
+| `guests` | `until`, `presets` (climate system → preset), `hot_water` (a tank preset) |
+| `away` | `until`, `presets` |
+| `control_paused` | `until`, at most 48 hours ahead |
 | `fireplace`, `boost_now` | `scope` |
-| `comfort_band` | `scope`, `pattern` (`[{level, days, start, end}]`), `season` (`["10-01", "04-30"]`); or `no_sensor: true` with `steps` (1 to 5) |
-| `hot_water_by` | `scope`, `deadlines` (`[{by, days, level}]` or a `temp` instead of a `level`), `strength` |
-| `hot_water_floor` | `scope`, `temp` |
-| `cost_stance` | `price` (`true` to shift by price), `ranking` (an order of `comfort_low`, `must_deadlines`, `should_deadlines`, `comfort_high`, `power_peak`, `pools`, `price`, with `price` anywhere after `must_deadlines`; an order without `pools` and `price` gets them last) |
-| `addition_policy` | `policy` (`pump`, `when_needed`, `not_when_expensive`, `limit`), `kw` with `limit` |
-| `pool` | `scope`, `level`, `spans` |
+| `comfort_range` | `scope`, `pattern` (`[{preset, days, start, end}]`), `season` (`["10-01", "04-30"]`); or `no_sensor: true` with `steps` (1 to 5) |
+| `hot_water_by` | `scope`, `deadlines` (`[{by, days, preset}]` or a `temp` instead of a `preset`), `strength` |
+| `hot_water_minimum` | `scope`, `temp` |
+| `priority_order` | `price` (`true` to shift by price), `order` (an order of `comfort_low`, `must_deadlines`, `should_deadlines`, `comfort_high`, `power_peak`, `pools`, `price`, with `price` anywhere after `must_deadlines`; an order without `pools` and `price` gets them last) |
+| `auxiliary_policy` | `policy` (`pump`, `when_needed`, `not_when_expensive`, `limit`), `kw` with `limit` |
+| `pool` | `scope`, `preset`, `spans` |
 | `power_peak` | `kw`, `spans`; needs a whole-house power reading |
 | `quiet_hours` | `spans` |
 
@@ -368,7 +368,7 @@ A controlled setting is a setting Thermaestro could change. Every controlled set
 | `POST /settings/{setting}/accept-drift` | `settings.control` ⚿ | Keep the change made elsewhere: Thermaestro takes control of the setting again from how it is now |
 | `PUT /settings/{setting}/baseline` | `settings.control` ⚿ | `{"value": 0}`: the value a setting is restored to, instead of the value it was found at; checked against its range or choices |
 | `POST /devices/{instance}/write` | `device.write` ⚿ | `{"point": "hp1/x.nibe.47134", "value": 60, "why": "as before NibePi"}` → `{outcome, detail}`: one of the device's settings, outside the controlled settings, changed by a person: sent, read back, counted in the day's changes and audited. Refused for a setting Thermaestro has taken control of through a controlled setting in Active (change its baseline instead); a controlled setting in Shadow or Off over the same setting is taken control of afresh, from the new value. The device must offer it: on Nibe, a pump on the bus, any writable register but the word order (48852) and one an activated block has changed, in the register's units and range. |
-| `GET /plan` | `plan.read` | `{at, planner, optimizer, decisions, notices, ahead, house_kw, limit_kw, limit_why, ranking}`: the planner's last round, each decision (`setting`, `op`, `params`, `rank`, `reason` in English and `reason_text` in the caller's language, `planner`: `rules` or `optimizer`) with its `outcome`; `planner`, which drove; `optimizer`, how the optimizer did (as under `GET /control/planner`); `notices`, newest first, are what Shadow would have done (`text` in English, `op`, `params`, `why_text` in the caller's language); `ahead`, the hot-water deadlines to come, each with the cheapest time to charge for it (`charge_from`); the house's power and its limit: the household's, or the grid company's where lower, which `limit_why` names |
+| `GET /plan` | `plan.read` | `{at, planner, optimizer, decisions, notices, ahead, house_kw, limit_kw, limit_why, order}`: the planner's last round, each decision (`setting`, `op`, `params`, `rank`, `reason` in English and `reason_text` in the caller's language, `planner`: `rules` or `optimizer`) with its `outcome`; `planner`, which drove; `optimizer`, how the optimizer did (as under `GET /control/planner`); `notices`, newest first, are what Shadow would have done (`text` in English, `op`, `params`, `why_text` in the caller's language); `ahead`, the hot-water deadlines to come, each with the cheapest time to charge for it (`charge_from`); the house's power and its limit: the household's, or the grid company's where lower, which `limit_why` names |
 | `GET /plan/ahead` | `plan.read` | The optimizer's last plan, hour by hour from `t0` over 48 hours: `price` (null where unknown) and `estimated`, `outdoor`, `kw` (the pump's), `systems` (per climate system: `offset`, `room`, `heat`), `tanks` (`level`, `charge`), `pools` (`temp`, `heat`); `stages`, what it leaves short in each stage's unit; `cost`, `seconds`, `widened`; `covered`, the controlled settings it decided for; `notes`, `[scope, why]` for each intent left to the rules; `driving`. `{"at": null}` before its first plan |
 | `GET /plan/beside?days=7` | `plan.read` | The two planners side by side: `asked`, per controlled setting, what each (`rules`, `optimizer`) asked in the last slot planned (`op`, `params`, `rank`, `why` in English, `why_text` in the caller's language, `driving`); `changes`, how many each asked for in the last `days` (at most 30); `came_out`, per climate system, how far the optimizer's predictions of its rooms were off one, three and six hours ahead (`miss` in °C, over `n` plans) |
 | `GET /plan/changes?hours=24` | `plan.read` | Every change asked in the last `hours` (at most 168), newest first: `{t, setting, op, params, who, why, why_text, mode, outcome, detail}`, made, shadowed or refused; `why` is in English, `why_text` in the caller's language (for a change made before reasons were stored in parts, the English) |

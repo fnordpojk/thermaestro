@@ -12,8 +12,8 @@ from thermaestro.learn.cop import carnot
 from thermaestro.learn.house import Fit, Hour
 from thermaestro.learn.pump import Water
 from thermaestro.optimize import (
-    Addition,
-    Band,
+    Auxiliary,
+    ComfortRange,
     Deadline,
     Pool,
     Problem,
@@ -51,7 +51,7 @@ def system(hours: int, low: float = 20.5, high: float = 22.0, room: float = 21.0
         offset_now=0,
         room=room,
         water_before=(28.0,),
-        rooms=(Room("room:living", 0.0, tuple(Band(low, high) for _ in range(hours))),),
+        rooms=(Room("room:living", 0.0, tuple(ComfortRange(low, high) for _ in range(hours))),),
         share=0.5,
         draw_kw=1.5,
     )
@@ -119,11 +119,11 @@ def test_the_tanks_level_is_its_own_physics() -> None:
         assert found.tanks[t.scope].level[j] == pytest.approx(level, abs=1e-6)
 
 
-def test_the_floor_holds_whatever_the_price() -> None:
-    t = tank(level=44.0, loss=0.05, floor=42.0)
+def test_the_minimum_holds_whatever_the_price() -> None:
+    t = tank(level=44.0, loss=0.05, minimum=42.0)
     found = plan(Problem(slots([50.0] * 16), tanks=(t,), price=True))
     assert found.ok
-    assert found.stages["floors"] == pytest.approx(0.0, abs=2e-3)
+    assert found.stages["minimums"] == pytest.approx(0.0, abs=2e-3)
     assert min(found.tanks[t.scope].level) >= 42.0 - 5e-3  # within the stage's tolerance
 
 
@@ -176,7 +176,7 @@ def test_a_should_time_below_price_is_met_only_where_the_price_allows() -> None:
         Problem(
             slots([0.5] * 8),
             tanks=(replace(timed, deadlines=(Deadline(6, need, 5),)),),
-            ranking=(*first, "power_peak", "pools"),
+            order=(*first, "power_peak", "pools"),
             price=True,
         )
     )
@@ -184,11 +184,11 @@ def test_a_should_time_below_price_is_met_only_where_the_price_allows() -> None:
     assert sum(below.tanks[t.scope].share) == pytest.approx(0.0, abs=1e-3)
 
 
-def test_the_floor_holds_in_quiet_hours_too() -> None:
-    t = tank(level=44.0, loss=0.05, floor=42.0)
+def test_the_minimum_holds_in_quiet_hours_too() -> None:
+    t = tank(level=44.0, loss=0.05, minimum=42.0)
     found = plan(Problem(quiet_at([1.0] * 16, set(range(16))), tanks=(t,), price=True))
     assert found.ok
-    assert found.stages["floors"] == pytest.approx(0.0, abs=2e-3)
+    assert found.stages["minimums"] == pytest.approx(0.0, abs=2e-3)
     assert min(found.tanks[t.scope].level) >= 42.0 - 5e-3
 
 
@@ -261,7 +261,7 @@ def test_the_rooms_follow_the_house_model_stepped_on_its_own() -> None:
         mass += FIT.r * (room - mass)
         room = FIT.room(mass, Hour(T0, None, 0.0, None), WATER.water(0.0, offset))
         assert planned.room[h] == pytest.approx(room, abs=1e-6)
-        # The compressor and the addition give the heat the water hands the house (these
+        # The compressor and the auxiliary heater give the heat the water hands the house (these
         # radiators store none), within the last stage's rounding.
         heat = 0.3 * (WATER.water(0.0, offset) - room)
         assert planned.heat_kw[h] == pytest.approx(heat, abs=2e-3)
@@ -318,7 +318,7 @@ def test_extreme_prices_buy_neither_cold_nor_heat() -> None:
     assert max(free.systems["pump:hp1/cs1"].room) <= 22.0 + 2e-3
 
 
-def test_the_ranking_decides_what_gives_way() -> None:
+def test_the_order_decides_what_gives_way() -> None:
     """A cold house and a bath, with one compressor that can't do both at once: comfort's
     low edge first by default; the bath first once the household ranks it higher."""
     hours = 2
@@ -331,7 +331,7 @@ def test_the_ranking_decides_what_gives_way() -> None:
     swapped = plan(
         replace(
             p,
-            ranking=(
+            order=(
                 "must_deadlines",
                 "comfort_low",
                 "should_deadlines",
@@ -345,45 +345,45 @@ def test_the_ranking_decides_what_gives_way() -> None:
     assert swapped.stages["comfort_low"] > first.stages["comfort_low"]
 
 
-def test_the_addition_follows_its_policy() -> None:
+def test_the_auxiliary_follows_its_policy() -> None:
     hours = 4
     cold = replace(system(hours, room=20.0), offset_high=10)
     p = Problem(
         hourly([0.5] * hours, outdoor=-25.0),
         systems=(cold,),
-        addition=Addition(kw=6.0, policy="pump"),
+        auxiliary=Auxiliary(kw=6.0, policy="pump"),
         price=True,
     )
     found = plan(p)
     assert found.ok
-    never = plan(replace(p, addition=Addition(kw=6.0, policy="limit", limit_kw=0.0)))
+    never = plan(replace(p, auxiliary=Auxiliary(kw=6.0, policy="limit", limit_kw=0.0)))
     assert never.ok
-    assert max(never.systems["pump:hp1/cs1"].addition_kw) == pytest.approx(0.0, abs=1e-9)
+    assert max(never.systems["pump:hp1/cs1"].auxiliary_kw) == pytest.approx(0.0, abs=1e-9)
 
 
-def test_the_pumps_own_addition_gives_what_the_compressor_cant() -> None:
+def test_the_pumps_own_auxiliary_gives_what_the_compressor_cant() -> None:
     """Not planned or steered: counted where the compressor falls short, at most half its
     power, and not while the pump's mean outdoor temperature is at its stop or above."""
     hours = 6
     small = replace(system(hours, room=20.0), offset_high=10, draw_kw=0.6)
     p = Problem(hourly([0.5] * hours, outdoor=-25.0), systems=(small,), price=True)
     without = plan(p)
-    own = plan(replace(p, addition=Addition(kw=6.0, own=True, stop_c=5.0, mean_c=-20.0)))
+    own = plan(replace(p, auxiliary=Auxiliary(kw=6.0, own=True, stop_c=5.0, mean_c=-20.0)))
     assert without.ok
     assert own.ok
     assert without.stages["comfort_low"] > 0.1  # the compressor alone can't keep it warm
     assert own.stages["comfort_low"] < without.stages["comfort_low"]
-    used = own.systems["pump:hp1/cs1"].addition_kw
+    used = own.systems["pump:hp1/cs1"].auxiliary_kw
     assert 0 < max(used) <= 3.0 + 1e-6
     # Its kW are the house's: in what the plan draws, and paid at a COP of 1.
     assert all(own.kw[4 * h] >= kw - 1e-6 for h, kw in enumerate(used))
     # Off at its stop.
-    stopped = plan(replace(p, addition=Addition(kw=6.0, own=True, stop_c=-30.0, mean_c=-25.0)))
-    assert max(stopped.systems["pump:hp1/cs1"].addition_kw) == pytest.approx(0.0, abs=1e-9)
+    stopped = plan(replace(p, auxiliary=Auxiliary(kw=6.0, own=True, stop_c=-30.0, mean_c=-25.0)))
+    assert max(stopped.systems["pump:hp1/cs1"].auxiliary_kw) == pytest.approx(0.0, abs=1e-9)
     assert stopped.stages["comfort_low"] == pytest.approx(without.stages["comfort_low"], abs=2e-3)
-    mild = plan(replace(p, addition=Addition(kw=6.0, own=True, stop_c=-10.0, mean_c=8.0)))
+    mild = plan(replace(p, auxiliary=Auxiliary(kw=6.0, own=True, stop_c=-10.0, mean_c=8.0)))
     # Every hour is colder than its stop, but the pump's mean of the day isn't yet.
-    assert max(mild.systems["pump:hp1/cs1"].addition_kw) == pytest.approx(0.0, abs=1e-9)
+    assert max(mild.systems["pump:hp1/cs1"].auxiliary_kw) == pytest.approx(0.0, abs=1e-9)
 
 
 def test_the_power_limit_gives_way_only_to_what_ranks_above_it() -> None:
@@ -398,13 +398,13 @@ def test_the_power_limit_gives_way_only_to_what_ranks_above_it() -> None:
     assert found.stages["power_peak"] > 0
 
 
-def test_a_pool_is_kept_in_its_band_cheaply() -> None:
+def test_a_pool_is_kept_in_its_comfort_range_cheaply() -> None:
     pool = Pool(
         scope="pump:hp1/pool1",
         temp=24.0,
         a=0.2,
         b=0.002,
-        bands=tuple(Band(24.0, 28.0) for _ in range(16)),
+        comfort_ranges=tuple(ComfortRange(24.0, 28.0) for _ in range(16)),
         draw_kw=1.5,
     )
     prices = [1.0] * 8 + [0.1] * 4 + [1.0] * 4

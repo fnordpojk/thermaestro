@@ -11,7 +11,7 @@
 - **Hot water, thermal storage:** the minimum temperature first (a block released, a charge
   started below it); a charge in the cheapest window before a deadline the tank won't make
   by itself, or at once when late. Otherwise, with shifting by price on and prices, the
-  pump's own charges are blocked while the tank's top is more than `FLOOR_MARGIN` above its
+  pump's own charges are blocked while the tank's top is more than `MINIMUM_MARGIN` above its
   minimum temperature, and released where the charge sensor is below the current mode's
   start, so the pump charges then: in the cheapest time before the top is expected near its
   minimum, once the tank's standing loss and draws are validated; until then, in a cheap
@@ -51,7 +51,7 @@ from ..intents import Deadline, Resolver
 from ..intents.entry import RESPONSE_H
 from . import reasons as R
 from .model import (
-    ADDITION_OFF_C,
+    AUXILIARY_OFF_C,
     RANK_SLIDER,
     SLOT,
     Decision,
@@ -71,17 +71,17 @@ WINDOW = timedelta(hours=12)
 EXPENSIVE, STILL_EXPENSIVE = -0.3, -0.1
 """The price signal below which an hour is expensive, and the one it must rise above again
 before a block for price is released (behind a gateway with no fail-safe timeout)."""
-FLOOR_MARGIN = 2.0
+MINIMUM_MARGIN = 2.0
 """How close to its minimum temperature the tank's top may come before every block on it
 is released."""
 HOLD_MARGIN = 5.0
 """Behind a gateway with no fail-safe timeout: how far above its minimum temperature the
 tank's top must be for price to block its charges. A shower can take several degrees off
 the top in minutes, and a block left behind by a Thermaestro that stopped stays. Behind the
-fail-safe timeout, the minimum temperature's own margin (`FLOOR_MARGIN`) is the only one."""
+fail-safe timeout, the minimum temperature's own margin (`MINIMUM_MARGIN`) is the only one."""
 PERIODIC_MOST_DAYS = 7.0
 """How many days apart the pump's periodic increase (legionella) may run for the hot water's
-charges to be blocked at all: the block lowers the tank's floor, so the increase must come
+charges to be blocked at all: the block lowers the tank's minimum, so the increase must come
 often enough to heat it through."""
 DEADLINE_MARGIN = 1.0
 TANK_LOSS_C_H = 0.5
@@ -130,12 +130,12 @@ TROUGH_SHARE = 0.25
 def plan(sit: Situation) -> list[Decision]:
     """Everything the planner asks for now, most important first. Prices not published
     yet aren't used: the rules consider only what is known."""
-    if sit.force.hands_off_until is not None and sit.now < sit.force.hands_off_until:
+    if sit.force.control_paused_until is not None and sit.now < sit.force.control_paused_until:
         return []
     if any(p.estimated for p in sit.prices):
         sit = replace(sit, prices=[p for p in sit.prices if not p.estimated])
     if sit.slot:
-        decisions = [*heating(sit), *hot_water(sit), *addition(sit), *pools(sit)]
+        decisions = [*heating(sit), *hot_water(sit), *auxiliary(sit), *pools(sit)]
     else:
         decisions = hot_water(sit)
     if sit.budget is not None and sit.budget[0] >= sit.budget[1]:
@@ -326,7 +326,7 @@ def heating(sit: Situation) -> list[Decision]:
     return out
 
 
-def _band(sit: Situation, room: RoomReading) -> tuple[float, float] | None:
+def _comfort_range(sit: Situation, room: RoomReading) -> tuple[float, float] | None:
     """A room's comfort range in force: its own, or its climate system's."""
     bound = sit.force.bound("room_temp", room.scope) or sit.force.bound("room_temp", room.system)
     if bound is None or bound.low is None or bound.high is None:
@@ -358,10 +358,10 @@ def _steer(
     for room in live:
         if room.airing:
             continue  # not chased: it comes back once the window is shut
-        band = _band(sit, room)
-        if band is None or room.temp is None:
+        comfort_range = _comfort_range(sit, room)
+        if comfort_range is None or room.temp is None:
             continue
-        low, high = band
+        low, high = comfort_range
         ahead_low, ahead_high = sit.ahead.get(room.scope, (None, None))
         low = max(low, ahead_low) if ahead_low is not None else low
         high = max(high, ahead_high) if ahead_high is not None else high
@@ -544,7 +544,7 @@ def minimum_reached(tank: Tank, now: datetime, at: float, until: datetime) -> da
 def charge_ahead(
     sit: Situation, tank: Tank, least: float | None, charge_s: float
 ) -> tuple[datetime | None, datetime | None] | None:
-    """Hot water planned ahead: when the top is expected within `FLOOR_MARGIN` of its
+    """Hot water planned ahead: when the top is expected within `MINIMUM_MARGIN` of its
     minimum temperature, where every block is released whatever the price, over the known
     prices; and when the cheapest charge before then starts, outside quiet hours: now, where
     there is barely time left for one; None where quiet hours leave no time before then, so
@@ -557,7 +557,7 @@ def charge_ahead(
     end = max((p.start + SLOT for p in sit.prices), default=None)
     if end is None:
         return None
-    due = minimum_reached(tank, sit.now, least + FLOOR_MARGIN, end)
+    due = minimum_reached(tank, sit.now, least + MINIMUM_MARGIN, end)
     if due is None:
         return None, None
     if (due - sit.now).total_seconds() <= charge_s + SLOT.total_seconds():
@@ -586,9 +586,9 @@ def hot_water(sit: Situation) -> list[Decision]:
         if block is None and boost is None:
             continue
         top = tank.top
-        floor = sit.force.bound("tank_top_temp", scope)
-        least = floor.low if floor is not None else None
-        if top is not None and least is not None and top <= least + FLOOR_MARGIN:
+        minimum = sit.force.bound("tank_top_temp", scope)
+        least = minimum.low if minimum is not None else None
+        if top is not None and least is not None and top <= least + MINIMUM_MARGIN:
             sit.memory.blocked[scope] = False
             if block is not None and block.active:
                 near_min = part(R.NEAR_MINIMUM, top=top, least=least)
@@ -718,7 +718,7 @@ def _hold(
     top = tank.top
     # The minimum temperature's own margin only: the fail-safe timeout releases the block
     # if Thermaestro stops, so no wider one is needed.
-    safe = top is not None and (least is None or top > least + FLOOR_MARGIN)
+    safe = top is not None and (least is None or top > least + MINIMUM_MARGIN)
     near = need is not None and (need.t - sit.now).total_seconds() <= 2 * charge_s
     since = sit.memory.blocked_since.get(scope)
     room = tank.charge is not None and tank.start is not None and tank.charge < tank.start
@@ -768,14 +768,16 @@ def _find(sit: Situation, suffix: str) -> SettingState | None:
     return next((lv for ref, lv in sorted(sit.settings.items()) if ref.endswith(suffix)), None)
 
 
-def addition(sit: Situation) -> list[Decision]:
-    stop = _find(sit, "/addition/stop_temp")
-    power = _find(sit, "/addition/max_power")
-    bound = sit.force.bound("addition", "house")
+def auxiliary(sit: Situation) -> list[Decision]:
+    stop = _find(sit, "/auxiliary/stop_temp")
+    power = _find(sit, "/auxiliary/max_power")
+    bound = sit.force.bound("auxiliary", "house")
     policy = bound.value if bound is not None else None
     out: list[Decision] = []
     cold = any(
-        r.temp is not None and (band := _band(sit, r)) is not None and r.temp < band[0]
+        r.temp is not None
+        and (comfort_range := _comfort_range(sit, r)) is not None
+        and r.temp < comfort_range[0]
         for r in sit.rooms
     )
     if power is not None:
@@ -791,7 +793,7 @@ def addition(sit: Situation) -> list[Decision]:
         peak = _over_peak(sit)
         if (expensive or peak) and not cold and stop.low is not None:
             why = part(R.AUX_OFF_EXPENSIVE if expensive else R.AUX_OFF_PEAK)
-            value = stop.fit(max(stop.low, ADDITION_OFF_C))
+            value = stop.fit(max(stop.low, AUXILIARY_OFF_C))
             out.append(Decision(stop.ref, "set", {"value": value}, _price(sit), **said(why)))
         else:
             why = part(R.AUX_MAY_HELP if cold else R.AUX_AS_PUMP)

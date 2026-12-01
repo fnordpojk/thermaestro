@@ -70,7 +70,7 @@ class Options:
     mode: str | None = None
     """The hot-water mode `mode` changes to; by default a neighbor of the current one."""
     setting: Literal["stop_temp", "max_power"] = "stop_temp"
-    """The auxiliary heater's setting `addition` tries."""
+    """The auxiliary heater's setting `auxiliary` tries."""
     pool: int = 1
     due: str | None = None
     """When the periodic increase is due, by the real clock: for `periodic`."""

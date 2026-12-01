@@ -47,7 +47,7 @@ NOT_USABLE = mark("Not learned: %(what)s isn't usable on this pump yet.")
 STARTS_WHY = mark("The mean over the last %(days)s days.")
 ENERGY_WHY = mark(
     "The mean over the last %(days)s days, from the electricity meter on the pump's supply;"
-    " %(addition)s kWh a day of it while the auxiliary heater ran."
+    " %(auxiliary)s kWh a day of it while the auxiliary heater ran."
 )
 WHAT = {
     "house": mark(
@@ -64,7 +64,7 @@ class UnitKeys:
     """`instance:path` of the pump."""
     compressor: Key | None
     demand: Key
-    addition: Key | None
+    auxiliary: Key | None
     meter: Key | None = None
     """An electricity meter on the pump's supply, in kWh, where one is set up."""
 
@@ -112,7 +112,7 @@ class Energy:
                             Key(instance_id, p)
                             for p in mine
                             if p.endswith("/power")
-                            and kinds.get(p.rpartition("/")[0]) == "addition"
+                            and kinds.get(p.rpartition("/")[0]) == "auxiliary"
                         ),
                         None,
                     ),
@@ -183,16 +183,16 @@ class Energy:
             return
         compressor = await self._values.history(state, since, until)
         demand = await self._values.history(keys.demand, since, until)
-        addition: list[tuple[float, float]] = []
-        if keys.addition is not None and self._usable(keys.addition):
-            samples = await self._values.history(keys.addition, since, until)
-            addition = spans(samples, until, lambda s: bool(s.value))
+        auxiliary: list[tuple[float, float]] = []
+        if keys.auxiliary is not None and self._usable(keys.auxiliary):
+            samples = await self._values.history(keys.auxiliary, since, until)
+            auxiliary = spans(samples, until, lambda s: bool(s.value))
         ran = electric.runs(compressor, until)
         seen: list[electric.Step] = []
         if found is not None:
             power = tank.Series(await self._values.history(found[0], since, until))
             seen = electric.steps(
-                ran, power, demand, factor=found[1], addition=addition, start=start, end=end
+                ran, power, demand, factor=found[1], auxiliary=auxiliary, start=start, end=end
             )
         body = CompressorDay(
             day=day,
@@ -210,18 +210,18 @@ class Energy:
                 for p in electric.PURPOSES
             }
             stretches = electric.meter_runs(
-                serving, counter, standby, addition=addition, start=start, end=end
+                serving, counter, standby, auxiliary=auxiliary, start=start, end=end
             )
             metered: dict[str, float] = {}
             kwh = electric.counter_kwh(counter, start, end)
             if kwh is not None:
                 during = [
                     electric.counter_kwh(counter, max(a0, start), min(a1, end))
-                    for a0, a1 in addition
+                    for a0, a1 in auxiliary
                     if a0 < end and start < a1
                 ]
                 metered["kwh"] = round(kwh, 3)
-                metered["addition_kwh"] = round(sum(k for k in during if k is not None), 3)
+                metered["auxiliary_kwh"] = round(sum(k for k in during if k is not None), 3)
             metered["standby_kw"] = round(standby, 3)
             body = body.model_copy(update=metered)
         rows = [
@@ -306,7 +306,7 @@ class Energy:
             )
         used = [d for _, d in recent if d.kwh is not None]
         if used:
-            addition = sum(d.addition_kwh or 0.0 for d in used) / len(used)
+            auxiliary = sum(d.auxiliary_kwh or 0.0 for d in used) / len(used)
             await self._learnings.put(
                 Learned(
                     name=PUMP_ENERGY,
@@ -316,7 +316,7 @@ class Energy:
                     unit="kWh/day",
                     state="learning",
                     why=ENERGY_WHY,
-                    args={"days": len(used), "addition": round(addition, 1)},
+                    args={"days": len(used), "auxiliary": round(auxiliary, 1)},
                     n=len(used),
                     since=recent[0][0],
                 )

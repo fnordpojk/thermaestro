@@ -19,7 +19,7 @@ from thermaestro.intents import (
     Found,
     Intent,
     Intents,
-    Level,
+    Preset,
     Resolver,
     check,
     kinds,
@@ -27,7 +27,7 @@ from thermaestro.intents import (
 )
 from thermaestro.intents.model import Validity
 from thermaestro.intents.requests import build, request_of
-from thermaestro.intents.resolve import RANKS, ordered
+from thermaestro.intents.resolve import PRIORITY_ORDER, ordered
 from thermaestro.store import Database, Home, Location
 
 ZONE = "Europe/Stockholm"
@@ -38,15 +38,15 @@ ROOM = "room:bedroom"
 T0 = datetime(2026, 12, 21, 6, 0, tzinfo=UTC)  # a Monday, 07:00 in Stockholm
 WEEKDAYS = (0, 1, 2, 3, 4)
 
-LEVELS = {
-    level.id: level
-    for level in (
-        Level(id="day", name="Day", scope=CS, low=20.5, high=22.0),
-        Level(id="night", name="Night", scope=CS, low=18.0, high=20.0),
-        Level(id="away", name="Away", scope=CS, low=15.0, high=17.0),
-        Level(id="cool", name="Cool", scope=ROOM, low=17.0, high=19.0),
-        Level(id="tank", name="Normal", scope=TANK, top=50.0),
-        Level(id="tank-more", name="More", scope=TANK, top=55.0),
+PRESETS = {
+    preset.id: preset
+    for preset in (
+        Preset(id="day", name="Day", scope=CS, low=20.5, high=22.0),
+        Preset(id="night", name="Night", scope=CS, low=18.0, high=20.0),
+        Preset(id="away", name="Away", scope=CS, low=15.0, high=17.0),
+        Preset(id="cool", name="Cool", scope=ROOM, low=17.0, high=19.0),
+        Preset(id="tank", name="Normal", scope=TANK, top=50.0),
+        Preset(id="tank-more", name="More", scope=TANK, top=55.0),
     )
 }
 
@@ -56,9 +56,9 @@ def local(day: int, hour: int, minute: int = 0) -> datetime:
     return datetime(2026, 12, day, hour, minute, tzinfo=CAL.zone)
 
 
-def band(created: datetime = T0, **kw: object) -> Intent:
+def comfort_range(created: datetime = T0, **kw: object) -> Intent:
     """Day 06:00 to 22:00, night otherwise, every day."""
-    return kinds.comfort_band(
+    return kinds.comfort_range(
         CS,
         [("day", ((), time(6), time(22))), ("night", ((), time(22), time(6)))],
         principal="user:anna",
@@ -69,7 +69,7 @@ def band(created: datetime = T0, **kw: object) -> Intent:
 
 def resolver(*intents: Intent, rooms: dict[str, str] | None = None) -> Resolver:
     active = [i.model_copy(update={"state": "active"}) for i in intents]
-    return Resolver(active, LEVELS, CAL, rooms or {})
+    return Resolver(active, PRESETS, CAL, rooms or {})
 
 
 def low_high(r: Resolver, at: datetime, scope: str = CS) -> tuple[float | None, float | None]:
@@ -93,10 +93,10 @@ def test_what_an_intent_must_say() -> None:
         )
     with pytest.raises(ValidationError, match="permanent intent"):
         Intent(
-            id="in-2", principal="u", created=T0, scope=CS, kind="comfort_band", tier="temporary"
+            id="in-2", principal="u", created=T0, scope=CS, kind="comfort_range", tier="temporary"
         )
     with pytest.raises(ValidationError, match="above the high end"):
-        Level(id="x", name="X", scope=CS, low=22, high=20)
+        Preset(id="x", name="X", scope=CS, low=22, high=20)
     with pytest.raises(ValidationError, match="gives a time"):
         Validity(ends="at")
 
@@ -114,7 +114,7 @@ def test_the_shape_as_json() -> None:
         "low": None,
         "high": None,
         "value": 50.0,
-        "level": None,
+        "preset": None,
         "unit": "degC",
     }
     assert Intent.model_validate_json(bath.model_dump_json()) == bath
@@ -128,8 +128,8 @@ def test_the_checked_in_schema_is_current() -> None:
 # --- what is in force ---------------------------------------------------------------------
 
 
-def test_a_weekly_pattern_and_its_levels() -> None:
-    r = resolver(band())
+def test_a_weekly_pattern_and_its_presets() -> None:
+    r = resolver(comfort_range())
     assert low_high(r, local(21, 7)) == (20.5, 22.0)
     assert low_high(r, local(21, 23)) == (18.0, 20.0)
     assert low_high(r, local(22, 5, 59)) == (18.0, 20.0)  # past midnight
@@ -139,7 +139,7 @@ def test_a_weekly_pattern_and_its_levels() -> None:
 
 
 def test_a_public_holiday_counts_as_sunday() -> None:
-    weekdays = kinds.comfort_band(
+    weekdays = kinds.comfort_range(
         CS,
         [("day", (WEEKDAYS, time(6), time(22))), ("night", ((5, 6), time(0), time(0)))],
         principal="u",
@@ -151,7 +151,7 @@ def test_a_public_holiday_counts_as_sunday() -> None:
 
 
 def test_seasons_and_outdoor_conditions() -> None:
-    winter = kinds.comfort_band(CS, [("day", ((), None, None))], principal="u", created=T0)
+    winter = kinds.comfort_range(CS, [("day", ((), None, None))], principal="u", created=T0)
     winter = winter.model_copy(
         update={
             "expectations": (
@@ -177,21 +177,21 @@ def test_seasons_and_outdoor_conditions() -> None:
 
 
 def test_a_default_applies_only_where_nothing_is_set() -> None:
-    seeded = kinds.comfort_band(
+    seeded = kinds.comfort_range(
         CS, [("night", ((), None, None))], principal="seed", created=T0, confirmed=False
     )
     assert low_high(resolver(seeded), local(21, 12)) == (18.0, 20.0)
-    assert low_high(resolver(seeded, band()), local(21, 12)) == (20.5, 22.0)
+    assert low_high(resolver(seeded, comfort_range()), local(21, 12)) == (20.5, 22.0)
 
 
 def test_warmer_is_an_offset_until_the_next_change() -> None:
     warmer = kinds.warmer(CS, 1.0, principal="user:bo", created=local(21, 8))
-    r = resolver(band(), warmer)
+    r = resolver(comfort_range(), warmer)
     assert low_high(r, local(21, 9)) == (21.5, 23.0)
     assert r.end(r.intents[1]) == local(21, 22)  # the pattern goes to night at 22:00
     assert low_high(r, local(21, 22, 30)) == (18.0, 20.0)
     # A pattern that doesn't change within a day: it lasts a day.
-    flat = kinds.comfort_band(CS, [("day", ((), None, None))], principal="u", created=T0)
+    flat = kinds.comfort_range(CS, [("day", ((), None, None))], principal="u", created=T0)
     r = resolver(flat, warmer)
     assert r.end(r.intents[1]) == local(22, 8)
 
@@ -199,18 +199,18 @@ def test_warmer_is_an_offset_until_the_next_change() -> None:
 def test_the_newest_temporary_intent_wins() -> None:
     warmer = kinds.warmer(CS, 1.0, principal="user:bo", created=local(21, 8))
     away = kinds.away(local(23, 18), {CS: "away"}, principal="user:anna", created=local(21, 9))
-    r = resolver(band(), warmer, away)
+    r = resolver(comfort_range(), warmer, away)
     found = r.in_force(local(21, 10))
     assert low_high(r, local(21, 10)) == (15.0, 17.0)
     assert found.paused[warmer.id].startswith("shadowed by away (user:anna) until 2026-12-23 18:00")
     assert found.paused[r.intents[0].id].startswith("shadowed by away")
-    # A warmer asked for after the away goes on top of the away's level.
+    # A warmer asked for after the away goes on top of the away's preset.
     later = kinds.warmer(CS, 1.0, principal="user:bo", created=local(21, 11))
-    assert low_high(resolver(band(), away, later), local(21, 12)) == (16.0, 18.0)
+    assert low_high(resolver(comfort_range(), away, later), local(21, 12)) == (16.0, 18.0)
 
 
 def test_comfort_waits_while_the_pump_has_heating_off() -> None:
-    standing = band()
+    standing = comfort_range()
     found = resolver(standing).in_force(local(21, 12), heating=False)
     assert found.bound("room_temp", CS) is None
     assert found.paused[standing.id] == "the pump's heating stop has heating off"
@@ -218,21 +218,21 @@ def test_comfort_waits_while_the_pump_has_heating_off() -> None:
 
 def test_rooms_inherit_unless_they_have_their_own() -> None:
     rooms = {ROOM: CS, "room:living": CS}
-    cool = kinds.comfort_band(ROOM, [("cool", ((), None, None))], principal="u", created=T0)
-    r = resolver(band(), cool, rooms=rooms)
+    cool = kinds.comfort_range(ROOM, [("cool", ((), None, None))], principal="u", created=T0)
+    r = resolver(comfort_range(), cool, rooms=rooms)
     assert low_high(r, local(21, 12), "room:living") == (20.5, 22.0)
     assert low_high(r, local(21, 12), ROOM) == (17.0, 19.0)
 
 
-def test_floors_and_the_ranking() -> None:
-    floor = kinds.hot_water_floor(TANK, 40.0, principal="u", created=T0)
-    stance = kinds.cost_stance(
-        ranking=["must_deadlines", "comfort_low", "should_deadlines", "comfort_high", "power_peak"],
+def test_minimums_and_the_order() -> None:
+    minimum = kinds.hot_water_minimum(TANK, 40.0, principal="u", created=T0)
+    stance = kinds.priority_order(
+        order=["must_deadlines", "comfort_low", "should_deadlines", "comfort_high", "power_peak"],
         price=True,
         principal="u",
         created=T0,
     )
-    found = resolver(band(), floor, stance).in_force(local(21, 12))
+    found = resolver(comfort_range(), minimum, stance).in_force(local(21, 12))
     tank = found.bound("tank_top_temp", TANK)
     assert tank is not None
     assert (tank.low, tank.low_rank) == (40.0, 1)
@@ -241,29 +241,29 @@ def test_floors_and_the_ranking() -> None:
     assert room.low_rank == 3  # comfort's low edge moved below must deadlines
     assert found.price is True
     # An order stored before price and the pools had rows: both last, as they were.
-    assert found.ranking[-2:] == ("pools", "price")
+    assert found.order[-2:] == ("pools", "price")
     assert found.rank("price") == 8
 
 
 def test_price_may_go_anywhere_below_must_hot_water() -> None:
     rest = ("comfort_low", "should_deadlines", "comfort_high", "power_peak", "pools")
-    order = ordered(("must_deadlines", "price", *rest))
-    assert order.index("price") == 1  # above the comfort ranges and the power limit too
+    found = ordered(("must_deadlines", "price", *rest))
+    assert found.index("price") == 1  # above the comfort ranges and the power limit too
     with pytest.raises(ValueError, match="price can't come before hot water that must be ready"):
         ordered(("price", "must_deadlines", *rest))
     with pytest.raises(ValueError, match="each once"):
         ordered(("comfort_low", "comfort_low"))
     # A stance off: nothing is moved by price.
-    off = kinds.cost_stance(ranking=RANKS, price=False, principal="u", created=T0)
-    assert resolver(band(), off).in_force(local(21, 12)).price is False
+    off = kinds.priority_order(order=PRIORITY_ORDER, price=False, principal="u", created=T0)
+    assert resolver(comfort_range(), off).in_force(local(21, 12)).price is False
 
 
-def test_hands_off_fireplace_and_boost() -> None:
-    off = kinds.hands_off(local(21, 20), principal="u", created=local(21, 8))
+def test_control_paused_fireplace_and_boost() -> None:
+    off = kinds.control_paused(local(21, 20), principal="u", created=local(21, 8))
     fire = kinds.fireplace(CS, principal="u", created=local(21, 8))
     boost = kinds.boost_now(TANK, principal="u", created=local(21, 8))
     found = resolver(off, fire, boost).in_force(local(21, 9))
-    assert found.hands_off_until == local(21, 20)
+    assert found.control_paused_until == local(21, 20)
     assert found.fireplace == {CS}
     assert found.boost == (boost.id,)
     assert resolver(fire).in_force(local(21, 15)).fireplace == frozenset()  # 6 hours on
@@ -303,9 +303,9 @@ CAPS = Capabilities(
 
 
 def test_a_contradiction_is_refused() -> None:
-    other = kinds.comfort_band(CS, [("away", ((), None, None))], principal="u", created=T0)
+    other = kinds.comfort_range(CS, [("away", ((), None, None))], principal="u", created=T0)
     existing = [other.model_copy(update={"state": "active"})]
-    verdict = check(band(), existing, LEVELS, CAPS, CAL, T0)
+    verdict = check(comfort_range(), existing, PRESETS, CAPS, CAL, T0)
     assert not verdict.accepted
     assert verdict.intent.state == "rejected"
     assert "contradicts what is set for pump:hp1/cs1: room temp at least 20.5 and at most 17" in (
@@ -314,22 +314,22 @@ def test_a_contradiction_is_refused() -> None:
 
 
 def test_what_is_refused_at_once() -> None:
-    standing_mqtt = band().model_copy(update={"principal": "mqtt"})
-    assert "MQTT" in (check(standing_mqtt, [], LEVELS, CAPS, CAL, T0).intent.why or "")
+    standing_mqtt = comfort_range().model_copy(update={"principal": "mqtt"})
+    assert "MQTT" in (check(standing_mqtt, [], PRESETS, CAPS, CAL, T0).intent.why or "")
     peak = kinds.power_peak(10, principal="u", created=T0)
-    assert "power reading" in (check(peak, [], LEVELS, CAPS, CAL, T0).intent.why or "")
-    unknown = kinds.comfort_band(CS, [("nope", ((), None, None))], principal="u", created=T0)
-    assert check(unknown, [], LEVELS, CAPS, CAL, T0).intent.why == "there is no preset 'nope'"
+    assert "power reading" in (check(peak, [], PRESETS, CAPS, CAL, T0).intent.why or "")
+    unknown = kinds.comfort_range(CS, [("nope", ((), None, None))], principal="u", created=T0)
+    assert check(unknown, [], PRESETS, CAPS, CAL, T0).intent.why == "there is no preset 'nope'"
     late = kinds.bath(
         TANK, 50, T0 - timedelta(hours=3), principal="u", created=T0 - timedelta(hours=4)
     )
-    assert check(late, [], LEVELS, CAPS, CAL, T0).intent.why == "it would already have ended"
+    assert check(late, [], PRESETS, CAPS, CAL, T0).intent.why == "it would already have ended"
 
 
 def test_the_answer_says_when_what_and_how_long() -> None:
     warmer = kinds.warmer(CS, 1.0, principal="user:bo", created=local(21, 8))
-    existing = [band().model_copy(update={"state": "active"})]
-    verdict = check(warmer, existing, LEVELS, CAPS, CAL, local(21, 8))
+    existing = [comfort_range().model_copy(update={"state": "active"})]
+    verdict = check(warmer, existing, PRESETS, CAPS, CAL, local(21, 8))
     assert verdict.accepted
     assert verdict.intent.state == "active"
     assert verdict.messages == (
@@ -337,31 +337,33 @@ def test_the_answer_says_when_what_and_how_long() -> None:
         "the floor heating will be 1 °C warmer in about 12 hours",
     )
     cooler = kinds.warmer(CS, -1.0, principal="user:bo", created=local(21, 8))
-    assert check(cooler, existing, LEVELS, CAPS, CAL, local(21, 8)).messages == (
+    assert check(cooler, existing, PRESETS, CAPS, CAL, local(21, 8)).messages == (
         "Cooler, please (-1 °C): until the next change, 2026-12-21 22:00",
         "the floor heating will be 1 °C cooler in about 12 hours",
     )
     away = kinds.away(local(23, 18), {CS: "away"}, principal="user:anna", created=local(21, 9))
-    later = check(away, [*existing, verdict.intent], LEVELS, CAPS, CAL, local(21, 9))
+    later = check(away, [*existing, verdict.intent], PRESETS, CAPS, CAL, local(21, 9))
     assert "Warmer, please (+1 °C) (user:bo) is set aside meanwhile" in later.messages
 
 
-def test_hands_off_lasts_at_most_two_days() -> None:
-    off = kinds.hands_off(local(21, 8) + timedelta(days=5), principal="u", created=local(21, 8))
+def test_control_paused_lasts_at_most_two_days() -> None:
+    off = kinds.control_paused(
+        local(21, 8) + timedelta(days=5), principal="u", created=local(21, 8)
+    )
     assert off.validity.at == local(23, 8)
     long = off.model_copy(update={"validity": Validity(ends="at", at=local(28, 8))})
-    verdict = check(long, [], LEVELS, CAPS, CAL, local(21, 8))
+    verdict = check(long, [], PRESETS, CAPS, CAL, local(21, 8))
     assert verdict.intent.validity.at == local(23, 8)
     assert "a pause in control lasts at most 48 hours" in verdict.messages
 
 
 def test_what_the_house_lacks_is_said() -> None:
     bare = Capabilities(systems=frozenset({CS}), offset=frozenset({CS}))
-    verdict = check(band(), [], LEVELS, bare, CAL, T0)
+    verdict = check(comfort_range(), [], PRESETS, bare, CAL, T0)
     assert verdict.accepted
     assert any("has no room sensor" in m for m in verdict.messages)
     morning = kinds.hot_water_by(TANK, [("tank", WEEKDAYS, time(7))], principal="u", created=T0)
-    assert any("not blocked" in m for m in check(morning, [], LEVELS, bare, CAL, T0).messages)
+    assert any("not blocked" in m for m in check(morning, [], PRESETS, bare, CAL, T0).messages)
 
 
 # --- kept ---------------------------------------------------------------------------------
@@ -373,8 +375,8 @@ async def service(tmp_path: Path) -> AsyncIterator[Intents]:
         await db.put(Location(latitude=57.7, longitude=12.0, timezone=ZONE))
         await db.put(Home(holidays="SE"))
         intents = Intents(db, AuditLog(tmp_path / "audit"), capabilities=lambda: CAPS)
-        for level in LEVELS.values():
-            await intents.put_level(level, who="admin", granted=frozenset({"*"}))
+        for preset in PRESETS.values():
+            await intents.put_preset(preset, who="admin", granted=frozenset({"*"}))
         yield intents
 
 
@@ -388,9 +390,9 @@ HOUSEHOLD = frozenset({"intent.temporary.create", "intent.temporary.create.away"
 
 async def test_rights_decide_who_may_ask(service: Intents, tmp_path: Path) -> None:
     with pytest.raises(Forbidden, match=r"intent\.standing\.write"):
-        await service.create(band(), granted=HOUSEHOLD, now=T0)
-    off = kinds.hands_off(local(21, 20), principal="user:bo", created=local(21, 8))
-    with pytest.raises(Forbidden, match=r"intent\.handsoff\.create"):
+        await service.create(comfort_range(), granted=HOUSEHOLD, now=T0)
+    off = kinds.control_paused(local(21, 20), principal="user:bo", created=local(21, 8))
+    with pytest.raises(Forbidden, match=r"intent\.pause\.create"):
         await service.create(off, granted=HOUSEHOLD, now=local(21, 8))
     warmer = kinds.warmer(CS, 1.0, principal="user:bo", created=local(21, 8))
     assert (await service.create(warmer, granted=HOUSEHOLD, now=local(21, 8))).accepted
@@ -427,17 +429,17 @@ async def test_intents_move_along_with_time(service: Intents) -> None:
 def every_kind() -> list[Intent]:
     who: dict[str, Any] = {"principal": "user:anna", "created": T0}
     return [
-        band(),
-        kinds.no_sensor_band(CS, steps=3, **who),
-        kinds.comfort_band(
+        comfort_range(),
+        kinds.no_sensor_comfort_range(CS, steps=3, **who),
+        kinds.comfort_range(
             CS, [("day", ((0, 1), time(6), time(22)))], season=("10-01", "04-30"), **who
         ),
         kinds.hot_water_by(
             TANK, [("tank", (5, 6), time(7)), (52.0, (), time(19))], strength="must", **who
         ),
-        kinds.hot_water_floor(TANK, 40.0, **who),
-        kinds.cost_stance(
-            ranking=(
+        kinds.hot_water_minimum(TANK, 40.0, **who),
+        kinds.priority_order(
+            order=(
                 "must_deadlines",
                 "price",
                 "comfort_low",
@@ -449,8 +451,8 @@ def every_kind() -> list[Intent]:
             price=True,
             **who,
         ),
-        kinds.addition_policy("limit", kw=3.0, **who),
-        kinds.addition_policy("pump", **who),
+        kinds.auxiliary_policy("limit", kw=3.0, **who),
+        kinds.auxiliary_policy("pump", **who),
         kinds.pool("pump:hp1/pool1", "day", pattern=[((5, 6), time(10), time(18))], **who),
         kinds.power_peak(9.0, pattern=[((), time(17), time(20))], **who),
         kinds.quiet_hours([((), time(22), time(7))], **who),
@@ -459,7 +461,7 @@ def every_kind() -> list[Intent]:
         kinds.bath(TANK, 52, local(21, 19), strength="should", **who),
         kinds.guests(local(23, 18), {CS: "day"}, hot_water="tank-more", **who),
         kinds.away(local(27, 18), {CS: "away"}, **who),
-        kinds.hands_off(local(22, 8), **who),
+        kinds.control_paused(local(22, 8), **who),
         kinds.fireplace(CS, **who),
         kinds.boost_now(TANK, **who),
     ]
@@ -503,9 +505,11 @@ async def test_changing_an_intent_in_place(service: Intents, tmp_path: Path) -> 
 
 
 async def test_changing_a_seeded_intent_makes_it_the_households(service: Intents) -> None:
-    seeded = kinds.no_sensor_band(CS, steps=2, principal="seed", created=T0, confirmed=False)
+    seeded = kinds.no_sensor_comfort_range(
+        CS, steps=2, principal="seed", created=T0, confirmed=False
+    )
     await service.create(seeded, granted=frozenset({"*"}), now=T0)
-    wider = kinds.no_sensor_band(CS, steps=3, principal="seed", created=T0)
+    wider = kinds.no_sensor_comfort_range(CS, steps=3, principal="seed", created=T0)
     # Changing someone else's needs intent.any.end, and its new contents their own right.
     with pytest.raises(Forbidden, match=r"intent\.standing\.write"):
         await service.edit(
@@ -518,12 +522,12 @@ async def test_changing_a_seeded_intent_makes_it_the_households(service: Intents
     assert kept.expectations[0].targets[0].high == 3
 
 
-async def test_a_level_in_use_stays(service: Intents) -> None:
-    await service.create(band(), granted=frozenset({"*"}), now=T0)
+async def test_a_preset_in_use_stays(service: Intents) -> None:
+    await service.create(comfort_range(), granted=frozenset({"*"}), now=T0)
     with pytest.raises(ValueError, match="is used by"):
-        await service.delete_level("day", who="admin", granted=frozenset({"*"}))
-    await service.delete_level("cool", who="admin", granted=frozenset({"*"}))
-    assert "cool" not in await service.levels()
+        await service.delete_preset("day", who="admin", granted=frozenset({"*"}))
+    await service.delete_preset("cool", who="admin", granted=frozenset({"*"}))
+    assert "cool" not in await service.presets()
 
 
 async def test_seeded_from_the_house_until_confirmed(service: Intents) -> None:
@@ -532,25 +536,28 @@ async def test_seeded_from_the_house_until_confirmed(service: Intents) -> None:
         rooms={ROOM: CS, "room:living": CS},
         room_means={ROOM: 20.4, "room:living": 21.6},
         tanks={TANK: (41.3, 50.8)},
-        addition=True,
+        auxiliary=True,
     )
     seeded = await service.seed(found, T0)
     assert {(i.kind, i.scope, i.tier, i.confirmed) for i in seeded} == {
-        ("comfort_band", CS, "default", False),
-        ("comfort_band", "pump:hp1/cs2", "default", False),
-        ("hot_water_floor", TANK, "protection", False),
-        ("addition_policy", "house", "default", False),
+        ("comfort_range", CS, "default", False),
+        ("comfort_range", "pump:hp1/cs2", "default", False),
+        ("hot_water_minimum", TANK, "protection", False),
+        ("auxiliary_policy", "house", "default", False),
     }
-    levels = await service.levels()
-    assert (levels["current-pump-hp1-cs1"].low, levels["current-pump-hp1-cs1"].high) == (20.5, 21.5)
-    assert levels["current-pump-hp1-dhw"].top == 50.5
+    presets = await service.presets()
+    assert (presets["current-pump-hp1-cs1"].low, presets["current-pump-hp1-cs1"].high) == (
+        20.5,
+        21.5,
+    )
+    assert presets["current-pump-hp1-dhw"].top == 50.5
     no_sensor = next(i for i in seeded if i.scope == "pump:hp1/cs2")
     assert no_sensor.parameters == {"no_sensor": True}
     assert await service.seed(found, T0) == []  # once
     found_in_force = await service.in_force(local(21, 12))
-    floor = found_in_force.bound("tank_top_temp", TANK)
-    assert floor is not None
-    assert floor.low == 41.0
+    minimum = found_in_force.bound("tank_top_temp", TANK)
+    assert minimum is not None
+    assert minimum.low == 41.0
     confirmed = await service.confirm(
         next(i.id for i in seeded if i.scope == CS), who="admin", granted=frozenset({"*"})
     )

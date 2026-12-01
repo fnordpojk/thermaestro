@@ -99,7 +99,7 @@ NodeKind = (
         "dhw_tank",
         "pool",
         "compressor",
-        "addition",
+        "auxiliary",
         "brine_circuit",
         "ventilation",
         "room",

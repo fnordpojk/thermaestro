@@ -15,7 +15,7 @@ What it does, in short:
   as its walls do, not a degree in minutes. It starts as a house already lived in, the
   mass and the emitter where the weather holds them;
 - the pump: the curve plus the offset gives the supply temperature it aims for; degree
-  minutes add up the shortfall; the compressor starts at -60 and stops at 0; the addition
+  minutes add up the shortfall; the compressor starts at -60 and stops at 0; the auxiliary heater
   starts deeper down, only below its stop temperature (47376) and within its power
   (47212); heating stops while the day's mean outdoor temperature is above 47375;
 - hot water before heating: a charge starts when the charge sensor (BT6) falls to the
@@ -44,7 +44,7 @@ FLOW_W_K = 0.25 * WATER_J_KG_K
 CURVES = {1: 47007, 2: 47006, 3: 47005, 4: 47004, 5: 48489, 6: 48488, 7: 47567, 8: 47525}
 """Each climate system's curve register."""
 START_DM, STOP_DM = -60.0, 0.0
-ADDITION_DM = -400.0
+AUXILIARY_DM = -400.0
 MIN_OFF_S = 1200.0
 """The least time between a compressor stop and the next start."""
 STARTING_S = 60.0
@@ -63,8 +63,8 @@ DEFAULTS: dict[int, int] = {
     47050: 1,  # periodic increase on
     47051: 7,  # every 7 days (the factory's is 14; Thermaestro blocks only at 7 or less)
     47375: 170,  # heating stop, 17 °C
-    47376: 50,  # addition stop, 5 °C
-    47212: 650,  # internal addition at most 6.5 kW
+    47376: 50,  # auxiliary heater's stop, 5 °C
+    47212: 650,  # internal auxiliary heater at most 6.5 kW
     47137: 0,  # auto mode
     47134: 30,  # hot water and heating take turns of 30 min
     47135: 30,
@@ -133,7 +133,7 @@ class Plant:
     mean_out: float = 0.0
     compressor_on: bool = False
     compressor_since: float = -1e9
-    addition_kw: float = 0.0
+    auxiliary_kw: float = 0.0
     demand: str = "idle"
     turn_since: float = 0.0
     charging: str | None = None
@@ -231,7 +231,7 @@ class Plant:
 
     def write(self, register: int, value: int) -> bool:
         """A write over the bus: whether the pump accepted it. Accepted isn't kept for
-        `not_kept` registers; the addition's stop is kept no higher than the heating stop,
+        `not_kept` registers; the auxiliary heater's stop is kept no higher than the heating stop,
         as the manual says."""
         if register in self.refuse:
             return False
@@ -286,16 +286,16 @@ class Plant:
             self.compressor_on, self.compressor_since = False, self.t
         if self.compressor_on:
             self.run_s += dt
-        # The addition: deep degree minutes, below its stop temperature, within its power.
+        # The auxiliary heater: deep degree minutes, below its stop temperature, within its power.
         allowed = heating_allowed and self.mean_out < self.register(47376)
         most = max(0.0, self.register(47212, 100))
-        if demand == "heating" and allowed and self.dm <= ADDITION_DM:
-            depth = (ADDITION_DM - self.dm) / 100 + 1
-            self.addition_kw = min(most, round(depth) * most / 3)
+        if demand == "heating" and allowed and self.dm <= AUXILIARY_DM:
+            depth = (AUXILIARY_DM - self.dm) / 100 + 1
+            self.auxiliary_kw = min(most, round(depth) * most / 3)
         elif self.charging == "periodic" and self.bottom > 50:
-            self.addition_kw = min(most, 3.0)
+            self.auxiliary_kw = min(most, 3.0)
         else:
-            self.addition_kw = 0.0
+            self.auxiliary_kw = 0.0
         brine_in = s.weather.ground_c - 2.0 * min(1.0, self.run_s / 3600)
         # Heat from the compressor, by where it goes.
         heat_w = 0.0
@@ -308,10 +308,10 @@ class Plant:
             cop = carnot_cop(condensing, brine_in - 3)
         self.brine_drop = heat_w * (1 - 1 / cop) / s.brine_w_k if heat_w else 0.0
         self.cop = cop if heat_w else 0.0
-        elec_w = (heat_w / cop if heat_w else 0.0) + self.addition_kw * 1000
+        elec_w = (heat_w / cop if heat_w else 0.0) + self.auxiliary_kw * 1000
         if self.compressor_on:
             elec_w += 80.0  # circulation pumps
-        added_w = self.addition_kw * 1000
+        added_w = self.auxiliary_kw * 1000
         for zone in self.zones:
             zone.heat_w = 0.0
         if demand == "heating":
@@ -489,7 +489,7 @@ class Plant:
         r[43433] = 20
         r[43437] = 70 if self.compressor_on else 30
         r[43439] = 60 if self.compressor_on else 0
-        r[43084] = s16(self.addition_kw, 100)
+        r[43084] = s16(self.auxiliary_kw, 100)
         r[43005] = s16(self.dm)
         self.registers32[42437] = round(self.heat["dhw"] * 10)
         self.registers32[42439] = round(self.heat["heating"] * 10)

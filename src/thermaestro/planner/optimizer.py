@@ -46,8 +46,8 @@ from ..learn.occupied import Expected, asked_away
 from ..learn.pool import POOL
 from ..learn.pump import Water
 from ..optimize import (
-    Addition,
-    Band,
+    Auxiliary,
+    ComfortRange,
     Deadline,
     Plan,
     Pool,
@@ -83,7 +83,7 @@ continues there until its own limit, and delays the next one rather than run alo
 WATER_KJ_L_K = 4.186
 MUST_MARGIN = 1.0
 """A `must` hot-water deadline is planned this much warmer: what is drawn isn't known."""
-ADDITION_KW = 3.0
+AUXILIARY_KW = 3.0
 """The auxiliary heater's power where the pump doesn't say."""
 BEYOND = 1.0
 """How far past the offsets the house was learned on the plan may go, in steps."""
@@ -103,7 +103,7 @@ HOUSE_UNPROVED = mark("its house model hasn't been validated")
 NO_OFFSET = mark("its offset isn't a controlled setting in use")
 TANK_UNPROVED = mark("its standing loss and its week haven't been validated")
 NO_VOLUME = mark("its volume isn't known")
-NO_BAND = mark("it has no comfort range")
+NO_COMFORT_RANGE = mark("it has no comfort range")
 NO_TANK_LEVER = mark("neither its block nor its boost is a controlled setting in use")
 NO_POOL_LEVER = mark("none of its controlled settings is in use")
 NO_ROOM = mark("no room in it has a fresh temperature")
@@ -324,7 +324,7 @@ class Optimizer:
         tanks_only = Problem(
             last.problem.slots,
             tanks=last.problem.tanks,
-            ranking=last.problem.ranking,
+            order=last.problem.order,
             price=last.problem.price,
         )
         decisions = settings.decide(last.plan, tanks_only, await self.now(sit, tanks_only))
@@ -366,23 +366,23 @@ class Optimizer:
                 continue
             pools.append(found_pool)
             covered |= {f"{scope}/start_temp", f"{scope}/stop_temp"}
-        addition = self._addition(sit)
-        if addition is not None and systems:
+        auxiliary = self._auxiliary(sit)
+        if auxiliary is not None and systems:
             covered |= {
                 ref
                 for ref in sit.settings
-                if ref.endswith(("/addition/stop_temp", "/addition/max_power"))
+                if ref.endswith(("/auxiliary/stop_temp", "/auxiliary/max_power"))
             }
         else:
-            addition = None
+            auxiliary = None
         published = [p for p in sit.prices if not p.estimated]
         problem = Problem(
             tuple(slots),
             tuple(systems),
             tuple(tanks),
             tuple(pools),
-            addition,
-            tuple(sit.force.ranking),
+            auxiliary,
+            tuple(sit.force.order),
             sit.force.price and bool(published),
         )
         return problem, frozenset(c for c in covered if c in sit.settings), notes
@@ -537,7 +537,7 @@ class Optimizer:
                 draw = self._draw(unit, "heating", info.get("rating"))
                 pump += (ran or 0.0) * (draw or 0.0)
             instance, path = split(unit)
-            added = await self._hour_mean(Key(instance, f"{path}/addition/power"), now)
+            added = await self._hour_mean(Key(instance, f"{path}/auxiliary/power"), now)
             pump += added or 0.0
         return max(0.0, house * found[1] - pump)
 
@@ -607,7 +607,7 @@ class Optimizer:
         lowest = max(setting.low if setting.low is not None else -10.0, curve.low - BEYOND)
         highest = min(setting.high if setting.high is not None else 10.0, curve.high + BEYOND)
         margin = min(MARGIN_MOST, max(MARGIN_LEAST, MARGIN_ERRORS * fit.error))
-        bands: dict[str, list[Band]] = {r.scope: [] for r in rooms}
+        comfort_ranges: dict[str, list[ComfortRange]] = {r.scope: [] for r in rooms}
         lows: dict[str, list[float | None]] = {r.scope: [] for r in rooms}
         whose: dict[str, list[tuple[str, ...]]] = {r.scope: [] for r in rooms}
         fireplace: list[bool] = []
@@ -617,7 +617,7 @@ class Optimizer:
             fireplace.append(system in force.fireplace or "house" in force.fireplace)
             for r in rooms:
                 bound = force.bound("room_temp", r.scope) or force.bound("room_temp", system)
-                bands[r.scope].append(_inside(bound, margin))
+                comfort_ranges[r.scope].append(_inside(bound, margin))
                 lows[r.scope].append(bound.low if bound is not None else None)
                 whose[r.scope].append(bound.by if bound is not None else ())
         reach = rules._response_h(sit, system)
@@ -639,7 +639,7 @@ class Optimizer:
                 mean,
                 before,
                 tuple(
-                    Room(r.scope, temps[r.scope] - mean, tuple(bands[r.scope]), r.name)
+                    Room(r.scope, temps[r.scope] - mean, tuple(comfort_ranges[r.scope]), r.name)
                     for r in rooms
                 ),
                 float(share),
@@ -770,7 +770,7 @@ class Optimizer:
             draws.append(tank.draws[i] / 4 if 0 <= i < len(tank.draws) else 0.0)
         ceiling = self._learnings.used(CEILING, scope)
         top = float(ceiling) if isinstance(ceiling, int | float) else (tank.stop or 55.0)
-        floor = sit.force.bound("tank_top_temp", scope)
+        minimum = sit.force.bound("tank_top_temp", scope)
         deadlines = []
         for d in sit.deadlines:
             if d.scope not in (scope, "house"):
@@ -791,7 +791,7 @@ class Optimizer:
                 max(top, level),
                 float(share),
                 draw,
-                floor=floor.low if floor is not None else None,
+                minimum=minimum.low if minimum is not None else None,
                 # A spent block, released, can't block it: the pump charges at its built-in
                 # start. While still active, the start read is the lowered one: not counted on.
                 least=tank.start
@@ -814,7 +814,7 @@ class Optimizer:
         if not isinstance(model, dict) or temp is None:
             return None, POOL_UNPROVED
         if bound is None or bound.low is None or bound.high is None:
-            return None, NO_BAND
+            return None, NO_COMFORT_RANGE
         unit = self._unit_of(scope)
         draw = self._draw(unit, "pool", units.get(unit, {}).get("rating"))
         if draw is None:
@@ -825,28 +825,28 @@ class Optimizer:
                 temp,
                 float(model["a"]),
                 float(model["b"]),
-                (Band(bound.low, bound.high),) * SLOTS,
+                (ComfortRange(bound.low, bound.high),) * SLOTS,
                 draw,
             ),
             "",
         )
 
-    def _addition(self, sit: Situation) -> Addition | None:
+    def _auxiliary(self, sit: Situation) -> Auxiliary | None:
         stop = next(
-            (lv for r, lv in sit.settings.items() if r.endswith("/addition/stop_temp")), None
+            (lv for r, lv in sit.settings.items() if r.endswith("/auxiliary/stop_temp")), None
         )
         power = next(
-            (lv for r, lv in sit.settings.items() if r.endswith("/addition/max_power")), None
+            (lv for r, lv in sit.settings.items() if r.endswith("/auxiliary/max_power")), None
         )
         if stop is None and power is None:
-            return self._own_addition()
-        bound = sit.force.bound("addition", "house")
+            return self._own_auxiliary()
+        bound = sit.force.bound("auxiliary", "house")
         policy = str(bound.value) if bound is not None and bound.value is not None else "pump"
-        kw = rules._number(power.current, power.high or ADDITION_KW) if power else ADDITION_KW
+        kw = rules._number(power.current, power.high or AUXILIARY_KW) if power else AUXILIARY_KW
         limit = bound.high if bound is not None else None
-        return Addition(kw, policy, limit)
+        return Auxiliary(kw, policy, limit)
 
-    def _own_addition(self) -> Addition | None:
+    def _own_auxiliary(self) -> Auxiliary | None:
         """With neither of the auxiliary heater's controlled settings in use, the pump's
         built-in auxiliary heater: its power and its stop as the pump has them, read back
         through those controlled settings, and the mean outdoor temperature its stop is set
@@ -859,8 +859,11 @@ class Optimizer:
             unit = None
             for setting in described.settings:
                 point = setting.verify.point
-                if setting.path.endswith(("/addition/max_power", "/addition/stop_temp")) and point:
-                    unit = setting.path.partition("/addition/")[0]
+                if (
+                    setting.path.endswith(("/auxiliary/max_power", "/auxiliary/stop_temp"))
+                    and point
+                ):
+                    unit = setting.path.partition("/auxiliary/")[0]
                     value = self._number(self._values.latest.get(Key(instance_id, point)))
                     if value is not None:
                         found[setting.path.rpartition("/")[2]] = value
@@ -870,7 +873,7 @@ class Optimizer:
             mean = self._number(
                 self._values.latest.get(Key(instance_id, f"{unit}/outdoor.temp.mean"))
             )
-            return Addition(power, own=True, stop_c=found.get("stop_temp"), mean_c=mean)
+            return Auxiliary(power, own=True, stop_c=found.get("stop_temp"), mean_c=mean)
         return None
 
     # --- what is observed now --------------------------------------------------------------
@@ -878,14 +881,14 @@ class Optimizer:
     async def now(self, sit: Situation, problem: Problem) -> "settings.Now":
         tanks = {}
         for scope, tank in sit.tanks.items():
-            floor = sit.force.bound("tank_top_temp", scope)
+            minimum = sit.force.bound("tank_top_temp", scope)
             block = sit.settings.get(f"{scope}/block")
             # Thermal storage only where the fail-safe timeout covers the block; behind a
             # plain gateway, as before.
             battery = block is not None and block.failsafe
             tanks[scope] = settings.TankNow(
                 tank.top,
-                floor.low if floor is not None else None,
+                minimum.low if minimum is not None else None,
                 sit.demand == "dhw",
                 spent=scope in sit.memory.spent,
                 room=not battery
@@ -897,13 +900,13 @@ class Optimizer:
         below: dict[str, str] = {}
         above: dict[str, str] = {}
         for room in sit.rooms:
-            band = rules._band(sit, room)
-            if room.temp is None or band is None or room.weight <= 0:
+            comfort_range = rules._comfort_range(sit, room)
+            if room.temp is None or comfort_range is None or room.weight <= 0:
                 continue
             name = room.name or rules._name(room.scope)
-            if room.temp < band[0]:
+            if room.temp < comfort_range[0]:
                 below.setdefault(room.system, name)
-            elif room.temp > band[1]:
+            elif room.temp > comfort_range[1]:
                 above.setdefault(room.system, name)
         on, stopped = self._compressor(sit)
         starts = await self._starts_today(sit)
@@ -912,7 +915,7 @@ class Optimizer:
             found = self._learnings.used(STARTS, unit)
             if isinstance(found, int | float):
                 pace = float(found)
-        bound = sit.force.bound("addition", "house")
+        bound = sit.force.bound("auxiliary", "house")
         local = sit.now.astimezone(sit.zone)
         midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
         recent = await self._recent(midnight.timestamp())
@@ -1011,13 +1014,15 @@ def replace_planner(d: Decision) -> Decision:
     return replace(d, planner="optimizer")
 
 
-def _inside(bound: Any, margin: float) -> Band:
+def _inside(bound: Any, margin: float) -> ComfortRange:
     """A room's comfort range less a margin on each side, for the house model's own error; a
     comfort range narrower than both margins is planned at its middle."""
     if bound is None:
-        return Band()
+        return ComfortRange()
     low, high = bound.low, bound.high
     if low is not None and high is not None and high - low < 2 * margin:
         middle = (low + high) / 2
-        return Band(middle, middle)
-    return Band(None if low is None else low + margin, None if high is None else high - margin)
+        return ComfortRange(middle, middle)
+    return ComfortRange(
+        None if low is None else low + margin, None if high is None else high - margin
+    )

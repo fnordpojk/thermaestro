@@ -17,7 +17,7 @@ from ..auth import AccountError, Forbidden
 from ..auth.permissions import PERMISSIONS
 from ..cap.defaults import assume
 from ..intents import Forbidden as IntentForbidden
-from ..intents import Intent, Level
+from ..intents import Intent, Preset
 from ..intents import NotFound as IntentNotFound
 from ..intents.requests import Request, build, request_of
 from ..store import Control, Home, Rated
@@ -144,7 +144,7 @@ class ControlOperations:
             now=clock.now().astimezone(self.zone),
             systems=scopes["systems"],
             tanks=scopes["tanks"],
-            levels=await self.level_list(caller),
+            presets=await self.preset_list(caller),
         )
         return {"kind": found.kind, "request": found.request, "missing": list(found.missing)}
 
@@ -194,10 +194,10 @@ class ControlOperations:
                 for _, b in sorted(found.bounds.items())
             ],
             "paused": found.paused,
-            "hands_off_until": (
-                found.hands_off_until.isoformat() if found.hands_off_until else None
+            "control_paused_until": (
+                found.control_paused_until.isoformat() if found.control_paused_until else None
             ),
-            "ranking": list(found.ranking),
+            "order": list(found.order),
             "price": found.price,
         }
 
@@ -209,7 +209,8 @@ class ControlOperations:
         force = resolver.in_force(clock.now())
         out = []
         for intent in sorted(
-            resolver.intents, key=lambda i: (i.tier not in ("temporary", "hands_off"), i.created)
+            resolver.intents,
+            key=lambda i: (i.tier not in ("temporary", "control_paused"), i.created),
         ):
             end = resolver.end(intent)
             out.append(
@@ -254,25 +255,25 @@ class ControlOperations:
         )
         return out
 
-    async def level_list(self, caller: "Caller") -> dict[str, Level]:
+    async def preset_list(self, caller: "Caller") -> dict[str, Preset]:
         caller.principal.require("plan.read")
-        return await self._intents().levels()
+        return await self._intents().presets()
 
-    async def put_level(self, caller: "Caller", id: str, body: dict[str, Any]) -> Level:
+    async def put_preset(self, caller: "Caller", id: str, body: dict[str, Any]) -> Preset:
         from .operations import _validated
 
-        level = _validated(Level, {**body, "id": id}, "the preset")
+        preset = _validated(Preset, {**body, "id": id}, "the preset")
         try:
-            await self._intents().put_level(
-                level, who=self._asker(caller), granted=self._granted(caller)
+            await self._intents().put_preset(
+                preset, who=self._asker(caller), granted=self._granted(caller)
             )
         except IntentForbidden as e:
             raise Forbidden(e.right) from None
-        return level
+        return preset
 
-    async def delete_level(self, caller: "Caller", id: str) -> None:
+    async def delete_preset(self, caller: "Caller", id: str) -> None:
         try:
-            await self._intents().delete_level(
+            await self._intents().delete_preset(
                 id, who=self._asker(caller), granted=self._granted(caller)
             )
         except IntentForbidden as e:
@@ -839,7 +840,7 @@ class ControlOperations:
             "house_kw": sit.house_kw if sit is not None else None,
             "limit_kw": limit,
             "limit_why": grid.why if grid is not None and limit == grid.kw else None,
-            "ranking": list(sit.force.ranking) if sit is not None else [],
+            "order": list(sit.force.order) if sit is not None else [],
             "at": last.t.isoformat() if last else None,
             "decisions": [
                 {

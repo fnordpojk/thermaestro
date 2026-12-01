@@ -219,13 +219,13 @@ def test_a_offline_planner_has_everything_put_back(tmp_path: Path) -> None:
 
 # --- shadow decides as control would -------------------------------------------------------
 
-LEVERS = ("dhw/block", "dhw/boost_once", "cs1/heating.offset", "addition/stop_temp")
+LEVERS = ("dhw/block", "dhw/boost_once", "cs1/heating.offset", "auxiliary/stop_temp")
 
 
 async def stand_in(sim: Sim) -> None:
     """A stand-in planner, by the clock and the tank's top: block hot water in the morning
     and evening peaks, boost at midday if the top is cool, raise the offset at night, keep
-    the addition off in the evening."""
+    the auxiliary heater off in the evening."""
     hour = clock.now().hour
     peak = 6 <= hour < 9 or 17 <= hour < 20
     await sim.act("dhw/block", "activate" if peak else "release")
@@ -233,7 +233,7 @@ async def stand_in(sim: Sim) -> None:
     if hour == 13 and top is not None and top < 49:
         await sim.act("dhw/boost_once", "start")
     await sim.act("cs1/heating.offset", "set", {"value": 1 if hour < 5 else 0})
-    await sim.act("addition/stop_temp", "set", {"value": -20.0 if 16 <= hour < 21 else 5.0})
+    await sim.act("auxiliary/stop_temp", "set", {"value": -20.0 if 16 <= hour < 21 else 5.0})
 
 
 def intended(sim: Sim) -> list[tuple[float, str, str, str]]:

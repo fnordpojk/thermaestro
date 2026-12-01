@@ -35,11 +35,17 @@ SETTINGS = 39
 COLUMNS = ("acts", "claims", "claim_inflight", "claim_unit", "planned")
 ACTIVE = 40
 """The migration that named a block's being on `active`: below it, `held`."""
+INTENTS = 42
+"""The migration that named the intents' words as the terms have them: below it, the presets'
+table is `levels`."""
 
 
 def back(raw: sqlite3.Connection, version: int) -> None:
     """The database as at `version`, so that the migrations after it run again: below the
     renames, with its tables and columns under their old names."""
+    presets = raw.execute("SELECT 1 FROM sqlite_schema WHERE name = 'presets'").fetchone()
+    if version < INTENTS and presets:
+        raw.execute("ALTER TABLE presets RENAME TO levels")
     active = raw.execute(
         "SELECT 1 FROM pragma_table_info('claims') WHERE name = 'active'"
     ).fetchone()
@@ -477,10 +483,10 @@ async def test_the_cost_comfort_balance_becomes_prices_switch(tmp_path: Path) ->
     """Above 0 is on, 0 off; the order stays as stored; the right's new name wherever it was
     granted, and a second run changes nothing."""
     path = tmp_path / "thermaestro.db"
-    ranking = ["comfort_low", "must_deadlines", "should_deadlines", "comfort_high", "power_peak"]
+    order = ["comfort_low", "must_deadlines", "should_deadlines", "comfort_high", "power_peak"]
 
     def stance(slider: float) -> str:
-        parameters = {"ranking": ranking, "slider": slider}
+        parameters = {"ranking": order, "slider": slider}  # as a version-35 database holds it
         return json.dumps({"kind": "cost_stance", "parameters": parameters})
 
     def fill(t: Transaction) -> None:
@@ -512,8 +518,8 @@ async def test_the_cost_comfort_balance_becomes_prices_switch(tmp_path: Path) ->
                 ).fetchall()
             )
             token = await db.run(lambda t: t.execute("SELECT permissions FROM tokens").fetchone())
-        assert bodies["on"]["parameters"] == {"ranking": ranking, "price": True}
-        assert bodies["off"]["parameters"] == {"ranking": ranking, "price": False}
+        assert bodies["on"]["parameters"] == {"order": order, "price": True}
+        assert bodies["off"]["parameters"] == {"order": order, "price": False}
         granted = [r for (r,) in rights]
         assert "intent.slider.write" not in granted
         assert granted.count("intent.price.write") == 2
@@ -822,6 +828,132 @@ async def test_the_fail_safe_timeouts_names_wherever_they_are_stored(tmp_path: P
             {"path": "hp1", "transport": {"fate": "exact", "failsafe": "supported"}},
             {"path": "hp1/dhw", "transport": None},
         ]
+
+
+async def test_the_intents_words_and_the_auxiliary_heater_wherever_they_are_stored(
+    tmp_path: Path,
+) -> None:
+    """Migration 42: intent kinds, tiers and fields, the rights, the presets' table, the
+    hot-water minimum's events and summaries, and the auxiliary heater's node in every path;
+    what else they hold stays, and a second run changes nothing."""
+    path = tmp_path / "thermaestro.db"
+    async with await Database.open(path):
+        pass
+    paused = {"kind": "hands_off", "tier": "hands_off", "parameters": {"until": "x"}}
+    stance = {"kind": "cost_stance", "tier": "default", "parameters": {"ranking": ["a"]}}
+    band = {
+        "kind": "comfort_band",
+        "expectations": [{"targets": [{"name": "room_temp", "level": "day"}]}],
+        "parameters": {"pattern": [{"level": "day", "days": [0]}]},
+    }
+    away = {"kind": "away", "parameters": {"levels": {"pump:hp1/cs1": "frost"}}}
+    policy = {
+        "kind": "addition_policy",
+        "expectations": [{"targets": [{"name": "addition", "value": "auto"}]}],
+    }
+    with closing(sqlite3.connect(path, autocommit=True)) as raw:
+        back(raw, INTENTS - 1)
+        raw.executemany(
+            "INSERT INTO intents (id, body, state, created) VALUES (?, ?, 'active', 1)",
+            [
+                (n, json.dumps(b))
+                for n, b in (("p", paused), ("s", stance), ("b", band), ("a", away), ("x", policy))
+            ],
+        )
+        raw.execute("INSERT INTO levels (id, body) VALUES ('day', '{\"low\": 20}')")
+        raw.execute(
+            "INSERT INTO events (key, kind, scope, audience, principal, message, args, raised,"
+            " changed, cleared) VALUES ('floor.broken:pump:hp1/dhw', 'floor.broken',"
+            " 'pump:hp1/dhw', 'house', NULL, 'below %(floor)s °C', '{\"floor\": 42.0}', 1, 1, 1)"
+        )
+        raw.execute(
+            "INSERT INTO summaries (day, made, body) VALUES ('2026-12-01', 1, ?)",
+            (json.dumps({"floors": [{"name": "x", "minutes": 3}], "rooms": []}),),
+        )
+        raw.execute(
+            "INSERT INTO history (instance, point, t, value, text, quality)"
+            " VALUES ('pump', 'hp1/addition/power', 1, 0.0, NULL, 'good')"
+        )
+        raw.execute(
+            "INSERT INTO acts (t, setting, op, params, who, why, mode, outcome)"
+            " VALUES (1, 'pump:hp1/addition/stop_temp', 'set', '{}', 'p', 'w', 'shadow',"
+            " 'shadowed')"
+        )
+        raw.execute(
+            "INSERT INTO config (kind, id, body, updated) VALUES ('control', '', ?, '')",
+            (json.dumps({"settings": {"pump:hp1/addition/max_power": "shadow"}}),),
+        )
+        raw.execute(
+            "INSERT INTO described (instance, body, updated) VALUES ('pump', ?, 1)",
+            (json.dumps({"nodes": [{"path": "hp1/addition", "kind": "addition"}]}),),
+        )
+        raw.execute(
+            "INSERT INTO learned (key, body, updated) VALUES ('pump.energy@pump:hp1', ?, 1)",
+            (json.dumps({"why": "%(addition)s kWh", "args": {"days": 7, "addition": 0.1}}),),
+        )
+        raw.execute("INSERT INTO group_permissions VALUES ('Household', 'intent.levels.write')")
+    for _ in range(2):
+        with closing(sqlite3.connect(path, autocommit=True)) as raw:
+            back(raw, INTENTS - 1)
+        async with await Database.open(path) as db:
+            assert db.renamed["cost_stance"] == "priority_order"
+
+            def read(t: Transaction) -> dict[str, object]:
+                one = t.execute
+                return {
+                    "intents": {i: json.loads(b) for i, b in one("SELECT id, body FROM intents")},
+                    "presets": one("SELECT id FROM presets").fetchall(),
+                    "event": one("SELECT key, kind, message, args FROM events").fetchone(),
+                    "summary": json.loads(one("SELECT body FROM summaries").fetchone()[0]),
+                    "point": one("SELECT point FROM history").fetchone()[0],
+                    "act": one("SELECT setting FROM acts").fetchone()[0],
+                    "control": json.loads(
+                        one("SELECT body FROM config WHERE kind = 'control'").fetchone()[0]
+                    ),
+                    "described": json.loads(one("SELECT body FROM described").fetchone()[0]),
+                    "learned": json.loads(one("SELECT body FROM learned").fetchone()[0]),
+                    "granted": one(
+                        "SELECT permission FROM group_permissions"
+                        " WHERE permission LIKE 'intent.%s.write'"
+                    ).fetchall(),
+                }
+
+            found = await db.run(read)
+        intents = found["intents"]
+        assert isinstance(intents, dict)
+        assert (intents["p"]["kind"], intents["p"]["tier"]) == ("control_paused", "control_paused")
+        assert (intents["s"]["kind"], intents["s"]["parameters"]) == (
+            "priority_order",
+            {"order": ["a"]},
+        )
+        assert intents["b"]["kind"] == "comfort_range"
+        assert intents["b"]["expectations"][0]["targets"][0] == {
+            "name": "room_temp",
+            "preset": "day",
+        }
+        assert intents["b"]["parameters"] == {"pattern": [{"preset": "day", "days": [0]}]}
+        assert intents["a"]["parameters"] == {"presets": {"pump:hp1/cs1": "frost"}}
+        assert intents["x"]["kind"] == "auxiliary_policy"
+        assert intents["x"]["expectations"][0]["targets"][0]["name"] == "auxiliary"
+        assert found["presets"] == [("day",)]
+        event = found["event"]
+        assert isinstance(event, tuple)
+        assert event[:3] == (
+            "minimum.broken:pump:hp1/dhw",
+            "minimum.broken",
+            "below %(minimum)s °C",
+        )
+        assert json.loads(event[3]) == {"minimum": 42.0}
+        assert found["summary"] == {"minimums": [{"name": "x", "minutes": 3}], "rooms": []}
+        assert found["point"] == "hp1/auxiliary/power"
+        assert found["act"] == "pump:hp1/auxiliary/stop_temp"
+        assert found["control"] == {"settings": {"pump:hp1/auxiliary/max_power": "shadow"}}
+        assert found["described"] == {"nodes": [{"path": "hp1/auxiliary", "kind": "auxiliary"}]}
+        assert found["learned"] == {
+            "why": "%(auxiliary)s kWh",
+            "args": {"days": 7, "auxiliary": 0.1},
+        }
+        assert found["granted"] == [("intent.presets.write",)]
 
 
 async def test_what_the_migrations_renamed_is_known_once(tmp_path: Path) -> None:

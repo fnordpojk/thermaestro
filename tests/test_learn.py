@@ -299,7 +299,7 @@ async def test_the_house_draws_more_while_the_compressor_runs() -> None:
     assert flat[0] == "not_usable"
 
 
-async def test_the_addition_is_seen_before_it_counts() -> None:
+async def test_the_auxiliary_is_seen_before_it_counts() -> None:
     expect = Expect(moves=False, relation=runs_and_stops)
     off = await judged(every(300, lambda t: 0.0), expect)
     assert off[:2] == ("not_yet", "The auxiliary heater wasn't observed running in the last week.")

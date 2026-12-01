@@ -64,10 +64,10 @@ class House:
             tanks=frozenset(tanks),
             block=frozenset(t for t in tanks if f"{t}/block" in usable),
             pools=frozenset(p for p in pools if any(u.startswith(f"{p}/") for u in usable)),
-            addition=any(
+            auxiliary=any(
                 any(u.startswith(f"{i}:{p}/") for u in usable)
                 for i, p, k in nodes
-                if k == "addition"
+                if k == "auxiliary"
             ),
             power=any(k.point.endswith("grid.import.power") for k in self._values.latest),
             prices=prices,
@@ -115,7 +115,7 @@ class House:
             room_means=means,
             tanks=tanks,
             pools=pools,
-            addition=caps.addition,
+            auxiliary=caps.auxiliary,
         )
 
     def _registers(self, scopes: frozenset[str]) -> dict[str, tuple[float, float]]:

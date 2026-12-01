@@ -32,7 +32,7 @@ MISSED_S = 1800.0
 BELOW = 0.1
 """°C below its comfort range's low edge a room must be to count as below it."""
 
-FLOOR_BROKEN = mark("The hot water fell below its minimum temperature of %(floor)s °C")
+MINIMUM_BROKEN = mark("The hot water fell below its minimum temperature of %(minimum)s °C")
 NO_FRESH_ROOM = mark(
     "No room in %(system)s has a fresh temperature: its offset is left to the pump meanwhile"
 )
@@ -102,7 +102,7 @@ class Watch:
     async def look(self, sit: Situation) -> None:
         now = sit.now.timestamp()
         self._steady()
-        await self._events.sync("floor.broken:", self._floors(sit), now=now)
+        await self._events.sync("minimum.broken:", self._minimums(sit), now=now)
         await self._events.sync("room.stale:", self._rooms(sit), now=now)
         await self._events.sync("setting.let_go:", self._let_go(), now=now)
         await self._events.sync("plugin.missing:", self._plugins(now), now=now)
@@ -122,15 +122,17 @@ class Watch:
                         timers[key] += jump
         self._last = (wall, steady)
 
-    def _floors(self, sit: Situation) -> dict[str, Raise]:
+    def _minimums(self, sit: Situation) -> dict[str, Raise]:
         out = {}
         for scope, tank in sit.tanks.items():
-            floor = sit.force.bound("tank_top_temp", scope)
-            if floor is None or floor.low is None or tank.top is None:
+            minimum = sit.force.bound("tank_top_temp", scope)
+            if minimum is None or minimum.low is None or tank.top is None:
                 continue
-            if tank.top < floor.low:
-                args = {"floor": round(floor.low, 1)}
-                out[f"floor.broken:{scope}"] = Raise("floor.broken", scope, FLOOR_BROKEN, args)
+            if tank.top < minimum.low:
+                args = {"minimum": round(minimum.low, 1)}
+                out[f"minimum.broken:{scope}"] = Raise(
+                    "minimum.broken", scope, MINIMUM_BROKEN, args
+                )
         return out
 
     def _rooms(self, sit: Situation) -> dict[str, Raise]:

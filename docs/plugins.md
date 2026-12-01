@@ -13,7 +13,7 @@ A plugin speaks for its devices in four terms only: nodes, points, controlled se
 A plugin describes its devices as a tree of **nodes**. Each node has a path, a kind and a presence:
 
 - **Path:** slash-separated, such as `hp1`, `hp1/cs1` or `hp1/dhw`. The plugin chooses it and keeps it the same across restarts and updates. A node's parent must be described too.
-- **Kind:** `site`, `unit`, `climate_system`, `dhw_tank`, `pool`, `compressor`, `addition`, `brine_circuit`, `ventilation`, `room`, `meter` or `output`. A kind outside this list goes under the plugin's own namespace (see [Names](#names)).
+- **Kind:** `site`, `unit`, `climate_system`, `dhw_tank`, `pool`, `compressor`, `auxiliary`, `brine_circuit`, `ventilation`, `room`, `meter` or `output`. A kind outside this list goes under the plugin's own namespace (see [Names](#names)).
 - **Presence:** how the node is known to exist: `detected` (the rule that detected it must be named), `configured` or `assumed`. A register that answers is not proof: some pumps answer for hardware that isn't fitted.
 
 A `unit` node (a heat pump, for example) also carries an **identity**: vendor, model, firmware, serial number, and the register map the plugin resolved for it. It may also carry the **promises** of its connection: whether a write's fate is known, what the device's acknowledgment means, whether other clients' writes can be observed, call limits, and whether the connection can restore settings by itself if the core stops responding.
@@ -163,8 +163,8 @@ A plugin answers a request it can't serve with `error`, with the code `version`,
 These lines were produced by the message types themselves:
 
 ```json
-{"type":"hello","id":1,"protocol":"thermaestro-cap","version":"0.12","role":"core","plugin":null,"plugin_version":null,"features":["subscribe","forecast","write","notify"]}
-{"type":"hello","id":1,"protocol":"thermaestro-cap","version":"0.12","role":"plugin","plugin":"omie","plugin_version":"0.1.0","features":["subscribe"]}
+{"type":"hello","id":1,"protocol":"thermaestro-cap","version":"0.13","role":"core","plugin":null,"plugin_version":null,"features":["subscribe","forecast","write","notify"]}
+{"type":"hello","id":1,"protocol":"thermaestro-cap","version":"0.13","role":"plugin","plugin":"omie","plugin_version":"0.1.0","features":["subscribe"]}
 {"type":"read","id":3,"points":["hp1/dhw/temp.top"],"after":null}
 {"type":"values","id":3,"values":[{"point":"hp1/dhw/temp.top","value":52.3,"unit":"degC","raw":null,"t_observed":"2026-10-09T12:00:00Z","t_received":"2026-10-09T12:00:00Z","quality":"good","source":"measured","resolution":null,"why":null}]}
 {"type":"act","id":4,"setting":"hp1/dhw/block","op":"activate","params":{},"baseline":null}
@@ -185,7 +185,7 @@ Times are ISO 8601 with a time zone. Fields with defaults may be left out.
 
 ### The JSON Schema
 
-For plugins written in other languages, the JSON Schema of every message is [`src/thermaestro/cap/data/thermaestro-cap-0.12.schema.json`](../src/thermaestro/cap/data/thermaestro-cap-0.12.schema.json). It is generated from the message types:
+For plugins written in other languages, the JSON Schema of every message is [`src/thermaestro/cap/data/thermaestro-cap-0.13.schema.json`](../src/thermaestro/cap/data/thermaestro-cap-0.13.schema.json). It is generated from the message types:
 
 ```sh
 uv run python scripts/make-capschema.py          # write it
@@ -196,7 +196,7 @@ The test suite fails if the checked-in copy differs from the types.
 
 ### Versions
 
-The protocol is `thermaestro-cap`, version `0.12`. The core says `hello` first, and the plugin answers with its own, naming itself (`plugin`, matching `^[a-z0-9_]+$`) and its version. Major versions must match; a plugin answers a different major version with error `version`. `0.11` renamed what was a lever to a setting (`Described.settings`, an act's `setting`), the kinds `hold` and `trigger` to `block` and `one_shot`, and the ops `engage` and `fire` to `activate` and `start`; `0.12` renamed a transport's `deadman` to `failsafe`, the message `deadman.fired` to `failsafe.triggered` and its `fired` to `triggered`. A plugin older than this core's version no longer talks to it. Up to `0.10`, a plugin speaking an older minor version still talked to a newer core: `0.2` added the provider description and the forecast fields of `SeriesInfo`, `0.3` the `write` message, offered with the `write` feature, `0.4` a node's `rating`, `0.5` the `notify.targets` and `notify` messages, offered with the `notify` feature, `0.6` a climate system's `offset_step_k` in its rating, `0.7` an act's `baseline` and the message saying what a fail-safe timeout did, for a route with one, `0.8` the `baseline` op, a baseline chosen anew for that fail-safe timeout, `0.9` that message's `put`, what the fail-safe timeout may have restored in place of the baseline, and `0.10` `put` as a list of every value it may have written, its entry's own included; a single value, as `0.9` sends it, is still taken.
+The protocol is `thermaestro-cap`, version `0.13`. The core says `hello` first, and the plugin answers with its own, naming itself (`plugin`, matching `^[a-z0-9_]+$`) and its version. Major versions must match; a plugin answers a different major version with error `version`. `0.11` renamed what was a lever to a setting (`Described.settings`, an act's `setting`), the kinds `hold` and `trigger` to `block` and `one_shot`, and the ops `engage` and `fire` to `activate` and `start`; `0.12` renamed a transport's `deadman` to `failsafe`, the message `deadman.fired` to `failsafe.triggered` and its `fired` to `triggered`; `0.13` renamed the node kind `addition` to `auxiliary`, and its points and settings with it. A plugin older than this core's version no longer talks to it. Up to `0.10`, a plugin speaking an older minor version still talked to a newer core: `0.2` added the provider description and the forecast fields of `SeriesInfo`, `0.3` the `write` message, offered with the `write` feature, `0.4` a node's `rating`, `0.5` the `notify.targets` and `notify` messages, offered with the `notify` feature, `0.6` a climate system's `offset_step_k` in its rating, `0.7` an act's `baseline` and the message saying what a fail-safe timeout did, for a route with one, `0.8` the `baseline` op, a baseline chosen anew for that fail-safe timeout, `0.9` that message's `put`, what the fail-safe timeout may have restored in place of the baseline, and `0.10` `put` as a list of every value it may have written, its entry's own included; a single value, as `0.9` sends it, is still taken.
 
 ## Running a plugin
 

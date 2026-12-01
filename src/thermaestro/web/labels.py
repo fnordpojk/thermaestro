@@ -58,7 +58,7 @@ QUALIFIERS = {
     "pool": mark("pool"),
     "total": mark("total"),
     "compressor": mark("compressor"),
-    "addition": mark("auxiliary heater"),
+    "auxiliary": mark("auxiliary heater"),
 }
 
 VALUES = {
@@ -94,7 +94,7 @@ NODES = {
     "dhw_tank": mark("Hot water"),
     "compressor": mark("Compressor"),
     "brine_circuit": mark("Brine circuit"),
-    "addition": mark("Auxiliary heater"),
+    "auxiliary": mark("Auxiliary heater"),
     "ventilation": mark("Ventilation"),
     "room": mark("Room"),
     "pool": mark("Pool"),
@@ -342,7 +342,7 @@ LEVERS = {
 MODES = {"off": mark("Off"), "shadow": mark("Shadow"), "control": mark("Active")}
 PLANNERS = {"rules": mark("The rules"), "optimizer": mark("The optimizer")}
 STAGES = {
-    "floors": mark("The hot water's minimum temperature"),
+    "minimums": mark("The hot water's minimum temperature"),
     "comfort_low": mark("Rooms not below their comfort range"),
     "must_deadlines": mark("Hot water that must be ready"),
     "quiet": mark("Quiet hours and a fireplace: no charge, no heat raised"),
@@ -354,7 +354,7 @@ STAGES = {
 """What each stage of the optimizer's plan keeps, in the order it yields. Quiet hours count
 heat raised in offset steps and charges in hours, so their shortfall has no one unit."""
 STAGE_UNITS = {
-    "floors": "°C·h",
+    "minimums": "°C·h",
     "comfort_low": "°C·h",
     "must_deadlines": "°C",
     "should_deadlines": "°C",
@@ -390,11 +390,11 @@ PAST_DEADLINE = {
 
 
 KINDS = {
-    "comfort_band": mark("Comfort"),
+    "comfort_range": mark("Comfort"),
     "hot_water_by": mark("Hot water by"),
-    "hot_water_floor": mark("Lowest hot-water temperature"),
-    "cost_stance": mark("Cost and comfort"),
-    "addition_policy": mark("The auxiliary heater"),
+    "hot_water_minimum": mark("Lowest hot-water temperature"),
+    "priority_order": mark("Cost and comfort"),
+    "auxiliary_policy": mark("The auxiliary heater"),
     "pool": mark("The pool"),
     "power_peak": mark("Power limit"),
     "quiet_hours": mark("Quiet hours"),
@@ -402,7 +402,7 @@ KINDS = {
     "bath": mark("A bath"),
     "guests": mark("Guests"),
     "away": mark("Away"),
-    "hands_off": mark("Control paused"),
+    "control_paused": mark("Control paused"),
     "fireplace": mark("A fireplace is on"),
     "boost_now": mark("Boost now"),
 }
@@ -570,7 +570,7 @@ def summary_lines(summary: Mapping[str, object]) -> list[str]:
             )
         else:
             out.append(i18n._("%(name)s: %(kwh)s kWh while it ran", name=name, kwh=number))
-    rooms, floors = _rows(s.get("rooms")), _rows(s.get("floors"))
+    rooms, minimums = _rows(s.get("rooms")), _rows(s.get("minimums"))
     for r in rooms:
         out.append(
             i18n._(
@@ -579,14 +579,14 @@ def summary_lines(summary: Mapping[str, object]) -> list[str]:
                 minutes=r.get("minutes"),
             )
         )
-    for f in floors:
+    for f in minimums:
         out.append(
             i18n._(
                 "The hot water was below its minimum temperature for %(minutes)s minutes.",
                 minutes=f.get("minutes"),
             )
         )
-    if not ended and not rooms and not floors:
+    if not ended and not rooms and not minimums:
         out.append(i18n._("Everything was met."))
     if "writes" in s:
         starts = s.get("starts")

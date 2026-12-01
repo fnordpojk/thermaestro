@@ -93,7 +93,7 @@ class CompressorDay(Record):
     """How long the compressor ran, by purpose."""
     steps: int
     kwh: float | None = None
-    addition_kwh: float | None = None
+    auxiliary_kwh: float | None = None
     standby_kw: float | None = None
 
 

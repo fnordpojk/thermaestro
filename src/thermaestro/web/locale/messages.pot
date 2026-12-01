@@ -3038,7 +3038,7 @@ msgid "The highest, how many"
 msgstr ""
 
 #, python-format
-msgid "The hot water fell below its minimum temperature of %(floor)s °C"
+msgid "The hot water fell below its minimum temperature of %(minimum)s °C"
 msgstr ""
 
 #, python-format
@@ -3084,7 +3084,7 @@ msgstr ""
 #, python-format
 msgid ""
 "The mean over the last %(days)s days, from the electricity meter on the "
-"pump's supply; %(addition)s kWh a day of it while the auxiliary heater "
+"pump's supply; %(auxiliary)s kWh a day of it while the auxiliary heater "
 "ran."
 msgstr ""
 
@@ -4967,7 +4967,7 @@ msgid "there is already an administrator"
 msgstr ""
 
 #, python-format
-msgid "there is no preset '%(level)s'"
+msgid "there is no preset '%(preset)s'"
 msgstr ""
 
 msgid "this display link has been used, has expired, or was revoked"

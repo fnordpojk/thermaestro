@@ -25,7 +25,7 @@ SHIFT_STEPS = 2
 """Without a room sensor: how far price may shift the heat, in the pump's offset steps,
 until the household sets its own bound."""
 
-Addition = Literal["pump", "when_needed", "not_when_expensive", "limit"]
+Auxiliary = Literal["pump", "when_needed", "not_when_expensive", "limit"]
 """The pump's built-in logic; only when the compressor can't keep up; not in expensive hours;
 within a power limit."""
 
@@ -66,7 +66,7 @@ Span = tuple[Sequence[int], time | None, time | None]
 """Days of the week (none: every day), and a start and end of day (none: all day)."""
 
 
-def comfort_band(
+def comfort_range(
     scope: str,
     pattern: Iterable[tuple[str, Span]],
     *,
@@ -78,14 +78,14 @@ def comfort_band(
     """A comfort range for a climate system or a room, by preset, on a weekly pattern."""
     expectations = [
         Expectation(
-            targets=(Target(name="room_temp", condition="within", level=level, unit="degC"),),
+            targets=(Target(name="room_temp", condition="within", preset=preset, unit="degC"),),
             contexts=(Context(days=tuple(days), start=start, end=end, season=season),),
         )
-        for level, (days, start, end) in pattern
+        for preset, (days, start, end) in pattern
     ]
     tier = "standing" if confirmed else "default"
     return _intent(
-        "comfort_band",
+        "comfort_range",
         scope,
         principal,
         created,
@@ -96,7 +96,7 @@ def comfort_band(
     )
 
 
-def no_sensor_band(
+def no_sensor_comfort_range(
     scope: str,
     *,
     steps: int = SHIFT_STEPS,
@@ -106,7 +106,7 @@ def no_sensor_band(
 ) -> Intent:
     """Without a room sensor: normal heat, shifted by price at most `steps` either way."""
     return _intent(
-        "comfort_band",
+        "comfort_range",
         scope,
         principal,
         created,
@@ -134,10 +134,10 @@ def hot_water_by(
     """The tank's top at a preset (or °C) by a time, on days of the week."""
     expectations = [
         Expectation(
-            targets=(_tank(level),),
+            targets=(_tank(preset),),
             contexts=(Context(days=tuple(days), by=by),),
         )
-        for level, days, by in deadlines
+        for preset, days, by in deadlines
     ]
     return _intent(
         "hot_water_by",
@@ -151,12 +151,12 @@ def hot_water_by(
     )
 
 
-def hot_water_floor(
+def hot_water_minimum(
     scope: str, temp: float, *, principal: str, created: datetime, confirmed: bool = True
 ) -> Intent:
     """The lowest the tank's top may get, ever: a protection."""
     return _intent(
-        "hot_water_floor",
+        "hot_water_minimum",
         scope,
         principal,
         created,
@@ -172,34 +172,34 @@ def hot_water_floor(
     )
 
 
-def cost_stance(
-    *, ranking: Sequence[str], price: bool, principal: str, created: datetime
+def priority_order(
+    *, order: Sequence[str], price: bool, principal: str, created: datetime
 ) -> Intent:
     """The priority order, price and the pools among its rows, and whether to shift by
     price at all: the switch on price's row."""
     return _intent(
-        "cost_stance",
+        "priority_order",
         "house",
         principal,
         created,
         tier="standing",
-        parameters={"ranking": list(ranking), "price": price},
+        parameters={"order": list(order), "price": price},
     )
 
 
-def addition_policy(
-    policy: Addition,
+def auxiliary_policy(
+    policy: Auxiliary,
     *,
     kw: float | None = None,
     principal: str,
     created: datetime,
     confirmed: bool = True,
 ) -> Intent:
-    targets = [Target(name="addition", condition="equals", value=policy)]
+    targets = [Target(name="auxiliary", condition="equals", value=policy)]
     if kw is not None:
-        targets.append(Target(name="addition", condition="at_most", value=kw, unit="kW"))
+        targets.append(Target(name="auxiliary", condition="at_most", value=kw, unit="kW"))
     return _intent(
-        "addition_policy",
+        "auxiliary_policy",
         "house",
         principal,
         created,
@@ -214,7 +214,7 @@ def addition_policy(
 
 def pool(
     scope: str,
-    level: str,
+    preset: str,
     *,
     pattern: Iterable[Span] = (((), None, None),),
     principal: str,
@@ -229,7 +229,7 @@ def pool(
         tier="standing" if confirmed else "default",
         expectations=[
             Expectation(
-                targets=(Target(name="pool_temp", condition="within", level=level, unit="degC"),),
+                targets=(Target(name="pool_temp", condition="within", preset=preset, unit="degC"),),
                 contexts=tuple(Context(days=tuple(d), start=s, end=e) for d, s, e in pattern),
             )
         ],
@@ -328,7 +328,7 @@ def bath(
 
 def guests(
     until: datetime,
-    levels: Mapping[str, str],
+    presets: Mapping[str, str],
     *,
     hot_water: str | None = None,
     principal: str,
@@ -336,7 +336,7 @@ def guests(
 ) -> Intent:
     """The comfort ranges replaced by the presets picked, per climate system, and more hot
     water (a tank preset) until a date."""
-    parameters: dict[str, JsonValue] = {"levels": dict(levels)}
+    parameters: dict[str, JsonValue] = {"presets": dict(presets)}
     if hot_water is not None:
         parameters["hot_water"] = hot_water
     return _intent(
@@ -352,7 +352,7 @@ def guests(
 
 
 def away(
-    until: datetime, levels: Mapping[str, str], *, principal: str, created: datetime
+    until: datetime, presets: Mapping[str, str], *, principal: str, created: datetime
 ) -> Intent:
     """The comfort ranges replaced by the presets picked, hot water down to its minimum
     temperature, and the house ready again by the return."""
@@ -364,18 +364,18 @@ def away(
         tier="temporary",
         validity=Validity(ends="at", at=until),
         strength="should",
-        parameters={"levels": dict(levels)},
+        parameters={"presets": dict(presets)},
     )
 
 
-def hands_off(until: datetime, *, principal: str, created: datetime) -> Intent:
+def control_paused(until: datetime, *, principal: str, created: datetime) -> Intent:
     """Thermaestro changes nothing on the pump until `until`, at most 48 hours."""
     return _intent(
-        "hands_off",
+        "control_paused",
         "house",
         principal,
         created,
-        tier="hands_off",
+        tier="control_paused",
         validity=Validity(ends="at", at=min(until, created + HANDS_OFF_MOST)),
     )
 
@@ -404,7 +404,7 @@ def boost_now(scope: str, *, principal: str, created: datetime) -> Intent:
     )
 
 
-def _tank(level: str | float) -> Target:
-    if isinstance(level, str):
-        return Target(name="tank_top_temp", condition="at_least", level=level, unit="degC")
-    return Target(name="tank_top_temp", condition="at_least", value=level, unit="degC")
+def _tank(preset: str | float) -> Target:
+    if isinstance(preset, str):
+        return Target(name="tank_top_temp", condition="at_least", preset=preset, unit="degC")
+    return Target(name="tank_top_temp", condition="at_least", value=preset, unit="degC")

@@ -20,7 +20,7 @@ from thermaestro.cap.messages import Notified, NotifyList, Target
 from thermaestro.core import AuditLog, Values
 from thermaestro.core.events import Events, Raise
 from thermaestro.planner.summary import READY
-from thermaestro.planner.watch import COMFORT_MISSED, FLOOR_BROKEN
+from thermaestro.planner.watch import COMFORT_MISSED, MINIMUM_BROKEN
 from thermaestro.store import Database, SecretStore
 from thermaestro.web import Services, create_app
 from thermaestro.web.notifications import HomeAssistantTarget, Notifier, Wanted, allowed
@@ -33,7 +33,7 @@ ROOM = Raise(
     {"room": "Living room", "low": 20.5},
     audience="household",
 )
-FLOOR = Raise("floor.broken", "pump:hp1/dhw", FLOOR_BROKEN, {"floor": 42.0})
+MINIMUM = Raise("minimum.broken", "pump:hp1/dhw", MINIMUM_BROKEN, {"minimum": 42.0})
 
 
 def at_risk(principal: str) -> Raise:
@@ -129,7 +129,7 @@ async def house(tmp_path: Path, limit: int = 10) -> AsyncIterator[House]:
 async def test_nothing_is_sent_unless_turned_on(tmp_path: Path) -> None:
     async with house(tmp_path) as h:
         await h.events.raise_("comfort.missed:room:living", ROOM, now=h.clock[0])
-        await h.events.raise_("floor.broken:pump:hp1/dhw", FLOOR, now=h.clock[0])
+        await h.events.raise_("minimum.broken:pump:hp1/dhw", MINIMUM, now=h.clock[0])
         await h.notifier.drain()
         assert h.link.sent == []
         assert h.broker.sent == []
@@ -156,7 +156,7 @@ async def test_ones_own_requests_to_ones_phone_once_per_change(tmp_path: Path) -
         await h.events.raise_("intent.state:a", at_risk("user:kid"), now=now)
         await h.events.raise_("intent.state:a", at_risk("user:kid"), now=now + 60)  # the same
         await h.events.raise_("intent.state:b", at_risk("user:admin"), now=now)  # not theirs
-        await h.events.raise_("floor.broken:pump:hp1/dhw", FLOOR, now=now)  # not for them
+        await h.events.raise_("minimum.broken:pump:hp1/dhw", MINIMUM, now=now)  # not for them
         await h.notifier.drain()
         assert h.link.sent == [
             ("mobile_app_pixel_8", "Thermaestro", "The hot water is planned 4.0 °C short at 19:30")
@@ -195,14 +195,14 @@ async def test_beyond_the_limit_held_back_and_failures_kept(tmp_path: Path) -> N
         await h.notifier.choose(admin, Wanted(conditions=("house",), home_assistant=PHONE))
         h.link.refuse = "Service notify.mobile_app_pixel_8 not found"
         for i in range(3):
-            await h.events.moment(f"plugin.missing:p{i}", FLOOR, now=h.clock[0] + i)
+            await h.events.moment(f"plugin.missing:p{i}", MINIMUM, now=h.clock[0] + i)
         await h.notifier.drain()
         found = await h.notifier.recent(admin)
         assert [s.outcome for s in reversed(found)] == ["failed", "failed", "held"]
         assert found[-1].detail == "Service notify.mobile_app_pixel_8 not found"
         h.clock[0] += 3600  # an hour on, it goes again
         h.link.refuse = None
-        await h.events.moment("plugin.missing:p9", FLOOR, now=h.clock[0])
+        await h.events.moment("plugin.missing:p9", MINIMUM, now=h.clock[0])
         await h.notifier.drain()
         assert (await h.notifier.recent(admin))[0].outcome == "sent"
 

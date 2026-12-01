@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
-from .model import Level
+from .model import Preset
 
 BATH_C = 50.0
 """A bath's water, or hot water by a time, when no temperature is said."""
@@ -38,14 +38,14 @@ class Understood:
     """The request's fields, as far as they could be read; times are ISO, in the house's
     zone."""
     missing: tuple[str, ...] = ()
-    """What the request still needs: `until`, `by`, `levels`."""
+    """What the request still needs: `until`, `by`, `presets`."""
 
 
 # --- what is asked for ----------------------------------------------------------------------
 
 # The first that matches decides; complaints come before the words inside them.
 KINDS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("hands_off", ("control paused", "pause control", "pause the control", "hands off",
+    ("control_paused", ("control paused", "pause control", "pause the control", "hands off",
                    "don't touch", "do not touch", "leave it alone",
                    "styrning pausad", "pausa styrningen", "händerna borta", "rör inte",
                    "låt bli", "steuerung pausiert", "steuerung pausieren",
@@ -137,7 +137,7 @@ MARKED_HOUR = re.compile(
 )
 SYSTEM = re.compile(r"\b(?:climate system|system|klimatsystem|krets|heizkreis|kreis|cs)\s*(\d)\b")
 
-LEVEL_WORDS = {
+PRESET_WORDS = {
     "away": ("away", "borta", "abwesend", "frost", "semester", "urlaub", "vacation", "low"),
     "guests": ("guests", "gäster", "gäste", "besuch", "komfort", "comfort"),
 }
@@ -149,7 +149,7 @@ def understand(
     now: datetime,
     systems: Sequence[Ref],
     tanks: Sequence[Ref],
-    levels: Mapping[str, Level],
+    presets: Mapping[str, Preset],
 ) -> Understood:
     """`text` read as a temporary request; `now` in the house's time zone."""
     said = " " + re.sub(r"\s+", " ", text.lower().replace("\u2019", "'")).strip() + " "
@@ -157,7 +157,7 @@ def understand(
     if kind is None:
         return Understood(None)
     when, rest = _when(said, now)
-    needs_time = kind in ("bath", "hot_water", "away", "guests", "hands_off")
+    needs_time = kind in ("bath", "hot_water", "away", "guests", "control_paused")
     # "bad 19": a lone hour, where a time is what is needed.
     if when is None and needs_time and (m := BARE_HOUR.search(DEGREES.sub(" ", rest))):
         when = _When(clock=time(int(m.group(1)), 0))
@@ -179,17 +179,17 @@ def understand(
         request = {"kind": "boost_now", "scope": _first(tanks)}
     elif kind == "fireplace":
         request = {"kind": "fireplace"}
-    elif kind in ("away", "guests", "hands_off"):
+    elif kind in ("away", "guests", "control_paused"):
         request = {"kind": kind}
         if when is None:
             missing.append("until")
         else:
             request["until"] = _resolve(when, now, "until").isoformat()
-        if kind != "hands_off":
-            chosen = {ref: _level(kind, ref, levels) for ref, _ in systems}
-            request["levels"] = {ref: lv for ref, lv in chosen.items() if lv is not None}
-            if len(request["levels"]) < len(systems) or not systems:
-                missing.append("levels")
+        if kind != "control_paused":
+            chosen = {ref: _preset(kind, ref, presets) for ref, _ in systems}
+            request["presets"] = {ref: lv for ref, lv in chosen.items() if lv is not None}
+            if len(request["presets"]) < len(systems) or not systems:
+                missing.append("presets")
     return Understood(request["kind"], request, tuple(missing))
 
 
@@ -362,16 +362,18 @@ def _resolve(when: _When, now: datetime, purpose: str) -> datetime:
     return moment
 
 
-def _level(kind: str, system: str, levels: Mapping[str, Level]) -> str | None:
+def _preset(kind: str, system: str, presets: Mapping[str, Preset]) -> str | None:
     """The preset for a climate system while away or with guests: one named for it, else
     the lowest comfort range away and the highest with guests."""
-    bands = [lv for lv in levels.values() if lv.low is not None and lv.scope in (system, "house")]
-    if not bands:
+    comfort_ranges = [
+        lv for lv in presets.values() if lv.low is not None and lv.scope in (system, "house")
+    ]
+    if not comfort_ranges:
         return None
-    for lv in bands:
+    for lv in comfort_ranges:
         name = f"{lv.id} {lv.name}".lower()
-        if any(word in name for word in LEVEL_WORDS[kind]):
+        if any(word in name for word in PRESET_WORDS[kind]):
             return lv.id
     if kind == "away":
-        return min(bands, key=lambda lv: lv.low or 0.0).id
-    return max(bands, key=lambda lv: lv.high if lv.high is not None else lv.low or 0.0).id
+        return min(comfort_ranges, key=lambda lv: lv.low or 0.0).id
+    return max(comfort_ranges, key=lambda lv: lv.high if lv.high is not None else lv.low or 0.0).id

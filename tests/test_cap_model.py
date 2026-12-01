@@ -162,7 +162,7 @@ def test_standard_points(kind: str, name: str, unit: str) -> None:
         ("unit", "dhw.block", "block"),
         ("dhw_tank", "mode", "setting"),
         ("climate_system", "heating.offset", "setting"),
-        ("addition", "policy", "setting"),
+        ("auxiliary", "policy", "setting"),
         ("climate_system", "room.temp_input", "feed"),
         ("ventilation", "airflow_input", "feed"),
         ("unit", "alarm.reset", "one_shot"),

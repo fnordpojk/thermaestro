@@ -103,8 +103,8 @@ def test_an_edge_near_another_isnt_read() -> None:
     )
     found = e.steps([(1000.0, 2000.0)], meter, demand)
     assert [(s.edge, s.kw) for s in found] == [("start", 1500.0), ("stop", 1500.0)]
-    beside = e.steps([(1000.0, 2000.0)], meter, demand, addition=[(900.0, 1100.0)])
-    assert [s.edge for s in beside] == ["stop"]  # the addition ran by the start
+    beside = e.steps([(1000.0, 2000.0)], meter, demand, auxiliary=[(900.0, 1100.0)])
+    assert [s.edge for s in beside] == ["stop"]  # the auxiliary heater ran by the start
 
 
 def node_host() -> Any:

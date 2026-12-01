@@ -235,7 +235,7 @@ async def test_a_round_waits_for_the_planning_lock_within_its_budget(
         sit = cast(
             Any,
             SimpleNamespace(
-                force=SimpleNamespace(hands_off_until=None), now=NOW, budget=None, zone=UTC
+                force=SimpleNamespace(control_paused_until=None), now=NOW, budget=None, zone=UTC
             ),
         )
         async with p._planning:  # held, as an answer being planned holds it

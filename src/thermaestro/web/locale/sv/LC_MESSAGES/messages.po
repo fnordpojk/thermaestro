@@ -3202,8 +3202,8 @@ msgid "The highest, how many"
 msgstr "De högsta, hur många"
 
 #, python-format
-msgid "The hot water fell below its minimum temperature of %(floor)s °C"
-msgstr "Varmvattnet föll under sin lägsta temperatur, %(floor)s °C"
+msgid "The hot water fell below its minimum temperature of %(minimum)s °C"
+msgstr "Varmvattnet föll under sin lägsta temperatur, %(minimum)s °C"
 
 #, python-format
 msgid "The hot water was %(top)s °C at its latest, short of %(least)s °C"
@@ -3248,10 +3248,10 @@ msgstr "Medelvärdet av de observerade laddningarna, där den senaste väger mes
 #, python-format
 msgid ""
 "The mean over the last %(days)s days, from the electricity meter on the pump's "
-"supply; %(addition)s kWh a day of it while the auxiliary heater ran."
+"supply; %(auxiliary)s kWh a day of it while the auxiliary heater ran."
 msgstr ""
 "Medelvärdet över de senaste %(days)s dygnen, från elmätaren på värmepumpens matning; "
-"%(addition)s kWh per dygn av det medan tillsatsen gick."
+"%(auxiliary)s kWh per dygn av det medan tillsatsen gick."
 
 #, python-format
 msgid "The mean over the last %(days)s days."
@@ -5203,8 +5203,8 @@ msgid "there is already an administrator"
 msgstr "det finns redan en administratör"
 
 #, python-format
-msgid "there is no preset '%(level)s'"
-msgstr "det finns inget förval '%(level)s'"
+msgid "there is no preset '%(preset)s'"
+msgstr "det finns inget förval '%(preset)s'"
 
 msgid "this display link has been used, has expired, or was revoked"
 msgstr "skärmlänken har använts, har gått ut eller har återkallats"

@@ -10,7 +10,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from . import kinds
 from .model import Context, Day, Intent, Kind, MonthDay, Scope, Strength
-from .resolve import RANKS, ordered
+from .resolve import PRIORITY_ORDER, ordered
 
 
 class _Model(BaseModel):
@@ -28,7 +28,7 @@ class Span(_Model):
 class Step(Span):
     """One step of a weekly pattern: a preset, on days and between times."""
 
-    level: str
+    preset: str
 
 
 class Due(_Model):
@@ -36,7 +36,7 @@ class Due(_Model):
 
     by: time
     days: tuple[Day, ...] = ()
-    level: str | None = None
+    preset: str | None = None
     temp: float | None = None
 
 
@@ -45,17 +45,17 @@ class Request(_Model):
 
     - `warmer`: `scope`, `offset` (°C, negative for cooler), `until` (else the next change)
     - `bath`: `scope` (the tank), `at_least`, `by`, `strength`
-    - `guests`: `until`, `levels` (climate system to preset), `hot_water` (a tank preset)
-    - `away`: `until`, `levels`
-    - `hands_off`: `until`
+    - `guests`: `until`, `presets` (climate system to preset), `hot_water` (a tank preset)
+    - `away`: `until`, `presets`
+    - `control_paused`: `until`
     - `fireplace`, `boost_now`: `scope`
-    - `comfort_band`: `scope`, `pattern`, `season`; or `no_sensor` with `steps`
+    - `comfort_range`: `scope`, `pattern`, `season`; or `no_sensor` with `steps`
     - `hot_water_by`: `scope`, `deadlines`, `strength`
-    - `hot_water_floor`: `scope`, `temp`
-    - `cost_stance`: `price` (shift by price: on or off), `ranking` (the priority order;
+    - `hot_water_minimum`: `scope`, `temp`
+    - `priority_order`: `price` (shift by price: on or off), `order` (the priority order;
       price below `must_deadlines`)
-    - `addition_policy`: `policy`, `kw`
-    - `pool`: `scope`, `level`, `spans`
+    - `auxiliary_policy`: `policy`, `kw`
+    - `pool`: `scope`, `preset`, `spans`
     - `power_peak`: `kw`, `spans`
     - `quiet_hours`: `spans`
     """
@@ -67,7 +67,7 @@ class Request(_Model):
     at_least: Annotated[float, Field(ge=20, le=90)] | None = None
     by: AwareDatetime | None = None
     strength: Strength | None = None
-    levels: dict[str, str] = Field(default_factory=dict)
+    presets: dict[str, str] = Field(default_factory=dict)
     hot_water: str | None = None
     pattern: tuple[Step, ...] = ()
     season: tuple[MonthDay, MonthDay] | None = None
@@ -75,28 +75,28 @@ class Request(_Model):
     steps: Annotated[int, Field(ge=1, le=5)] | None = None
     deadlines: tuple[Due, ...] = ()
     temp: Annotated[float, Field(ge=20, le=90)] | None = None
-    ranking: tuple[str, ...] | None = None
+    order: tuple[str, ...] | None = None
     price: bool | None = None
-    policy: kinds.Addition | None = None
+    policy: kinds.Auxiliary | None = None
     kw: Annotated[float, Field(ge=0, le=100)] | None = None
-    level: str | None = None
+    preset: str | None = None
     spans: tuple[Span, ...] = ()
 
 
 ALLOWED: Mapping[str, frozenset[str]] = {
     "warmer": frozenset({"scope", "offset", "until"}),
     "bath": frozenset({"scope", "at_least", "by", "strength"}),
-    "guests": frozenset({"until", "levels", "hot_water"}),
-    "away": frozenset({"until", "levels"}),
-    "hands_off": frozenset({"until"}),
+    "guests": frozenset({"until", "presets", "hot_water"}),
+    "away": frozenset({"until", "presets"}),
+    "control_paused": frozenset({"until"}),
     "fireplace": frozenset({"scope"}),
     "boost_now": frozenset({"scope"}),
-    "comfort_band": frozenset({"scope", "pattern", "season", "no_sensor", "steps"}),
+    "comfort_range": frozenset({"scope", "pattern", "season", "no_sensor", "steps"}),
     "hot_water_by": frozenset({"scope", "deadlines", "strength"}),
-    "hot_water_floor": frozenset({"scope", "temp"}),
-    "cost_stance": frozenset({"ranking", "price"}),
-    "addition_policy": frozenset({"policy", "kw"}),
-    "pool": frozenset({"scope", "level", "spans"}),
+    "hot_water_minimum": frozenset({"scope", "temp"}),
+    "priority_order": frozenset({"order", "price"}),
+    "auxiliary_policy": frozenset({"policy", "kw"}),
+    "pool": frozenset({"scope", "preset", "spans"}),
     "power_peak": frozenset({"kw", "spans"}),
     "quiet_hours": frozenset({"spans"}),
 }
@@ -132,54 +132,58 @@ def build(request: Request, *, principal: str, now: datetime) -> Intent:
             assert r.by is not None  # noqa: S101
             return kinds.bath(r.scope, r.at_least, r.by, strength=r.strength or "must", **who)
         case "guests":
-            need("until", "levels")
+            need("until", "presets")
             assert r.until is not None  # noqa: S101
-            return kinds.guests(r.until, r.levels, hot_water=r.hot_water, **who)
+            return kinds.guests(r.until, r.presets, hot_water=r.hot_water, **who)
         case "away":
-            need("until", "levels")
+            need("until", "presets")
             assert r.until is not None  # noqa: S101
-            return kinds.away(r.until, r.levels, **who)
-        case "hands_off":
+            return kinds.away(r.until, r.presets, **who)
+        case "control_paused":
             need("until")
             assert r.until is not None  # noqa: S101
-            return kinds.hands_off(r.until, **who)
+            return kinds.control_paused(r.until, **who)
         case "fireplace":
             return kinds.fireplace(r.scope, **who)
         case "boost_now":
             return kinds.boost_now(r.scope, **who)
-        case "comfort_band":
+        case "comfort_range":
             if r.no_sensor:
-                return kinds.no_sensor_band(r.scope, steps=r.steps or kinds.SHIFT_STEPS, **who)
+                return kinds.no_sensor_comfort_range(
+                    r.scope, steps=r.steps or kinds.SHIFT_STEPS, **who
+                )
             need("pattern")
-            steps = [(s.level, _span(s)) for s in r.pattern]
-            return kinds.comfort_band(r.scope, steps, season=r.season, **who)
+            steps = [(s.preset, _span(s)) for s in r.pattern]
+            return kinds.comfort_range(r.scope, steps, season=r.season, **who)
         case "hot_water_by":
             need("deadlines")
             due: list[tuple[str | float, tuple[int, ...], time]] = []
             for d in r.deadlines:
-                if (d.level is None) == (d.temp is None):
+                if (d.preset is None) == (d.temp is None):
                     raise ValueError("a deadline names a preset or a temperature")
-                due.append((d.level if d.level is not None else float(d.temp or 0), d.days, d.by))
+                due.append((d.preset if d.preset is not None else float(d.temp or 0), d.days, d.by))
             return kinds.hot_water_by(r.scope, due, strength=r.strength or "should", **who)
-        case "hot_water_floor":
+        case "hot_water_minimum":
             need("temp")
             assert r.temp is not None  # noqa: S101
-            return kinds.hot_water_floor(r.scope, r.temp, **who)
-        case "cost_stance":
+            return kinds.hot_water_minimum(r.scope, r.temp, **who)
+        case "priority_order":
             need("price")
             assert r.price is not None  # noqa: S101
-            return kinds.cost_stance(ranking=ordered(r.ranking or RANKS), price=r.price, **who)
-        case "addition_policy":
+            return kinds.priority_order(
+                order=ordered(r.order or PRIORITY_ORDER), price=r.price, **who
+            )
+        case "auxiliary_policy":
             need("policy")
             assert r.policy is not None  # noqa: S101
             if r.policy == "limit":
                 need("kw")
-            return kinds.addition_policy(r.policy, kw=r.kw, **who)
+            return kinds.auxiliary_policy(r.policy, kw=r.kw, **who)
         case "pool":
-            need("level")
-            assert r.level is not None  # noqa: S101
+            need("preset")
+            assert r.preset is not None  # noqa: S101
             pattern = [_span(s) for s in r.spans] or [((), None, None)]
-            return kinds.pool(r.scope, r.level, pattern=pattern, **who)
+            return kinds.pool(r.scope, r.preset, pattern=pattern, **who)
         case "power_peak":
             need("kw")
             assert r.kw is not None  # noqa: S101
@@ -221,27 +225,29 @@ def request_of(intent: Intent) -> Request:
                 strength=intent.strength,
             )
         case "guests" | "away":
-            levels = p.get("levels")
-            chosen = {str(a): str(b) for a, b in levels.items()} if isinstance(levels, dict) else {}
+            presets = p.get("presets")
+            chosen = (
+                {str(a): str(b) for a, b in presets.items()} if isinstance(presets, dict) else {}
+            )
             if k == "away":
-                return Request(kind=k, until=v.at, levels=chosen)
+                return Request(kind=k, until=v.at, presets=chosen)
             hot_water = p.get("hot_water")
             return Request(
                 kind=k,
                 until=v.at,
-                levels=chosen,
+                presets=chosen,
                 hot_water=hot_water if isinstance(hot_water, str) else None,
             )
-        case "hands_off":
+        case "control_paused":
             return Request(kind=k, until=v.at)
         case "fireplace" | "boost_now":
             return Request(kind=k, scope=scope)
-        case "comfort_band":
+        case "comfort_range":
             if p.get("no_sensor"):
                 steps = int(first.high) if first is not None and first.high is not None else None
                 return Request(kind=k, scope=scope, no_sensor=True, steps=steps)
             pattern = tuple(
-                Step(level=x.targets[0].level or "", days=c.days, start=c.start, end=c.end)
+                Step(preset=x.targets[0].preset or "", days=c.days, start=c.start, end=c.end)
                 for x in e
                 for c in x.contexts or (Context(),)
             )
@@ -252,23 +258,23 @@ def request_of(intent: Intent) -> Request:
                 Due(
                     by=c.by or time(),
                     days=c.days,
-                    level=x.targets[0].level,
-                    temp=None if x.targets[0].level else number(x.targets[0].value),
+                    preset=x.targets[0].preset,
+                    temp=None if x.targets[0].preset else number(x.targets[0].value),
                 )
                 for x in e
                 for c in x.contexts
             )
             return Request(kind=k, scope=scope, deadlines=deadlines, strength=intent.strength)
-        case "hot_water_floor":
+        case "hot_water_minimum":
             return Request(kind=k, scope=scope, temp=number(first.value if first else None))
-        case "cost_stance":
-            ranking = p.get("ranking")
-            order = None
-            if isinstance(ranking, list):
+        case "priority_order":
+            order = p.get("order")
+            kept = None
+            if isinstance(order, list):
                 with contextlib.suppress(ValueError):  # as entered, so never here
-                    order = ordered(map(str, ranking))  # an older one: the rows added since
-            return Request(kind=k, ranking=order, price=p.get("price") is True)
-        case "addition_policy":
+                    kept = ordered(map(str, order))  # an older one: the rows added since
+            return Request(kind=k, order=kept, price=p.get("price") is True)
+        case "auxiliary_policy":
             policy = first.value if first is not None else None
             return Request(
                 kind=k,
@@ -276,7 +282,9 @@ def request_of(intent: Intent) -> Request:
                 kw=number(p.get("kw")),
             )
         case "pool":
-            return Request(kind=k, scope=scope, level=first.level if first else None, spans=spans())
+            return Request(
+                kind=k, scope=scope, preset=first.preset if first else None, spans=spans()
+            )
         case "power_peak":
             return Request(kind=k, kw=number(first.value if first else None), spans=spans())
         case "quiet_hours":

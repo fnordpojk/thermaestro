@@ -66,7 +66,7 @@ EXPECT: dict[tuple[str, str], Expect] = {
     ("climate_system", "supply.temp"): Expect(relation=warmer_when_heating),
     ("climate_system", "supply.temp.target"): Expect(),
     ("climate_system", "return.temp"): Expect(),
-    ("addition", "power"): Expect(moves=False, relation=runs_and_stops),
+    ("auxiliary", "power"): Expect(moves=False, relation=runs_and_stops),
     ("brine_circuit", "brine.in.temp"): Expect(),
     ("brine_circuit", "brine.out.temp"): Expect(),
     ("pool", "temp"): Expect(),

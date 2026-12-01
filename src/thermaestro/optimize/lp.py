@@ -54,7 +54,7 @@ from .problem import (
 )
 from .solver import INF, Program, Solved, Stage
 
-FLOORS = "floors"
+MINIMUMS = "minimums"
 QUIET = "quiet"
 POOLS = "pools"
 PRICE = "price"
@@ -119,7 +119,7 @@ def _mean(now: float | None, outdoor: Sequence[float], h: int) -> float:
 def _build(p: Problem, supply: dict[str, list[float]]) -> _Built:
     g = Program()
     stages: dict[str, dict[int, float]] = {}
-    rank_of = {name: 2 + i for i, name in enumerate(p.ranking)}
+    rank_of = {name: 2 + i for i, name in enumerate(p.order)}
     names = {v: k for k, v in rank_of.items()}
 
     def add(stage: str, column: int, weight: float) -> None:
@@ -223,21 +223,21 @@ def _build(p: Problem, supply: dict[str, list[float]]) -> _Built:
         xs = [g.var(0.0, 1.0, f"{s.scope} share {j}") for j in range(slots)]
         built.x[s.scope] = xs
         adds: list[int] = []
-        if p.addition is not None:
+        if p.auxiliary is not None:
             for h in range(hours):
-                most = p.addition.kw
-                if p.addition.policy == "limit" and p.addition.limit_kw is not None:
-                    most = min(most, p.addition.limit_kw)
-                if p.addition.policy == "not_when_expensive" and any(
+                most = p.auxiliary.kw
+                if p.auxiliary.policy == "limit" and p.auxiliary.limit_kw is not None:
+                    most = min(most, p.auxiliary.limit_kw)
+                if p.auxiliary.policy == "not_when_expensive" and any(
                     sl.expensive for sl in p.slots[4 * h : 4 * h + 4]
                 ):
                     most = 0.0
-                if p.addition.own:
+                if p.auxiliary.own:
                     most *= OWN_SHARE
-                    stop = p.addition.stop_c
-                    if stop is not None and _mean(p.addition.mean_c, outdoor, h) >= stop:
+                    stop = p.auxiliary.stop_c
+                    if stop is not None and _mean(p.auxiliary.mean_c, outdoor, h) >= stop:
                         most = 0.0
-                adds.append(g.var(0.0, max(0.0, most), f"{s.scope} addition {h}"))
+                adds.append(g.var(0.0, max(0.0, most), f"{s.scope} auxiliary {h}"))
         built.add[s.scope] = adds
         heats: list[dict[int, float]] = []
         consts: list[float] = []
@@ -257,7 +257,7 @@ def _build(p: Problem, supply: dict[str, list[float]]) -> _Built:
                 row[water[h - 1]] = s.emitters_kwh_k
             short = g.var(0.0, INF, f"{s.scope} heat short {h}")
             row[short] = 1.0
-            add(FLOORS, short, 1.0)
+            add(MINIMUMS, short, 1.0)
             for j in range(4 * h, 4 * h + 4):
                 row[xs[j]] = s.draw_kw * cop * SLOT_H
                 given[xs[j]] = s.draw_kw * cop * SLOT_H
@@ -281,17 +281,19 @@ def _build(p: Problem, supply: dict[str, list[float]]) -> _Built:
         """kWh of electricity a °C·h of one room's distance from its middle is worth."""
         for r in s.rooms:
             for h in range(hours):
-                band = r.bands[h] if h < len(r.bands) else r.bands[-1]
-                if band.low is not None:
+                comfort_range = (
+                    r.comfort_ranges[h] if h < len(r.comfort_ranges) else r.comfort_ranges[-1]
+                )
+                if comfort_range.low is not None:
                     short = g.var(0.0, INF, f"{r.scope} below {h}")
-                    g.row({room[h]: 1.0, short: 1.0}, band.low - r.off, INF)
+                    g.row({room[h]: 1.0, short: 1.0}, comfort_range.low - r.off, INF)
                     add("comfort_low", short, 1.0)
-                if band.high is not None:
+                if comfort_range.high is not None:
                     over = g.var(0.0, INF, f"{r.scope} above {h}")
-                    g.row({room[h]: 1.0, over: -1.0}, -INF, band.high - r.off)
+                    g.row({room[h]: 1.0, over: -1.0}, -INF, comfort_range.high - r.off)
                     add("comfort_high", over, 1.0)
-                if band.low is not None and band.high is not None:
-                    middle = (band.low + band.high) / 2
+                if comfort_range.low is not None and comfort_range.high is not None:
+                    middle = (comfort_range.low + comfort_range.high) / 2
                     up = g.var(0.0, INF)
                     down = g.var(0.0, INF)
                     g.equal({room[h]: 1.0, up: -1.0, down: 1.0}, middle - r.off)
@@ -328,11 +330,11 @@ def _build(p: Problem, supply: dict[str, list[float]]) -> _Built:
                 charged = g.var(0.0, INF, f"{t.scope} charged in quiet hours {j}")
                 g.row({ys[j]: 1.0, charged: -1.0}, -INF, 0.0)
                 add(QUIET, charged, SLOT_H)
-            for least in (t.floor, t.least):
+            for least in (t.minimum, t.least):
                 if least is not None:
                     short = g.var(0.0, INF)
                     g.row({levels[j]: 1.0, short: 1.0}, least, INF)
-                    add(FLOORS, short, SLOT_H)
+                    add(MINIMUMS, short, SLOT_H)
         for d in t.deadlines:
             if 0 <= d.slot < slots:
                 short = g.var(0.0, INF, f"{t.scope} short {d.slot}")
@@ -354,14 +356,16 @@ def _build(p: Problem, supply: dict[str, list[float]]) -> _Built:
             g.equal(row, const)
             load[j][zs[j]] = 1.0
             kw[j][zs[j]] = pool.draw_kw
-            band = pool.bands[j] if j < len(pool.bands) else pool.bands[-1]
-            if band.low is not None:
+            comfort_range = (
+                pool.comfort_ranges[j] if j < len(pool.comfort_ranges) else pool.comfort_ranges[-1]
+            )
+            if comfort_range.low is not None:
                 short = g.var(0.0, INF)
-                g.row({temps[j]: 1.0, short: 1.0}, band.low, INF)
+                g.row({temps[j]: 1.0, short: 1.0}, comfort_range.low, INF)
                 add(POOLS, short, SLOT_H)
-            if band.high is not None:
+            if comfort_range.high is not None:
                 over = g.var(0.0, INF)
-                g.row({temps[j]: 1.0, over: -1.0}, -INF, band.high)
+                g.row({temps[j]: 1.0, over: -1.0}, -INF, comfort_range.high)
                 add(POOLS, over, SLOT_H)
 
     for j, sl in enumerate(p.slots):
@@ -405,13 +409,13 @@ def _build(p: Problem, supply: dict[str, list[float]]) -> _Built:
         last[c] = last.get(c, 0.0) + w
     for c in calm:
         last[c] = last.get(c, 0.0) + CALM
-    order = [FLOORS, *p.ranking]
+    sequence = [MINIMUMS, *p.order]
     if QUIET in stages:
         # Quiet hours and a fireplace yield to rooms below their comfort ranges and to
         # `must` hot water, as in the rules, and come before the rest.
-        above = [order.index(n) for n in ("comfort_low", "must_deadlines") if n in order]
-        order.insert(max(above, default=0) + 1, QUIET)
-    built.stages = [Stage(name, stages[name], TOLERANCE) for name in order if name in stages]
+        above = [sequence.index(n) for n in ("comfort_low", "must_deadlines") if n in sequence]
+        sequence.insert(max(above, default=0) + 1, QUIET)
+    built.stages = [Stage(name, stages[name], TOLERANCE) for name in sequence if name in stages]
     built.stages.append(Stage(SLIDER, last, 0.0))
     return built
 
@@ -460,7 +464,7 @@ def _read(p: Problem, b: _Built, s: Solved, seconds: float) -> Plan:
             sum(v * x[c] for c, v in given.items()) + const
             for given, const in zip(b.heat[scope], b.heat_const[scope], strict=True)
         ]
-        sp.addition_kw = [x[c] for c in b.add.get(scope, [])]
+        sp.auxiliary_kw = [x[c] for c in b.add.get(scope, [])]
         sp.share = [x[c] for c in b.x[scope]]
         out.systems[scope] = sp
     for t in p.tanks:

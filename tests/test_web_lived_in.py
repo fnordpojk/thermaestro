@@ -29,7 +29,7 @@ from thermaestro.auth import Accounts, AddressLimiter, SetupCode
 from thermaestro.core import AuditLog
 from thermaestro.core.events import Events
 from thermaestro.core.failures import PREFIX, Failures, attached_for_tests
-from thermaestro.intents import Level, kinds
+from thermaestro.intents import Preset, kinds
 from thermaestro.learn import Learning
 from thermaestro.learn.records import (
     COMPRESSOR_DAY,
@@ -135,11 +135,11 @@ def test_every_page_and_read_over_a_lived_in_house(tmp_path: Path) -> None:
             with attached_for_tests(events) as failures:
                 made = {"principal": "user:admin", "created": clock.now() - timedelta(minutes=1)}
                 household = [
-                    kinds.hot_water_floor("pump:hp1/dhw", 42.0, **made),  # type: ignore[arg-type]
-                    kinds.comfort_band("pump:hp1/cs1", [("day", ((), None, None))], **made),  # type: ignore[arg-type]
+                    kinds.hot_water_minimum("pump:hp1/dhw", 42.0, **made),  # type: ignore[arg-type]
+                    kinds.comfort_range("pump:hp1/cs1", [("day", ((), None, None))], **made),  # type: ignore[arg-type]
                 ]
-                levels = [Level(id="day", name="Day", scope="pump:hp1/cs1", low=20.5, high=22.0)]
-                async with planning(sim, household, levels, []) as planned:
+                presets = [Preset(id="day", name="Day", scope="pump:hp1/cs1", low=20.5, high=22.0)]
+                async with planning(sim, household, presets, []) as planned:
                     await sim.run(1.25)
                     # Two hours with nothing read: the pump and the house's sensors off.
                     kept = {id: await sim.db.get(Plugin, id) for id in (PUMP, PLANT)}

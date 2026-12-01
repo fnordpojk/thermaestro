@@ -42,7 +42,7 @@ from datetime import datetime, tzinfo
 from typing import Any
 
 from ..planner import reasons as R
-from ..planner.model import ADDITION_OFF_C, RANK_SLIDER, Decision, SettingState, part, said
+from ..planner.model import AUXILIARY_OFF_C, RANK_SLIDER, Decision, SettingState, part, said
 from ..planner.rules import HOLD_MARGIN
 from .problem import Plan, Problem
 
@@ -62,7 +62,7 @@ BUDGET_SHARE = 0.5
 """Of what the day's budget leaves for the hours ahead, the share the offset may use."""
 CHARGE_SHARE = 0.25
 """The plan charges in a slot where it gives the tank at least this share of it."""
-FLOOR_MARGIN = 2.0
+MINIMUM_MARGIN = 2.0
 SHORT_CYCLE_S = 1200.0
 URGENT = 3
 """Ranks up to this start the compressor whatever its pace: protection minimums, comfort's
@@ -72,7 +72,7 @@ low edges, `must` deadlines in the default priority order."""
 @dataclass(frozen=True)
 class TankNow:
     top: float | None
-    floor: float | None
+    minimum: float | None
     charging: bool
     spent: bool = False
     """Its block has been active the longest (only behind a gateway with no fail-safe
@@ -168,7 +168,7 @@ def decide(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
     out += _heating(plan, problem, now)
     out += _tanks(plan, problem, now)
     out += _pools(plan, problem, now)
-    out += _addition(plan, problem, now)
+    out += _auxiliary(plan, problem, now)
     return sorted(out, key=lambda d: d.rank)
 
 
@@ -259,13 +259,13 @@ def _tanks(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
         boost = now.settings.get(f"{tank.scope}/boost_once")
         if planned is None or state is None or (block is None and boost is None):
             continue
-        top, floor = state.top, state.floor
-        if top is not None and floor is not None and top <= floor + FLOOR_MARGIN:
+        top, minimum = state.top, state.minimum
+        if top is not None and minimum is not None and top <= minimum + MINIMUM_MARGIN:
             if block is not None and block.active:
-                near_min = part(R.NEAR_MINIMUM, top=top, least=floor)
+                near_min = part(R.NEAR_MINIMUM, top=top, least=minimum)
                 out.append(Decision(block.ref, "release", rank=1, **said(near_min)))
-            if boost is not None and top < floor and not state.charging:
-                charging_now = part(R.BELOW_MINIMUM_CHARGING, top=top, least=floor)
+            if boost is not None and top < minimum and not state.charging:
+                charging_now = part(R.BELOW_MINIMUM_CHARGING, top=top, least=minimum)
                 out.append(Decision(boost.ref, "start", rank=1, **said(charging_now)))
             continue
         asked = now.boosts.get(tank.scope)
@@ -307,8 +307,8 @@ def _tanks(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
                 out.append(Decision(block.ref, "release", rank=1, **said(state.unsafe)))
             continue
         later = next((j for j, s in enumerate(share) if s >= CHARGE_SHARE), None)
-        margin = FLOOR_MARGIN if block.failsafe else HOLD_MARGIN
-        safe = top is not None and (floor is None or top >= floor + margin)
+        margin = MINIMUM_MARGIN if block.failsafe else HOLD_MARGIN
+        safe = top is not None and (minimum is None or top >= minimum + margin)
         if state.spent:
             # Blocked the longest: not again until the pump has charged.
             want = False
@@ -352,8 +352,13 @@ def _pools(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
         start = now.settings.get(f"{pool.scope}/start_temp")
         stop = now.settings.get(f"{pool.scope}/stop_temp")
         temp = now.pools.get(pool.scope)
-        band = pool.bands[0] if pool.bands else None
-        if planned is None or band is None or band.low is None or band.high is None:
+        comfort_range = pool.comfort_ranges[0] if pool.comfort_ranges else None
+        if (
+            planned is None
+            or comfort_range is None
+            or comfort_range.low is None
+            or comfort_range.high is None
+        ):
             continue
         if not now.shifting:
             for setting in (start, stop):
@@ -364,15 +369,15 @@ def _pools(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
         heat = bool(planned.share) and planned.share[0] >= CHARGE_SHARE
         if start is not None:
             if heat and temp is not None:
-                value = start.fit(min(band.high - 0.5, temp + 0.5))
+                value = start.fit(min(comfort_range.high - 0.5, temp + 0.5))
                 why = said(part(R.POOL_PLANNED))
             else:
-                value = start.fit(band.low)
+                value = start.fit(comfort_range.low)
                 why = said(part(R.POOL_WAITS))
             if value != _number(start.current, value + 1):
                 out.append(Decision(start.ref, "set", {"value": value}, _price(now), **why))
         if stop is not None:
-            value = stop.fit(band.high)
+            value = stop.fit(comfort_range.high)
             if value != _number(stop.current, value + 1):
                 top = said(part(R.POOL_TOP))
                 out.append(Decision(stop.ref, "set", {"value": value}, _price(now), **top))
@@ -387,22 +392,22 @@ def _changed(setting: SettingState) -> bool:
     )
 
 
-def _addition(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
+def _auxiliary(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
     out: list[Decision] = []
     stop = next(
-        (lv for ref, lv in sorted(now.settings.items()) if ref.endswith("/addition/stop_temp")),
+        (lv for ref, lv in sorted(now.settings.items()) if ref.endswith("/auxiliary/stop_temp")),
         None,
     )
     power = next(
-        (lv for ref, lv in sorted(now.settings.items()) if ref.endswith("/addition/max_power")),
+        (lv for ref, lv in sorted(now.settings.items()) if ref.endswith("/auxiliary/max_power")),
         None,
     )
-    if problem.addition is None:
+    if problem.auxiliary is None:
         return out
-    policy = problem.addition.policy
+    policy = problem.auxiliary.policy
     if power is not None:
-        if policy == "limit" and problem.addition.limit_kw is not None:
-            value = power.fit(problem.addition.limit_kw)
+        if policy == "limit" and problem.auxiliary.limit_kw is not None:
+            value = power.fit(problem.auxiliary.limit_kw)
             limited = said(part(R.AUX_LIMITED, kw=value))
             out.append(Decision(power.ref, "set", {"value": value}, _price(now), **limited))
         elif _changed(power):
@@ -410,11 +415,11 @@ def _addition(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
             out.append(Decision(power.ref, "restore", rank=_price(now), **as_pump))
     if stop is None:
         return out
-    used = sum(max(p.addition_kw[:1] or [0.0]) for p in plan.systems.values())
+    used = sum(max(p.auxiliary_kw[:1] or [0.0]) for p in plan.systems.values())
     cold = bool(now.rooms_below)
     if policy != "pump" and used < 0.05 and not cold and stop.low is not None:
         kept_off = said(part(R.AUX_OFF_PLANNED))
-        off = stop.fit(max(stop.low, ADDITION_OFF_C))
+        off = stop.fit(max(stop.low, AUXILIARY_OFF_C))
         if _number(stop.current, off + 1) != off:
             out.append(Decision(stop.ref, "set", {"value": off}, _price(now), **kept_off))
     elif _changed(stop):

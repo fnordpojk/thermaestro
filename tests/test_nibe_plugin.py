@@ -178,7 +178,7 @@ async def test_it_identifies_the_pump(plugin: NibePlugin) -> None:
         "hp1/dhw",
         "hp1/compressor.ep14",
         "hp1/brine",
-        "hp1/addition",
+        "hp1/auxiliary",
     }
     assert "hp1/cs2" not in {n.path for n in described.nodes}
     nodes = {n.path: n for n in described.nodes}

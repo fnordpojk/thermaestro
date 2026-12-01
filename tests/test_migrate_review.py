@@ -55,7 +55,7 @@ def test_the_full_comparison() -> None:
     assert all(F1245.register(r).writable for r in comparable)
     curve = 47007  # listed, so not compared
     assert curve not in comparable
-    stop = 47376  # the addition's stop, factory 5.0 °C
+    stop = 47376  # the auxiliary heater's stop, factory 5.0 °C
     at_default = F1245.register(stop).default
     assert at_default is not None
     seen = {stop: Seen(at_default / 10 + 1, at_default + 10), 47212: Seen(None, None, "no answer")}

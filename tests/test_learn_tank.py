@@ -204,13 +204,13 @@ def test_the_cold_water_follows_the_seasons() -> None:
 
 
 def test_a_proof_is_kept_through_a_quiet_week() -> None:
-    proved = Check("dev", "hp1/addition/power", "usable", "Behaved as it should.", 100.0)
-    quiet = Check("dev", "hp1/addition/power", "not_yet", "Not seen.", 200.0)
+    proved = Check("dev", "hp1/auxiliary/power", "usable", "Behaved as it should.", 100.0)
+    quiet = Check("dev", "hp1/auxiliary/power", "not_yet", "Not seen.", 200.0)
     kept = _kept_proof(quiet, proved)
     assert (kept.verdict, kept.why, kept.args) == ("usable", KEPT, {"seen": 100.0})
-    later = _kept_proof(Check("dev", "hp1/addition/power", "not_yet", "x", 300.0), kept)
+    later = _kept_proof(Check("dev", "hp1/auxiliary/power", "not_yet", "x", 300.0), kept)
     assert later.args == {"seen": 100.0}  # still when it was last seen
-    wrong = Check("dev", "hp1/addition/power", "not_usable", "Never 0.", 300.0)
+    wrong = Check("dev", "hp1/auxiliary/power", "not_usable", "Never 0.", 300.0)
     assert _kept_proof(wrong, kept).verdict == "not_usable"
 
 

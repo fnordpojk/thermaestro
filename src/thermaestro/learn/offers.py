@@ -31,7 +31,7 @@ class Offer:
     days: tuple[int, ...]
     drawn: float
     """Degrees of the tank drawn in the hour, the days' mean."""
-    level: str | None = None
+    preset: str | None = None
     temp: float | None = None
 
     @property
@@ -42,8 +42,8 @@ class Offer:
     def request(self) -> dict[str, Any]:
         """As asked for over the API: a permanent hot-water deadline."""
         deadline: dict[str, Any] = {"days": list(self.days), "by": f"{self.by:%H:%M}"}
-        if self.level is not None:
-            deadline["level"] = self.level
+        if self.preset is not None:
+            deadline["preset"] = self.preset
         else:
             deadline["temp"] = self.temp
         return {
@@ -81,7 +81,7 @@ def offers(
     covered: Collection[tuple[int, int]],
     dismissed: Collection[str],
     *,
-    level: str | None,
+    preset: str | None,
     temp: float | None,
 ) -> list[Offer]:
     """What to offer for a tank. `covered`: the (weekday, hour) a deadline already has."""
@@ -93,7 +93,7 @@ def offers(
     out = []
     for h, days in sorted(by_hour.items()):
         drawn = sum(demand.day(d)[h] for d in days) / len(days)
-        offer = Offer(scope, time(h), tuple(sorted(days)), round(drawn, 2), level, temp)
+        offer = Offer(scope, time(h), tuple(sorted(days)), round(drawn, 2), preset, temp)
         if offer.id not in dismissed:
             out.append(offer)
     return out

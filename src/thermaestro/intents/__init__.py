@@ -11,16 +11,16 @@ from .model import (
     Context,
     Expectation,
     Intent,
-    Level,
+    Preset,
     Target,
     Validity,
 )
-from .resolve import RANKS, Bound, Deadline, InForce, Resolver
+from .resolve import PRIORITY_ORDER, Bound, Deadline, InForce, Resolver
 from .seed import Found, seed
 from .service import Forbidden, Intents, NotFound, rights_for
 
 __all__ = [
-    "RANKS",
+    "PRIORITY_ORDER",
     "STANDING",
     "TEMPORARY",
     "TIERS",
@@ -35,8 +35,8 @@ __all__ = [
     "InForce",
     "Intent",
     "Intents",
-    "Level",
     "NotFound",
+    "Preset",
     "Resolver",
     "Target",
     "Validity",

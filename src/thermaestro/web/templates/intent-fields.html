@@ -39,24 +39,24 @@
   <label>{{ _("Until") }} {{ moment("until", r.get("until"), true) }}</label>
   {% for ref, label in scopes.systems %}
   <label>{{ label }}
-    <select name="levels:{{ ref }}" required><option value=""></option>{% for lid, lv in levels.items() if lv.low is not none and lv.scope in (ref, "house") %}<option value="{{ lid }}"{% if r.get("levels", {}).get(ref) == lid %} selected{% endif %}>{{ lv.name }}</option>{% endfor %}</select></label>
+    <select name="presets:{{ ref }}" required><option value=""></option>{% for lid, lv in presets.items() if lv.low is not none and lv.scope in (ref, "house") %}<option value="{{ lid }}"{% if r.get("presets", {}).get(ref) == lid %} selected{% endif %}>{{ lv.name }}</option>{% endfor %}</select></label>
   {% endfor %}
   {% if k == "guests" %}
   <label>{{ _("Hot water") }}
-    <select name="hot_water"><option value="">–</option>{% for lid, lv in levels.items() if lv.top is not none %}<option value="{{ lid }}"{% if r.get("hot_water") == lid %} selected{% endif %}>{{ lv.name }} ({{ lv.top | num(1) }} °C)</option>{% endfor %}</select></label>
+    <select name="hot_water"><option value="">–</option>{% for lid, lv in presets.items() if lv.top is not none %}<option value="{{ lid }}"{% if r.get("hot_water") == lid %} selected{% endif %}>{{ lv.name }} ({{ lv.top | num(1) }} °C)</option>{% endfor %}</select></label>
   {% endif %}
-{% elif k == "hands_off" %}
+{% elif k == "control_paused" %}
   <label>{{ _("Until") }} <small>{{ _("at most 48 hours") }}</small> {{ moment("until", r.get("until"), true) }}</label>
-{% elif k == "comfort_band" and r.get("no_sensor") %}
+{% elif k == "comfort_range" and r.get("no_sensor") %}
   <input type="hidden" name="no_sensor" value="1">
   {{ choose("scope", scopes.systems, r.get("scope")) }}
   <label>{{ _("Steps") }} <input name="steps" type="number" min="1" max="5" value="{{ r.get('steps', 2) }}" required></label>
-{% elif k == "comfort_band" %}
+{% elif k == "comfort_range" %}
   {{ choose("scope", scopes.systems + scopes.rooms, r.get("scope")) }}
   {% for step in r.get("pattern", []) + [{}] %}{% set i = loop.index0 %}
   <fieldset><legend>{{ _("Step %(n)s", n=i + 1) }}</legend>
     <label>{{ _("Preset") }}
-      <select name="p{{ i }}.level"><option value="">–</option>{% for lid, lv in levels.items() if lv.low is not none %}<option value="{{ lid }}"{% if step.get("level") == lid %} selected{% endif %}>{{ lv.name }} ({{ lv.low | num(1) }}–{{ lv.high | num(1) }} °C)</option>{% endfor %}</select></label>
+      <select name="p{{ i }}.preset"><option value="">–</option>{% for lid, lv in presets.items() if lv.low is not none %}<option value="{{ lid }}"{% if step.get("preset") == lid %} selected{% endif %}>{{ lv.name }} ({{ lv.low | num(1) }}–{{ lv.high | num(1) }} °C)</option>{% endfor %}</select></label>
     {{ days("p" ~ i ~ ".days", step.get("days")) }}
     <label>{{ _("From") }} {{ clock("p" ~ i ~ ".start", step.get("start")) }}</label>
     <label>{{ _("To") }} {{ clock("p" ~ i ~ ".end", step.get("end")) }}</label>
@@ -73,33 +73,33 @@
     <label>{{ _("Time") }} {{ clock("d" ~ i ~ ".by", due.get("by")) }}</label>
     <label>{{ _("At least, °C") }} <input name="d{{ i }}.temp" inputmode="decimal" value="{{ due.get('temp') | num(1) if due.get('temp') is not none else '' }}"></label>
     <label>{{ _("Or a preset") }}
-      <select name="d{{ i }}.level"><option value="">–</option>{% for lid, lv in levels.items() if lv.top is not none %}<option value="{{ lid }}"{% if due.get("level") == lid %} selected{% endif %}>{{ lv.name }} ({{ lv.top | num(1) }} °C)</option>{% endfor %}</select></label>
+      <select name="d{{ i }}.preset"><option value="">–</option>{% for lid, lv in presets.items() if lv.top is not none %}<option value="{{ lid }}"{% if due.get("preset") == lid %} selected{% endif %}>{{ lv.name }} ({{ lv.top | num(1) }} °C)</option>{% endfor %}</select></label>
     {{ days("d" ~ i ~ ".days", due.get("days")) }}
   </fieldset>
   {% endfor %}
   <label>{{ _("How much it matters") }}
     <select name="strength"><option value="should">{{ _("should be ready") }}</option><option value="must"{% if r.get("strength") == "must" %} selected{% endif %}>{{ _("must be ready") }}</option></select></label>
-{% elif k == "hot_water_floor" %}
+{% elif k == "hot_water_minimum" %}
   {{ choose("scope", scopes.tanks, r.get("scope")) }}
   <label>{{ _("Never below, °C") }} <input name="temp" inputmode="decimal" value="{{ r.get('temp') | num(1) if r.get('temp') is not none else '' }}" required></label>
-{% elif k == "cost_stance" %}
+{% elif k == "priority_order" %}
   {{ price_switch(r.get("price")) }}
   <fieldset><legend>{{ _("When not everything can be met, these yield last to first") }}</legend>
-  {% set ranking = r.get("ranking") or labels.RANKS.keys() | list %}
+  {% set order = r.get("order") or labels.RANKS.keys() | list %}
   {% for n in range(1, (labels.RANKS | length) + 1) %}
   <label>{{ n }}.
-    <select name="rank{{ n }}">{% for key, name in labels.RANKS.items() %}<option value="{{ key }}"{% if ranking[n - 1] == key %} selected{% endif %}>{{ _(name) }}</option>{% endfor %}</select></label>
+    <select name="rank{{ n }}">{% for key, name in labels.RANKS.items() %}<option value="{{ key }}"{% if order[n - 1] == key %} selected{% endif %}>{{ _(name) }}</option>{% endfor %}</select></label>
   {% endfor %}
   </fieldset>
   <p class="hint">{{ _("Price may be placed anywhere below hot water that must be ready. What comes after price is met only where the price allows: to keep a hot-water time above price, make it one that must be ready.") }}</p>
-{% elif k == "addition_policy" %}
+{% elif k == "auxiliary_policy" %}
   <label>{{ _("The auxiliary heater") }}
     <select name="policy">{% for key, name in labels.POLICIES.items() %}<option value="{{ key }}"{% if r.get("policy") == key %} selected{% endif %}>{{ _(name) }}</option>{% endfor %}</select></label>
   <label>{{ _("Power limit, kW") }} <small>{{ _("with a power limit only") }}</small> <input name="kw" inputmode="decimal" value="{{ r.get('kw') | num(1) if r.get('kw') is not none else '' }}"></label>
 {% elif k == "pool" %}
   {{ choose("scope", scopes.pools, r.get("scope")) }}
   <label>{{ _("Preset") }}
-    <select name="level" required>{% for lid, lv in levels.items() if lv.low is not none %}<option value="{{ lid }}"{% if r.get("level") == lid %} selected{% endif %}>{{ lv.name }}</option>{% endfor %}</select></label>
+    <select name="preset" required>{% for lid, lv in presets.items() if lv.low is not none %}<option value="{{ lid }}"{% if r.get("preset") == lid %} selected{% endif %}>{{ lv.name }}</option>{% endfor %}</select></label>
   {{ spans(r.get("spans", [])) }}
 {% elif k == "power_peak" %}
   <label>{{ _("The house at most, kW") }} <input name="kw" inputmode="decimal" value="{{ r.get('kw') | num(1) if r.get('kw') is not none else '' }}" required></label>

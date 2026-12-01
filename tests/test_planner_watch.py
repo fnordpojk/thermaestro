@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
 
-from test_planner_rules import NOW, ROOM, TANK, band, floor, situation
+from test_planner_rules import NOW, ROOM, TANK, comfort_range, minimum, situation
 
 from thermaestro import clock
 from thermaestro.cap.messages import DeviceEvent, Health
@@ -37,23 +37,26 @@ def later_by(sit: Situation, seconds: float) -> Situation:
     return replace(sit, now=sit.now + timedelta(seconds=seconds))
 
 
-async def test_a_broken_floor_is_raised_once_and_cleared(tmp_path: Path) -> None:
+async def test_a_broken_minimum_is_raised_once_and_cleared(tmp_path: Path) -> None:
     async with await Database.open(tmp_path / "t.db") as db:
         watch = watching(db)
-        await watch.look(situation([floor(42.0)], top=41.0))
-        await watch.look(situation([floor(42.0)], top=40.5))  # colder: the same event
+        await watch.look(situation([minimum(42.0)], top=41.0))
+        await watch.look(situation([minimum(42.0)], top=40.5))  # colder: the same event
         events = await Events(db).open()
         assert [(e.key, e.text()) for e in events] == [
-            (f"floor.broken:{TANK}", "The hot water fell below its minimum temperature of 42.0 °C")
+            (
+                f"minimum.broken:{TANK}",
+                "The hot water fell below its minimum temperature of 42.0 °C",
+            )
         ]
         assert events[0].changed == events[0].raised
-        await watch.look(situation([floor(42.0)], top=44.0))
+        await watch.look(situation([minimum(42.0)], top=44.0))
         assert await keys(db) == []
 
 
 async def test_a_periodic_increase_set_too_far_apart_is_said(tmp_path: Path) -> None:
     def pump_says(**kw: object) -> Situation:
-        sit = situation([floor(40.0)])
+        sit = situation([minimum(40.0)])
         return replace(sit, tanks={TANK: replace(sit.tanks[TANK], **kw)})  # type: ignore[arg-type]
 
     async with await Database.open(tmp_path / "t.db") as db:
@@ -130,27 +133,29 @@ async def test_a_devices_warning_while_it_is_on(tmp_path: Path) -> None:
         assert await keys(db) == []
 
 
-async def test_a_room_below_its_band_for_over_half_an_hour(tmp_path: Path) -> None:
+async def test_a_room_below_its_comfort_range_for_over_half_an_hour(tmp_path: Path) -> None:
     async with await Database.open(tmp_path / "t.db") as db:
         watch = watching(db)
-        warm = situation([band()], temp=21.25)
+        warm = situation([comfort_range()], temp=21.25)
         await watch.look(warm)
         reach = timedelta(hours=8)  # past the response its emitters take
-        cold = later_by(situation([band()], temp=20.0), reach.total_seconds())
+        cold = later_by(situation([comfort_range()], temp=20.0), reach.total_seconds())
         await watch.look(cold)
         assert await keys(db) == []  # below, but not for half an hour yet
         await watch.look(later_by(cold, MISSED_S))
         [event] = await Events(db).open()
         assert (event.key, event.audience) == (f"comfort.missed:{ROOM}", "household")
         assert event.text() == "living has been below its 20.5 °C for over half an hour"
-        await watch.look(later_by(situation([band()], temp=20.6), reach.total_seconds() + 3600))
+        await watch.look(
+            later_by(situation([comfort_range()], temp=20.6), reach.total_seconds() + 3600)
+        )
         assert await keys(db) == []
 
 
 async def test_a_room_isnt_missed_before_its_heat_could_show(tmp_path: Path) -> None:
     async with await Database.open(tmp_path / "t.db") as db:
         watch = watching(db)
-        cold = situation([band()], temp=20.0)  # first seen: as if the band had just risen
+        cold = situation([comfort_range()], temp=20.0)  # first seen: as if the band had just risen
         await watch.look(cold)
         await watch.look(later_by(cold, MISSED_S + 60))
         assert await keys(db) == []
@@ -181,15 +186,17 @@ async def test_a_clock_set_right_is_no_time_passed(tmp_path: Path) -> None:
         assert await keys(db) == []
 
 
-async def test_a_room_still_below_its_band_stays_told_after_a_restart(tmp_path: Path) -> None:
+async def test_a_room_still_below_its_comfort_range_stays_told_after_a_restart(
+    tmp_path: Path,
+) -> None:
     """Restarted with no timers kept (as the first start with them is): a comfort event
     still open stays open while its room is still below its band, rather than cleared and
     told again half an hour later."""
     async with await Database.open(tmp_path / "t.db") as db:
         watch = watching(db)
-        await watch.look(situation([band()], temp=21.25))
+        await watch.look(situation([comfort_range()], temp=21.25))
         reach = timedelta(hours=8)
-        cold = later_by(situation([band()], temp=20.0), reach.total_seconds())
+        cold = later_by(situation([comfort_range()], temp=20.0), reach.total_seconds())
         await watch.look(cold)
         await watch.look(later_by(cold, MISSED_S))
         assert await keys(db) == [f"comfort.missed:{ROOM}"]

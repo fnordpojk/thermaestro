@@ -191,6 +191,112 @@ FAILSAFE_RENAMING = """
 planner's memory of one-shot settings started, a described transport."""
 
 
+def _auxiliary_path(column: str) -> str:
+    """`column`, a path or a reference, with the auxiliary heater's node renamed."""
+    inner = f"replace({column} || '/', '/addition/', '/auxiliary/')"
+    return f"substr({inner}, 1, length({inner}) - 1)"
+
+
+def _auxiliary_body(column: str) -> str:
+    """`column`, JSON, with the auxiliary heater's node renamed in every path it holds."""
+    return f"replace(replace({column}, '/addition/', '/auxiliary/'), '/addition\"', '/auxiliary\"')"
+
+
+_PATHS = "".join(
+    f"UPDATE {table} SET {column} = {_auxiliary_path(column)}"  # noqa: S608 - names fixed here
+    f" WHERE {column} || '/' LIKE '%/addition/%';\n"
+    for table, column in (
+        ("history", "point"),
+        ("history_15m", "point"),
+        ("input_checks", "point"),
+        ("acts", "setting"),
+        ("planned", "setting"),
+        ("claims", "setting"),
+        ("claim_inflight", "setting"),
+        ("claim_unit", "setting"),
+        ("events", "key"),
+        ("events", "scope"),
+        ("learned", "key"),
+        ("learn_events", "scope"),
+    )
+)
+_BODIES = "".join(
+    f"UPDATE {table} SET {column} = {_auxiliary_body(column)}"  # noqa: S608 - names fixed here
+    f" WHERE instr({column}, '/addition/') OR instr({column}, '/addition\"');\n"
+    for table, column in (
+        ("act_found", "found"),
+        ("planned", "found"),
+        ("config", "body"),
+        ("described", "body"),
+        ("events", "args"),
+        ("learned", "body"),
+        ("learn_events", "body"),
+        ("planner_memory", "body"),
+        ("plans", "body"),
+        ("intents", "body"),
+    )
+)
+INTENTS_RENAMING = """
+    UPDATE intents SET body = json_set(body, '$.kind', CASE json_extract(body, '$.kind')
+        WHEN 'hands_off' THEN 'control_paused'
+        WHEN 'comfort_band' THEN 'comfort_range'
+        WHEN 'cost_stance' THEN 'priority_order'
+        WHEN 'hot_water_floor' THEN 'hot_water_minimum'
+        WHEN 'addition_policy' THEN 'auxiliary_policy'
+        END)
+    WHERE json_extract(body, '$.kind') IN
+        ('hands_off', 'comfort_band', 'cost_stance', 'hot_water_floor', 'addition_policy');
+    UPDATE intents SET body = json_set(body, '$.tier', 'control_paused')
+    WHERE json_extract(body, '$.tier') = 'hands_off';
+    UPDATE intents
+    SET body = json_remove(
+        json_set(body, '$.parameters.order', json(json_extract(body, '$.parameters.ranking'))),
+        '$.parameters.ranking'
+    )
+    WHERE json_type(body, '$.parameters.ranking') IS NOT NULL;
+    UPDATE intents
+    SET body = replace(replace(body, '"level":', '"preset":'), '"levels":', '"presets":')
+    WHERE instr(body, '"level":') OR instr(body, '"levels":');
+    UPDATE intents
+    SET body = replace(replace(body, '"name":"addition"', '"name":"auxiliary"'),
+        '"name": "addition"', '"name": "auxiliary"')
+    WHERE instr(body, '"name":"addition"') OR instr(body, '"name": "addition"');
+    ALTER TABLE levels RENAME TO presets;
+    UPDATE events SET kind = 'minimum.broken' WHERE kind = 'floor.broken';
+    UPDATE events SET key = 'minimum.broken:' || substr(key, 14) WHERE key LIKE 'floor.broken:%';
+    UPDATE events
+    SET message = replace(message, '%(floor)s', '%(minimum)s'),
+        args = json_remove(json_set(args, '$.minimum', json_extract(args, '$.floor')), '$.floor')
+    WHERE json_type(args, '$.floor') IS NOT NULL;
+    UPDATE summaries
+    SET body = json_remove(json_set(body, '$.minimums', json(json_extract(body, '$.floors'))),
+        '$.floors')
+    WHERE json_type(body, '$.floors') IS NOT NULL;
+    UPDATE plans
+    SET body = json_remove(
+        json_set(body, '$.stages.minimums', json(json_extract(body, '$.stages.floors'))),
+        '$.stages.floors'
+    )
+    WHERE json_type(body, '$.stages.floors') IS NOT NULL;
+    UPDATE learned
+    SET body = json_remove(
+        json_set(replace(body, '%(addition)s', '%(auxiliary)s'), '$.args.auxiliary',
+            json_extract(body, '$.args.addition')),
+        '$.args.addition'
+    )
+    WHERE json_type(body, '$.args.addition') IS NOT NULL;
+    UPDATE learn_events SET body = replace(body, '"addition_kwh":', '"auxiliary_kwh":')
+    WHERE instr(body, '"addition_kwh":');
+    UPDATE described
+    SET body = replace(replace(body, '"kind":"addition"', '"kind":"auxiliary"'),
+        '"kind": "addition"', '"kind": "auxiliary"')
+    WHERE instr(body, '"kind":"addition"') OR instr(body, '"kind": "addition"');
+    """
+"""Migration 42: the intents' names (control paused, a comfort range, the priority order, a
+preset, the hot-water minimum, the auxiliary heater) wherever they are stored, and the
+auxiliary heater's node `addition` as `auxiliary` in every path that names it."""
+
+
 def renamed_rights(names: dict[str, str]) -> str:
     """SQL that renames rights wherever they are granted: to groups, to users, in API
     tokens and in wall displays. Running it again changes nothing."""
@@ -754,6 +860,17 @@ MIGRATIONS: tuple[str, ...] = (
     """,
     # 41: the fail-safe timeout is `failsafe`, and what it did `triggered`
     FAILSAFE_RENAMING,
+    # 42: the intents' names, and the auxiliary heater's node, as the terms have them
+    INTENTS_RENAMING
+    + _PATHS
+    + _BODIES
+    + renamed_rights(
+        {
+            "intent.handsoff.create": "intent.pause.create",
+            "intent.levels.write": "intent.presets.write",
+            "intent.ranking.write": "intent.order.write",
+        }
+    ),
 )
 VERSION = len(MIGRATIONS)
 
@@ -778,6 +895,22 @@ RENAMED: dict[int, dict[str, str]] = {
         "setting.deadman": "setting.failsafe",
         "fired": "triggered",
         "silent": "offline",
+    },
+    42: {
+        "hands_off": "control_paused",
+        "intent.handsoff.create": "intent.pause.create",
+        "comfort_band": "comfort_range",
+        "level": "preset",
+        "levels": "presets",
+        "intent.levels.write": "intent.presets.write",
+        "cost_stance": "priority_order",
+        "ranking": "order",
+        "intent.ranking.write": "intent.order.write",
+        "hot_water_floor": "hot_water_minimum",
+        "floor.broken": "minimum.broken",
+        "floors": "minimums",
+        "addition_policy": "auxiliary_policy",
+        "addition": "auxiliary",
     },
 }
 """What each renaming migration renamed, old name to new: the audit log, which is never

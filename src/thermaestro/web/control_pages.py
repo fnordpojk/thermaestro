@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse, Response
 from starlette.datastructures import FormData
 
 from ..auth import AccountError
-from ..intents.resolve import RANKS
+from ..intents.resolve import PRIORITY_ORDER
 from ..planner.rules import EDGE_MARGIN
 from .app import action, caller, local_path, services
 from .operations import Caller
@@ -167,7 +167,7 @@ def _days(form: FormData, name: str) -> list[int]:
 
 
 def _rows(form: FormData, prefix: str) -> list[int]:
-    """The rows a form has of a repeated group (`p0.level`, `p1.level` …), however many."""
+    """The rows a form has of a repeated group (`p0.preset`, `p1.preset` …), however many."""
     found = (re.match(rf"{re.escape(prefix)}(\d+)\.", key) for key in form)
     return sorted({int(m.group(1)) for m in found if m})
 
@@ -175,7 +175,7 @@ def _rows(form: FormData, prefix: str) -> list[int]:
 def request_from_form(form: FormData, zone: tzinfo) -> dict[str, Any]:
     """A request from one of the Intents page's forms: only the fields it filled in."""
     body: dict[str, Any] = {"kind": _text(form, "kind")}
-    for name in ("scope", "strength", "hot_water", "policy", "level"):
+    for name in ("scope", "strength", "hot_water", "policy", "preset"):
         if _text(form, name):
             body[name] = _text(form, name)
     for name in ("offset", "at_least", "temp", "kw"):
@@ -190,25 +190,25 @@ def request_from_form(form: FormData, zone: tzinfo) -> dict[str, Any]:
     for name in ("until", "by"):
         if _text(form, name):
             body[name] = _moment(_text(form, name), zone)
-    levels = {
-        key.removeprefix("levels:"): value
+    presets = {
+        key.removeprefix("presets:"): value
         for key, value in form.items()
-        if key.startswith("levels:") and isinstance(value, str) and value
+        if key.startswith("presets:") and isinstance(value, str) and value
     }
-    if levels:
-        body["levels"] = levels
-    ranking = [r for i in range(1, len(RANKS) + 1) if (r := _text(form, f"rank{i}"))]
-    if any(ranking):
-        body["ranking"] = ranking
+    if presets:
+        body["presets"] = presets
+    order = [r for i in range(1, len(PRIORITY_ORDER) + 1) if (r := _text(form, f"rank{i}"))]
+    if any(order):
+        body["order"] = order
     pattern = [
         {
-            "level": _text(form, f"p{i}.level"),
+            "preset": _text(form, f"p{i}.preset"),
             "days": _days(form, f"p{i}.days"),
             "start": _text(form, f"p{i}.start") or None,
             "end": _text(form, f"p{i}.end") or None,
         }
         for i in _rows(form, "p")
-        if _text(form, f"p{i}.level")
+        if _text(form, f"p{i}.preset")
     ]
     if pattern:
         body["pattern"] = pattern
@@ -217,8 +217,8 @@ def request_from_form(form: FormData, zone: tzinfo) -> dict[str, Any]:
         if not _text(form, f"d{i}.by"):
             continue
         due: dict[str, Any] = {"by": _text(form, f"d{i}.by"), "days": _days(form, f"d{i}.days")}
-        if _text(form, f"d{i}.level"):
-            due["level"] = _text(form, f"d{i}.level")
+        if _text(form, f"d{i}.preset"):
+            due["preset"] = _text(form, f"d{i}.preset")
         elif _text(form, f"d{i}.temp"):
             due["temp"] = _number(form, f"d{i}.temp")
         deadlines.append(due)
@@ -248,8 +248,8 @@ async def _intents_page(
 
     s = services(request)
     force = await s.in_force(who)
-    ranking = list(force["ranking"])
-    after_price = [i18n._(RANKS[k]) for k in ranking[ranking.index("price") + 1 :]]
+    order = list(force["order"])
+    after_price = [i18n._(RANKS[k]) for k in order[order.index("price") + 1 :]]
     reach = {
         b["scope"]: max(0.0, (b["high"] - b["low"]) / 2 - EDGE_MARGIN)
         for b in force["bounds"]
@@ -264,7 +264,7 @@ async def _intents_page(
         force=force,
         after_price=after_price,
         reach=reach,
-        levels=await s.level_list(who),
+        presets=await s.preset_list(who),
         scopes=s.intent_scopes(who),
         kinds=KINDS,
         ranks=RANKS,
@@ -406,7 +406,7 @@ async def understand(request: Request, who: Logged, text: Text = "", quiet: Text
         "said": "" if quiet else text.strip(),
         "found": found,
         "scopes": s.intent_scopes(who),
-        "levels": await s.level_list(who),
+        "presets": await s.preset_list(who),
     }
     if "hx-request" in request.headers:
         return render(request, "ask-reply.html", who, **context)
@@ -438,14 +438,14 @@ async def confirm(request: Request, who: Logged, id: str) -> Response:
     return back("/intents")
 
 
-@router.post("/levels/{id}")
-@action("level.write")
-async def put_level(request: Request, who: Logged, id: str) -> Response:
+@router.post("/presets/{id}")
+@action("preset.write")
+async def put_preset(request: Request, who: Logged, id: str) -> Response:
     form = await request.form()
     body: dict[str, Any] = {"name": _text(form, "name"), "scope": _text(form, "scope")}
     if id == "new":  # an id from its name, not taken yet
-        known = await services(request).level_list(who)
-        stem = re.sub(r"[^a-z0-9]+", "-", body["name"].lower()).strip("-")[:56] or "level"
+        known = await services(request).preset_list(who)
+        stem = re.sub(r"[^a-z0-9]+", "-", body["name"].lower()).strip("-")[:56] or "preset"
         id, n = stem, 2
         while id in known:
             id, n = f"{stem}-{n}", n + 1
@@ -453,17 +453,17 @@ async def put_level(request: Request, who: Logged, id: str) -> Response:
         for name in ("low", "high", "top"):
             if _text(form, name):
                 body[name] = _number(form, name)
-        await services(request).put_level(who, id, body)
+        await services(request).put_preset(who, id, body)
     except AccountError as e:
         return await _intents_page(request, who, 400, error=_message(e))
-    return back("/intents#levels")
+    return back("/intents#presets")
 
 
-@router.post("/levels/{id}/delete")
-@action("level.delete")
-async def delete_level(request: Request, who: Logged, id: str) -> Response:
+@router.post("/presets/{id}/delete")
+@action("preset.delete")
+async def delete_preset(request: Request, who: Logged, id: str) -> Response:
     try:
-        await services(request).delete_level(who, id)
+        await services(request).delete_preset(who, id)
     except AccountError as e:
         return await _intents_page(request, who, 400, error=_message(e))
-    return back("/intents#levels")
+    return back("/intents#presets")

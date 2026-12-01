@@ -32,7 +32,7 @@ from .model import (
 )
 
 PROTOCOL = "thermaestro-cap"
-VERSION = "0.12"
+VERSION = "0.13"
 """0.2 added the capability register: `Described.provider` and the forecast fields of
 `SeriesInfo`, announced by the `forecast` feature. 0.3 added `write`, a person's change of
 one of the device's built-in settings, which a plugin offers with the `write` feature. 0.4
@@ -47,8 +47,9 @@ older peers still talked to newer ones. 0.11 renamed what was a lever to a setti
 (`Described.settings`, an act's `setting`), the kinds `hold` and `trigger` to `block` and
 `one_shot`, and the ops `engage` and `fire` to `activate` and `start`. 0.12 renamed the
 fail-safe timeout's names: a transport's `deadman` to `failsafe`, the message `deadman.fired`
-to `failsafe.triggered` and its `fired` to `triggered`. A peer older than the version it talks
-to no longer talks to it since 0.11."""
+to `failsafe.triggered` and its `fired` to `triggered`. 0.13 renamed the node kind `addition`
+to `auxiliary`, and its points and settings with it (`auxiliary/power`, `auxiliary.stop_temp`).
+A peer older than the version it talks to no longer talks to it since 0.11."""
 FEATURES = ("subscribe", "forecast", "write", "notify")
 """What this side of the protocol understands."""
 

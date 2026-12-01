@@ -44,7 +44,7 @@ GIVING_WAY_WATER = mark(
     " short of %(least)s °C"
 )
 GIVEN_WAY_TO = {
-    "floors": mark("a protection minimum"),
+    "minimums": mark("a protection minimum"),
     "comfort_low": mark("comfort"),
     "must_deadlines": mark("hot water that must be ready"),
     "should_deadlines": mark("hot water that should be ready"),
@@ -132,14 +132,14 @@ def judge(
     found = shorts(watched, problem, plan)
     if not found:
         return {}
-    ranking = list(problem.ranking)
+    order = list(problem.order)
     gave: dict[str, str] = {}
-    for stage in sorted({s.stage for s in found}, key=lambda s: _place(ranking, s)):
-        above = ranking[: _place(ranking, stage)]
+    for stage in sorted({s.stage for s in found}, key=lambda s: _place(order, s)):
+        above = order[: _place(order, stage)]
         if not above:
             continue
-        first = (stage, *[r for r in ranking if r != stage])
-        other = solve(replace(problem, ranking=first))
+        first = (stage, *[r for r in order if r != stage])
+        other = solve(replace(problem, order=first))
         if not other.ok:
             continue
         still = {s.intent for s in shorts(watched, problem, other) if s.stage == stage}
@@ -173,5 +173,5 @@ def judge(
     return out
 
 
-def _place(ranking: Sequence[str], stage: str) -> int:
-    return ranking.index(stage) if stage in ranking else len(ranking)
+def _place(order: Sequence[str], stage: str) -> int:
+    return order.index(stage) if stage in order else len(order)

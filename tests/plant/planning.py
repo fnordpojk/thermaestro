@@ -15,7 +15,7 @@ from thermaestro.core.events import Events
 from thermaestro.core.executor import COUNTED
 from thermaestro.core.house import House
 from thermaestro.core.sensors import SensorHub
-from thermaestro.intents import Intent, Intents, Level
+from thermaestro.intents import Intent, Intents, Preset
 from thermaestro.learn import Learnings
 from thermaestro.planner import Planner, Price
 from thermaestro.store import Location, Room, Sensor
@@ -47,7 +47,7 @@ class Planned:
 async def planning(
     sim: Sim,
     intents: Sequence[Intent],
-    levels: Sequence[Level],
+    presets: Sequence[Preset],
     prices: list[Price] | Callable[[datetime], list[Price]],
     *,
     rooms: bool = True,
@@ -81,8 +81,8 @@ async def planning(
 
     await asyncio.sleep(120)  # the plant's sensors report
     await tick()
-    for level in levels:
-        await service.put_level(level, who="user:test", granted=EVERYTHING)
+    for preset in presets:
+        await service.put_preset(preset, who="user:test", granted=EVERYTHING)
     for intent in intents:
         verdict = await service.create(intent, granted=EVERYTHING)
         assert verdict.accepted, verdict.messages
