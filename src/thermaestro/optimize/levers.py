@@ -196,7 +196,7 @@ def _price_ahead(problem: Problem) -> tuple[float | None, float | None]:
 
 def _heating(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
     out = []
-    settings = sum(
+    config = sum(
         1 for ref in now.levers if ref.endswith(("/heating.offset", "/start_temp", "/stop_temp"))
     )
     for system in problem.systems:
@@ -206,7 +206,7 @@ def _heating(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
             continue
         current = _number(lever.current, system.offset_now)
         targets = [planned.offset[j // 4] for j in range(min(AHEAD, 4 * len(planned.offset)))]
-        allowed = _allowed(now, lever.ref, settings)
+        allowed = _allowed(now, lever.ref, config)
         if system.scope in now.rooms_below:
             allowed = max(allowed, 1)
         path = steps(targets, current, lever, system.water.step, allowed)

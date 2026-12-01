@@ -18,14 +18,14 @@ from thermaestro.store import (
 
 
 def test_a_plugins_settings_are_checked_against_its_model() -> None:
-    nibe = Plugin(plugin="nibe", settings={"host": "192.0.2.10", "read_port": 10000})
+    nibe = Plugin(plugin="nibe", config={"host": "192.0.2.10", "read_port": 10000})
     assert nibe.typed(NibeGateway).write_port == 10000
-    with pytest.raises(ValidationError, match=r"settings\.read_port: "):
-        Plugin(plugin="nibe", settings={"host": "192.0.2.10", "read_port": 0})
+    with pytest.raises(ValidationError, match=r"config\.read_port: "):
+        Plugin(plugin="nibe", config={"host": "192.0.2.10", "read_port": 0})
     with pytest.raises(ValidationError, match="pre-shared key"):
-        Plugin(plugin="nibe", settings={"host": "192.0.2.10", "protocol": "thermaestro-gw"})
+        Plugin(plugin="nibe", config={"host": "192.0.2.10", "protocol": "thermaestro-gw"})
     # A plugin without a model here keeps its settings as given.
-    assert Plugin(plugin="other", settings={"x": [1, 2]}).settings == {"x": [1, 2]}
+    assert Plugin(plugin="other", config={"x": [1, 2]}).config == {"x": [1, 2]}
 
 
 @pytest.mark.parametrize(
@@ -67,11 +67,11 @@ async def test_an_import_draft_fills_the_settings_in_one_transaction(tmp_path: P
         t.put(
             Plugin(
                 plugin="nibe",
-                settings={"host": "192.0.2.10", "read_port": 10000, "write_port": 10001},
+                config={"host": "192.0.2.10", "read_port": 10000, "write_port": 10001},
             ),
             "pump",
         )
-        t.put(Plugin(plugin="tibber", settings={"token": "tibber.token"}), "tibber")
+        t.put(Plugin(plugin="tibber", config={"token": "tibber.token"}), "tibber")
         t.put(Mqtt(host="192.0.2.20", username="nibepi", password="mqtt.password"))
         for id, topic in (("living", "home/living/temperature"), ("hall", "home/hall/temperature")):
             t.put(Sensor(name=id, source="mqtt", topic=topic, room="living"), id)

@@ -8,11 +8,11 @@ from thermaestro_gateway import protocol as p
 from thermaestro_gateway.server import Config, Gateway
 
 from thermaestro.nibe.transport import GatewayConfig, connect
-from thermaestro.nibe.transport.nibegw import PlainClient, PlainSettings
-from thermaestro.nibe.transport.tgw import HandshakeFailed, HandshakeIssue, TgwClient, TgwSettings
+from thermaestro.nibe.transport.nibegw import PlainClient, PlainConfig
+from thermaestro.nibe.transport.tgw import HandshakeFailed, HandshakeIssue, TgwClient, TgwConfig
 
-TGW = TgwSettings(hello_wait_s=0.2, tick_s=0.05)
-PLAIN = PlainSettings(resend_s=0.5, answer_s=0.5, tick_s=0.05)
+TGW = TgwConfig(hello_wait_s=0.2, tick_s=0.05)
+PLAIN = PlainConfig(resend_s=0.5, answer_s=0.5, tick_s=0.05)
 
 
 @pytest.fixture
@@ -54,7 +54,7 @@ def config(gateway: Gateway, control_port: int | None, psk: bytes | None = None)
 
 async def test_the_protocol_when_the_gateway_speaks_it(gateway: Gateway) -> None:
     transport = await connect(
-        config(gateway, gateway.ports["control"]), tgw_settings=TGW, plain_settings=PLAIN
+        config(gateway, gateway.ports["control"]), tgw_config=TGW, plain_config=PLAIN
     )
     try:
         assert isinstance(transport, TgwClient)
@@ -66,9 +66,7 @@ async def test_the_protocol_when_the_gateway_speaks_it(gateway: Gateway) -> None
 async def test_plain_nibegw_when_the_control_port_is_silent(
     plain_only: Gateway, silent_port: int
 ) -> None:
-    transport = await connect(
-        config(plain_only, silent_port), tgw_settings=TGW, plain_settings=PLAIN
-    )
+    transport = await connect(config(plain_only, silent_port), tgw_config=TGW, plain_config=PLAIN)
     try:
         assert isinstance(transport, PlainClient)
         assert (await transport.read(47134, timeout=5)).data[:2] == b"\x1e\x00"
@@ -79,9 +77,7 @@ async def test_plain_nibegw_when_the_control_port_is_silent(
 async def test_never_plain_when_a_key_is_configured(plain_only: Gateway, silent_port: int) -> None:
     # Stop and report: the plain ports are unauthenticated (spec §13).
     with pytest.raises(HandshakeFailed) as failed:
-        await connect(
-            config(plain_only, silent_port, TEST_PSK), tgw_settings=TGW, plain_settings=PLAIN
-        )
+        await connect(config(plain_only, silent_port, TEST_PSK), tgw_config=TGW, plain_config=PLAIN)
     assert failed.value.issue is HandshakeIssue.SILENT
 
 
@@ -101,7 +97,7 @@ async def test_plain_nibegw_when_the_gateway_speaks_another_version(plain_only: 
     endpoint, _ = await loop.create_datagram_endpoint(NextVersion, local_addr=("127.0.0.1", 0))
     try:
         port = endpoint.get_extra_info("sockname")[1]
-        transport = await connect(config(plain_only, port), tgw_settings=TGW, plain_settings=PLAIN)
+        transport = await connect(config(plain_only, port), tgw_config=TGW, plain_config=PLAIN)
         assert isinstance(transport, PlainClient)
         await transport.close()
     finally:
@@ -112,8 +108,8 @@ async def test_other_refusals_are_reported_not_hidden(gateway_with_psk: Gateway)
     with pytest.raises(HandshakeFailed) as failed:
         await connect(
             config(gateway_with_psk, gateway_with_psk.ports["control"]),
-            tgw_settings=TGW,
-            plain_settings=PLAIN,
+            tgw_config=TGW,
+            plain_config=PLAIN,
         )
     assert failed.value.issue is HandshakeIssue.AUTH_REQUIRED
 

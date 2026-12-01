@@ -12,8 +12,8 @@ from dataclasses import dataclass
 
 from thermaestro.nibe.transport.base import Transport
 from thermaestro.nibe.transport.modbus import ModbusTransport
-from thermaestro.nibe.transport.nibegw import PlainClient, PlainSettings
-from thermaestro.nibe.transport.tgw import HandshakeFailed, HandshakeIssue, TgwClient, TgwSettings
+from thermaestro.nibe.transport.nibegw import PlainClient, PlainConfig
+from thermaestro.nibe.transport.tgw import HandshakeFailed, HandshakeIssue, TgwClient, TgwConfig
 
 log = logging.getLogger(__name__)
 
@@ -52,8 +52,8 @@ class ModbusConfig:
 async def connect(
     config: GatewayConfig | ModbusConfig,
     *,
-    tgw_settings: TgwSettings | None = None,
-    plain_settings: PlainSettings | None = None,
+    tgw_config: TgwConfig | None = None,
+    plain_config: PlainConfig | None = None,
 ) -> Transport:
     """A started transport to the gateway or the pump. Raises HandshakeFailed where spec §13
     says to stop, and OSError where an S-series pump doesn't answer."""
@@ -71,7 +71,7 @@ async def connect(
             config.control_port,
             psk=config.psk,
             client_id=config.client_id,
-            settings=tgw_settings,
+            config=tgw_config,
         )
         try:
             await client.start()
@@ -82,6 +82,6 @@ async def connect(
             log.warning("%s:%s: %s; using plain NibeGW", config.host, config.control_port, e)
         else:
             return client
-    plain = PlainClient(config.host, config.read_port, config.write_port, settings=plain_settings)
+    plain = PlainClient(config.host, config.read_port, config.write_port, config=plain_config)
     await plain.start()
     return plain

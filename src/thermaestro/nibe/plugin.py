@@ -96,7 +96,7 @@ from .transport.base import (
     WriteResult,
     stage_after_reply,
 )
-from .transport.nibegw import PlainSettings
+from .transport.nibegw import PlainConfig
 from .transport.tgw import TgwClient
 
 log = logging.getLogger(__name__)
@@ -182,7 +182,7 @@ class NibePlugin:
         secrets: SecretStore | None = None,
         maps: RegisterMap | None = None,
         connect_fn: Callable[..., Awaitable[Transport]] = connect,
-        transport_settings: dict[str, Any] | None = None,
+        transport_config: dict[str, Any] | None = None,
         identify_timeout_s: float = 40.0,
         health_interval_s: float = 10.0,
         read_timeout_s: float = READ_TIMEOUT_S,
@@ -198,7 +198,7 @@ class NibePlugin:
         self._secrets = secrets
         self.maps = maps or load(self.family.name)
         self._connect = connect_fn
-        self._transport_settings = transport_settings or {}
+        self._transport_config = transport_config or {}
         self._identify_timeout = identify_timeout_s
         self._health_interval = health_interval_s
         self._read_timeout = read_timeout_s
@@ -375,7 +375,7 @@ class NibePlugin:
                 r for r in model if (size := model.register(r).size) is not None and size.bits == 32
             )
             modbus = ModbusConfig(self.gateway.host, self.gateway.modbus_port, wide=wide)
-            return await self._connect(modbus, **self._transport_settings)
+            return await self._connect(modbus, **self._transport_config)
         psk = None
         if self.gateway.protocol == "thermaestro-gw" and self.gateway.psk and self._secrets:
             secret = await self._secrets.get(self.gateway.psk)
@@ -392,9 +392,9 @@ class NibePlugin:
             psk=psk,
             client_id=self._client_id if psk is not None else None,
         )
-        settings = dict(self._transport_settings)
-        settings.setdefault("plain_settings", PlainSettings(local_port=self.gateway.local_port))
-        return await self._connect(config, **settings)
+        options = dict(self._transport_config)
+        options.setdefault("plain_config", PlainConfig(local_port=self.gateway.local_port))
+        return await self._connect(config, **options)
 
     async def _identify(self) -> None:
         if self.family.name == "s-series":
@@ -2253,7 +2253,7 @@ def _missing(path: str, now: datetime, why: str) -> Envelope:
 def create(context: PluginContext) -> NibePlugin:
     """The entry point: a plugin instance from its settings."""
     return NibePlugin(
-        NibeGateway.model_validate(dict(context.settings)),
+        NibeGateway.model_validate(dict(context.config)),
         secrets=context.secrets,
         state=context.state,
     )

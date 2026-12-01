@@ -11,15 +11,15 @@ from thermaestro_gateway.server import Gateway
 
 from thermaestro.nibe.maps import decode, load, words
 from thermaestro.nibe.transport.base import Observed, ReadFailed, WriteResult
-from thermaestro.nibe.transport.nibegw import PlainClient, PlainSettings
-from thermaestro.nibe.transport.tgw import TgwClient, TgwSettings
+from thermaestro.nibe.transport.nibegw import PlainClient, PlainConfig
+from thermaestro.nibe.transport.tgw import TgwClient, TgwConfig
 
-FAST = PlainSettings(resend_s=0.5, answer_s=0.5, silent_s=1.0, tick_s=0.05)
+FAST = PlainConfig(resend_s=0.5, answer_s=0.5, silent_s=1.0, tick_s=0.05)
 
 
 @pytest.fixture
 async def client(gateway: Gateway) -> AsyncIterator[PlainClient]:
-    c = PlainClient("127.0.0.1", gateway.ports["read"], gateway.ports["write"], settings=FAST)
+    c = PlainClient("127.0.0.1", gateway.ports["read"], gateway.ports["write"], config=FAST)
     await c.start()
     yield c
     await c.close()
@@ -155,7 +155,7 @@ async def test_another_client_beside_a_plain_one(
 async def test_another_client_beside_the_protocol(
     gateway: Gateway, pump: SimPump, other: OtherClient
 ) -> None:
-    settings = TgwSettings(
+    config = TgwConfig(
         hello_wait_s=0.3,
         fate_wait_s=0.5,
         answer_timeout_ms=500,
@@ -165,7 +165,7 @@ async def test_another_client_beside_the_protocol(
         health_interval_s=1,
         lease_s=10,
     )
-    c = TgwClient("127.0.0.1", gateway.ports["control"], settings=settings)
+    c = TgwClient("127.0.0.1", gateway.ports["control"], config=config)
     await c.start()
     try:
         for _ in range(3):

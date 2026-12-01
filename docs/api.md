@@ -140,7 +140,7 @@ The setup code is written to a file in the state directory, which only the servi
 |---|---|---|
 | `GET /config/location` | `config.read` | `{latitude, longitude, timezone}`, or `null` |
 | `PUT /config/location` | `config.write` | `{latitude, longitude, timezone}` (an IANA zone, such as `Europe/Stockholm`) → the same. The weather providers move with it. |
-| `GET /plugins` | `config.read` | `{id: {plugin, enabled, settings}}` for every plugin instance |
+| `GET /plugins` | `config.read` | `{id: {plugin, enabled, config}}` for every plugin instance |
 | `PUT /plugins/{id}/pump` | `plugins.manage` ⚿ | A Nibe pump's connection → the instance's setting; (re)starts it. Fields: `host`; `protocol` (`nibegw`, `thermaestro-gw` or `modbus-tcp`); `read_port` (9999), `write_port` (10000), `control_port` (10090), `modbus_port` (502), `local_port` (0: any free port); `psk` (a secret's name, needed for `thermaestro-gw`); `model` (needed for `modbus-tcp`); `brine_flow`, `brine_flow_at`, `brine_mix`. |
 | `GET /secrets` | `config.read` | The names of the secrets entered; never their values |
 | `PUT /secrets/{name}` | `secrets.manage` ⚿ | `{value}` → `{status: "ok"}` |
@@ -187,9 +187,9 @@ A room: `name`, `climate_system` (the climate system's node, such as `pump:hp1/c
 
 | Method and path | Right | Body → answer |
 |---|---|---|
-| `GET /mqtt` | `config.read` | `{settings, state, error}` |
+| `GET /mqtt` | `config.read` | `{config, state, error}` |
 | `PUT /mqtt` | `config.write` | `{host, port, username, password, tls, enabled}` → the settings. `password` is a secret's name; enter the secret first with `PUT /secrets/mqtt.password`. |
-| `GET /discovery` | `config.read` | `{settings, state, devices}`: the setting, and what is published now |
+| `GET /discovery` | `config.read` | `{config, state, devices}`: its configuration, and what is published now |
 | `PUT /discovery` | `config.write` | `enabled`, `prefix` (default `homeassistant`), `base` (default `thermaestro`), `sensors`, `language` (`en`, `sv`, `de`) → the settings. The installation's `id` is made when discovery is first switched on. |
 | `PUT /homeassistant/{id}` | `plugins.manage` ⚿, and `secrets.manage` ⚿ with a token | `{url, token}` → the instance's setting. `token` is a new long-lived access token, stored as the secret `<id>.token`; `null` keeps the one entered. The entities chosen so far are kept. |
 | `GET /homeassistant/{id}/entities` | `config.read` | The entities worth reading: `entity_id`, `name`, `domain`, `device_class`, `unit`, `area`, `quantity`, `points` |
@@ -202,8 +202,8 @@ A room: `name`, `climate_system` (the climate system's node, such as `pump:hp1/c
 | Method and path | Right | Body → answer |
 |---|---|---|
 | `GET /prices?day=YYYY-MM-DD` | `points.read` | What one more kWh costs in each 15-minute slot of a day (default today): `{day, unit, problems, warnings, slots, checks}`. Each slot has `start`, `end`, `total`, `missing` and `parts` (`layer`, `role`, `value`, `vat_added`, `fallback`, `carried_from`). `checks` compares the total with a supplier's own, where one is offered. |
-| `GET /prices/sources` | `config.read` | `{id: {plugin, settings, state, needs_user_action, error, area, currency}}` |
-| `PUT /prices/sources/{id}` | `plugins.manage` ⚿ | `{plugin, settings}` → the instance's setting; (re)starts it. `plugin` is `tibber`, `entsoe`, `energy_charts`, `nordic_sites`, `omie`, `octopus_agile` or `energidataservice`. A token in the settings is a secret's name. |
+| `GET /prices/sources` | `config.read` | `{id: {plugin, config, state, needs_user_action, error, area, currency}}` |
+| `PUT /prices/sources/{id}` | `plugins.manage` ⚿ | `{plugin, config}` → the instance's configuration; (re)starts it. `plugin` is `tibber`, `entsoe`, `energy_charts`, `nordic_sites`, `omie`, `octopus_agile` or `energidataservice`. A token in the settings is a secret's name. |
 | `GET /prices/spot` | `config.read` | `{zone, source, fallback}` |
 | `PUT /prices/spot` | `plugins.manage` ⚿ | `{zone, source, fallback, currency}` → `{id, ...layer}`: take a bidding zone's spot price from one source, with another standing in. The sources a zone has are those Setup → Prices offers. Sources that need no account are set up for the zone, and removed once unused. |
 | `GET /prices/layers` | `config.read` | `{id: layer}` |
@@ -229,7 +229,7 @@ A layer: `role` (such as `spot` or `grid.fee`), `source` (`series` or `fixed`), 
 | `PUT /weather/choice` | `config.write` | `{"main": "met", "quantities": {"irradiance.global": "open-meteo"}, "fallbacks": ["homeassistant:weather.forecast_home"]}` → the same |
 | `GET /weather/forecast?hours=48` | `points.read` | Per quantity: `quantity`, `unit`, `source`, `derived`, `fallback`, `stale`, and `values` (`start`, `end`, `value`) from this hour on; `hours` 1 to 240 |
 | `GET /weather/scores` | `points.read` | How each provider has done at this house over the last 30 days: `source`, `quantity`, `lead_h`, `n`, `bias`, `mae`, `enough` |
-| `GET /weather/sources` | `config.read` | `{id: {plugin, settings, state, needs_user_action, error}}` |
+| `GET /weather/sources` | `config.read` | `{id: {plugin, config, state, needs_user_action, error}}` |
 | `PUT /weather/sources/{id}` | `plugins.manage` ⚿ | `{"plugin": "met_norway"}`, `"smhi"`, or `{"plugin": "open_meteo", "model": "icon_seamless"}` → the instance's setting. It forecasts for the location. |
 | `DELETE /weather/sources/{id}` | `plugins.manage` ⚿ | → `{status: "ok"}` |
 | `PUT /weather/homeassistant/{id}` | `plugins.manage` ⚿ | `{"entity": "weather.forecast_home"}` → the Home Assistant instance's setting: read that weather entity's forecast |

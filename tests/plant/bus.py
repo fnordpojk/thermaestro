@@ -74,7 +74,7 @@ class SimBus:
         self._task: asyncio.Task[None] | None = None
         self._last: float | None = None
 
-    async def connect(self, config: Any, **settings: Any) -> Transport:
+    async def connect(self, config: Any, **options: Any) -> Transport:
         """What the plugin calls to connect: this bus, started."""
         if self._task is None:
             self._task = asyncio.create_task(self._unasked())

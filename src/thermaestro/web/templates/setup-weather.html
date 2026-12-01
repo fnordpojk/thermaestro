@@ -11,7 +11,7 @@
 <section id="providers">
 <h2>{{ _("Providers") }}</h2>
 {% for id, src in sources | dictsort %}
-<p><strong>{{ id }}</strong> · {{ src.plugin }} · {{ _(src.state) }}{% if src.settings.model is defined %} · {{ src.settings.model }}{% endif %}
+<p><strong>{{ id }}</strong> · {{ src.plugin }} · {{ _(src.state) }}{% if src.config.model is defined %} · {{ src.config.model }}{% endif %}
   {% if src.needs_user_action %}<br><span class="error">{{ src.needs_user_action }}</span>{% elif src.error %}<br><span class="hint">{{ src.error }}</span>{% endif %}</p>
 {% if can("plugins.manage") %}
 <form method="post" action="/weather/sources/{{ id | urlencode }}/delete" class="inline">

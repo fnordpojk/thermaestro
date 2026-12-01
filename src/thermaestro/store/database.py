@@ -596,6 +596,14 @@ MIGRATIONS: tuple[str, ...] = (
     # which the migrations before this one name.)
     "ALTER TABLE settings RENAME TO config;\n"
     + renamed_rights({"settings.read": "config.read", "settings.write": "config.write"}),
+    # 38: a plugin instance's own configuration is its `config`
+    """
+    UPDATE config
+    SET body = json_remove(
+        json_set(body, '$.config', json(json_extract(body, '$.settings'))), '$.settings'
+    )
+    WHERE kind = 'plugin' AND json_type(body, '$.settings') IS NOT NULL;
+    """,
 )
 VERSION = len(MIGRATIONS)
 
@@ -750,4 +758,4 @@ def _load[S: Config](model: type[S], id: str, body: str) -> S:
     try:
         return model.model_validate_json(body)
     except ValidationError as e:
-        raise name_fields(f"stored {model.kind}{f' {id!r}' if id else ''}", e) from e
+        raise name_fields(f"config {model.kind}{f' {id!r}' if id else ''}", e) from e

@@ -260,8 +260,8 @@ async def test_open_meteos_hours_before_and_instants() -> None:
 async def test_a_model_open_meteo_doesnt_know() -> None:
     fake = FakeOpenMeteo(this_hour())
     async with running(fake) as url:
-        settings = OpenMeteo(latitude=52.52, longitude=13.405, model="nonsense")
-        p = OpenMeteoPlugin(settings, url=f"{url}/v1/forecast", **FAST)
+        config = OpenMeteo(latitude=52.52, longitude=13.405, model="nonsense")
+        p = OpenMeteoPlugin(config, url=f"{url}/v1/forecast", **FAST)
         async with connected(p) as (link, health):
             await link.describe(timeout=5)
             async with asyncio.timeout(5):

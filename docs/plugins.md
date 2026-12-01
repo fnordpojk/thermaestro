@@ -245,7 +245,7 @@ omie = "thermaestro.omie.plugin:create"
 The factory takes a `PluginContext` ([`core/plugins.py`](../src/thermaestro/core/plugins.py)) and returns the plugin:
 
 - `instance`: the instance's id, which tells several instances of one plugin apart;
-- `settings`: the instance's settings;
+- `config`: the instance's configuration;
 - `secrets`: the secret store, read by name; a setting holds a secret's name, never its value;
 - `state`: a JSON object of the plugin's own, stored in the database across restarts.
 

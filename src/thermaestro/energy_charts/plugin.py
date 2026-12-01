@@ -78,17 +78,17 @@ class EnergyChartsPlugin(DayAheadPlugin):
 
     def __init__(
         self,
-        settings: SpotZone,
+        config: SpotZone,
         *,
         url: str = URL,
         rates: ecb.Rates | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
-        if settings.zone not in ZONES:
-            raise ValueError(f"no bidding zone {settings.zone!r}")
-        self.settings = settings
-        self.area = ZONES[settings.zone]
+        if config.zone not in ZONES:
+            raise ValueError(f"no bidding zone {config.zone!r}")
+        self.config = config
+        self.area = ZONES[config.zone]
         self._url = url
         self.converter = ecb.Converter(rates)
         self.license: str | None = None
@@ -110,20 +110,18 @@ class EnergyChartsPlugin(DayAheadPlugin):
                 kind="price",
                 role="energy.spot",
                 covers=Knowledge(value=(), known="documented", basis=DOCS),
-                unit=f"{self.settings.currency}/kWh",
+                unit=f"{self.config.currency}/kWh",
                 vat="excl",
-                resolution="PT1H" if self.settings.zone in HOURLY else "PT15M",
-                area=self.settings.zone,
+                resolution="PT1H" if self.config.zone in HOURLY else "PT15M",
+                area=self.config.zone,
                 publication=self.publication(),
             ),
         )
 
     def provider(self) -> Provider:
-        license = self.license or (
-            CC_BY_LICENSE if self.settings.zone in CC_BY else PRIVATE_LICENSE
-        )
+        license = self.license or (CC_BY_LICENSE if self.config.zone in CC_BY else PRIVATE_LICENSE)
         known = "verified" if self.license else "documented"
-        basis = f"the answer for {self.settings.zone}" if self.license else DOCS
+        basis = f"the answer for {self.config.zone}" if self.license else DOCS
         private = PRIVATE in license
         attribution = (
             "Day-ahead prices: Energy-Charts (Fraunhofer ISE)"
@@ -135,8 +133,8 @@ class EnergyChartsPlugin(DayAheadPlugin):
             conditions.append(
                 "For private and internal use only: not for external or commercial purposes"
             )
-        if self.settings.currency != "EUR":
-            attribution += f"; converted to {self.settings.currency} at the {ecb.SOURCE}"
+        if self.config.currency != "EUR":
+            attribution += f"; converted to {self.config.currency} at the {ecb.SOURCE}"
             conditions.append(ecb.CONDITION)
         return Provider(
             name="Energy-Charts",
@@ -165,7 +163,7 @@ class EnergyChartsPlugin(DayAheadPlugin):
 
     async def fetch(self, session: aiohttp.ClientSession, days: list[date]) -> list[Interval]:
         params = {
-            "bzn": NAMES.get(self.settings.zone, self.settings.zone),
+            "bzn": NAMES.get(self.config.zone, self.config.zone),
             "start": min(days).isoformat(),
             "end": max(days).isoformat(),
         }
@@ -181,7 +179,7 @@ class EnergyChartsPlugin(DayAheadPlugin):
             except ValueError:
                 raise SourceError("Energy-Charts' answer isn't JSON") from None
         return await self.converter.intervals(
-            session, self._rows(data), self.settings.currency, self.zone()
+            session, self._rows(data), self.config.currency, self.zone()
         )
 
     def _rows(self, data: object) -> list[tuple[datetime, datetime, float]]:
@@ -216,4 +214,4 @@ class EnergyChartsPlugin(DayAheadPlugin):
 
 def create(context: PluginContext) -> EnergyChartsPlugin:
     """The entry point: a plugin instance from its settings."""
-    return EnergyChartsPlugin(SpotZone.model_validate(dict(context.settings)))
+    return EnergyChartsPlugin(SpotZone.model_validate(dict(context.config)))

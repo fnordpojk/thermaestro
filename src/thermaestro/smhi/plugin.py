@@ -48,8 +48,8 @@ class SmhiPlugin(ForecastPlugin):
     root = "smhi"
     label = "SMHI"
 
-    def __init__(self, settings: WeatherPoint, *, url: str = URL, **kwargs: Any) -> None:
-        super().__init__(settings.latitude, settings.longitude, **kwargs)
+    def __init__(self, config: WeatherPoint, *, url: str = URL, **kwargs: Any) -> None:
+        super().__init__(config.latitude, config.longitude, **kwargs)
         self._url = url
 
     def models(self) -> Knowledge[tuple[ForecastModel, ...]]:
@@ -173,4 +173,4 @@ def _number(raw: Any) -> float | None:
 
 def create(context: PluginContext) -> SmhiPlugin:
     """The entry point: a plugin instance from its settings."""
-    return SmhiPlugin(WeatherPoint.model_validate(dict(context.settings)))
+    return SmhiPlugin(WeatherPoint.model_validate(dict(context.config)))

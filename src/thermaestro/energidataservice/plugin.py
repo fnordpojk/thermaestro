@@ -56,9 +56,9 @@ class EnergiDataServicePlugin(DayAheadPlugin):
     root = "energidataservice"
     label = "Energi Data Service"
 
-    def __init__(self, settings: DanishGrid, *, url: str = URL, **kwargs: Any) -> None:
+    def __init__(self, config: DanishGrid, *, url: str = URL, **kwargs: Any) -> None:
         super().__init__(**kwargs)
-        self.settings = settings
+        self.config = config
         self._url = url
 
     def zone(self) -> ZoneInfo:
@@ -113,7 +113,7 @@ class EnergiDataServicePlugin(DayAheadPlugin):
         own = await rows(
             session,
             self._url,
-            {"GLN_Number": [self.settings.gln], "ChargeTypeCode": list(self.settings.codes)},
+            {"GLN_Number": [self.config.gln], "ChargeTypeCode": list(self.config.codes)},
             today,
         )
         national = await rows(
@@ -236,4 +236,4 @@ async def companies(
 
 def create(context: PluginContext) -> EnergiDataServicePlugin:
     """The entry point: a plugin instance from its settings."""
-    return EnergiDataServicePlugin(DanishGrid.model_validate(dict(context.settings)))
+    return EnergiDataServicePlugin(DanishGrid.model_validate(dict(context.config)))

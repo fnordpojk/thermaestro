@@ -245,21 +245,21 @@ class SensorOperations:
         if token.strip():
             await self.set_secret(caller, token_name, token.strip())
         existing = await self.db.get(Plugin, id)
-        entities = existing.settings.get("entities", []) if existing else []
-        settings = {"url": url.strip().rstrip("/"), "token": token_name, "entities": entities}
-        return await self._put_home_assistant(caller, id, settings)
+        entities = existing.config.get("entities", []) if existing else []
+        config = {"url": url.strip().rstrip("/"), "token": token_name, "entities": entities}
+        return await self._put_home_assistant(caller, id, config)
 
     async def home_assistant_entities(self, caller: "Caller", id: str) -> list[Any]:
         """What the Home Assistant offers to read, for choosing."""
         caller.principal.require("config.read")
         from ..homeassistant.plugin import list_entities
 
-        settings = await self._home_assistant(id)
-        token = await self.secrets.get(settings.token)
+        config = await self._home_assistant(id)
+        token = await self.secrets.get(config.token)
         if token is None:
             raise AccountError("enter the Home Assistant token first")
         try:
-            return await list_entities(settings.url, token.get_secret_value())
+            return await list_entities(config.url, token.get_secret_value())
         except Exception as e:  # noqa: BLE001 - shown to the user, whatever went wrong
             raise AccountError(f"Home Assistant didn't answer: {e}") from None
 
@@ -271,12 +271,12 @@ class SensorOperations:
         of `room`, `new_room` names a room to make (from the entity's area), or to use where
         one of that name exists."""
         self._require(caller, "config.write")
-        settings = await self._home_assistant(id)
-        entities = list(settings.entities)
+        config = await self._home_assistant(id)
+        entities = list(config.entities)
         for pick in picks:
             if pick["entity"] not in entities:
                 entities.append(pick["entity"])
-        await self._put_home_assistant(caller, id, {**settings.model_dump(), "entities": entities})
+        await self._put_home_assistant(caller, id, {**config.model_dump(), "entities": entities})
         new = {str(p["new_room"]) for p in picks if p.get("new_room") and not p.get("room")}
         rooms = await self._rooms_named(caller, sorted(new))
         made = []
@@ -332,14 +332,14 @@ class SensorOperations:
         return plugin.typed(HomeAssistant)
 
     async def _put_home_assistant(
-        self, caller: "Caller", id: str, settings: dict[str, Any]
+        self, caller: "Caller", id: str, config: dict[str, Any]
     ) -> Plugin:
         self._require(caller, "plugins.manage", step_up=True)
         from .operations import _validated
 
         if not ID.match(id):
             raise AccountError("an instance name is 1 to 64 letters, digits or . _ -")
-        plugin = _validated(Plugin, {"plugin": HA_PLUGIN, "settings": settings}, "Home Assistant")
+        plugin = _validated(Plugin, {"plugin": HA_PLUGIN, "config": config}, "Home Assistant")
         await self.db.put(plugin, id)
         await self.audit.record(
             caller.principal.name,

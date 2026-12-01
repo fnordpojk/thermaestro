@@ -22,7 +22,7 @@ The packages under `src/thermaestro/`:
 | `core/` | The daemon: the plugin host, the values and their history, sensors, weather, prices, MQTT and Home Assistant discovery, the house model, the write path (`executor.py`) and the audit log |
 | `intents/` | What the household wants: intents, presets, how they resolve, and the intents' JSON Schema |
 | `planner/` | The rule-based planner: what to ask of each controlled setting and why (`rules.py`, pure functions of a `Situation`), and the service that gathers the situation and asks the executor (`service.py`) |
-| `store/` | The state database and its migrations, settings, secrets, the start-up file and the directory layout |
+| `store/` | The state database and its migrations, the configuration, secrets, the start-up file and the directory layout |
 | `auth/` | Accounts, passwords, groups and permissions, user preferences, the setup code |
 | `web/` | The web UI (FastAPI, Jinja2 templates, htmx) and the API ([api.md](api.md)), translations in `web/locale/` |
 | `nibe/` | The Nibe plugin: register maps, the pump families, the transports (plain NibeGW, the Thermaestro gateway protocol, Modbus TCP), the probe ([probe.md](probe.md)) and the pump test tool (`nibe/rig/`, [rig.md](rig.md)) |

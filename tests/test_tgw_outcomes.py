@@ -15,9 +15,9 @@ from thermaestro_gateway.protocol import Stage
 
 from thermaestro import clock
 from thermaestro.nibe.transport.base import Observed, ReadFailed, WriteResult
-from thermaestro.nibe.transport.tgw import HandshakeFailed, HandshakeIssue, TgwClient, TgwSettings
+from thermaestro.nibe.transport.tgw import HandshakeFailed, HandshakeIssue, TgwClient, TgwConfig
 
-SETTINGS = TgwSettings(
+CONFIG = TgwConfig(
     hello_wait_s=0.3,
     hello_tries=2,
     fate_wait_s=0.3,
@@ -146,14 +146,12 @@ async def gateway() -> AsyncIterator[Scripted]:
         transport.close()
 
 
-def connect(
-    gateway: Scripted, psk: bytes | None = None, settings: TgwSettings = SETTINGS
-) -> TgwClient:
+def connect(gateway: Scripted, psk: bytes | None = None, config: TgwConfig = CONFIG) -> TgwClient:
     """A client of the scripted gateway, not started yet."""
     assert gateway.transport is not None
     port = gateway.transport.get_extra_info("sockname")[1]
     client_id = bytes(range(0xC0, 0xD0)) if psk is not None else None
-    return TgwClient("127.0.0.1", port, psk=psk, client_id=client_id, settings=settings)
+    return TgwClient("127.0.0.1", port, psk=psk, client_id=client_id, config=config)
 
 
 @pytest.fixture
@@ -554,7 +552,7 @@ async def test_a_hello_answered_amiss(
 
 async def test_a_lease_with_no_health_ends_the_session(gateway: Scripted) -> None:
     gateway.granted = (p.Option.u32(p.Tag.SUBSCRIBE, p.Subscription.HEALTH),)
-    c = connect(gateway, settings=replace(SETTINGS, lease_s=1))
+    c = connect(gateway, config=replace(CONFIG, lease_s=1))
     await c.start()
     try:
         sessions: list[None] = []
@@ -570,7 +568,7 @@ async def test_a_lease_with_no_health_ends_the_session(gateway: Scripted) -> Non
 async def keyed(gateway: Scripted) -> AsyncIterator[TgwClient]:
     gateway.psk = PSK
     gateway.granted = (p.Option.pack(p.Tag.DEADMAN, 900, 16, 0, 1),)
-    c = connect(gateway, PSK, replace(SETTINGS, deadman_wait_s=0.1, reports_wait_s=0.2))
+    c = connect(gateway, PSK, replace(CONFIG, deadman_wait_s=0.1, reports_wait_s=0.2))
     await c.start()
     try:
         yield c
@@ -601,7 +599,7 @@ async def test_the_dead_man_unanswered_and_its_reports_awaited(
     assert not await keyed.reports_in()  # announced in WELCOME, never sent
     back = nibe.write_request(REGISTER, 1)
     assert await keyed.arm(0, 2, REGISTER, 2, back) is None
-    assert gateway.arms == keyed.settings.deadman_tries
+    assert gateway.arms == keyed.config.deadman_tries
     report = p.Fired(entry=3, outcome=p.FiredOutcome.PUT_BACK, register=REGISTER, fired_us=0)
     gateway.send(report)
     await until(lambda: keyed.fired)

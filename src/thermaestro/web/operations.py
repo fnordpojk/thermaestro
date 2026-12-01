@@ -190,7 +190,7 @@ class Services(
             out.append(
                 {
                     "id": id,
-                    "plugin": instance.setting.plugin,
+                    "plugin": instance.config.plugin,
                     "state": str(instance.state),
                     "failures": instance.failures,
                     "last_error": instance.last_error,
@@ -273,7 +273,7 @@ class Services(
                 out.append(
                     {
                         "id": id,
-                        "plugin": instance.setting.plugin,
+                        "plugin": instance.config.plugin,
                         "state": "warning",
                         "why": event.text,
                         "topic": "/pump",
@@ -588,7 +588,7 @@ class Services(
         self._require(caller, "plugins.manage", step_up=True)
         gateway = _validated(NibeGateway, body, "the pump connection")
         setting = _validated(
-            Plugin, {"plugin": "nibe", "settings": gateway.model_dump(mode="json")}, "plugin"
+            Plugin, {"plugin": "nibe", "config": gateway.model_dump(mode="json")}, "plugin"
         )
         if not id or len(id) > 64 or not all(c.isalnum() or c in "_.-" for c in id):
             raise AccountError("an instance name is 1 to 64 letters, digits or . _ -")

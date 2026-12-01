@@ -189,7 +189,7 @@ class Bench:
         ask: Ask,
         psk: bytes | None = None,
         connect_fn: Callable[..., Awaitable[Transport]] = connect,
-        transport_settings: dict[str, Any] | None = None,
+        transport_config: dict[str, Any] | None = None,
         identify_timeout_s: float = 40.0,
         ready_s: float = READY_S,
         plugin_options: Mapping[str, Any] | None = None,
@@ -202,7 +202,7 @@ class Bench:
         self._ask = ask
         self._psk = psk
         self._connect_fn = connect_fn
-        self._transport_settings = transport_settings
+        self._transport_config = transport_config
         self._identify_timeout_s = identify_timeout_s
         self._ready_s = ready_s
         self.steps: list[Step] = []
@@ -233,8 +233,8 @@ class Bench:
         if self._psk is not None:
             await secrets.set(PSK_NAME, self._psk.hex())
             gateway = gateway.model_copy(update={"psk": PSK_NAME})
-        settings = gateway.model_dump(mode="json", exclude_none=True)
-        await db.put(Plugin(plugin="nibe", settings=settings), PUMP)
+        config = gateway.model_dump(mode="json", exclude_none=True)
+        await db.put(Plugin(plugin="nibe", config=config), PUMP)
         audit = AuditLog(self.state / "audit")
         self.values = Values(db)
 
@@ -244,7 +244,7 @@ class Bench:
                 secrets=secrets,
                 state=context.state,
                 connect_fn=self._connect,
-                transport_settings=self._transport_settings,
+                transport_config=self._transport_config,
                 identify_timeout_s=self._identify_timeout_s,
                 **self._plugin_options,
             )
@@ -275,8 +275,8 @@ class Bench:
             await asyncio.sleep(0.2)
         return await left_changed(db)
 
-    async def _connect(self, config: GatewayConfig | ModbusConfig, **settings: Any) -> Transport:
-        transport = await self._connect_fn(config, **settings)
+    async def _connect(self, config: GatewayConfig | ModbusConfig, **options: Any) -> Transport:
+        transport = await self._connect_fn(config, **options)
         return transport if self.write else ReadOnly(transport)
 
     async def ready(self, levers: Collection[str], points: Collection[str]) -> None:

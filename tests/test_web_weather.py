@@ -42,15 +42,13 @@ async def site(tmp_path: Path) -> AsyncIterator[Site]:
         )
         await db.put(Location(latitude=59.33, longitude=18.07, timezone="Europe/Stockholm"))
         place = {"latitude": 59.33, "longitude": 18.07}
-        await db.put(Plugin(plugin="met_norway", settings=place), "met")
-        await db.put(
-            Plugin(plugin="open_meteo", settings={**place, "model": "icon_seamless"}), "om"
-        )
+        await db.put(Plugin(plugin="met_norway", config=place), "met")
+        await db.put(Plugin(plugin="open_meteo", config={**place, "model": "icon_seamless"}), "om")
         # What the two would have sent: MET Norway without dew point or sun, Open-Meteo
         # with both.
         host.instances["met"] = Instance(
             "met",
-            Plugin(plugin="met_norway", settings=place),
+            Plugin(plugin="met_norway", config=place),
             state=State.UP,
             described=Described(provider=MetNorwayPlugin(WeatherPoint(**place)).provider()),
         )
@@ -178,7 +176,7 @@ async def test_providers_follow_the_location(site: Site) -> None:
     async with logged_in(site) as client:
         await form(client, "/setup/weather", "/weather/sources", plugin="smhi")
         sources = (await client.get("/api/v1/weather/sources")).json()
-        assert sources["smhi"]["settings"] == {"latitude": 59.33, "longitude": 18.07}
+        assert sources["smhi"]["config"] == {"latitude": 59.33, "longitude": 18.07}
         await form(
             client,
             "/setup/house",
@@ -188,12 +186,12 @@ async def test_providers_follow_the_location(site: Site) -> None:
             timezone="Europe/Stockholm",
         )
         sources = (await client.get("/api/v1/weather/sources")).json()
-        assert {id: s["settings"]["latitude"] for id, s in sources.items()} == {
+        assert {id: s["config"]["latitude"] for id, s in sources.items()} == {
             "met": 57.7,
             "om": 57.7,
             "smhi": 57.7,
         }
-        assert sources["om"]["settings"]["model"] == "icon_seamless"  # kept
+        assert sources["om"]["config"]["model"] == "icon_seamless"  # kept
         refused = await call(client, "PUT", "/api/v1/weather/sources/x", json={"plugin": "tibber"})
         assert refused.status_code == 400
 

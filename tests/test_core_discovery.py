@@ -156,7 +156,7 @@ def pump(points: tuple[Point, ...] = PUMP_POINTS) -> Instance:
     )
     return Instance(
         "pump",
-        Plugin(plugin="nibe", settings={"host": "192.0.2.10"}),
+        Plugin(plugin="nibe", config={"host": "192.0.2.10"}),
         state=State.UP,
         described=Described(nodes=(node,), points=points),
     )
@@ -173,7 +173,7 @@ def home_assistant() -> Instance:
         "ha",
         Plugin(
             plugin="homeassistant",
-            settings={"url": "http://192.0.2.20:8123", "token": "ha.token"},
+            config={"url": "http://192.0.2.20:8123", "token": "ha.token"},
         ),
         state=State.UP,
         described=Described(
@@ -414,7 +414,7 @@ async def test_the_price_now_with_its_sources_credited(broker: int, tmp_path: Pa
     )
     entsoe = Instance(
         "entsoe",
-        Plugin(plugin="entsoe", settings={"token": "entsoe.token", "zone": "SE3"}),
+        Plugin(plugin="entsoe", config={"token": "entsoe.token", "zone": "SE3"}),
         state=State.UP,
         described=Described(provider=Provider(name="ENTSO-E", terms=terms)),
     )
@@ -482,7 +482,7 @@ async def test_requests_over_mqtt(broker: int, tmp_path: Path) -> None:  # noqa:
     tank = Node(path="hp1/dhw", kind="dhw_tank", presence=Presence(how="configured"))
     instance = Instance(
         "pump",
-        Plugin(plugin="nibe", settings={"host": "192.0.2.10"}),
+        Plugin(plugin="nibe", config={"host": "192.0.2.10"}),
         state=State.UP,
         described=Described(nodes=(unit, system, tank), points=PUMP_POINTS),
     )
@@ -561,7 +561,7 @@ async def test_nothing_is_cleared_before_the_plugins_have_described_themselves(
             retain=True,
         )
         await c.publish(f"homeassistant/device/{ME}_gone/config", b'{"device":{}}', retain=True)
-    starting = Instance("pump", Plugin(plugin="nibe", settings={"host": "192.0.2.10"}))
+    starting = Instance("pump", Plugin(plugin="nibe", config={"host": "192.0.2.10"}))
     host = SimpleNamespace(instances={"pump": starting})
     async with (
         publishing(tmp_path, broker, host) as (_, values, publisher, _),

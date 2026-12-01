@@ -262,9 +262,9 @@ async def _control(request: Request, who: Caller) -> dict[str, Any]:
         )
     plugins = await s.plugins(who)
     open_ports = [
-        (id, p.settings.get("host"), p.settings.get("write_port", 10000))
+        (id, p.config.get("host"), p.config.get("write_port", 10000))
         for id, p in plugins.items()
-        if p.plugin == "nibe" and p.settings.get("protocol", "nibegw") == "nibegw"
+        if p.plugin == "nibe" and p.config.get("protocol", "nibegw") == "nibegw"
     ]
     choice = await s.planner_choice(who) if who.principal.allows("config.read") else None
     if choice is not None and choice["optimizer"].get("notes"):

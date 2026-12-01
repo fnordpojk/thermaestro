@@ -51,7 +51,7 @@ class State(StrEnum):
 @dataclass
 class Instance:
     id: str
-    setting: Plugin
+    config: Plugin
     state: State = State.STARTING
     hello: Hello | None = None
     described: Described | None = None
@@ -110,8 +110,8 @@ class PluginHost:
         self._supervisors: dict[str, asyncio.Task[None]] = {}
 
     async def start(self) -> None:
-        for id, setting in (await self._db.all(Plugin)).items():
-            self._begin(id, setting)
+        for id, config in (await self._db.all(Plugin)).items():
+            self._begin(id, config)
 
     async def apply(self, id: str) -> None:
         """Start, restart or stop one instance after its setting changed."""
@@ -121,16 +121,16 @@ class PluginHost:
             with contextlib.suppress(asyncio.CancelledError):
                 await supervisor
         self.instances.pop(id, None)
-        setting = await self._db.get(Plugin, id)
-        if setting is not None:
-            self._begin(id, setting)
+        config = await self._db.get(Plugin, id)
+        if config is not None:
+            self._begin(id, config)
 
-    def _begin(self, id: str, setting: Plugin) -> None:
-        if not setting.enabled:
+    def _begin(self, id: str, config: Plugin) -> None:
+        if not config.enabled:
             return
-        instance = Instance(id, setting)
+        instance = Instance(id, config)
         self.instances[id] = instance
-        if setting.plugin in self._factories:
+        if config.plugin in self._factories:
             self._supervisors[id] = self._spawn(self._supervise(instance))
         else:
             instance.state = State.WAITING
@@ -159,7 +159,7 @@ class PluginHost:
                 (
                     i
                     for i in self.instances.values()
-                    if i.state == State.WAITING and i.setting.plugin == hello.plugin
+                    if i.state == State.WAITING and i.config.plugin == hello.plugin
                 ),
                 None,
             )
@@ -185,7 +185,7 @@ class PluginHost:
         return task
 
     async def _supervise(self, instance: Instance) -> None:
-        factory = self._factories[instance.setting.plugin]
+        factory = self._factories[instance.config.plugin]
         while True:
             started = clock.monotonic()
             try:
@@ -211,7 +211,7 @@ class PluginHost:
             )
             try:
                 await self._audit.record(
-                    f"plugin:{instance.setting.plugin}",
+                    f"plugin:{instance.config.plugin}",
                     "plugin.restart",
                     outcome="failed",
                     details={"instance": instance.id, "error": error},
@@ -225,7 +225,7 @@ class PluginHost:
     async def _run_in_process(self, instance: Instance, factory: Factory) -> None:
         context = PluginContext(
             instance.id,
-            instance.setting.settings,
+            instance.config.config,
             self._secrets,
             PluginStore(self._db, instance.id),
         )
@@ -268,7 +268,7 @@ class PluginHost:
         for listener in self.on_up:
             listener(instance.id)
         await self._audit.record(
-            f"plugin:{instance.setting.plugin}",
+            f"plugin:{instance.config.plugin}",
             "plugin.start",
             details={
                 "instance": instance.id,

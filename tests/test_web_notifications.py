@@ -106,7 +106,7 @@ async def house(tmp_path: Path, limit: int = 10) -> AsyncIterator[House]:
         await accounts.create_user("kid", ADMIN_PASSWORD, ["Household"], by="cli")
         link, broker = Link(), Broker()
         instance = SimpleNamespace(
-            setting=SimpleNamespace(plugin="homeassistant"),
+            config=SimpleNamespace(plugin="homeassistant"),
             hello=SimpleNamespace(features=("subscribe", "notify")),
             link=link,
         )

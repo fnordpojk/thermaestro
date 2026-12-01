@@ -360,7 +360,7 @@ async def test_choosing_from_home_assistant(site: Site) -> None:
         assert picked.status_code == 303
     plugin = await site.services.db.get(Plugin, "homeassistant")
     assert plugin is not None
-    assert plugin.settings["entities"] == ["sensor.bedroom_temperature"]
+    assert plugin.config["entities"] == ["sensor.bedroom_temperature"]
     stored = await site.services.secrets.get("homeassistant.token")
     assert stored is not None
     sensor = await site.services.db.get(Sensor, "bedroom")
@@ -623,7 +623,7 @@ async def test_the_mqtt_broker_settings(site: Site) -> None:
         )
         assert saved.status_code == 303
         api = (await client.get("/api/v1/mqtt")).json()
-        assert api["settings"]["password"] == "mqtt.password"
+        assert api["config"]["password"] == "mqtt.password"
         assert api["state"] == "off"
         external = (await client.get("/setup/external")).text
         assert "broker secret" not in external
@@ -632,7 +632,7 @@ async def test_the_mqtt_broker_settings(site: Site) -> None:
         # Saved again without a password: the one entered stays.
         await form(client, "/setup/external", "/config/mqtt", host="192.0.2.31", port="1883")
         api = (await client.get("/api/v1/mqtt")).json()
-        assert (api["settings"]["host"], api["settings"]["password"]) == (
+        assert (api["config"]["host"], api["config"]["password"]) == (
             "192.0.2.31",
             "mqtt.password",
         )
@@ -644,7 +644,7 @@ async def test_home_assistant_discovery_settings(site: Site) -> None:
         assert 'action="/config/discovery"' in page
         assert "Set the MQTT broker above first." in page
         off = (await client.get("/api/v1/discovery")).json()
-        assert (off["settings"]["enabled"], off["settings"]["id"], off["state"]) == (
+        assert (off["config"]["enabled"], off["config"]["id"], off["state"]) == (
             False,
             None,
             "off",
@@ -658,7 +658,7 @@ async def test_home_assistant_discovery_settings(site: Site) -> None:
             prefix="ha",
         )
         assert saved.status_code == 303
-        on = (await client.get("/api/v1/discovery")).json()["settings"]
+        on = (await client.get("/api/v1/discovery")).json()["config"]
         assert on["enabled"] is True
         assert re.fullmatch(r"[0-9a-f]{8}", on["id"])  # made when first switched on
         assert (on["language"], on["prefix"], on["base"], on["sensors"]) == (
@@ -669,7 +669,7 @@ async def test_home_assistant_discovery_settings(site: Site) -> None:
         )
         # Off again: the id stays, so what was published can be found and cleared.
         await form(client, "/setup/external", "/config/discovery", prefix="ha")
-        again = (await client.get("/api/v1/discovery")).json()["settings"]
+        again = (await client.get("/api/v1/discovery")).json()["config"]
         assert (again["enabled"], again["id"]) == (False, on["id"])
         token = csrf_of((await client.get("/setup/external")).text)
         refused = await client.put(

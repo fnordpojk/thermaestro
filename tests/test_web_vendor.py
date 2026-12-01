@@ -46,7 +46,7 @@ def test_htmx_runs_without_eval() -> None:
     base = (WEB / "templates" / "base.html").read_text()
     config = re.search(r"<meta name=\"htmx-config\" content='([^']+)'>", base)
     assert config
-    settings = json.loads(config.group(1))
-    assert settings["allowEval"] is False
-    assert settings["allowScriptTags"] is False
-    assert settings["includeIndicatorStyles"] is False
+    config = json.loads(config.group(1))
+    assert config["allowEval"] is False
+    assert config["allowScriptTags"] is False
+    assert config["includeIndicatorStyles"] is False

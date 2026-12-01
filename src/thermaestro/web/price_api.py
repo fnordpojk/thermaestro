@@ -90,10 +90,10 @@ async def set_source(
     """Add or change a price source: `{"plugin": "tibber", "settings": {"token": ...}}`;
     the token is a secret's name, entered through the secrets API."""
     plugin = body.get("plugin")
-    settings = body.get("settings")
-    if not isinstance(plugin, str) or not isinstance(settings, dict):
+    config = body.get("config")
+    if not isinstance(plugin, str) or not isinstance(config, dict):
         raise AccountError("give the plugin and its settings")
-    setting = await services(request).set_price_source(who, plugin, id, settings)
+    setting = await services(request).set_price_source(who, plugin, id, config)
     return setting.model_dump(mode="json")
 
 

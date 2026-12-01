@@ -6,7 +6,7 @@
 <h2>{{ _("Price sources") }}</h2>
 <p>{{ _("Where the spot price, and your supplier's price, come from. Tokens are stored in the secrets file.") }}</p>
 {% for id, src in sources | dictsort %}
-<p><strong>{{ id }}</strong> · {{ _(src.state) }}{% if src.settings.get("zone") %} · {{ src.settings.zone }}, {{ src.settings.currency }}{% elif src.settings.get("region") in octopus_regions %} · {{ octopus_regions[src.settings.region] }}{% elif src.area or src.currency %} · {{ [src.area, src.currency] | select | join(", ") }}{% endif %}
+<p><strong>{{ id }}</strong> · {{ _(src.state) }}{% if src.config.get("zone") %} · {{ src.config.zone }}, {{ src.config.currency }}{% elif src.config.get("region") in octopus_regions %} · {{ octopus_regions[src.config.region] }}{% elif src.area or src.currency %} · {{ [src.area, src.currency] | select | join(", ") }}{% endif %}
   {% if src.needs_user_action %}<br><span class="error">{{ src.needs_user_action }}</span>{% elif src.error %}<br><span class="hint">{{ src.error }}</span>{% endif %}</p>
 {% endfor %}
 
@@ -59,14 +59,14 @@
 <form method="post" action="/config/entsoe" class="grid">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="id" value="{{ (entsoe.keys() | first) if entsoe else 'entsoe' }}">
-  {% set chosen = current.settings.zone if current else "" %}
+  {% set chosen = current.config.zone if current else "" %}
   <label>{{ _("Bidding zone") }}
     <select name="zone" required>
       <option value=""{% if not chosen %} selected{% endif %} disabled>{{ _("Choose…") }}</option>
       {% for code, z in bidding_zones.items() %}<option value="{{ code }}"{% if code == chosen %} selected{% endif %}>{{ code }} – {{ z.country | country }}</option>{% endfor %}
     </select></label>
   <label>{{ _("Currency") }} <small>{{ _("empty: the zone's own") }}</small>
-    <input name="currency" maxlength="3" placeholder="SEK" value="{{ current.settings.currency if current else '' }}"></label>
+    <input name="currency" maxlength="3" placeholder="SEK" value="{{ current.config.currency if current else '' }}"></label>
   <label>{{ _("Security token") }} <small>{% if current %}{{ _("entered; leave empty to keep it") }}{% endif %}</small>
     <input name="token" type="password" autocomplete="off"{% if not current %} required{% endif %}></label>
   <button type="submit">{{ _("Save") }}</button>
@@ -78,7 +78,7 @@
 <form method="post" action="/config/octopus_agile" class="grid">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="id" value="{{ (octopus.keys() | first) if octopus else 'octopus_agile' }}">
-  {% set chosen = current.settings.region if current else "" %}
+  {% set chosen = current.config.region if current else "" %}
   <label>{{ _("Region") }}
     <select name="region" required>
       <option value=""{% if not chosen %} selected{% endif %} disabled>{{ _("Choose…") }}</option>
@@ -90,7 +90,7 @@
 <h3 id="denmark">{{ _("Denmark: grid tariffs") }}</h3>
 <p>{{ _("In Denmark, every grid company's tariff, Energinet's tariffs and the electricity tax come from Energi Data Service, with no account. Pick your grid company and tariff from its list: nothing about your house is sent. Each becomes a layer of the stack where no layer has its role yet.") }}</p>
 {% set current = (danish.values() | first) if danish else none %}
-{% if current %}<p>{{ _("Now: %(company)s, %(codes)s", company=current.settings.company, codes=current.settings.codes | join(", ")) }}</p>{% endif %}
+{% if current %}<p>{{ _("Now: %(company)s, %(codes)s", company=current.config.company, codes=current.config.codes | join(", ")) }}</p>{% endif %}
 {% if dk_companies is none %}
 <form method="get" action="/setup/prices" class="inline"><input type="hidden" name="denmark" value="1"><button type="submit">{{ _("Show the grid companies") }}</button></form>
 {% if dk_error %}<p class="error">{{ dk_error }}</p>{% endif %}
@@ -98,7 +98,7 @@
 <form method="post" action="/config/energidataservice" class="grid">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <label>{{ _("Grid company and tariff") }}
-    <select name="choice" required>{% for c in dk_companies %}<option value="{{ c.gln }}:{{ c.tariff }}"{% if current and current.settings.gln == c.gln and c.tariff in current.settings.codes %} selected{% endif %}>{{ c.company }} · {{ c.note }} ({{ c.tariff }})</option>{% endfor %}</select></label>
+    <select name="choice" required>{% for c in dk_companies %}<option value="{{ c.gln }}:{{ c.tariff }}"{% if current and current.config.gln == c.gln and c.tariff in current.config.codes %} selected{% endif %}>{{ c.company }} · {{ c.note }} ({{ c.tariff }})</option>{% endfor %}</select></label>
   <button type="submit">{{ _("Save") }}</button>
 </form>
 {% endif %}

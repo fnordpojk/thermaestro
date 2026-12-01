@@ -71,7 +71,7 @@ class HandshakeFailed(TransportError):
 
 
 @dataclass(frozen=True, slots=True)
-class TgwSettings:
+class TgwConfig:
     local_port: int = 0
     name: str = "thermaestro"
     lease_s: int = 120
@@ -203,7 +203,7 @@ class TgwClient:
         *,
         psk: bytes | None = None,
         client_id: bytes | None = None,
-        settings: TgwSettings | None = None,
+        config: TgwConfig | None = None,
     ) -> None:
         if psk is not None and len(psk) != 32:
             raise ValueError("the gateway key is 32 bytes")
@@ -215,7 +215,7 @@ class TgwClient:
         self.client_id = client_id
         """Who this client is to the fail-safe timeout, across sessions; a gateway of
         registry revision 5 grants it only with one (spec §15)."""
-        self.settings = settings or TgwSettings()
+        self.config = config or TgwConfig()
         self.counters: Counter[str] = Counter()
         self.boot_id: int | None = None
         self.gateway_values: dict[str, int] = {}
@@ -273,7 +273,7 @@ class TgwClient:
         self._ip = str(infos[0][4][0])
         transport, protocol = await loop.create_datagram_endpoint(
             lambda: _Socket(self),
-            local_addr=("0.0.0.0", self.settings.local_port),  # noqa: S104  # the gateway answers here
+            local_addr=("0.0.0.0", self.config.local_port),  # noqa: S104  # the gateway answers here
         )
         if not isinstance(transport, asyncio.DatagramTransport):
             raise TypeError(f"expected a datagram transport, got {type(transport).__name__}")
@@ -299,10 +299,10 @@ class TgwClient:
     async def _handshake(self) -> None:
         nonce = os.urandom(16) if self.psk is not None else None
         options = [
-            p.Option.text(p.Tag.CLIENT_NAME, self.settings.name),
-            p.Option.u32(p.Tag.SUBSCRIBE, self.settings.subscribe),
-            p.Option.u16(p.Tag.LEASE_S, self.settings.lease_s),
-            p.Option.u16(p.Tag.HEALTH_INTERVAL_S, self.settings.health_interval_s),
+            p.Option.text(p.Tag.CLIENT_NAME, self.config.name),
+            p.Option.u32(p.Tag.SUBSCRIBE, self.config.subscribe),
+            p.Option.u16(p.Tag.LEASE_S, self.config.lease_s),
+            p.Option.u16(p.Tag.HEALTH_INTERVAL_S, self.config.health_interval_s),
         ]
         if nonce is not None:
             options.append(p.Option(p.Tag.CLIENT_NONCE | p.CRITICAL, nonce))
@@ -312,11 +312,11 @@ class TgwClient:
                 options.append(p.Option(p.Tag.CLIENT_ID, self.client_id))
             options.append(
                 p.Option.pack(
-                    p.Tag.DEADMAN, self.settings.deadman_s, self.settings.deadman_entries, 0, 0
+                    p.Tag.DEADMAN, self.config.deadman_s, self.config.deadman_entries, 0, 0
                 )
             )
         loop = asyncio.get_running_loop()
-        for _ in range(self.settings.hello_tries):
+        for _ in range(self.config.hello_tries):
             hello_id = self._new_id()
             waiter: asyncio.Future[None] = loop.create_future()
             self._hello = (hello_id, nonce, waiter)
@@ -325,7 +325,7 @@ class TgwClient:
             try:
                 # The answer is taken in as it comes (`_welcome`): the FIRED reports right
                 # behind a WELCOME then find the session set up.
-                await asyncio.wait_for(waiter, self.settings.hello_wait_s)
+                await asyncio.wait_for(waiter, self.config.hello_wait_s)
             except TimeoutError:
                 continue
             finally:
@@ -422,7 +422,7 @@ class TgwClient:
             except HandshakeFailed as e:
                 self.counters["hello_failures"] += 1
                 log.warning("gateway session not restored: %s", e)
-                await asyncio.sleep(self.settings.rehello_s)
+                await asyncio.sleep(self.config.rehello_s)
 
     async def _session(self, deadline: float) -> None:
         if not self._up.is_set():
@@ -466,7 +466,7 @@ class TgwClient:
                 why = f"dropped by the gateway: {_reason(final.dropped)}"
                 if final.dropped not in _RETRY_DROPS:
                     break
-                await asyncio.sleep(self.settings.retry_s)
+                await asyncio.sleep(self.config.retry_s)
             elif final.error is not None:
                 why = f"refused by the gateway: {_code(final.error)}"
                 break
@@ -528,7 +528,7 @@ class TgwClient:
                 if final.dropped in _RETRY_DROPS and clock.monotonic() < deadline:
                     previous += current.stages
                     current = None
-                    await asyncio.sleep(self.settings.retry_s)
+                    await asyncio.sleep(self.config.retry_s)
                     continue
                 why = f"dropped by the gateway: {_reason(final.dropped)}"
                 return outcome(WriteResult.NOT_TAKEN, why, final.t)
@@ -542,7 +542,7 @@ class TgwClient:
         queued, and report only what is known."""
         if request.stage in (None, p.Stage.QUEUED):
             self._cancel(request)
-            await wait_any(self.settings.fate_wait_s, request.final)
+            await wait_any(self.config.fate_wait_s, request.final)
             if request.final.done():
                 final = request.final.result()
                 if final.dropped is not None:
@@ -554,7 +554,7 @@ class TgwClient:
                 why = "still queued at the deadline; canceling wasn't confirmed"
                 return outcome(WriteResult.UNKNOWN, why, None)
         # It reached the pump: the gateway's answer comes, or its answer timeout does.
-        answer_s = (self.settings.answer_timeout_ms / 1000 or GATEWAY_ANSWER_TIMEOUT_S) + 1.0
+        answer_s = (self.config.answer_timeout_ms / 1000 or GATEWAY_ANSWER_TIMEOUT_S) + 1.0
         await wait_any(answer_s, request.final)
         if request.final.done() and request.final.result().answer is not None:
             return _write_answer(request.final.result(), outcome)
@@ -578,7 +578,7 @@ class TgwClient:
                     token=token,
                     flags=p.RequestFlag.EXPECT_ANSWER,
                     ttl_ms=max(ttl_ms, 1),
-                    answer_timeout_ms=self.settings.answer_timeout_ms,
+                    answer_timeout_ms=self.config.answer_timeout_ms,
                     frame=frame,
                 )
             )
@@ -588,7 +588,7 @@ class TgwClient:
                     break
                 request.fated.clear()
                 await wait_any(
-                    min(self.settings.fate_wait_s, remaining), request.final, request.fated
+                    min(self.config.fate_wait_s, remaining), request.final, request.fated
                 )
                 if request.stage is None and not request.final.done():
                     self.counters["requests_unanswered"] += 1
@@ -632,7 +632,7 @@ class TgwClient:
 
     async def _deadman(self, message: Callable[[int], p.Message]) -> p.Armed | None:
         loop = asyncio.get_running_loop()
-        for _ in range(self.settings.deadman_tries):
+        for _ in range(self.config.deadman_tries):
             if not self._up.is_set() or self.deadman is None:
                 return None
             id = self._new_id()
@@ -640,7 +640,7 @@ class TgwClient:
             self._armed[id] = waiter
             try:
                 self._send(message(id))
-                return await asyncio.wait_for(waiter, self.settings.deadman_wait_s)
+                return await asyncio.wait_for(waiter, self.config.deadman_wait_s)
             except TimeoutError:
                 continue  # the message or its answer was lost: each is safe to send again
             finally:
@@ -669,7 +669,7 @@ class TgwClient:
         that triggered is refused (`FIRED`) until its report is acknowledged. Whether they all
         came."""
         with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(self._reports_in.wait(), self.settings.reports_wait_s)
+            await asyncio.wait_for(self._reports_in.wait(), self.config.reports_wait_s)
         return self._reports_in.is_set()
 
     def _on_fired(self, msg: p.Fired) -> None:
@@ -862,12 +862,12 @@ class TgwClient:
 
     async def _tick(self) -> None:
         while True:
-            await asyncio.sleep(self.settings.tick_s)
+            await asyncio.sleep(self.config.tick_s)
             now = clock.monotonic()
             if not self._up.is_set():
                 self._ensure_rehello()
                 continue
-            health_s = self.settings.lease_s
+            health_s = self.config.lease_s
             if (
                 p.Subscription.HEALTH in self._granted
                 and self._last_health is not None
@@ -875,7 +875,7 @@ class TgwClient:
             ):
                 self._lose_session(f"no HEALTH for {durations.text(health_s)}", gone=False)
                 continue
-            if now - self._last_tx >= self.settings.lease_s / 3:
+            if now - self._last_tx >= self.config.lease_s / 3:
                 self._send(p.Keepalive(id=self._new_id()))
 
 

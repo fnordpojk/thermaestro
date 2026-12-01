@@ -56,7 +56,7 @@ async def test_the_report(stocked: SimPump, gateway: Gateway) -> None:
     result = await probe(
         plain(gateway),
         seconds=1.0,
-        transport_settings={"plain_settings": FAST_PLAIN},
+        transport_config={"plain_config": FAST_PLAIN},
         identify_timeout_s=5,
     )
     report = result.report
@@ -112,7 +112,7 @@ async def test_over_the_gateway_protocol_naming_no_address_or_key(
         ),
         psk=TEST_PSK,
         seconds=1.0,
-        transport_settings={"tgw_settings": FAST_TGW},
+        transport_config={"tgw_config": FAST_TGW},
         identify_timeout_s=5,
     )
     assert result.report["transport"]["protocol"] == "thermaestro-gw"
@@ -127,7 +127,7 @@ async def test_the_capture_reads_back(stocked: SimPump, gateway: Gateway, tmp_pa
     result = await probe(
         plain(gateway),
         seconds=1.0,
-        transport_settings={"plain_settings": FAST_PLAIN},
+        transport_config={"plain_config": FAST_PLAIN},
         identify_timeout_s=5,
     )
     path = tmp_path / "capture.jsonl"
@@ -151,7 +151,7 @@ async def test_an_unknown_pump_is_reported(stocked: SimPump, gateway: Gateway) -
         await probe(
             plain(gateway),
             seconds=0.1,
-            transport_settings={"plain_settings": FAST_PLAIN},
+            transport_config={"plain_config": FAST_PLAIN},
             identify_timeout_s=3,
         )
 
@@ -171,15 +171,15 @@ class Queued(ReadOnly):
 
 
 async def test_detection_waits_for_queued_reads(stocked: SimPump, gateway: Gateway) -> None:
-    async def queued(config: GatewayConfig, **settings: Any) -> Transport:
-        return Queued(await connect(config, **settings))
+    async def queued(config: GatewayConfig, **options: Any) -> Transport:
+        return Queued(await connect(config, **options))
 
     def system2(**kw: Any) -> Any:
         return probe(
             plain(gateway),
             seconds=1.0,
             connect_fn=queued,
-            transport_settings={"plain_settings": FAST_PLAIN},
+            transport_config={"plain_config": FAST_PLAIN},
             identify_timeout_s=5,
             **kw,
         )

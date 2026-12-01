@@ -168,7 +168,7 @@ async def home_assistant_page(request: Request, who: Logged, id: str) -> Respons
     however many entities Home Assistant has."""
     entities, error = await _entities(request, who, id)
     plugin = await services(request).db.get(Plugin, id)
-    listed = plugin.settings.get("entities") if plugin else None
+    listed = plugin.config.get("entities") if plugin else None
     chosen = {e for e in listed if isinstance(e, str)} if isinstance(listed, list) else set()
     return render(
         request,

@@ -42,9 +42,7 @@ async def recording(path: Path) -> Path:
     async with await Database.open(db_path) as db:
         await db.put(Location(latitude=59.3, longitude=18.1, timezone="UTC"))
         await db.put(Home(house="average"))
-        await db.put(
-            Plugin(plugin="nibe", settings={"host": "192.0.2.7", "model": "F1245"}), "pump"
-        )
+        await db.put(Plugin(plugin="nibe", config={"host": "192.0.2.7", "model": "F1245"}), "pump")
         body = described().model_dump_json(exclude={"id"})
         await db.run(
             lambda t: t.execute(

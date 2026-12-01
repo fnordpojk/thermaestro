@@ -672,8 +672,8 @@ async def test_the_pump_connection_and_its_key(site: Site) -> None:
     assert "Secrets" not in page  # nothing to do with them there
     setting = await site.services.db.get(Plugin, "pump")
     assert setting is not None
-    assert setting.settings["psk"] == "pump.psk"
-    assert setting.settings["host"] == "192.0.2.20"
+    assert setting.config["psk"] == "pump.psk"
+    assert setting.config["host"] == "192.0.2.20"
     stored = await site.services.secrets.get("pump.psk")
     assert stored is not None
     assert stored.get_secret_value() == key
@@ -710,9 +710,9 @@ async def test_an_s_series_pump_over_modbus(site: Site) -> None:
         assert answer.status_code == 303, answer.text
     setting = await site.services.db.get(Plugin, "s")
     assert setting is not None
-    assert (setting.settings["protocol"], setting.settings["modbus_port"]) == ("modbus-tcp", 1502)
-    assert setting.settings["model"] == "S1255"
-    assert setting.settings["psk"] is None
+    assert (setting.config["protocol"], setting.config["modbus_port"]) == ("modbus-tcp", 1502)
+    assert setting.config["model"] == "S1255"
+    assert setting.config["psk"] is None
 
 
 async def test_history_and_the_chart_page(site: Site) -> None:
@@ -976,7 +976,7 @@ async def test_the_overview_lists_devices_and_what_needs_attention(site: Site) -
     _with_a_pump(site)
     host = site.services.host
     assert host is not None
-    setting = Plugin(plugin="tibber", settings={"token": "tibber.token"})
+    setting = Plugin(plugin="tibber", config={"token": "tibber.token"})
     host.instances["tibber"] = Instance("tibber", setting, state=State.UP)
     async with admin(site) as client:
         calm = (await client.get("/status/values")).text
@@ -1037,7 +1037,7 @@ async def test_each_days_range_and_the_brine_settings(site: Site) -> None:
     assert 'data-days="365"' in chart
     setting = await site.services.db.get(Plugin, "pump")
     assert setting is not None
-    brine = {k: setting.settings[k] for k in ("brine_flow", "brine_flow_at", "brine_mix")}
+    brine = {k: setting.config[k] for k in ("brine_flow", "brine_flow_at", "brine_mix")}
     assert brine == {"brine_flow": 38.5, "brine_flow_at": 100, "brine_mix": "propylene_glycol30"}
     assert 'name="brine_flow" inputmode="decimal" value="38.5"' in pump
 
@@ -1143,13 +1143,13 @@ async def test_settings_and_diagnostics_are_off_the_status_page(site: Site) -> N
     async with admin(site) as client:
         status = (await client.get("/status/values")).text
         everyday = (await client.get("/pump")).text
-        settings = (await client.get("/pump", params={"show": "config"})).text
+        config = (await client.get("/pump", params={"show": "config"})).text
     assert "hp1/x.fake.prio" not in status
     assert "Outdoor temperature" in status
     assert 'href="/pump"' in status
     assert "hp1/x.fake.prio" not in everyday
-    assert "hp1/x.fake.prio" in settings
-    assert "Outdoor temperature" not in settings
+    assert "hp1/x.fake.prio" in config
+    assert "Outdoor temperature" not in config
 
 
 async def test_ready_is_apart_from_alive(site: Site) -> None:

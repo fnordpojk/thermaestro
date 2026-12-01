@@ -183,7 +183,7 @@ async def set_display(body: Showing, request: Request, who: Logged) -> dict[str,
 async def mqtt(request: Request, who: Logged) -> dict[str, Any]:
     s = services(request)
     found = await s.mqtt_settings(who)
-    return {"settings": found.model_dump(mode="json") if found else None, **s.mqtt_state(who)}
+    return {"config": found.model_dump(mode="json") if found else None, **s.mqtt_state(who)}
 
 
 @router.put("/mqtt")
@@ -199,7 +199,7 @@ async def discovery(request: Request, who: Logged) -> dict[str, Any]:
     """Home Assistant discovery: the setting, and what is published now."""
     s = services(request)
     found = await s.discovery_settings(who)
-    return {"settings": found.model_dump(mode="json"), **s.discovery_state(who)}
+    return {"config": found.model_dump(mode="json"), **s.discovery_state(who)}
 
 
 @router.put("/discovery")

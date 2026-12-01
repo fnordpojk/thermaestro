@@ -25,7 +25,7 @@ def watching(db: Database, claims: dict[str, Claim] | None = None, **instances: 
 
 
 def instance(id: str, state: State = State.UP, health: Health | None = None) -> Instance:
-    setting = Plugin(plugin="nibe", settings={"host": "192.0.2.10"})
+    setting = Plugin(plugin="nibe", config={"host": "192.0.2.10"})
     return Instance(id, setting, state=state, health=health)
 
 

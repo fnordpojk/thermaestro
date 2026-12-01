@@ -79,13 +79,13 @@ class OpenMeteoPlugin(ForecastPlugin):
     root = "open_meteo"
     label = "Open-Meteo"
 
-    def __init__(self, settings: OpenMeteo, *, url: str = URL, **kwargs: Any) -> None:
-        super().__init__(settings.latitude, settings.longitude, **kwargs)
-        self.settings = settings
+    def __init__(self, config: OpenMeteo, *, url: str = URL, **kwargs: Any) -> None:
+        super().__init__(config.latitude, config.longitude, **kwargs)
+        self.config = config
         self._url = url
 
     def models(self) -> Knowledge[tuple[ForecastModel, ...]]:
-        if self.settings.model == "best_match":
+        if self.config.model == "best_match":
             return Knowledge(
                 value=(
                     ForecastModel(
@@ -96,7 +96,7 @@ class OpenMeteoPlugin(ForecastPlugin):
                 basis=DOCS,
             )
         return Knowledge(
-            value=(ForecastModel(name=self.settings.model),), known="user", basis="the settings"
+            value=(ForecastModel(name=self.config.model),), known="user", basis="the settings"
         )
 
     def provider(self) -> Provider:
@@ -104,7 +104,7 @@ class OpenMeteoPlugin(ForecastPlugin):
             "the free API is for non-commercial use only, which includes personal home automation"
         ]
         license = "CC BY 4.0"
-        if self.settings.model.startswith("ukmo"):
+        if self.config.model.startswith("ukmo"):
             license = "CC BY-SA 4.0 (data from UK Met Office models)"
             conditions.append(
                 "data from UK Met Office models are shared further only under the same license"
@@ -160,8 +160,8 @@ class OpenMeteoPlugin(ForecastPlugin):
             "timeformat": "unixtime",
             "forecast_days": str(DAYS),
         }
-        if self.settings.model != "best_match":
-            params["models"] = self.settings.model
+        if self.config.model != "best_match":
+            params["models"] = self.config.model
         try:
             async with session.get(self._url, params=params) as answer:
                 status, body = answer.status, await answer.read()
@@ -220,4 +220,4 @@ def _number(raw: Any) -> float | None:
 
 def create(context: PluginContext) -> OpenMeteoPlugin:
     """The entry point: a plugin instance from its settings."""
-    return OpenMeteoPlugin(OpenMeteo.model_validate(dict(context.settings)))
+    return OpenMeteoPlugin(OpenMeteo.model_validate(dict(context.config)))

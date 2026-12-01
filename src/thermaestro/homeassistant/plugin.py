@@ -316,12 +316,12 @@ class HomeAssistantPlugin:
 
     def __init__(
         self,
-        settings: HomeAssistant,
+        config: HomeAssistant,
         *,
         secrets: SecretStore | None = None,
         health_interval_s: float = 10.0,
     ) -> None:
-        self.settings = settings
+        self.config = config
         self._secrets = secrets
         self._health_interval = health_interval_s
         self.states: dict[str, State] = {}
@@ -346,7 +346,7 @@ class HomeAssistantPlugin:
         self._sending: set[asyncio.Future[None]] = set()
 
     def _weather(self) -> list[str]:
-        return [e for e in self.settings.entities if e.startswith("weather.")]
+        return [e for e in self.config.entities if e.startswith("weather.")]
 
     # --- the plugin interface -----------------------------------------------------------
 
@@ -355,15 +355,15 @@ class HomeAssistantPlugin:
         try:
             token = await self._token()
             async with aiohttp.ClientSession() as session:
-                self._connection = await Connection.open(session, self.settings.url, token)
+                self._connection = await Connection.open(session, self.config.url, token)
                 try:
-                    if not self.settings.entities:
+                    if not self.config.entities:
                         # Nothing chosen yet. HA would take an empty list as "everything".
                         self._ready.set_result(None)
                         while True:
                             await send(self._health())
                             await asyncio.sleep(self._health_interval)
-                    subscription = await self._connection.subscribe(list(self.settings.entities))
+                    subscription = await self._connection.subscribe(list(self.config.entities))
                     self._waiting = set(self._weather())
                     for entity in self._weather():
                         id = await self._connection.subscribe_forecast(entity)
@@ -437,7 +437,7 @@ class HomeAssistantPlugin:
         try:
             token = await self._token()
             async with aiohttp.ClientSession() as session:
-                connection = await Connection.open(session, self.settings.url, token)
+                connection = await Connection.open(session, self.config.url, token)
                 try:
                     services = await connection.call({"type": "get_services"})
                     offered = {
@@ -476,9 +476,9 @@ class HomeAssistantPlugin:
     async def _token(self) -> str:
         if self._secrets is None:
             raise AuthFailed("no secrets to take the token from")
-        secret = await self._secrets.get(self.settings.token)
+        secret = await self._secrets.get(self.config.token)
         if secret is None:
-            raise AuthFailed(f"the token {self.settings.token!r} isn't in the secrets")
+            raise AuthFailed(f"the token {self.config.token!r} isn't in the secrets")
         return secret.get_secret_value()
 
     async def _read(self, subscription: int) -> None:
@@ -658,7 +658,7 @@ class HomeAssistantPlugin:
                 path=ROOT, kind="site", presence=Presence(how="configured"), label="Home Assistant"
             )
         ]
-        for entity in self.settings.entities:
+        for entity in self.config.entities:
             if entity.split(".", 1)[0] == "climate":
                 state = self.states.get(entity)
                 name = (state.attributes if state else {}).get("friendly_name") or entity
@@ -684,7 +684,7 @@ class HomeAssistantPlugin:
 
     def _points(self) -> list[Point]:
         points = []
-        for entity in self.settings.entities:
+        for entity in self.config.entities:
             state = self.states.get(entity)
             attributes = state.attributes if state else {}
             domain = entity.split(".", 1)[0]
@@ -716,7 +716,7 @@ class HomeAssistantPlugin:
         rest = path[len(prefix) :] if path.startswith(prefix) else ""
         entity, _, part = rest.removeprefix(OWN).partition("/")
         state = self.states.get(entity)
-        if entity not in self.settings.entities or state is None:
+        if entity not in self.config.entities or state is None:
             return _envelope(path, None, None, "unknown", "Home Assistant hasn't sent it", None)
         if state.value in MISSING_STATES:
             return _envelope(
@@ -900,5 +900,5 @@ def _now() -> datetime:
 def create(context: PluginContext) -> HomeAssistantPlugin:
     """The entry point: a plugin instance from its settings."""
     return HomeAssistantPlugin(
-        HomeAssistant.model_validate(dict(context.settings)), secrets=context.secrets
+        HomeAssistant.model_validate(dict(context.config)), secrets=context.secrets
     )

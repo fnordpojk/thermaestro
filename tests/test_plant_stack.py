@@ -18,7 +18,7 @@ from plant.model import s16, signed
 from plant.scenario import Emitter
 from plant.vloop import simulate
 from simpump import SimPump
-from test_nibe_plugin import FAST_PLAIN, settings, until
+from test_nibe_plugin import FAST_PLAIN, config, until
 from test_nibe_write import act, served
 from thermaestro_gateway.server import Gateway
 
@@ -81,8 +81,8 @@ async def test_the_plant_drives_the_simulated_pump_in_real_time(
 
     stepping = asyncio.create_task(ahead())
     p = NibePlugin(
-        settings(gateway, model="F1245"),
-        transport_settings={"plain_settings": FAST_PLAIN},
+        config(gateway, model="F1245"),
+        transport_config={"plain_config": FAST_PLAIN},
         identify_timeout_s=5,
     )
     try:

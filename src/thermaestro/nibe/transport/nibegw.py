@@ -55,7 +55,7 @@ LAG_S = 0.05
 
 
 @dataclass(frozen=True, slots=True)
-class PlainSettings:
+class PlainConfig:
     local_port: int = 0
     """0 picks a free port. A gateway with a fixed target (openHAB's nibegw.c) needs it set."""
     resend_s: float = 10.0
@@ -124,12 +124,12 @@ class PlainClient:
         read_port: int = 9999,
         write_port: int = 10000,
         *,
-        settings: PlainSettings | None = None,
+        config: PlainConfig | None = None,
     ) -> None:
         self.host = host
         self.read_port = read_port
         self.write_port = write_port
-        self.settings = settings or PlainSettings()
+        self.config = config or PlainConfig()
         self.counters: Counter[str] = Counter()
         self._observers = Observers()
         self._ip = ""
@@ -162,7 +162,7 @@ class PlainClient:
         self._ip = str(infos[0][4][0])
         transport, protocol = await loop.create_datagram_endpoint(
             lambda: _Socket(self),
-            local_addr=("0.0.0.0", self.settings.local_port),  # noqa: S104  # replies come from the gateway
+            local_addr=("0.0.0.0", self.config.local_port),  # noqa: S104  # replies come from the gateway
         )
         if not isinstance(transport, asyncio.DatagramTransport):
             raise TypeError(f"expected a datagram transport, got {type(transport).__name__}")
@@ -199,7 +199,7 @@ class PlainClient:
         if after is not None:
             # The wait for quiet comes first and isn't counted: a register read a moment
             # ago (as before a write) is never quiet within a timeout of answer_s.
-            await self._settle(register, clock.monotonic() + self.settings.answer_s + timeout)
+            await self._settle(register, clock.monotonic() + self.config.answer_s + timeout)
         deadline = clock.monotonic() + timeout
         pending = _Read(register, frame, after, asyncio.get_running_loop().create_future())
         self._reads.append(pending)
@@ -215,13 +215,13 @@ class PlainClient:
                     pending.delivered.clear()
                     self._send(frame, self.read_port)
                     await wait_any(
-                        min(self.settings.resend_s, deadline - clock.monotonic()),
+                        min(self.config.resend_s, deadline - clock.monotonic()),
                         pending.answer,
                         pending.delivered,
                     )
                 if pending.delivered.is_set() and pending.taken:
                     await wait_any(
-                        min(self.settings.answer_s, deadline - clock.monotonic()), pending.answer
+                        min(self.config.answer_s, deadline - clock.monotonic()), pending.answer
                     )
                 if not pending.answer.done():
                     self.counters["read_resends"] += 1
@@ -236,14 +236,14 @@ class PlainClient:
             now = clock.monotonic()
             if self._receiving_since is not None:
                 since = max(self._receiving_since, self._activity.get(register, 0.0))
-                if now - since >= self.settings.answer_s:
+                if now - since >= self.config.answer_s:
                     self._taken_reads.pop(register, None)
                     return
-            elif now - self._last_tx >= self.settings.resend_s:
-                self._send(nibe.read_request(self.settings.keepalive_register), self.read_port)
+            elif now - self._last_tx >= self.config.resend_s:
+                self._send(nibe.read_request(self.config.keepalive_register), self.read_port)
             if now >= deadline:
                 raise ReadFailed(register, "the register was never quiet long enough to pair")
-            await asyncio.sleep(min(0.05, self.settings.answer_s / 4))
+            await asyncio.sleep(min(0.05, self.config.answer_s / 4))
 
     # --- writes --------------------------------------------------------------------------
 
@@ -265,7 +265,7 @@ class PlainClient:
                     self._send(frame, self.write_port)
                     sends += 1
                     await wait_any(
-                        min(self.settings.resend_s, deadline - clock.monotonic()),
+                        min(self.config.resend_s, deadline - clock.monotonic()),
                         event=pending.delivered,
                     )
                 if not pending.delivered.is_set():
@@ -282,7 +282,7 @@ class PlainClient:
                 if not pending.taken:
                     return outcome(WriteResult.NOT_TAKEN, "the pump NAKed the frame")
                 await wait_any(
-                    min(self.settings.answer_s, deadline - clock.monotonic()), pending.result
+                    min(self.config.answer_s, deadline - clock.monotonic()), pending.result
                 )
                 if not pending.result.done():
                     return outcome(WriteResult.UNKNOWN, "taken by the pump, but no 0x6C came")
@@ -355,7 +355,7 @@ class PlainClient:
         register = int.from_bytes(payload[:2], "little")
         self._activity[register] = t
         waiting = self._taken_reads.get(register)
-        while waiting and t - waiting[0] > self.settings.answer_s:
+        while waiting and t - waiting[0] > self.config.answer_s:
             waiting.popleft()  # its answer was lost
         taken_at = waiting.popleft() if waiting else None
         for read in self._reads:
@@ -368,7 +368,7 @@ class PlainClient:
             )
 
     def _answered_write(self, byte: int, t: float) -> None:
-        while self._taken_writes and t - self._taken_writes[0].t > self.settings.answer_s:
+        while self._taken_writes and t - self._taken_writes[0].t > self.config.answer_s:
             self._taken_writes.popleft()
         if not self._taken_writes:
             self.counters["unpaired_write_answers"] += 1
@@ -387,9 +387,9 @@ class PlainClient:
 
     async def _tick(self) -> None:
         while True:
-            await asyncio.sleep(self.settings.tick_s)
+            await asyncio.sleep(self.config.tick_s)
             now = clock.monotonic()
-            if self._last_rx is not None and now - self._last_rx > self.settings.silent_s:
+            if self._last_rx is not None and now - self._last_rx > self.config.silent_s:
                 self._receiving_since = None
-            if now - self._last_tx >= self.settings.keepalive_s:
-                self._send(nibe.read_request(self.settings.keepalive_register), self.read_port)
+            if now - self._last_tx >= self.config.keepalive_s:
+                self._send(nibe.read_request(self.config.keepalive_register), self.read_port)

@@ -20,12 +20,12 @@ from thermaestro.nibe import logset, profile
 from thermaestro.nibe import plugin as nibe_plugin
 from thermaestro.nibe.maps import load
 from thermaestro.nibe.plugin import NibePlugin, NotIdentified, model_for
-from thermaestro.nibe.transport.nibegw import PlainSettings
-from thermaestro.nibe.transport.tgw import TgwSettings
+from thermaestro.nibe.transport.nibegw import PlainConfig
+from thermaestro.nibe.transport.tgw import TgwConfig
 from thermaestro.store import NibeGateway, SecretStore
 
-FAST_PLAIN = PlainSettings(resend_s=0.5, answer_s=0.5, silent_s=1.0, tick_s=0.05)
-FAST_TGW = TgwSettings(
+FAST_PLAIN = PlainConfig(resend_s=0.5, answer_s=0.5, silent_s=1.0, tick_s=0.05)
+FAST_TGW = TgwConfig(
     hello_wait_s=0.3,
     fate_wait_s=0.5,
     answer_timeout_ms=500,
@@ -79,7 +79,7 @@ def stocked(pump: SimPump) -> SimPump:
     return pump
 
 
-def settings(gateway: Gateway, **kw: Any) -> NibeGateway:
+def config(gateway: Gateway, **kw: Any) -> NibeGateway:
     return NibeGateway(
         host="127.0.0.1",
         read_port=gateway.ports["read"],
@@ -91,8 +91,8 @@ def settings(gateway: Gateway, **kw: Any) -> NibeGateway:
 @pytest.fixture
 async def plugin(stocked: SimPump, gateway: Gateway) -> AsyncIterator[NibePlugin]:
     p = NibePlugin(
-        settings(gateway),
-        transport_settings={"plain_settings": FAST_PLAIN},
+        config(gateway),
+        transport_config={"plain_config": FAST_PLAIN},
         identify_timeout_s=5,
         health_interval_s=0.5,
     )
@@ -228,8 +228,8 @@ async def test_a_read_after_a_time_never_gives_an_older_value(
     stocked: SimPump, gateway: Gateway
 ) -> None:
     p = NibePlugin(
-        settings(gateway),
-        transport_settings={"plain_settings": FAST_PLAIN},
+        config(gateway),
+        transport_config={"plain_config": FAST_PLAIN},
         identify_timeout_s=5,
         read_timeout_s=0.5,
     )
@@ -299,8 +299,8 @@ async def test_without_a_flow_sensor_the_heat_meters_are_left_out(
     meters from: neither they nor the flow are described, though a meter answers."""
     stocked.registers[40072] = 0x8000
     p = NibePlugin(
-        settings(gateway),
-        transport_settings={"plain_settings": FAST_PLAIN},
+        config(gateway),
+        transport_config={"plain_config": FAST_PLAIN},
         identify_timeout_s=5,
         health_interval_s=0.5,
     )
@@ -328,8 +328,8 @@ async def test_a_heat_meter_that_doesnt_count_is_left_out(
     meter = "hp1/heat.produced{purpose=dhw,by=total}"
     events: list[object] = []
     p = NibePlugin(
-        settings(gateway),
-        transport_settings={"plain_settings": FAST_PLAIN},
+        config(gateway),
+        transport_config={"plain_config": FAST_PLAIN},
         identify_timeout_s=5,
         health_interval_s=0.5,
     )
@@ -353,8 +353,8 @@ async def test_the_brines_delta_t_and_its_warning(stocked: SimPump, gateway: Gat
     stocked.registers.update({40015: 30, 40016: -20, 43439: 50, 47381: -80})  # 3.0, -2.0 °C
     events: list[object] = []
     p = NibePlugin(
-        settings(gateway),
-        transport_settings={"plain_settings": FAST_PLAIN},
+        config(gateway),
+        transport_config={"plain_config": FAST_PLAIN},
         identify_timeout_s=5,
         health_interval_s=0.1,
     )
@@ -392,8 +392,8 @@ async def test_the_heat_taken_from_the_ground(stocked: SimPump, gateway: Gateway
     what the brine carries per kelvin, times the delta-T; and it adds up."""
     stocked.registers.update({40015: 30, 40016: -10, 43439: 50})  # delta-T 4.0 K
     p = NibePlugin(
-        settings(gateway, brine_flow=40.0, brine_flow_at=100, brine_mix="ethanol28"),
-        transport_settings={"plain_settings": FAST_PLAIN},
+        config(gateway, brine_flow=40.0, brine_flow_at=100, brine_mix="ethanol28"),
+        transport_config={"plain_config": FAST_PLAIN},
         identify_timeout_s=5,
         health_interval_s=0.5,
     )
@@ -443,8 +443,8 @@ async def test_a_meters_count_outlives_a_restart(
 
     def made() -> NibePlugin:
         return NibePlugin(
-            settings(gateway),
-            transport_settings={"plain_settings": FAST_PLAIN},
+            config(gateway),
+            transport_config={"plain_config": FAST_PLAIN},
             identify_timeout_s=5,
             health_interval_s=0.5,
             state=kept,  # type: ignore[arg-type]
@@ -467,7 +467,7 @@ async def test_a_meters_count_outlives_a_restart(
 
 async def test_it_conforms_and_writes_nothing(stocked: SimPump, gateway: Gateway) -> None:
     p = NibePlugin(
-        settings(gateway), transport_settings={"plain_settings": FAST_PLAIN}, identify_timeout_s=5
+        config(gateway), transport_config={"plain_config": FAST_PLAIN}, identify_timeout_s=5
     )
     assert await run_conformance(p) == []
     assert stocked.taken_writes == []
@@ -487,7 +487,7 @@ async def run_conformance(p: NibePlugin) -> list[object]:
 async def test_a_second_climate_system_is_detected(stocked: SimPump, gateway: Gateway) -> None:
     stocked.registers.update({47302: 1, 40007: 250, 47303: 1})  # S3 on, its sensor missing
     p = NibePlugin(
-        settings(gateway), transport_settings={"plain_settings": FAST_PLAIN}, identify_timeout_s=5
+        config(gateway), transport_config={"plain_config": FAST_PLAIN}, identify_timeout_s=5
     )
     async with running_plugin(p) as running:
         nodes = {n.path: n for n in running.describe().nodes}
@@ -504,7 +504,7 @@ async def test_registers_the_pump_pushes_arent_polled(stocked: SimPump, gateway:
     stocked.log_set = [40004, 43086]
     stocked.log_set_interval_s = 0.1
     p = NibePlugin(
-        settings(gateway), transport_settings={"plain_settings": FAST_PLAIN}, identify_timeout_s=5
+        config(gateway), transport_config={"plain_config": FAST_PLAIN}, identify_timeout_s=5
     )
     async with running_plugin(p) as running:
         await until(lambda: {40004, 43086} <= running.pushed)
@@ -521,8 +521,8 @@ async def test_a_given_model_needs_no_product_information(
 ) -> None:
     stocked.info_interval_s = 3600
     p = NibePlugin(
-        settings(gateway, model="F1245"),
-        transport_settings={"plain_settings": FAST_PLAIN},
+        config(gateway, model="F1245"),
+        transport_config={"plain_config": FAST_PLAIN},
         identify_timeout_s=1,
     )
     async with running_plugin(p) as running:
@@ -533,7 +533,7 @@ async def test_a_given_model_needs_no_product_information(
 async def test_an_unknown_product_is_reported(stocked: SimPump, gateway: Gateway) -> None:
     stocked.product = "X9999"
     p = NibePlugin(
-        settings(gateway), transport_settings={"plain_settings": FAST_PLAIN}, identify_timeout_s=5
+        config(gateway), transport_config={"plain_config": FAST_PLAIN}, identify_timeout_s=5
     )
     core, plugin_side = pair()
     served = asyncio.create_task(serve(plugin_side, p))
@@ -561,7 +561,7 @@ async def test_the_gateway_protocol_with_its_key(
             psk="nibe.psk",
         ),
         secrets=secrets,
-        transport_settings={"tgw_settings": FAST_TGW},
+        transport_config={"tgw_config": FAST_TGW},
         identify_timeout_s=5,
     )
     async with running_plugin(p) as running:
@@ -600,8 +600,8 @@ async def test_points_carry_labels_and_counter_sizes(plugin: NibePlugin) -> None
 
 async def test_a_meter_the_pump_doesnt_keep_is_left_out(stocked: SimPump, gateway: Gateway) -> None:
     p = NibePlugin(
-        settings(gateway),
-        transport_settings={"plain_settings": FAST_PLAIN},
+        config(gateway),
+        transport_config={"plain_config": FAST_PLAIN},
         identify_timeout_s=5,
         health_interval_s=0.5,
     )
@@ -707,10 +707,10 @@ async def test_a_read_lost_while_identifying_is_asked_again(
     order of 32-bit values are still found."""
     stocked.registers.update({47302: 1, 40007: 250})
     stocked.lost.update({47302: 1, 40007: 1, 48852: 1})
-    once = PlainSettings(resend_s=2.0, answer_s=2.0, silent_s=5.0, tick_s=0.05)  # no resend
+    once = PlainConfig(resend_s=2.0, answer_s=2.0, silent_s=5.0, tick_s=0.05)  # no resend
     p = NibePlugin(
-        settings(gateway),
-        transport_settings={"plain_settings": once},
+        config(gateway),
+        transport_config={"plain_config": once},
         identify_timeout_s=5,
         read_timeout_s=1.0,
     )
@@ -726,8 +726,8 @@ async def test_a_product_named_late_is_described(stocked: SimPump, gateway: Gate
     stocked.info_interval_s = 3.0
     events: list[object] = []
     p = NibePlugin(
-        settings(gateway, model="F1245"),
-        transport_settings={"plain_settings": FAST_PLAIN},
+        config(gateway, model="F1245"),
+        transport_config={"plain_config": FAST_PLAIN},
         identify_timeout_s=1,
     )
     async with running_plugin(p, events) as running:
@@ -756,8 +756,8 @@ async def test_a_register_no_longer_pushed_is_polled_again(
     stocked.log_set = [40004]
     stocked.log_set_interval_s = 0.1
     p = NibePlugin(
-        settings(gateway),
-        transport_settings={"plain_settings": FAST_PLAIN},
+        config(gateway),
+        transport_config={"plain_config": FAST_PLAIN},
         identify_timeout_s=5,
         poll_round_s=0.2,
     )
@@ -773,8 +773,8 @@ async def test_polling_that_fails_ends_the_connection(stocked: SimPump, gateway:
     """A poller that died would leave the values frozen behind a healthy plugin: its failure
     ends the connection instead, and the core starts the plugin again."""
     p = NibePlugin(
-        settings(gateway),
-        transport_settings={"plain_settings": FAST_PLAIN},
+        config(gateway),
+        transport_config={"plain_config": FAST_PLAIN},
         identify_timeout_s=5,
         health_interval_s=0.1,
     )

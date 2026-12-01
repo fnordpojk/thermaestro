@@ -69,9 +69,9 @@ class OctopusAgilePlugin(DayAheadPlugin):
     root = "octopus_agile"
     label = "Octopus Agile"
 
-    def __init__(self, settings: OctopusAgile, *, url: str = URL, **kwargs: Any) -> None:
+    def __init__(self, config: OctopusAgile, *, url: str = URL, **kwargs: Any) -> None:
         super().__init__(**kwargs)
-        self.settings = settings
+        self.config = config
         self._url = url
         self.product: str | None = None
         self._found_on: date | None = None
@@ -95,7 +95,7 @@ class OctopusAgilePlugin(DayAheadPlugin):
             "role": "energy.supplier",
             "unit": "GBP/kWh",
             "resolution": "PT30M",
-            "area": f"GB-{self.settings.region}",
+            "area": f"GB-{self.config.region}",
             "publication": self.publication(),
         }
         basis = f"{PRODUCT}: half-hourly energy prices, tied to wholesale prices"
@@ -139,7 +139,7 @@ class OctopusAgilePlugin(DayAheadPlugin):
 
     async def fetch(self, session: aiohttp.ClientSession, days: list[date]) -> list[Interval]:
         product = await self._product(session)
-        tariff = f"E-1R-{product}-{self.settings.region}"
+        tariff = f"E-1R-{product}-{self.config.region}"
         start = datetime.combine(min(days), datetime.min.time(), LONDON).astimezone(UTC)
         end = datetime.combine(max(days) + timedelta(days=1), datetime.min.time(), LONDON)
         params = {
@@ -221,4 +221,4 @@ class OctopusAgilePlugin(DayAheadPlugin):
 
 def create(context: PluginContext) -> OctopusAgilePlugin:
     """The entry point: a plugin instance from its settings."""
-    return OctopusAgilePlugin(OctopusAgile.model_validate(dict(context.settings)))
+    return OctopusAgilePlugin(OctopusAgile.model_validate(dict(context.config)))

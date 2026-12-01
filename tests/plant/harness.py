@@ -187,7 +187,7 @@ class Sim:
             self.bus = SimBus(Caught(self), deadman=self.deadman)
             self.db = await Database.open(self.path / "sim.db")
             await self.db.put(
-                Plugin(plugin="nibe", settings={"host": "plant.invalid", "model": "F1245"}), PUMP
+                Plugin(plugin="nibe", config={"host": "plant.invalid", "model": "F1245"}), PUMP
             )
             await self.db.put(Plugin(plugin="plant_sensors"), PLANT)
             confirmed = self.confirmed_off
@@ -209,7 +209,7 @@ class Sim:
 
         def nibe(context: Any) -> NibePlugin:
             return NibePlugin(
-                NibeGateway.model_validate(dict(context.settings)),
+                NibeGateway.model_validate(dict(context.config)),
                 connect_fn=bus.connect,
                 state=context.state,
                 poll_round_s=POLL_ROUND_S,

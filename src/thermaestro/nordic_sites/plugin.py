@@ -87,17 +87,17 @@ class NordicSitesPlugin(DayAheadPlugin):
 
     def __init__(
         self,
-        settings: SpotZone,
+        config: SpotZone,
         *,
         base: str | None = None,
         rates: ecb.Rates | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
-        area = ZONES.get(settings.zone)
+        area = ZONES.get(config.zone)
         if area is None or area.country not in SITES:
-            raise ValueError(f"no Beneficial Apps Nordic price site for {settings.zone!r}")
-        self.settings = settings
+            raise ValueError(f"no Beneficial Apps Nordic price site for {config.zone!r}")
+        self.config = config
         self.area = area
         self.site = SITES[area.country]
         self.label = self.site.host.removeprefix("www.")
@@ -121,10 +121,10 @@ class NordicSitesPlugin(DayAheadPlugin):
                 kind="price",
                 role="energy.spot",
                 covers=Knowledge(value=(), known="documented", basis=docs),
-                unit=f"{self.settings.currency}/kWh",
+                unit=f"{self.config.currency}/kWh",
                 vat="excl",
                 resolution=self.site.resolution,
-                area=self.settings.zone,
+                area=self.config.zone,
                 publication=self.publication(),
             ),
         )
@@ -136,8 +136,8 @@ class NordicSitesPlugin(DayAheadPlugin):
             "The site takes the prices from ENTSO-E; its grant is its own, and says"
             " nothing of ENTSO-E's terms or the power exchanges' rights",
         ]
-        if self.settings.currency != "EUR":
-            attribution += f"; converted to {self.settings.currency} at the {ecb.SOURCE}"
+        if self.config.currency != "EUR":
+            attribution += f"; converted to {self.config.currency} at the {ecb.SOURCE}"
             conditions.append(ecb.CONDITION)
         return Provider(
             name=self.label,
@@ -161,12 +161,12 @@ class NordicSitesPlugin(DayAheadPlugin):
         rows: list[tuple[datetime, datetime, float]] = []
         for day in days:
             rows += await self._day(session, day)
-        return await self.converter.intervals(session, rows, self.settings.currency, self.zone())
+        return await self.converter.intervals(session, rows, self.config.currency, self.zone())
 
     async def _day(
         self, session: aiohttp.ClientSession, day: date
     ) -> list[tuple[datetime, datetime, float]]:
-        name = f"{day:%m-%d}_{self.settings.zone}" if self.site.zoned else f"{day:%m-%d}"
+        name = f"{day:%m-%d}_{self.config.zone}" if self.site.zoned else f"{day:%m-%d}"
         url = f"{self._base}/api/v1/prices/{day:%Y}/{name}.json"
         async with session.get(url) as answer:
             if answer.status == 404:
@@ -192,4 +192,4 @@ class NordicSitesPlugin(DayAheadPlugin):
 
 def create(context: PluginContext) -> NordicSitesPlugin:
     """The entry point: a plugin instance from its settings."""
-    return NordicSitesPlugin(SpotZone.model_validate(dict(context.settings)))
+    return NordicSitesPlugin(SpotZone.model_validate(dict(context.config)))

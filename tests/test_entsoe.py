@@ -53,11 +53,11 @@ async def secrets(tmp_path: Path, token: str = TOKEN) -> SecretStore:
 
 @contextlib.asynccontextmanager
 async def plugin(
-    fake: FakeEntsoE, store: SecretStore, clock: Clock, **settings: Any
+    fake: FakeEntsoE, store: SecretStore, clock: Clock, **config: Any
 ) -> AsyncIterator[tuple[EntsoEPlugin, Link, list[Health]]]:
     async with running(fake) as (url, ecb):
         p = EntsoEPlugin(
-            EntsoE.model_validate({"token": "entsoe.token", "zone": "SE3", **settings}),
+            EntsoE.model_validate({"token": "entsoe.token", "zone": "SE3", **config}),
             secrets=store,
             url=url,
             rates=Rates(ecb),

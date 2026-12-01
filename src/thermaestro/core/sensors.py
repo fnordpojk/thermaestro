@@ -175,8 +175,8 @@ class SensorHub:
 
         def read(t: Any) -> tuple[Any, ...]:
             silences = list(t.execute("SELECT sensor, day, longest FROM sensor_silences"))
-            settings = t.all(Sensor), t.all(Room), t.get(Outdoor), t.get(Names), t.get(Display)
-            return *settings, silences
+            config = t.all(Sensor), t.all(Room), t.get(Outdoor), t.get(Names), t.get(Display)
+            return *config, silences
 
         sensors, rooms, outdoor, names, display, silences = await self._db.run(read)
         for id, day, longest in silences:

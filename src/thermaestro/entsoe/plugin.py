@@ -62,7 +62,7 @@ class EntsoEPlugin(DayAheadPlugin):
 
     def __init__(
         self,
-        settings: EntsoE,
+        config: EntsoE,
         *,
         secrets: SecretStore | None = None,
         url: str = URL,
@@ -70,10 +70,10 @@ class EntsoEPlugin(DayAheadPlugin):
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
-        if settings.zone not in ZONES:
-            raise ValueError(f"no bidding zone {settings.zone!r}")
-        self.settings = settings
-        self.area = ZONES[settings.zone]
+        if config.zone not in ZONES:
+            raise ValueError(f"no bidding zone {config.zone!r}")
+        self.config = config
+        self.area = ZONES[config.zone]
         self._secrets = secrets
         self._url = url
         self.converter = ecb.Converter(rates)
@@ -95,19 +95,19 @@ class EntsoEPlugin(DayAheadPlugin):
                 kind="price",
                 role="energy.spot",
                 covers=Knowledge(value=(), known="documented", basis=DOCS),
-                unit=f"{self.settings.currency}/kWh",
+                unit=f"{self.config.currency}/kWh",
                 vat="excl",
                 resolution="PT15M",
-                area=self.settings.zone,
+                area=self.config.zone,
                 publication=self.publication(),
             ),
         )
 
     def provider(self) -> Provider:
-        converted = self.settings.currency != "EUR"
+        converted = self.config.currency != "EUR"
         attribution = "Day-ahead prices: ENTSO-E Transparency Platform"
         if converted:
-            attribution += f"; converted to {self.settings.currency} at the {ecb.SOURCE}"
+            attribution += f"; converted to {self.config.currency} at the {ecb.SOURCE}"
         conditions = [
             "Energy prices aren't on the platform's list of data free to reuse under CC-BY"
             " 4.0; its Terms of Use apply, and the power exchanges that produce the prices"
@@ -157,7 +157,7 @@ class EntsoEPlugin(DayAheadPlugin):
             "periodEnd": end.astimezone(UTC).strftime("%Y%m%d%H%M"),
             "contract_MarketAgreement.type": "A01",
         }
-        if self.settings.zone in SEQUENCE_FIRST:
+        if self.config.zone in SEQUENCE_FIRST:
             params["classificationSequence_AttributeInstanceComponent.position"] = "1"
         try:
             async with session.get(self._url, params=params) as answer:
@@ -174,14 +174,14 @@ class EntsoEPlugin(DayAheadPlugin):
         if status != 200:
             raise SourceError(f"ENTSO-E answered HTTP {status}: {_reason(body)}")
         rows = _choose(_parse(body, self.area.eic))
-        return await self.converter.intervals(session, rows, self.settings.currency, self.zone())
+        return await self.converter.intervals(session, rows, self.config.currency, self.zone())
 
     async def _token(self) -> str:
         if self._secrets is None:
             raise Refused("no secrets to take the ENTSO-E token from")
-        secret = await self._secrets.get(self.settings.token)
+        secret = await self._secrets.get(self.config.token)
         if secret is None:
-            raise Refused(f"the token {self.settings.token!r} isn't in the secrets")
+            raise Refused(f"the token {self.config.token!r} isn't in the secrets")
         return secret.get_secret_value()
 
 
@@ -314,4 +314,4 @@ def _choose(blocks: list[_Block]) -> list[tuple[datetime, datetime, float]]:
 
 def create(context: PluginContext) -> EntsoEPlugin:
     """The entry point: a plugin instance from its settings."""
-    return EntsoEPlugin(EntsoE.model_validate(dict(context.settings)), secrets=context.secrets)
+    return EntsoEPlugin(EntsoE.model_validate(dict(context.config)), secrets=context.secrets)

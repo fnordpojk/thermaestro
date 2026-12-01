@@ -159,7 +159,7 @@ async def probe(
     seconds: float = SECONDS,
     maps: RegisterMap | None = None,
     connect_fn: Callable[..., Awaitable[Transport]] = connect,
-    transport_settings: dict[str, Any] | None = None,
+    transport_config: dict[str, Any] | None = None,
     identify_timeout_s: float = 40.0,
     detection_read_s: float = DETECTION_READ_S,
     progress: Callable[[str], None] = lambda _: None,
@@ -169,8 +169,8 @@ async def probe(
     capture = Capture()
     transports: list[ReadOnly] = []
 
-    async def read_only(config: GatewayConfig | ModbusConfig, **settings: Any) -> Transport:
-        transport = ReadOnly(await connect_fn(config, **settings))
+    async def read_only(config: GatewayConfig | ModbusConfig, **options: Any) -> Transport:
+        transport = ReadOnly(await connect_fn(config, **options))
         transport.observe(capture.add)
         transports.append(transport)
         return transport
@@ -185,7 +185,7 @@ async def probe(
             secrets=secrets,
             maps=maps,
             connect_fn=read_only,
-            transport_settings=transport_settings,
+            transport_config=transport_config,
             identify_timeout_s=identify_timeout_s,
         )
         core, plugin_side = pair()

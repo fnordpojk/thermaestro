@@ -80,11 +80,11 @@ async def test_secrets_never_appear_in_a_dump_or_a_log_line(
     await store.set("mqtt.password", PASSWORD)
     await store.replace("mqtt.password", PASSWORD[::-1], old=SecretStr(PASSWORD))
     secret = await store.get("mqtt.password")
-    settings = Mqtt(host="broker.example", username="thermaestro", password="mqtt.password")
+    config = Mqtt(host="broker.example", username="thermaestro", password="mqtt.password")
     logging.getLogger("test").info(
-        "store %r, secret %s %r, settings %s", store, secret, secret, settings
+        "store %r, secret %s %r, settings %s", store, secret, secret, config
     )
-    shown = caplog.text + repr(store) + repr(secret) + settings.model_dump_json()
+    shown = caplog.text + repr(store) + repr(secret) + config.model_dump_json()
     assert PASSWORD not in shown
     assert PASSWORD[::-1] not in shown
     assert "mqtt.password" in caplog.text  # names are fine

@@ -38,7 +38,7 @@ class PluginStore:
 class PluginContext:
     instance: str
     """The instance's id, which tells several instances of one plugin apart."""
-    settings: Mapping[str, JsonValue]
+    config: Mapping[str, JsonValue]
     secrets: SecretStore
     """Read by name; a setting holds a secret's name, never its value."""
     state: PluginStore | None = None

@@ -197,7 +197,7 @@ class Notifier:
         ha = wanted.home_assistant
         if ha is not None:
             instance = self._host.instances.get(ha.instance) if self._host else None
-            if instance is None or instance.setting.plugin != "homeassistant":
+            if instance is None or instance.config.plugin != "homeassistant":
                 raise ValueError(f"there is no Home Assistant {ha.instance!r}")
         kept = wanted.model_copy(update={"conditions": tuple(sorted(set(wanted.conditions)))})
         body = kept.model_dump_json(exclude_defaults=True)

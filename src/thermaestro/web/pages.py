@@ -482,7 +482,7 @@ async def set_pump(
     key_name = f"{id.lower()}.psk"
     existing = await s.plugins(who)
     old = existing.get(id)
-    had_key = old is not None and old.settings.get("psk") is not None
+    had_key = old is not None and old.config.get("psk") is not None
     body: dict[str, Any] = {
         "host": host.strip(),
         "protocol": protocol,

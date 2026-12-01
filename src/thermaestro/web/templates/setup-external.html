@@ -7,9 +7,9 @@
 {% set i = states.get(id) %}
 <p>{% if i %}{{ _("State:") }} <span class="state state-{{ i.state }}">{{ _(i.state) }}</span>
   {% if i.last_error and i.state != "up" %}<br><span class="error">{{ _("Last error:") }} {{ i.last_error }}</span>{% endif %}<br>{% endif %}
-  <a href="/sensors/homeassistant/{{ id | urlencode }}">{{ _("Choose entities from %(url)s", url=p.settings.url) }}</a> · {{ p.settings.entities | length }} {{ _("read now") }}</p>
+  <a href="/sensors/homeassistant/{{ id | urlencode }}">{{ _("Choose entities from %(url)s", url=p.config.url) }}</a> · {{ p.config.entities | length }} {{ _("read now") }}</p>
 {% endfor %}
-{% set current = (connections.values() | first).settings if connections else {} %}
+{% set current = (connections.values() | first).config if connections else {} %}
 <form method="post" action="/config/homeassistant" class="grid">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="id" value="{{ (connections.keys() | first) if connections else 'homeassistant' }}">

@@ -246,7 +246,7 @@ async def set_tibber(
             raise AccountError("enter the Tibber token")
         if token:
             await s.set_secret(who, token_name, token.strip())
-        home = current["settings"].get("home") if current else None
+        home = current["config"].get("home") if current else None
         await s.set_price_source(who, "tibber", id, {"token": token_name, "home": home})
 
     return await attempt(request, who, work(), "prices", "/setup/prices#sources")
@@ -275,12 +275,12 @@ async def set_entsoe(
             raise AccountError("enter the ENTSO-E token")
         if token:
             await s.set_secret(who, token_name, token.strip())
-        settings = {
+        config = {
             "token": token_name,
             "zone": zone,
             "currency": currency.strip().upper() or ZONES[zone].currency,
         }
-        await s.set_price_source(who, "entsoe", id, settings)
+        await s.set_price_source(who, "entsoe", id, config)
 
     return await attempt(request, who, work(), "prices", "/setup/prices#sources")
 

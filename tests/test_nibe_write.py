@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 from simpump import TEST_PSK, OtherClient, SimPump
-from test_nibe_plugin import FAST_PLAIN, FAST_TGW, PUMP, settings, until
+from test_nibe_plugin import FAST_PLAIN, FAST_TGW, PUMP, config, until
 from thermaestro_gateway.deadman import Client as DeadManClient
 from thermaestro_gateway.deadman import Outcome
 from thermaestro_gateway.protocol import Arm, Armed, ArmRefusal, ArmResult, Request
@@ -74,8 +74,8 @@ def stocked(pump: SimPump) -> SimPump:
 
 def plugin(gateway: Gateway, state: PluginStore | None = None) -> NibePlugin:
     return NibePlugin(
-        settings(gateway),
-        transport_settings={"plain_settings": FAST_PLAIN},
+        config(gateway),
+        transport_config={"plain_config": FAST_PLAIN},
         identify_timeout_s=5,
         health_interval_s=0.5,
         state=state,
@@ -165,7 +165,7 @@ async def over_the_protocol(
             psk="nibe.psk",
         ),
         secrets=secrets,
-        transport_settings={"tgw_settings": FAST_TGW},
+        transport_config={"tgw_config": FAST_TGW},
         identify_timeout_s=5,
         state=state,
     )
@@ -509,7 +509,7 @@ async def test_a_killed_rigs_block_the_gateway_put_back_is_found_so_by_restore(
         say=lambda _: None,
         ask=yes,
         psk=TEST_PSK,
-        transport_settings={"tgw_settings": FAST_TGW},
+        transport_config={"tgw_config": FAST_TGW},
         identify_timeout_s=5,
     )
 
@@ -537,7 +537,7 @@ async def test_a_killed_rigs_block_the_gateway_put_back_is_found_so_by_restore(
         say=said.append,
         ask=yes,
         psk=TEST_PSK,
-        transport_settings={"tgw_settings": FAST_TGW},
+        transport_config={"tgw_config": FAST_TGW},
         identify_timeout_s=5,
     )
     assert not report.failed, said
@@ -1643,11 +1643,11 @@ async def daemon(
     )
     lay.state.mkdir(mode=0o700)
     async with await Database.open(lay.database) as db:
-        gw = settings(gateway)
+        gw = config(gateway)
         await db.put(
             Plugin(
                 plugin="nibe",
-                settings={"host": gw.host, "read_port": gw.read_port, "write_port": gw.write_port},
+                config={"host": gw.host, "read_port": gw.read_port, "write_port": gw.write_port},
             ),
             "pump",
         )
@@ -1661,9 +1661,9 @@ async def daemon(
 
     def factory(context: Any) -> NibePlugin:
         return NibePlugin(
-            NibeGateway.model_validate(dict(context.settings)),
+            NibeGateway.model_validate(dict(context.config)),
             state=context.state,
-            transport_settings={"plain_settings": FAST_PLAIN},
+            transport_config={"plain_config": FAST_PLAIN},
             identify_timeout_s=5,
             health_interval_s=0.5,
         )

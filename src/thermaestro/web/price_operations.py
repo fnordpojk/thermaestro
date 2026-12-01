@@ -38,7 +38,7 @@ NO_ACCOUNT = ("energy_charts", "nordic_sites", "omie")
 """Spot price sources set up by the bidding zone alone, and removed when no longer used."""
 
 
-def _source_settings(plugin: str, settings: dict[str, Any]) -> None:
+def _source_settings(plugin: str, config: dict[str, Any]) -> None:
     """Refuse settings the price plugin would refuse when it starts."""
     from ..nordic_sites.plugin import SITES
     from ..omie.plugin import COLUMN
@@ -53,8 +53,8 @@ def _source_settings(plugin: str, settings: dict[str, Any]) -> None:
         "octopus_agile": OctopusAgile,
         "energidataservice": DanishGrid,
     }
-    _validated(models[plugin], settings, "the price source")
-    zone = settings.get("zone")
+    _validated(models[plugin], config, "the price source")
+    zone = config.get("zone")
     if zone is None:
         return
     area = ZONES.get(str(zone))
@@ -148,8 +148,8 @@ class PriceOperations:
         found = next((c for c in listed if (c["gln"], c["tariff"]) == (gln, tariff)), None)
         if found is None:
             raise AccountError("no such grid company and tariff in Energi Data Service's list")
-        settings = {"gln": gln, "codes": found["codes"], "company": found["company"]}
-        await self.set_price_source(caller, "energidataservice", "energidataservice", settings)
+        config = {"gln": gln, "codes": found["codes"], "company": found["company"]}
+        await self.set_price_source(caller, "energidataservice", "energidataservice", config)
         layers = await self.db.all(PriceLayer)
         roles = {layer.role for layer in layers.values()}
         added: list[str] = []
@@ -305,7 +305,7 @@ class PriceOperations:
             areas = [info.area for info in reported if info.area]
             out[id] = {
                 "plugin": plugin.plugin,
-                "settings": plugin.settings,
+                "config": plugin.config,
                 "state": str(instance.state) if instance is not None else "stopped",
                 "needs_user_action": health.needs_user_action if health else None,
                 "error": instance.last_error if instance is not None else None,
@@ -315,7 +315,7 @@ class PriceOperations:
         return out
 
     async def set_price_source(
-        self, caller: "Caller", plugin: str, id: str, settings: dict[str, Any]
+        self, caller: "Caller", plugin: str, id: str, config: dict[str, Any]
     ) -> Plugin:
         """Add or change a price plugin's instance, and (re)start it."""
         self._require(caller, "plugins.manage", step_up=True)
@@ -328,8 +328,8 @@ class PriceOperations:
         existing = await self.db.get(Plugin, id)
         if existing is not None and existing.plugin != plugin:
             raise AccountError(f"{id!r} is already a {existing.plugin} instance")
-        _source_settings(plugin, settings)
-        setting = _validated(Plugin, {"plugin": plugin, "settings": settings}, "the price source")
+        _source_settings(plugin, config)
+        setting = _validated(Plugin, {"plugin": plugin, "config": config}, "the price source")
         await self.db.put(setting, id)
         await self.audit.record(
             caller.principal.name,
@@ -376,18 +376,18 @@ class PriceOperations:
         used = [source, *([fallback] if fallback else [])]
         if "entsoe" in has and "entsoe" not in used:
             used.append("entsoe")
-        settings = {"zone": zone, "currency": chosen_currency}
+        config = {"zone": zone, "currency": chosen_currency}
         refs = []
         for plugin in used:
             if plugin in NO_ACCOUNT:
                 id = has.get(plugin, plugin)
-                if sources.get(id, {}).get("settings") != settings:
-                    await self.set_price_source(caller, plugin, id, settings)
+                if sources.get(id, {}).get("config") != config:
+                    await self.set_price_source(caller, plugin, id, config)
             elif plugin == "entsoe":
                 id = has[plugin]
-                current = dict(sources[id]["settings"])
-                if {k: current.get(k) for k in settings} != settings:
-                    await self.set_price_source(caller, plugin, id, {**current, **settings})
+                current = dict(sources[id]["config"])
+                if {k: current.get(k) for k in config} != config:
+                    await self.set_price_source(caller, plugin, id, {**current, **config})
             else:
                 id = has[plugin]
             refs.append(f"{id}:{offered[plugin].series}")
@@ -451,12 +451,12 @@ class PriceOperations:
         )
         if layer is None:
             zoned = [
-                s["settings"]["zone"] for _, s in sorted(sources.items()) if "zone" in s["settings"]
+                s["config"]["zone"] for _, s in sorted(sources.items()) if "zone" in s["config"]
             ]
             return {"zone": zoned[0] if zoned else None, "source": None, "fallback": None}
         ids = [layer.plugin or "", *(ref.partition(":")[0] for ref in layer.fallbacks)]
         known = [sources[i] for i in ids if i in sources]
-        zones = [s["settings"].get("zone") for s in known if s["settings"].get("zone")]
+        zones = [s["config"].get("zone") for s in known if s["config"].get("zone")]
         plugins = [sources[i]["plugin"] if i in sources else None for i in ids]
         return {
             "zone": zones[0] if zones else None,

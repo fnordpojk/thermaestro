@@ -646,7 +646,7 @@ class Publisher:
         host = self._host.instances.values() if self._host is not None else ()
         hub = self._sensors
         return (
-            *((i.id, i.setting, i.described) for i in host),
+            *((i.id, i.config, i.described) for i in host),
             len(self._values.latest),
             *((hub.names, hub.display, hub.rooms, hub.sensors) if hub is not None else ()),
             self._priced.unit if self._priced is not None else None,
@@ -813,7 +813,7 @@ class Publisher:
             for id, instance in sorted(self._host.instances.items()):
                 self._add_status(model, id, namer.text("plugin", language, name=id), me)
                 described = instance.described
-                if instance.setting.plugin in NOT_DEVICES or described is None:
+                if instance.config.plugin in NOT_DEVICES or described is None:
                     continue
                 devices = self._devices(id, described.nodes, me.object_id)
                 for device in devices.values():
@@ -999,7 +999,7 @@ class Publisher:
         )
         for id, instance in sorted((self._host.instances if self._host else {}).items()):
             described = instance.described
-            if described is None or instance.setting.plugin in NOT_DEVICES:
+            if described is None or instance.config.plugin in NOT_DEVICES:
                 continue
             devices = self._devices(id, described.nodes, me.object_id)
             for node in described.nodes:

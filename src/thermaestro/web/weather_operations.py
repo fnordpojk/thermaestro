@@ -59,7 +59,7 @@ class WeatherOperations:
         def _require(self, caller: Caller, permission: str, *, step_up: bool = False) -> None: ...
 
         async def _put_home_assistant(
-            self, caller: Caller, id: str, settings: dict[str, Any]
+            self, caller: Caller, id: str, config: dict[str, Any]
         ) -> Plugin: ...
 
     # --- the providers ------------------------------------------------------------------
@@ -75,7 +75,7 @@ class WeatherOperations:
             health = instance.health if instance is not None else None
             out[id] = {
                 "plugin": plugin.plugin,
-                "settings": plugin.settings,
+                "config": plugin.config,
                 "state": str(instance.state) if instance is not None else "stopped",
                 "needs_user_action": health.needs_user_action if health else None,
                 "error": instance.last_error if instance is not None else None,
@@ -103,10 +103,10 @@ class WeatherOperations:
         existing = plugins.get(id)
         if existing is not None and existing.plugin != plugin:
             raise AccountError(f"{id!r} is already a {existing.plugin} instance")
-        settings: dict[str, Any] = {"latitude": location.latitude, "longitude": location.longitude}
+        config: dict[str, Any] = {"latitude": location.latitude, "longitude": location.longitude}
         if plugin == "open_meteo":
-            settings["model"] = model or "best_match"
-        setting = _validated(Plugin, {"plugin": plugin, "settings": settings}, "the provider")
+            config["model"] = model or "best_match"
+        setting = _validated(Plugin, {"plugin": plugin, "config": config}, "the provider")
         await self.db.put(setting, id)
         await self.audit.record(
             caller.principal.name,
@@ -145,25 +145,25 @@ class WeatherOperations:
             raise AccountError(f"no Home Assistant connection {id!r}")
         if not entity.startswith("weather."):
             raise AccountError(f"{entity!r} isn't a weather entity")
-        listed = plugin.settings.get("entities")
+        listed = plugin.config.get("entities")
         entities = [e for e in listed if isinstance(e, str)] if isinstance(listed, list) else []
         if entity not in entities:
             entities.append(entity)
-        return await self._put_home_assistant(caller, id, {**plugin.settings, "entities": entities})
+        return await self._put_home_assistant(caller, id, {**plugin.config, "entities": entities})
 
     async def _weather_follows_location(self, caller: "Caller", location: Location) -> None:
         """Move every weather plugin's instance to the new location."""
         for id, plugin in (await self.db.all(Plugin)).items():
             if plugin.plugin not in WEATHER_PLUGINS:
                 continue
-            settings = {
-                **plugin.settings,
+            config = {
+                **plugin.config,
                 "latitude": location.latitude,
                 "longitude": location.longitude,
             }
-            if settings == plugin.settings:
+            if config == plugin.config:
                 continue
-            await self.db.put(Plugin(plugin=plugin.plugin, settings=settings), id)
+            await self.db.put(Plugin(plugin=plugin.plugin, config=config), id)
             await self.audit.record(
                 caller.principal.name,
                 "plugin.change",

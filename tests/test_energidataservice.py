@@ -87,13 +87,13 @@ async def running(fake: Fake) -> AsyncIterator[str]:
         await runner.cleanup()
 
 
-SETTINGS = DanishGrid(gln=RADIUS, codes=("DT_C_01",), company="Radius Elnet A/S")
+CONFIG = DanishGrid(gln=RADIUS, codes=("DT_C_01",), company="Radius Elnet A/S")
 
 
 async def test_a_households_tariffs_hour_by_hour() -> None:
     clock = Clock(datetime(2026, 10, 20, 10, tzinfo=COPENHAGEN))
     async with running(Fake(ROWS)) as url:
-        p = EnergiDataServicePlugin(SETTINGS, url=url, **fast(clock))
+        p = EnergiDataServicePlugin(CONFIG, url=url, **fast(clock))
         async with linked(p) as (link, _):
             described = await link.describe(timeout=5)
             roles = {s.id: (s.role, s.unit, s.vat) for s in described.series}
@@ -118,10 +118,10 @@ async def test_a_households_tariffs_hour_by_hour() -> None:
 async def test_the_day_the_clock_goes_back_and_a_rebate() -> None:
     rebate = row(RADIUS, "DT_C_R", "Rabat Nettarif C", "2026-10-01", "2027-01-01",
                  **hourly([0.0] * 17 + [-0.1] * 4 + [0.0] * 3))  # fmt: skip
-    settings = SETTINGS.model_copy(update={"codes": ("DT_C_01", "DT_C_R")})
+    config = CONFIG.model_copy(update={"codes": ("DT_C_01", "DT_C_R")})
     clock = Clock(datetime(2026, 10, 25, 10, tzinfo=COPENHAGEN))
     async with running(Fake([*ROWS, rebate])) as url:
-        p = EnergiDataServicePlugin(settings, url=url, **fast(clock))
+        p = EnergiDataServicePlugin(config, url=url, **fast(clock))
         async with linked(p) as (link, _):
             await link.describe(timeout=5)
             grid = await got(link, "grid", datetime(2026, 10, 25, tzinfo=COPENHAGEN), days=1)
@@ -158,7 +158,7 @@ async def test_it_conforms() -> None:
         for r in ROWS[:1] + ROWS[2:]
     ]
     async with running(Fake(current)) as url:
-        p = EnergiDataServicePlugin(SETTINGS, url=url)
+        p = EnergiDataServicePlugin(CONFIG, url=url)
         core, plugin_side = pair()
         served = asyncio.create_task(serve(plugin_side, p))
         try:

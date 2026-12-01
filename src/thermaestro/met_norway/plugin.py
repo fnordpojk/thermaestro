@@ -64,8 +64,8 @@ class MetNorwayPlugin(ForecastPlugin):
     root = "met_norway"
     label = "MET Norway"
 
-    def __init__(self, settings: WeatherPoint, *, url: str = URL, **kwargs: Any) -> None:
-        super().__init__(settings.latitude, settings.longitude, **kwargs)
+    def __init__(self, config: WeatherPoint, *, url: str = URL, **kwargs: Any) -> None:
+        super().__init__(config.latitude, config.longitude, **kwargs)
         self._url = url
         self._last_modified: str | None = None
         self._deprecated_said = False
@@ -216,4 +216,4 @@ def _number(raw: Any) -> float | None:
 
 def create(context: PluginContext) -> MetNorwayPlugin:
     """The entry point: a plugin instance from its settings."""
-    return MetNorwayPlugin(WeatherPoint.model_validate(dict(context.settings)))
+    return MetNorwayPlugin(WeatherPoint.model_validate(dict(context.config)))

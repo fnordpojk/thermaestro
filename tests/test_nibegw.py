@@ -10,14 +10,14 @@ from thermaestro_gateway.protocol import Stage
 from thermaestro_gateway.server import Gateway
 
 from thermaestro.nibe.transport.base import FateKind, Observed, ReadFailed, WriteResult
-from thermaestro.nibe.transport.nibegw import PlainClient, PlainSettings
+from thermaestro.nibe.transport.nibegw import PlainClient, PlainConfig
 
-FAST = PlainSettings(resend_s=0.5, answer_s=0.5, silent_s=1.0, tick_s=0.05)
+FAST = PlainConfig(resend_s=0.5, answer_s=0.5, silent_s=1.0, tick_s=0.05)
 
 
 @pytest.fixture
 async def client(gateway: Gateway) -> AsyncIterator[PlainClient]:
-    c = PlainClient("127.0.0.1", gateway.ports["read"], gateway.ports["write"], settings=FAST)
+    c = PlainClient("127.0.0.1", gateway.ports["read"], gateway.ports["write"], config=FAST)
     await c.start()
     yield c
     await c.close()
@@ -127,8 +127,8 @@ async def test_observers_see_the_log_set_stream(client: PlainClient, pump: SimPu
 
 
 async def test_it_stays_a_target_without_requests(gateway: Gateway, pump: SimPump) -> None:
-    settings = PlainSettings(keepalive_s=0.2, tick_s=0.05)
-    c = PlainClient("127.0.0.1", gateway.ports["read"], gateway.ports["write"], settings=settings)
+    config = PlainConfig(keepalive_s=0.2, tick_s=0.05)
+    c = PlainClient("127.0.0.1", gateway.ports["read"], gateway.ports["write"], config=config)
     await c.start()
     try:
         await asyncio.wait_for(first_observed(c, lambda o: True), 3)
@@ -142,8 +142,8 @@ async def test_a_closed_client_frees_its_port(gateway: Gateway) -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
         probe.bind(("0.0.0.0", 0))  # noqa: S104
         port = probe.getsockname()[1]
-    settings = PlainSettings(resend_s=0.5, answer_s=0.5, silent_s=1.0, tick_s=0.05, local_port=port)
-    c = PlainClient("127.0.0.1", gateway.ports["read"], gateway.ports["write"], settings=settings)
+    config = PlainConfig(resend_s=0.5, answer_s=0.5, silent_s=1.0, tick_s=0.05, local_port=port)
+    c = PlainClient("127.0.0.1", gateway.ports["read"], gateway.ports["write"], config=config)
     await c.start()
     await c.close()
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as again:

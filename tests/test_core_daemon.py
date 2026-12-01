@@ -219,7 +219,7 @@ async def test_whether_anyone_is_home_from_home_assistant_through_the_api(
             await db.put(
                 Plugin(
                     plugin="homeassistant",
-                    settings={"url": url, "token": "ha.token", "entities": entities},
+                    config={"url": url, "token": "ha.token", "entities": entities},
                 ),
                 "homeassistant",
             )

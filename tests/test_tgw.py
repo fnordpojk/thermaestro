@@ -19,10 +19,10 @@ from thermaestro.nibe.transport.tgw import (
     HandshakeFailed,
     HandshakeIssue,
     TgwClient,
-    TgwSettings,
+    TgwConfig,
 )
 
-FAST = TgwSettings(
+FAST = TgwConfig(
     hello_wait_s=0.3,
     fate_wait_s=0.5,
     answer_timeout_ms=500,
@@ -40,7 +40,7 @@ CLIENT = bytes(range(0xC0, 0xD0))
 def client_for(gateway: Gateway, psk: bytes | None = None) -> TgwClient:
     client_id = CLIENT if psk is not None else None
     return TgwClient(
-        "127.0.0.1", gateway.ports["control"], psk=psk, client_id=client_id, settings=FAST
+        "127.0.0.1", gateway.ports["control"], psk=psk, client_id=client_id, config=FAST
     )
 
 
@@ -244,7 +244,7 @@ async def test_a_key_for_a_gateway_without_one(gateway: Gateway) -> None:
 async def test_silence() -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as quiet:
         quiet.bind(("127.0.0.1", 0))
-        c = TgwClient("127.0.0.1", quiet.getsockname()[1], settings=FAST)
+        c = TgwClient("127.0.0.1", quiet.getsockname()[1], config=FAST)
         with pytest.raises(HandshakeFailed) as failed:
             await c.start()
         await c.close()
@@ -292,7 +292,7 @@ async def test_a_closed_client_frees_its_port(gateway: Gateway) -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
         probe.bind(("0.0.0.0", 0))  # noqa: S104
         port = probe.getsockname()[1]
-    c = TgwClient("127.0.0.1", gateway.ports["control"], settings=replace(FAST, local_port=port))
+    c = TgwClient("127.0.0.1", gateway.ports["control"], config=replace(FAST, local_port=port))
     await c.start()
     await c.close()
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as again:

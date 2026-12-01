@@ -13,6 +13,7 @@ from thermaestro.store import (
     Home,
     Location,
     Mqtt,
+    Plugin,
     PriceLayer,
     Sensor,
     StoreError,
@@ -28,7 +29,7 @@ def mode(path: Path) -> int:
 
 
 RENAMED = 37
-"""The migration that named the configuration's table `config`: below it, it is `settings`."""
+"""The migration that named the configuration's table `config`: below it, it is `config`."""
 
 
 def back(raw: sqlite3.Connection, version: int) -> None:
@@ -201,8 +202,8 @@ async def test_a_vat_string_that_isnt_a_list_is_left_as_it_is(tmp_path: Path) ->
 
 
 async def test_the_configuration_is_config_and_its_rights_with_it(tmp_path: Path) -> None:
-    """Migration 37: the table renamed, what it holds kept; `settings.read` and
-    `settings.write` renamed wherever granted; a second run changes nothing."""
+    """Migration 37: the table renamed, what it holds kept; `config.read` and
+    `config.write` renamed wherever granted; a second run changes nothing."""
     path = tmp_path / "thermaestro.db"
     async with await Database.open(path) as db:
         await db.put(HOME)
@@ -296,8 +297,26 @@ async def test_a_bad_stored_configuration_names_the_field(tmp_path: Path) -> Non
     with closing(sqlite3.connect(path, autocommit=True)) as raw:
         raw.execute("UPDATE config SET body = json_set(body, '$.latitude', 123)")
     async with await Database.open(path) as db:
-        with pytest.raises(StoreError, match=r"stored location: latitude: "):
+        with pytest.raises(StoreError, match=r"config location: latitude: "):
             await db.get(Location)
+
+
+async def test_a_plugins_own_settings_are_its_config(tmp_path: Path) -> None:
+    """Migration 38: a plugin instance's `settings` stored as its `config`, the same object."""
+    path = tmp_path / "t.db"
+    async with await Database.open(path):
+        pass
+    old = {"plugin": "example", "enabled": True, "settings": {"token": "tibber.token"}}
+    with closing(sqlite3.connect(path, autocommit=True)) as raw:
+        raw.execute(
+            "INSERT INTO config (kind, id, body, updated) VALUES ('plugin', 'prices', ?, '')",
+            (json.dumps(old),),
+        )
+        back(raw, 37)
+    async with await Database.open(path) as db:
+        found = await db.get(Plugin, "prices")
+    assert found is not None
+    assert found.config == {"token": "tibber.token"}
 
 
 async def test_the_cops_runs_are_read_again(tmp_path: Path) -> None:

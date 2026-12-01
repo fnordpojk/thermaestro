@@ -66,14 +66,14 @@ class TibberPlugin(DayAheadPlugin):
 
     def __init__(
         self,
-        settings: Tibber,
+        config: Tibber,
         *,
         secrets: SecretStore | None = None,
         url: str = URL,
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
-        self.settings = settings
+        self.config = config
         self._secrets = secrets
         self._url = url
         self._zone: ZoneInfo | None = None
@@ -189,15 +189,15 @@ class TibberPlugin(DayAheadPlugin):
     async def _token(self) -> str:
         if self._secrets is None:
             raise Refused("no secrets to take the Tibber token from")
-        secret = await self._secrets.get(self.settings.token)
+        secret = await self._secrets.get(self.config.token)
         if secret is None:
-            raise Refused(f"the token {self.settings.token!r} isn't in the secrets")
+            raise Refused(f"the token {self.config.token!r} isn't in the secrets")
         return secret.get_secret_value()
 
     def _home(self, homes: list[dict[str, Any]]) -> dict[str, Any]:
         priced = [h for h in homes if h.get("currentSubscription")]
-        if self.settings.home is not None:
-            chosen = [h for h in homes if h.get("id") == self.settings.home]
+        if self.config.home is not None:
+            chosen = [h for h in homes if h.get("id") == self.config.home]
             if not chosen:
                 raise Refused("the chosen home isn't on this Tibber account")
             if not chosen[0].get("currentSubscription"):
@@ -249,4 +249,4 @@ class TibberPlugin(DayAheadPlugin):
 
 def create(context: PluginContext) -> TibberPlugin:
     """The entry point: a plugin instance from its settings."""
-    return TibberPlugin(Tibber.model_validate(dict(context.settings)), secrets=context.secrets)
+    return TibberPlugin(Tibber.model_validate(dict(context.config)), secrets=context.secrets)

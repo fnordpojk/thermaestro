@@ -285,7 +285,7 @@ async def test_denmarks_grid_tariffs_picked_from_the_list(
         )  # fmt: skip
         assert saved.status_code == 303, saved.text
         sources = (await client.get("/api/v1/prices/sources")).json()
-        assert sources["energidataservice"]["settings"] == {
+        assert sources["energidataservice"]["config"] == {
             "gln": "5790000705689",
             "codes": ["DT_C_01"],
             "company": "Radius Elnet A/S",
@@ -310,8 +310,8 @@ async def test_price_sources_in_the_settings(site: Site) -> None:
         await form(client, "/setup/prices", "/config/tibber", token="tibber-token-1")
         await form(client, "/setup/prices", "/config/entsoe", zone="SE3", token="entsoe-token-1")
         sources = (await client.get("/api/v1/prices/sources")).json()
-        assert sources["tibber"]["settings"] == {"token": "tibber.token", "home": None}
-        assert sources["entsoe"]["settings"] == {
+        assert sources["tibber"]["config"] == {"token": "tibber.token", "home": None}
+        assert sources["entsoe"]["config"] == {
             "token": "entsoe.token",
             "zone": "SE3",
             "currency": "SEK",  # the zone's own
@@ -323,8 +323,8 @@ async def test_price_sources_in_the_settings(site: Site) -> None:
         await form(client, "/setup/prices", "/config/entsoe", zone="SE4", currency="eur")
         sources = (await client.get("/api/v1/prices/sources")).json()
         assert (
-            sources["entsoe"]["settings"]["zone"],
-            sources["entsoe"]["settings"]["currency"],
+            sources["entsoe"]["config"]["zone"],
+            sources["entsoe"]["config"]["currency"],
         ) == (
             "SE4",
             "EUR",
@@ -357,7 +357,7 @@ async def test_the_spot_source_is_picked_by_the_zone(site: Site) -> None:
         assert saved.headers["location"] == "/setup/prices#spot"
         sources = (await client.get("/api/v1/prices/sources")).json()
         for plugin in ("energy_charts", "nordic_sites"):
-            assert sources[plugin]["settings"] == {"zone": "NO1", "currency": "NOK"}
+            assert sources[plugin]["config"] == {"zone": "NO1", "currency": "NOK"}
         layer = (await client.get("/api/v1/prices/layers")).json()["energy-spot"]
         assert (layer["plugin"], layer["series"], layer["unit"]) == (
             "energy_charts",
@@ -388,7 +388,7 @@ async def test_the_spot_source_is_picked_by_the_zone(site: Site) -> None:
         assert moved.json()["fallbacks"] == []
         sources = (await client.get("/api/v1/prices/sources")).json()
         assert "energy_charts" not in sources
-        assert sources["nordic_sites"]["settings"] == {"zone": "SE3", "currency": "SEK"}
+        assert sources["nordic_sites"]["config"] == {"zone": "SE3", "currency": "SEK"}
         refused = await client.put(
             "/api/v1/prices/spot",
             json={"zone": "SE3", "source": "energy_charts"},
@@ -407,7 +407,7 @@ async def test_entsoe_stands_in_last_and_follows_the_zone(site: Site) -> None:
         layer = (await client.get("/api/v1/prices/layers")).json()["energy-spot"]
         assert layer["fallbacks"] == ["entsoe:spot"]
         sources = (await client.get("/api/v1/prices/sources")).json()
-        assert sources["entsoe"]["settings"] == {
+        assert sources["entsoe"]["config"] == {
             "token": "entsoe.token",
             "zone": "DK1",
             "currency": "DKK",
@@ -488,7 +488,7 @@ async def test_octopus_agile_by_region(site: Site) -> None:
         assert "C \N{EN DASH} London" in page
         await form(client, "/setup/prices", "/config/octopus_agile", region="c")
         sources = (await client.get("/api/v1/prices/sources")).json()
-        assert sources["octopus_agile"]["settings"] == {"region": "C"}
+        assert sources["octopus_agile"]["config"] == {"region": "C"}
         refused = await form(client, "/setup/prices", "/config/octopus_agile", region="I")
         assert refused.status_code == 400
 

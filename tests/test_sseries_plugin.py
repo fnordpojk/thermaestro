@@ -72,7 +72,7 @@ async def spump() -> AsyncIterator[SimSPump]:
     await pump.stop()
 
 
-def settings(pump: SimSPump, model: str = MODEL, **kw: Any) -> NibeGateway:
+def config(pump: SimSPump, model: str = MODEL, **kw: Any) -> NibeGateway:
     return NibeGateway(
         host="127.0.0.1", protocol="modbus-tcp", modbus_port=pump.port, model=model, **kw
     )
@@ -80,7 +80,7 @@ def settings(pump: SimSPump, model: str = MODEL, **kw: Any) -> NibeGateway:
 
 def made(pump: SimSPump, **kw: Any) -> NibePlugin:
     return NibePlugin(
-        settings(pump, **kw), identify_timeout_s=5, health_interval_s=0.5, poll_round_s=0.2
+        config(pump, **kw), identify_timeout_s=5, health_interval_s=0.5, poll_round_s=0.2
     )
 
 
@@ -268,7 +268,7 @@ async def test_it_conforms_and_writes_nothing(spump: SimSPump) -> None:
 
 
 async def test_a_model_without_a_table_is_reported(spump: SimSPump) -> None:
-    p = NibePlugin(settings(spump, model="S9999"), identify_timeout_s=2)
+    p = NibePlugin(config(spump, model="S9999"), identify_timeout_s=2)
     core, plugin_side = pair()
     served = asyncio.create_task(serve(plugin_side, p))
     link = Link(core)

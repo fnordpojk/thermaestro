@@ -94,7 +94,7 @@ class Discovery(Config):
 
 
 class NibeGateway(BaseModel):
-    """A Nibe pump's connection: the settings of a `nibe` plugin instance. A bus-family pump
+    """A Nibe pump's connection: the configuration of a `nibe` plugin instance. A bus-family pump
     is reached through its gateway; an S-series pump answers Modbus TCP itself."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -133,7 +133,7 @@ class NibeGateway(BaseModel):
 
 
 class HomeAssistant(BaseModel):
-    """A Home Assistant: the settings of a `homeassistant` plugin instance."""
+    """A Home Assistant: the configuration of a `homeassistant` plugin instance."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -146,7 +146,7 @@ class HomeAssistant(BaseModel):
 
 
 class Tibber(BaseModel):
-    """A Tibber account: the settings of a `tibber` plugin instance."""
+    """A Tibber account: the configuration of a `tibber` plugin instance."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -162,7 +162,7 @@ Currency = Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]
 
 class EntsoE(BaseModel):
     """A bidding zone's day-ahead prices from the ENTSO-E Transparency Platform: the
-    settings of an `entsoe` plugin instance."""
+    configuration of an `entsoe` plugin instance."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -175,8 +175,8 @@ class EntsoE(BaseModel):
 
 
 class SpotZone(BaseModel):
-    """A bidding zone's day-ahead prices from a source that needs no account: the settings
-    of an `energy_charts`, `nordic_sites` or `omie` plugin instance."""
+    """A bidding zone's day-ahead prices from a source that needs no account: the
+    configuration of an `energy_charts`, `nordic_sites` or `omie` plugin instance."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -187,7 +187,7 @@ class SpotZone(BaseModel):
 
 class DanishGrid(BaseModel):
     """A Danish household's grid company and its charge codes in DataHub's price list: the
-    settings of an `energidataservice` plugin instance."""
+    configuration of an `energidataservice` plugin instance."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -202,7 +202,7 @@ class DanishGrid(BaseModel):
 
 
 class OctopusAgile(BaseModel):
-    """Octopus Energy's Agile tariff in Great Britain: the settings of an `octopus_agile`
+    """Octopus Energy's Agile tariff in Great Britain: the configuration of an `octopus_agile`
     plugin instance."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -217,7 +217,7 @@ Longitude = Annotated[float, Field(ge=-180, le=180)]
 
 
 class WeatherPoint(BaseModel):
-    """Where to forecast for: the settings of a `met_norway` or `smhi` plugin instance,
+    """Where to forecast for: the configuration of a `met_norway` or `smhi` plugin instance,
     copied from the location."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -227,14 +227,14 @@ class WeatherPoint(BaseModel):
 
 
 class OpenMeteo(WeatherPoint):
-    """The settings of an `open_meteo` plugin instance."""
+    """The configuration of an `open_meteo` plugin instance."""
 
     model: Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]{1,64}$")] = "best_match"
     """Open-Meteo's name of the model or model group to ask; `best_match` lets it combine
     the most suitable ones for the place."""
 
 
-PLUGIN_SETTINGS: dict[str, type[BaseModel]] = {
+PLUGIN_CONFIGS: dict[str, type[BaseModel]] = {
     "nibe": NibeGateway,
     "homeassistant": HomeAssistant,
     "tibber": Tibber,
@@ -243,35 +243,35 @@ PLUGIN_SETTINGS: dict[str, type[BaseModel]] = {
     "smhi": WeatherPoint,
     "open_meteo": OpenMeteo,
 }
-"""The settings model of each plugin that has one, checked whenever settings load."""
+"""The configuration model of each plugin that has one, checked whenever it loads."""
 
 
 class Plugin(Config):
-    """A plugin instance: which plugin, and its settings. The id tells instances apart."""
+    """A plugin instance: which plugin, and its configuration. The id tells instances apart."""
 
     kind = "plugin"
 
     plugin: Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]+$")]
     enabled: bool = True
-    settings: dict[str, JsonValue] = Field(default_factory=dict)
+    config: dict[str, JsonValue] = Field(default_factory=dict)
 
     @model_validator(mode="after")
-    def _settings_fit_the_plugin(self) -> Self:
-        model = PLUGIN_SETTINGS.get(self.plugin)
+    def _config_fits_the_plugin(self) -> Self:
+        model = PLUGIN_CONFIGS.get(self.plugin)
         if model is None:
             return self
         try:
-            model.model_validate(self.settings)
+            model.model_validate(self.config)
         except ValidationError as e:
             problems = (
-                f"settings.{'.'.join(str(p) for p in err['loc'])}: {err['msg']}"
+                f"config.{'.'.join(str(p) for p in err['loc'])}: {err['msg']}"
                 for err in e.errors(include_input=False, include_url=False)
             )
             raise ValueError("; ".join(problems)) from e
         return self
 
     def typed[M: BaseModel](self, model: type[M]) -> M:
-        return model.model_validate(self.settings)
+        return model.model_validate(self.config)
 
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]

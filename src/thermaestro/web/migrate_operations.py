@@ -105,7 +105,7 @@ class MigrateOperations:
         async def set_room(self, caller: Caller, id: str | None, body: dict[str, Any]) -> Any: ...
         async def set_sensor(self, caller: Caller, id: str | None, body: dict[str, Any]) -> Any: ...
         async def set_price_source(
-            self, caller: Caller, plugin: str, id: str, settings: dict[str, Any]
+            self, caller: Caller, plugin: str, id: str, config: dict[str, Any]
         ) -> Any: ...
         async def choose_spot(
             self, caller: Caller, zone: str, source: str, fallback: str | None = None
@@ -345,7 +345,7 @@ class MigrateOperations:
         """The first Nibe pump's instance, or `pump`."""
         host = self.host
         for id, instance in sorted((host.instances if host else {}).items()):
-            if isinstance(instance.setting, Plugin) and instance.setting.plugin == "nibe":
+            if isinstance(instance.config, Plugin) and instance.config.plugin == "nibe":
                 return id
         return "pump"
 

@@ -49,16 +49,16 @@ class OmiePlugin(DayAheadPlugin):
 
     def __init__(
         self,
-        settings: SpotZone,
+        config: SpotZone,
         *,
         url: str = URL,
         rates: ecb.Rates | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
-        if settings.zone not in COLUMN:
-            raise ValueError(f"OMIE has no bidding zone {settings.zone!r}")
-        self.settings = settings
+        if config.zone not in COLUMN:
+            raise ValueError(f"OMIE has no bidding zone {config.zone!r}")
+        self.config = config
         self._url = url
         self.converter = ecb.Converter(rates)
 
@@ -79,10 +79,10 @@ class OmiePlugin(DayAheadPlugin):
                 kind="price",
                 role="energy.spot",
                 covers=Knowledge(value=(), known="verified", basis=FILE),
-                unit=f"{self.settings.currency}/kWh",
+                unit=f"{self.config.currency}/kWh",
                 vat="excl",
                 resolution="PT15M",
-                area=self.settings.zone,
+                area=self.config.zone,
                 publication=self.publication(),
             ),
         )
@@ -90,8 +90,8 @@ class OmiePlugin(DayAheadPlugin):
     def provider(self) -> Provider:
         attribution = "Day-ahead prices: OMIE (www.omie.es)"
         conditions = ["Used as published: its original content respected in full"]
-        if self.settings.currency != "EUR":
-            attribution += f"; converted to {self.settings.currency} at the {ecb.SOURCE}"
+        if self.config.currency != "EUR":
+            attribution += f"; converted to {self.config.currency} at the {ecb.SOURCE}"
             conditions.append(ecb.CONDITION)
         return Provider(
             name="OMIE",
@@ -118,7 +118,7 @@ class OmiePlugin(DayAheadPlugin):
         rows: list[tuple[datetime, datetime, float]] = []
         for day in days:
             rows += await self._day(session, day)
-        return await self.converter.intervals(session, rows, self.settings.currency, MADRID)
+        return await self.converter.intervals(session, rows, self.config.currency, MADRID)
 
     async def _day(
         self, session: aiohttp.ClientSession, day: date
@@ -130,7 +130,7 @@ class OmiePlugin(DayAheadPlugin):
             if answer.status != 200:
                 raise SourceError(f"OMIE answered HTTP {answer.status}")
             text = (await answer.read()).decode("latin-1")
-        return _rows(text, day, COLUMN[self.settings.zone])
+        return _rows(text, day, COLUMN[self.config.zone])
 
 
 def _rows(text: str, day: date, column: int) -> list[tuple[datetime, datetime, float]]:
@@ -164,4 +164,4 @@ def _rows(text: str, day: date, column: int) -> list[tuple[datetime, datetime, f
 
 def create(context: PluginContext) -> OmiePlugin:
     """The entry point: a plugin instance from its settings."""
-    return OmiePlugin(SpotZone.model_validate(dict(context.settings)))
+    return OmiePlugin(SpotZone.model_validate(dict(context.config)))
