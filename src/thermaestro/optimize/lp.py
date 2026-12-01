@@ -26,10 +26,10 @@ expected; a pool its learned warming and cooling.
 household's priority order (by default comfort's low edges, `must` and `should`
 hot-water deadlines, comfort's high edges, the power limit, the pools' temperature ranges,
 and price, which the household may place anywhere below `must` hot water), with quiet
-hours and a fireplace right after comfort's low edges and `must` hot water (no charge in
-quiet hours, and no heat raised in them or with a fireplace on). Price's stage is what the
-electricity costs, there only with shifting by price on; whatever price's stage leaves
-open yields to it. Last, closeness to each comfort range's middle. Every
+hours and a fireplace right after comfort's low edges and `must` hot water, and never after
+price (no charge in quiet hours, and no heat raised in them or with a fireplace on). Price's
+stage is what the electricity costs, there only with shifting by price on; whatever price's
+stage leaves open yields to it. Last, closeness to each comfort range's middle. Every
 household intent is soft, its slack in its own unit (°C·h below a comfort range, °C short
 at a deadline, kWh over a limit), so the plan always exists and says what falls short.
 
@@ -412,9 +412,14 @@ def _build(p: Problem, supply: dict[str, list[float]]) -> _Built:
     sequence = [MINIMUMS, *p.order]
     if QUIET in stages:
         # Quiet hours and a fireplace yield to rooms below their comfort ranges and to
-        # `must` hot water, as in the rules, and come before the rest.
+        # `must` hot water, as in the rules, and come before the rest. Never after price:
+        # where the household places price above comfort's low edges, they come right
+        # before it, so price alone never decides a charge or a raise in them.
         above = [sequence.index(n) for n in ("comfort_low", "must_deadlines") if n in sequence]
-        sequence.insert(max(above, default=0) + 1, QUIET)
+        at = max(above, default=0) + 1
+        if PRICE in sequence:
+            at = min(at, sequence.index(PRICE))
+        sequence.insert(at, QUIET)
     built.stages = [Stage(name, stages[name], TOLERANCE) for name in sequence if name in stages]
     built.stages.append(Stage(CLOSENESS, last, 0.0))
     return built

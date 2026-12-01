@@ -164,6 +164,35 @@ def test_quiet_hours_yield_to_must_hot_water_only() -> None:
     assert found.stages["should_deadlines"] > 1.0
 
 
+def test_price_above_comfort_never_decides_against_quiet_hours() -> None:
+    """Price placed above comfort's low edges: quiet hours still come before it. A negative
+    price in a quiet slot buys no charge, with nothing needing one, and a `must` time is
+    charged for outside the quiet slots, the cheapest, where there is time."""
+    order = (
+        "must_deadlines",
+        "price",
+        "comfort_low",
+        "should_deadlines",
+        "comfort_high",
+        "power_peak",
+        "pools",
+    )
+    t = tank()
+    negative = quiet_at([0.5, -0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5], {1})
+    found = plan(Problem(negative, tanks=(t,), order=order, price=True))
+    assert found.ok, found.why
+    assert found.tanks[t.scope].share[1] == pytest.approx(0.0, abs=5e-3)
+    prices = [0.9, 0.4, 0.7, 0.3, 0.8, 0.35, 0.6, 1.2]
+    need = t.level + full_slot_rise(t) * 2
+    timed = replace(t, deadlines=(Deadline(slot=6, at_least=need, rank=2),))  # `must`: first
+    found = plan(Problem(quiet_at(prices, {3, 5}), tanks=(timed,), order=order, price=True))
+    assert found.ok, found.why
+    assert found.stages["must_deadlines"] == pytest.approx(0.0, abs=2e-3)
+    shares = found.tanks[t.scope].share
+    assert shares[3] == pytest.approx(0.0, abs=5e-3)
+    assert shares[5] == pytest.approx(0.0, abs=5e-3)
+
+
 def test_a_should_time_below_price_is_met_only_where_the_price_allows() -> None:
     """Charging costs: a `should` time above price is met; placed below price, it isn't."""
     t = tank()
