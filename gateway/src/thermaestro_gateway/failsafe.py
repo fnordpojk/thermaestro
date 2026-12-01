@@ -85,17 +85,43 @@ ENTRY_KEYS = frozenset({"number", "width", "register", "expected", "frame"})
 OUTCOME_KEYS = frozenset({"entry", "outcome", "register", "read"})
 
 
+def _refused(path: Path, why: str) -> StateFileError:
+    return StateFileError(
+        f"the state file {path} isn't in this gateway's form: {why}."
+        " Convert it, or remove it once nothing it holds is needed"
+    )
+
+
 def _keys(path: Path, what: str, found: object, expected: frozenset[str]) -> dict[str, Any]:
     """`found`, a dict with exactly these keys, or StateFileError naming what differs."""
     if not isinstance(found, dict):
-        raise StateFileError(f"the state file {path}: {what} isn't an object")
+        raise _refused(path, f"{what} isn't an object")
     if set(found) != expected:
-        raise StateFileError(
-            f"the state file {path} isn't in this gateway's form: {what} has"
-            f" {', '.join(sorted(found)) or 'nothing'}, not {', '.join(sorted(expected))}."
-            " Convert it, or remove it once nothing it holds is needed"
+        raise _refused(
+            path,
+            f"{what} has {', '.join(sorted(found)) or 'nothing'},"
+            f" not {', '.join(sorted(expected))}",
         )
     return found
+
+
+def _list(path: Path, what: str, found: object) -> list[Any]:
+    if not isinstance(found, list):
+        raise _refused(path, f"{what} isn't a list: {found!r}")
+    return found
+
+
+def _int(path: Path, what: str, found: object) -> int:
+    if not isinstance(found, int) or isinstance(found, bool):
+        raise _refused(path, f"{what} isn't a whole number: {found!r}")
+    return found
+
+
+def _hex(path: Path, what: str, found: object) -> bytes:
+    if isinstance(found, str):
+        with contextlib.suppress(ValueError):
+            return bytes.fromhex(found)
+    raise _refused(path, f"{what} isn't bytes as hex: {found!r}")
 
 
 class FailsafeTimeout:
@@ -457,53 +483,63 @@ class FailsafeTimeout:
         return list(armed.values())
 
     def _load(self, path: Path, now_us: int) -> None:
-        """What the state file holds. One in another form (another revision's, keys renamed
-        since) raises StateFileError; one that can't be read or parsed at all is logged, and
-        the gateway starts holding nothing."""
-        with contextlib.suppress(FileNotFoundError):
-            try:
-                body = json.loads(path.read_text())
-                clients = _keys(path, "the file", body, frozenset({"clients"}))["clients"]
-                if not isinstance(clients, list):
-                    raise StateFileError(f"the state file {path}: its clients aren't a list")
-                for found in clients:
-                    c = _keys(path, "a client", found, CLIENT_KEYS)
-                    entries = [_keys(path, "an armed entry", e, ENTRY_KEYS) for e in c["armed"]]
-                    reports = [_keys(path, "a report", o, OUTCOME_KEYS) for o in c["triggered"]]
-                    known = Client(int(c["silence_s"]) * 1_000_000, now_us)
-                    known.armed = {
-                        int(e["number"]): Entry(
-                            int(e["number"]),
-                            int(e["width"]),
-                            int(e["register"]),
-                            int(e["expected"]),
-                            bytes.fromhex(e["frame"]),
-                        )
-                        for e in entries
-                    }
-                    known.triggered = {
-                        int(o["entry"]): Outcome(
-                            int(o["entry"]),
-                            p.TriggeredOutcome(int(o["outcome"])),
-                            int(o["register"]),
-                            int(o["read"]),
-                            0,
-                            now_us,
-                        )
-                        for o in reports
-                    }
-                    if known.holds:
-                        self.clients[bytes.fromhex(c["id"])] = known
-                log.info(
-                    "fail-safe timeout: %d entries armed for %d clients from %s",
-                    sum(len(k.armed) for k in self.clients.values()),
-                    len(self.clients),
-                    path,
+        """What the state file holds. One that can't be read, or isn't JSON at all, is
+        logged, and the gateway starts holding nothing. JSON in another form (another
+        revision's, keys renamed since, a field of the wrong kind) raises StateFileError:
+        nothing in it is dropped in silence, and nothing is taken from it in part."""
+        try:
+            body = json.loads(path.read_text())
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError) as e:
+            log.error("fail-safe timeout: the state file %s couldn't be read: %s", path, e)
+            return
+        found = _keys(path, "the file", body, frozenset({"clients"}))["clients"]
+        loaded: dict[bytes, Client] = {}
+        for c in (_keys(path, "a client", f, CLIENT_KEYS) for f in _list(path, "clients", found)):
+            client = _hex(path, "a client's id", c["id"])
+            if client in loaded:
+                raise _refused(path, f"client {c['id']} is in it twice")
+            known = Client(_int(path, "a client's silence_s", c["silence_s"]) * 1_000_000, now_us)
+            for item in _list(path, "a client's armed", c["armed"]):
+                raw = _keys(path, "an armed entry", item, ENTRY_KEYS)
+                entry = Entry(
+                    _int(path, "an armed entry's number", raw["number"]),
+                    _int(path, "an armed entry's width", raw["width"]),
+                    _int(path, "an armed entry's register", raw["register"]),
+                    _int(path, "an armed entry's expected", raw["expected"]),
+                    _hex(path, "an armed entry's frame", raw["frame"]),
                 )
-            except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-                self.clients = {}
-                self._dirty = False
-                log.error("fail-safe timeout: the state file %s couldn't be read: %s", path, e)
+                if entry.number in known.armed:
+                    raise _refused(path, f"entry {entry.number} is armed twice for a client")
+                known.armed[entry.number] = entry
+            for item in _list(path, "a client's triggered", c["triggered"]):
+                o = _keys(path, "a report", item, OUTCOME_KEYS)
+                code = _int(path, "a report's outcome", o["outcome"])
+                try:
+                    outcome = p.TriggeredOutcome(code)
+                except ValueError:
+                    raise _refused(path, f"a report's outcome isn't one: {code}") from None
+                number = _int(path, "a report's entry", o["entry"])
+                if number in known.triggered:
+                    raise _refused(path, f"entry {number} is reported twice for a client")
+                known.triggered[number] = Outcome(
+                    number,
+                    outcome,
+                    _int(path, "a report's register", o["register"]),
+                    _int(path, "a report's read", o["read"]),
+                    0,
+                    now_us,
+                )
+            if known.holds:
+                loaded[client] = known
+        self.clients = loaded
+        log.info(
+            "fail-safe timeout: %d entries armed for %d clients from %s",
+            sum(len(k.armed) for k in self.clients.values()),
+            len(self.clients),
+            path,
+        )
 
 
 def _report(o: Outcome, now_us: int) -> p.Triggered:

@@ -540,6 +540,44 @@ def test_a_state_file_in_another_form_is_refused(
         make(state)
 
 
+def held(**changes: object) -> dict[str, object]:
+    """A client holding an armed entry and a report, with these fields changed."""
+    return {
+        "id": THERMAESTRO.hex(),
+        "silence_s": 300,
+        "armed": [ENTRY],
+        "triggered": [REPORT],
+        **changes,
+    }
+
+
+@pytest.mark.parametrize(
+    ("second", "said"),
+    [
+        (held(id=RIG.hex(), armed=None), "a client's armed isn't a list: None"),
+        (held(id=RIG.hex(), triggered={}), r"a client's triggered isn't a list: \{\}"),
+        (held(id=RIG.hex(), silence_s=True), "a client's silence_s isn't a whole number: True"),
+        (held(id=RIG.hex(), silence_s="300"), "a client's silence_s isn't a whole number"),
+        (held(id="not hex"), "a client's id isn't bytes as hex"),
+        (held(id=RIG.hex(), armed=[{**ENTRY, "frame": 7}]), "an armed entry's frame isn't"),
+        (held(id=RIG.hex(), armed=[{**ENTRY, "width": 2.5}]), "an armed entry's width isn't"),
+        (held(id=RIG.hex(), armed=[ENTRY, ENTRY]), "entry 3 is armed twice"),
+        (held(id=RIG.hex(), triggered=[{**REPORT, "outcome": 99}]), "outcome isn't one: 99"),
+        (held(id=RIG.hex(), triggered=[REPORT, REPORT]), "entry 1 is reported twice"),
+        (held(), f"client {THERMAESTRO.hex()} is in it twice"),
+    ],
+)
+def test_a_bad_field_refuses_the_whole_state_file(
+    tmp_path: Path, second: dict[str, object], said: str
+) -> None:
+    """A valid client first, holding an armed entry and a report, then one with a bad field:
+    refused as a whole, so nothing is dropped in silence, the valid client's included."""
+    state = tmp_path / "failsafe.json"
+    state.write_text(json.dumps({"clients": [held(), second]}))
+    with pytest.raises(StateFileError, match=said):
+        make(state)
+
+
 def test_a_state_file_in_this_form_is_loaded(tmp_path: Path) -> None:
     state = tmp_path / "failsafe.json"
     client = {"id": THERMAESTRO.hex(), "silence_s": 300, "armed": [ENTRY], "triggered": [REPORT]}
