@@ -572,16 +572,12 @@ async def test_the_colors_are_chosen_per_browser(site: Site) -> None:
     assert 'class="theme-switch"' in login
 
 
-async def test_old_pages_lead_to_their_new_places(site: Site) -> None:
+async def test_system_leads_to_its_first_page_and_setup_to_its_topics(site: Site) -> None:
     async with admin(site) as client:
-        for old, new in (
-            ("/sensors", "/setup/sensors"),
-            ("/rooms", "/setup/house#rooms"),
-            ("/diagnostics", "/system/health"),
-            ("/system", "/system/health"),
-        ):
-            answer = await client.get(old)
-            assert (answer.status_code, answer.headers["location"]) == (303, new), old
+        answer = await client.get("/system")
+        assert (answer.status_code, answer.headers["location"]) == (303, "/system/health")
+        for gone in ("/sensors", "/rooms", "/diagnostics"):
+            assert (await client.get(gone)).status_code in (404, 405), gone
         assert (await client.get("/setup/nowhere")).status_code == 404
         house = (await client.get("/setup/house")).text
     # Each topic is in the side list, the current one marked.

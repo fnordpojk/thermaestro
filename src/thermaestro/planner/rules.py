@@ -228,7 +228,7 @@ def _number(value: object, default: float = 0.0) -> float:
 
 
 def _changed(setting: SettingState) -> bool:
-    return setting.held or (
+    return setting.active or (
         setting.current is not None
         and setting.baseline is not None
         and _number(setting.current) != _number(setting.baseline)
@@ -590,7 +590,7 @@ def hot_water(sit: Situation) -> list[Decision]:
         least = floor.low if floor is not None else None
         if top is not None and least is not None and top <= least + FLOOR_MARGIN:
             sit.memory.blocked[scope] = False
-            if block is not None and block.held:
+            if block is not None and block.active:
                 near_min = part(R.NEAR_MINIMUM, top=top, least=least)
                 out.append(Decision(block.ref, "release", rank=1, **said(near_min)))
             if boost is not None and top < least and not charging:
@@ -644,7 +644,7 @@ def hot_water(sit: Situation) -> list[Decision]:
         if unsafe is not None:
             sit.memory.blocked[scope] = False
             sit.memory.blocked_since.pop(scope, None)
-            if block.held:
+            if block.active:
                 out.append(Decision(block.ref, "release", rank=1, **said(unsafe)))
             continue
         if block.deadman:
@@ -681,9 +681,9 @@ def _hold_capped(
         sit.memory.blocked_since[scope] = sit.now
     elif not want and not expensive:
         sit.memory.blocked_since.pop(scope, None)  # a new block may begin
-    if want and not block.held:
+    if want and not block.active:
         return [Decision(block.ref, "activate", rank=_price(sit), **said(part(R.BLOCK_EXPENSIVE)))]
-    if want or not block.held:
+    if want or not block.active:
         return []
     why = (
         R.RELEASE_DEADLINE
@@ -735,7 +735,7 @@ def _hold(
         sit.memory.blocked_since[scope] = sit.now
     elif not want:
         sit.memory.blocked_since.pop(scope, None)  # a new block may begin
-    if want and not block.held and sit.demand != "dhw":  # a charge under way is let finish
+    if want and not block.active and sit.demand != "dhw":  # a charge under way is let finish
         if ahead is None:
             blocked = part(R.BLOCK_UNTIL_CHEAP)
         elif ahead[1] is None:
@@ -743,7 +743,7 @@ def _hold(
         else:
             blocked = part(R.BLOCK_AHEAD, when=_local(sit, ahead[1]))
         return [Decision(block.ref, "activate", rank=_price(sit), **said(blocked))]
-    if want or not block.held:
+    if want or not block.active:
         return []
     if near or boosting is not None:
         why, rank = part(R.RELEASE_DEADLINE), boosting if boosting is not None else _price(sit)

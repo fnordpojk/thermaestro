@@ -979,7 +979,7 @@ class Planner:
             step=limits.step if limits else None,
             current=current,
             baseline=baseline,
-            held=claim.held if claim is not None else False,
+            active=claim.active if claim is not None else False,
             hold_until=hold_until,
         )
 
@@ -1284,13 +1284,13 @@ class Planner:
             block = sit.settings.get(f"{scope}/block")
             if charging:
                 self.memory.spent.pop(scope, None)
-            if block is not None and block.held:
-                held = self.memory.held_since.setdefault(scope, sit.now)
+            if block is not None and block.active:
+                active_at = self.memory.active_since.setdefault(scope, sit.now)
                 # Only where nothing releases the block while Thermaestro is away.
-                if sit.now - held >= rules.BLOCK_MOST and not block.deadman:
+                if sit.now - active_at >= rules.BLOCK_MOST and not block.deadman:
                     self.memory.spent.setdefault(scope, sit.now)
             else:
-                self.memory.held_since.pop(scope, None)
+                self.memory.active_since.pop(scope, None)
             since = self.memory.charging_since.get(f"{scope}#on")
             if charging and since is None:
                 self.memory.charging_since[f"{scope}#on"] = sit.now

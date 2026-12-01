@@ -395,24 +395,6 @@ async def setup_topic(request: Request, who: Logged, topic: str) -> Response:
     return await show(request, who, topic)
 
 
-# The pages these replaced, for bookmarks.
-
-
-@router.get("/sensors")
-async def old_sensors(_: Logged) -> Response:
-    return back("/setup/sensors")
-
-
-@router.get("/rooms")
-async def old_rooms(_: Logged) -> Response:
-    return back("/setup/house#rooms")
-
-
-@router.get("/diagnostics")
-async def old_diagnostics(_: Logged) -> Response:
-    return back("/system/health")
-
-
 # --- learned -------------------------------------------------------------------------------
 
 

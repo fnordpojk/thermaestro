@@ -261,7 +261,7 @@ def _tanks(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
             continue
         top, floor = state.top, state.floor
         if top is not None and floor is not None and top <= floor + FLOOR_MARGIN:
-            if block is not None and block.held:
+            if block is not None and block.active:
                 near_min = part(R.NEAR_MINIMUM, top=top, least=floor)
                 out.append(Decision(block.ref, "release", rank=1, **said(near_min)))
             if boost is not None and top < floor and not state.charging:
@@ -272,7 +272,7 @@ def _tanks(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
         if asked is not None and boost is not None:
             if not state.charging:
                 as_asked = said(part(R.BOOST_ASKED))
-                if block is not None and block.held:
+                if block is not None and block.active:
                     out.append(Decision(block.ref, "release", rank=asked, **as_asked))
                 out.append(Decision(boost.ref, "start", rank=asked, **as_asked))
             continue
@@ -296,14 +296,14 @@ def _tanks(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
                 planned_charge = said(
                     part(R.DEADLINE_PLANNED, least=first.at_least, when=_local(now, end))
                 )
-                if block is not None and block.held:
+                if block is not None and block.active:
                     out.append(Decision(block.ref, "release", rank=rank, **planned_charge))
                 out.append(Decision(boost.ref, "start", rank=rank, **planned_charge))
                 fired = True
         if block is None or fired:
             continue
         if state.unsafe is not None:
-            if block.held:
+            if block.active:
                 out.append(Decision(block.ref, "release", rank=1, **said(state.unsafe)))
             continue
         later = next((j for j, s in enumerate(share) if s >= CHARGE_SHARE), None)
@@ -312,7 +312,7 @@ def _tanks(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
         if state.spent:
             # Blocked the longest: not again until the pump has charged.
             want = False
-        elif block.held:
+        elif block.active:
             # Blocked until the plan charges within the next slot, where the pump would then
             # charge: below its start. Above it, a release would start nothing.
             want = now.shifting and safe and (later is None or later > 1 or not state.room)
@@ -324,14 +324,14 @@ def _tanks(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
                 and not state.charging
                 and (later is None or later >= 4 or not state.room)
             )
-        if want and not block.held:
+        if want and not block.active:
             why = (
                 part(R.BLOCK_PLANNED, when=_local(now, problem.slots[later].t))
                 if later is not None and later < len(problem.slots)
                 else part(R.BLOCK_PLANNED_NONE)
             )
             out.append(Decision(block.ref, "activate", rank=_price(now), **said(why)))
-        elif not want and block.held:
+        elif not want and block.active:
             why = part(R.RELEASE_LONG if state.spent else R.RELEASE_PLANNED)
             # Blocked the longest, it is a limit respected, not price: ranked to survive a spent
             # budget.
@@ -380,7 +380,7 @@ def _pools(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
 
 
 def _changed(setting: SettingState) -> bool:
-    return setting.held or (
+    return setting.active or (
         setting.current is not None
         and setting.baseline is not None
         and _number(setting.current) != _number(setting.baseline)

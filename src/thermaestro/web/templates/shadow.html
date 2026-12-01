@@ -29,7 +29,7 @@
 <div class="shadow-chart" data-source="/api/v1/shadow/series?setting={{ ref | urlencode }}&amp;days={{ days }}"
      data-decimal="{{ decimal }}" data-digits="1" data-locale="{{ formats.tag }}" data-zone="{{ zone }}" data-clock="{{ formats.clock or '' }}" data-dates="{{ formats.dates or '' }}"
      data-labels='{{ state_labels | tojson }}'
-     data-texts='{{ {"pump": _("The pump"), "shadow": _("Shadow would have"), "held": _("activated"), "released": _("released"), "started": _("started"), "none": _("nothing yet"), "empty": _("Nothing in this period."), "failed": _("The values could not be loaded.")} | tojson }}'>{{ _("Loading…") }}</div>
+     data-texts='{{ {"pump": _("The pump"), "shadow": _("Shadow would have"), "activated": _("activated"), "released": _("released"), "started": _("started"), "none": _("nothing yet"), "empty": _("Nothing in this period."), "failed": _("The values could not be loaded.")} | tojson }}'>{{ _("Loading…") }}</div>
 {% endfor %}
 <p class="hint">{{ _("The pump's line is what it measured or was set to; shadow's is what Thermaestro would have had from each of its decisions until the next. A block or a start shows as bands below.") }}</p>
 </section>

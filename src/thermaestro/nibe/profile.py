@@ -883,9 +883,9 @@ class Spec:
     """What a setting sets, a one-shot setting writes, or a block writes while activated."""
     names: Mapping[str, int] | None = None
     """A setting's values by name, the ones not offered too: a baseline may be one."""
-    fire: int | None = None
+    start: int | None = None
     cancel: int | None = None
-    held: int | None = None
+    active: int | None = None
     """A block on `register`: its value while activated. Release writes back what was read."""
     starts: Mapping[int, int] | None = None
     """The hot-water block: the start-temperature register of each mode it can block."""
@@ -1088,7 +1088,7 @@ def settings(
                     touches=(f"x.nibe.{BOOST}",),
                 ),
                 register=BOOST,
-                fire=BOOST_ONCE,
+                start=BOOST_ONCE,
                 cancel=0,
             )
         )
@@ -1103,7 +1103,7 @@ def settings(
                     touches=(f"x.nibe.{ALARM_RESET}",),
                 ),
                 register=ALARM_RESET,
-                fire=1,
+                start=1,
             )
         )
     auto = Knowledge[tuple[str, ...]](
@@ -1157,14 +1157,14 @@ def settings(
     return out
 
 
-def retired_pool_blocks(points: Collection[str], held: Collection[str]) -> list[Spec]:
+def retired_pool_blocks(points: Collection[str], blocks: Collection[str]) -> list[Spec]:
     """A pool block an earlier version activated and stored: offered again until it is
     released, for its release only."""
     out: list[Spec] = []
     for pool in POOLS:
         node = f"pool{pool.number}"
         path = f"{UNIT}/{node}/block"
-        if path not in held or f"{node}/x.nibe.{pool.activated}" not in points:
+        if path not in blocks or f"{node}/x.nibe.{pool.activated}" not in points:
             continue
         out.append(
             Spec(
@@ -1186,7 +1186,7 @@ def retired_pool_blocks(points: Collection[str], held: Collection[str]) -> list[
                     touches=(f"x.nibe.{pool.activated}",),
                 ),
                 register=pool.activated,
-                held=0,
+                active=0,
                 retired=True,
             )
         )

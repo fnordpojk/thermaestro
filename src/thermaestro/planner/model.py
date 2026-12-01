@@ -78,7 +78,7 @@ class SettingState:
     """What it reads now: what Thermaestro set, or the value set on the device."""
     baseline: Value | None = None
     """What it was found at; the device's value before Thermaestro takes control of it."""
-    held: bool = False
+    active: bool = False
     hold_until: datetime | None = None
     """Until when a new value would be refused: the least time between two changes."""
     deadman: bool = False
@@ -156,7 +156,7 @@ class Memory:
     """Per tank: whether price blocks its charges, for the hysteresis."""
     blocked_since: dict[str, datetime] = field(default_factory=dict)
     """Per tank: since when price has blocked its charges, for the longest block."""
-    held_since: dict[str, datetime] = field(default_factory=dict)
+    active_since: dict[str, datetime] = field(default_factory=dict)
     """Per tank: since when its block has been observed active, whichever planner activated
     it. Stored through a stop of any length: a block a stopped Thermaestro left active is
     released once it has been active the longest, not activated that long again."""
@@ -191,7 +191,7 @@ class Memory:
             "charge_s": self.charge_s,
             "blocked": self.blocked,
             "blocked_since": {k: v.isoformat() for k, v in self.blocked_since.items()},
-            "held_since": {k: v.isoformat() for k, v in self.held_since.items()},
+            "active_since": {k: v.isoformat() for k, v in self.active_since.items()},
             "spent": {k: v.isoformat() for k, v in self.spent.items()},
             "fired": {k: v.isoformat() for k, v in self.fired.items()},
             "charging_since": {k: v.isoformat() for k, v in self.charging_since.items()},
@@ -229,8 +229,8 @@ class Memory:
             }
             if fresh
             else {},
-            held_since={
-                k: datetime.fromisoformat(v) for k, v in (body.get("held_since") or {}).items()
+            active_since={
+                k: datetime.fromisoformat(v) for k, v in (body.get("active_since") or {}).items()
             },
             spent={k: datetime.fromisoformat(v) for k, v in (body.get("spent") or {}).items()},
             fired={k: datetime.fromisoformat(v) for k, v in (body.get("fired") or {}).items()},

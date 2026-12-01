@@ -668,6 +668,15 @@ MIGRATIONS: tuple[str, ...] = (
     # 39: a controlled setting is a `setting`, no longer a `lever`: in columns, operations,
     # kinds, event kinds and keys, stored bodies and the right to control them
     SETTINGS_RENAMING + renamed_rights({"levers.control": "settings.control"}),
+    # 40: a block that is on is `active`, no longer `held`
+    """
+    ALTER TABLE claims RENAME COLUMN held TO active;
+    UPDATE planner_memory
+    SET body = json_remove(
+        json_set(body, '$.active_since', json(json_extract(body, '$.held_since'))), '$.held_since'
+    )
+    WHERE json_type(body, '$.held_since') IS NOT NULL;
+    """,
 )
 VERSION = len(MIGRATIONS)
 
@@ -685,6 +694,7 @@ RENAMED: dict[int, dict[str, str]] = {
         "engage": "activate",
         "fire": "start",
     },
+    40: {"held": "active", "held_since": "active_since"},
 }
 """What each renaming migration renamed, old name to new: the audit log, which is never
 rewritten, gets one entry with these on the start where they run, so its older entries can

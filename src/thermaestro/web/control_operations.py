@@ -389,7 +389,7 @@ class ControlOperations:
                         "claimed": claim is not None,
                         "baseline": claim.baseline if claim else None,
                         "last": claim.last if claim else None,
-                        "held": claim.held if claim else False,
+                        "active": claim.active if claim else False,
                         "drift": claim.drift if claim else None,
                         "deadman": setting.kind in ("setting", "block")
                         and setting.path.split("/")[0] in covered,
@@ -727,7 +727,7 @@ class ControlOperations:
     async def shadow_series(self, caller: "Caller", setting: str, days: int = 7) -> dict[str, Any]:
         """For a chart: what the device showed at the point the controlled setting is
         checked by, and what Shadow would have had, over the last `days` (at most 30).
-        Shadow's are steps: a setting's value; a block's `held` or `released`; a one-shot
+        Shadow's are steps: a setting's value; a block's `activated` or `released`; a one-shot
         setting's `started`, drawn for the wait for its effect."""
         from ..core import Key
         from .operations import NotFound
@@ -760,7 +760,7 @@ class ControlOperations:
             if op == "start":
                 shadow += [{"t": at, "value": "started"}, {"t": at + STARTED_S, "value": None}]
             elif op in ("activate", "release"):
-                shadow.append({"t": at, "value": "held" if op == "activate" else "released"})
+                shadow.append({"t": at, "value": "activated" if op == "activate" else "released"})
             else:
                 shadow.append({"t": at, "value": json.loads(params).get("value")})
         samples = await self.values.history(Key(instance, point), start, end)

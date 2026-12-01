@@ -534,8 +534,8 @@ class NibePlugin:
         kept = self.blocks.get(path)
         if spec is None or kept is None or int(kept["register"]) != register:
             return
-        engaged = profile.block_start(self._timeout()) if spec.starts is not None else spec.held
-        own = [self._encoded(register, v) for v in (engaged, kept["value"]) if v is not None]
+        activated = profile.block_start(self._timeout()) if spec.starts is not None else spec.active
+        own = [self._encoded(register, v) for v in (activated, kept["value"]) if v is not None]
         if any(w is not None and self._same_word(register, w, raw) for w in own):
             return
         self.blocks.pop(path, None)
@@ -1298,19 +1298,19 @@ class NibePlugin:
             return await self._set(spec, value, request.baseline)
         if kind == "setting" and op == "baseline":
             return await self._rebase(spec, request.params.get("value"))
-        if kind == "one_shot" and op == "start" and spec.fire is not None:
-            return await self._write(spec, spec.register, spec.fire)
+        if kind == "one_shot" and op == "start" and spec.start is not None:
+            return await self._write(spec, spec.register, spec.start)
         if kind == "one_shot" and op == "cancel" and spec.cancel is not None:
             return await self._write(spec, spec.register, spec.cancel)
         if kind == "block" and op == "activate" and spec.retired:
             raise Refused("no longer activated; offered only to release what was activated before")
         if kind == "block" and op == "activate":
-            return await self._engage(spec)
+            return await self._activate(spec)
         if kind == "block" and op == "release":
             return await self._release(spec)
         raise Refused(f"{spec.path} doesn't take {op}")
 
-    async def _engage(self, spec: profile.Spec) -> WriteOutcome:
+    async def _activate(self, spec: profile.Spec) -> WriteOutcome:
         """Activate a block, storing first what its release restores. The hot-water block
         lowers the current mode's start temperature."""
         extra: dict[str, Any] = {}
@@ -1321,27 +1321,27 @@ class NibePlugin:
             if register is None:
                 title = profile.MODE_TITLES.get(mode, f"mode {mode}")
                 raise Refused(f"{title} has no start temperature of its own to lower")
-            engaged: float | None = profile.block_start(self._timeout())
+            activated: float | None = profile.block_start(self._timeout())
             extra["mode"] = mode
         else:
-            register, engaged = spec.register, spec.held
-        if register is None or engaged is None:
+            register, activated = spec.register, spec.active
+        if register is None or activated is None:
             raise Refused(f"{spec.path} has nothing to activate")
         kept = self.blocks.get(spec.path)
         if kept is not None and kept["register"] != register:
             # Still activated on another mode's start (its release went astray): that one is
             # restored first, or it would stay lowered with nothing to undo it.
-            if _same(await self._fresh(int(kept["register"])), engaged):
+            if _same(await self._fresh(int(kept["register"])), activated):
                 outcome = await self._release(spec)
                 if outcome.result is not WriteResult.ACCEPTED:
                     return outcome
             self.blocks.pop(spec.path, None)
             kept = None
         now = await self._fresh(register)
-        still = kept is not None and kept["register"] == register and _same(now, engaged)
+        still = kept is not None and kept["register"] == register and _same(now, activated)
         if kept is not None and still:
             put_back = kept["value"]  # activated before, and still: what was found then
-        elif spec.starts is not None and now <= engaged:
+        elif spec.starts is not None and now <= activated:
             raise Refused(
                 f"the start temperature already reads {now:g} °C, so what to restore isn't known"
             )
@@ -1350,12 +1350,12 @@ class NibePlugin:
         self.blocks[spec.path] = {"register": register, "value": put_back, **extra}
         self.put_back.pop(spec.path, None)
         await self._save()  # before the write: a crash right after it still knows
-        written, back = self._encoded(register, engaged), self._encoded(register, put_back)
+        written, back = self._encoded(register, activated), self._encoded(register, put_back)
         armed = None
         try:
             if written is not None and back is not None and written != back:
                 armed = await self._arm(spec.path, register, written, back)
-            outcome = await self._write(spec, register, engaged)
+            outcome = await self._write(spec, register, activated)
         except Refused:
             if not still:
                 self.blocks.pop(spec.path, None)

@@ -451,10 +451,12 @@ async def test_a_fired_entry_isnt_armed_again_before_its_report_comes(
         assert again.armed == {}
 
 
-async def silenced_with_the_block_engaged(stocked: SimPump, gateway: Gateway, engage: Any) -> int:
+async def silenced_with_the_block_activated(
+    stocked: SimPump, gateway: Gateway, activate: Any
+) -> int:
     """The block engaged, then silence: the gateway puts the start back. How many writes
     the pump has taken by then."""
-    await engage()
+    await activate()
     assert stocked.registers[47044] == TIMED
     set_silence(gateway, 200_000)  # the silence, shortened
     await until(lambda: bool(fired(gateway)), 10)
@@ -471,11 +473,11 @@ async def test_a_block_the_gateway_put_back_is_released_with_nothing_written(
         state = PluginStore(db, "pump")
         p = await over_the_protocol(gateway_with_psk, tmp_path, state)
 
-        async def engage() -> None:
+        async def activate() -> None:
             async with served(p) as link:
                 assert (await act(link, "dhw/block", "activate")).stage == "device_accepted"
 
-        writes = await silenced_with_the_block_engaged(stocked, gateway_with_psk, engage)
+        writes = await silenced_with_the_block_activated(stocked, gateway_with_psk, activate)
         events: list[object] = []
         again = await over_the_protocol(gateway_with_psk, tmp_path, state)
         async with served(again, events) as link:
@@ -517,7 +519,7 @@ async def test_a_killed_rigs_block_the_gateway_put_back_is_found_so_by_restore(
         identify_timeout_s=5,
     )
 
-    async def engage() -> None:
+    async def activate() -> None:
         await bench.open()
         await bench.ready(["dhw/block"], [])
         await bench.consent([], ["dhw/block"])
@@ -530,7 +532,7 @@ async def test_a_killed_rigs_block_the_gateway_put_back_is_found_so_by_restore(
         await bench.db.close()
         bench._tmp.cleanup()
 
-    writes = await silenced_with_the_block_engaged(stocked, gateway_with_psk, engage)
+    writes = await silenced_with_the_block_activated(stocked, gateway_with_psk, activate)
     said: list[str] = []
     report = await rig_run(
         "restore",
@@ -1329,7 +1331,9 @@ async def test_the_block_moves_with_the_mode(stocked: SimPump, gateway: Gateway)
     assert (stocked.registers[47044], stocked.registers[47045]) == (450, 350)
 
 
-async def test_an_engage_puts_a_stray_block_back_first(stocked: SimPump, gateway: Gateway) -> None:
+async def test_an_activation_puts_a_stray_block_back_first(
+    stocked: SimPump, gateway: Gateway
+) -> None:
     """A block left engaged on another mode's start is put back before the next one."""
     p = plugin(gateway)
     async with served(p) as link:
@@ -1352,7 +1356,7 @@ async def test_a_block_the_pump_refuses_keeps_nothing(stocked: SimPump, gateway:
     assert p.blocks == {"hp1/dhw/block": {"register": 47044, "value": 45.0, "mode": 1}}
 
 
-async def test_a_block_engaged_again_and_refused_keeps_what_to_put_back(
+async def test_a_block_activated_again_and_refused_keeps_what_to_put_back(
     stocked: SimPump, gateway: Gateway
 ) -> None:
     """Still engaged when engaged again (after a restart, say): a refusal then leaves it
@@ -1401,7 +1405,7 @@ async def test_a_block_the_dead_man_isnt_armed_for_keeps_nothing(
     assert stocked.registers[47044] == 450
 
 
-async def test_a_block_engaged_again_the_dead_man_wont_arm_stays_as_it_was(
+async def test_a_block_activated_again_the_dead_man_wont_arm_stays_as_it_was(
     stocked: SimPump, gateway_with_psk: Gateway, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Still engaged, its entry not confirmed in this session (the gateway restarted, say),
@@ -1442,7 +1446,7 @@ async def test_a_stray_block_put_back_meanwhile_isnt_written_again(
     assert p.blocks == {"hp1/dhw/block": {"register": 47045, "value": 42.0, "mode": 0}}
 
 
-async def test_a_block_isnt_engaged_on_a_mode_or_start_it_cant_read(
+async def test_a_block_isnt_activated_on_a_mode_or_start_it_cant_read(
     stocked: SimPump, gateway: Gateway, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The mode says which start the block lowers, and the start what its release puts
@@ -1841,7 +1845,7 @@ async def test_an_upgrade_puts_back_a_pool_block_an_earlier_version_left(
         stocked.taken_writes.clear()
 
         async def left_held(db: Database) -> None:
-            claim = Claim(ref, 1.0, None, "control", held=True, last_t=1.0)
+            claim = Claim(ref, 1.0, None, "control", active=True, last_t=1.0)
             await db.run(lambda t: _store_claim(t, claim))
             hold = {"hp1/pool1/block": {"register": 48094, "value": 1}}
             await PluginStore(db, "pump").save({"blocks": hold})

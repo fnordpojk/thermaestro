@@ -86,7 +86,7 @@ def test_the_pumps_own_charges_are_held_off_until_the_plan_charges() -> None:
     assert (d.setting, d.op) == (BLOCK.ref, "activate")
     assert d.reason == "the plan: the pump's own hot-water charges blocked; it charges at 12:00"
     assert d.said == ((R.BLOCK_PLANNED, {"when": "12:00"}),)  # each reader's language
-    held = now(settings={BLOCK.ref: replace(BLOCK, held=True), BOOST.ref: BOOST})
+    held = now(settings={BLOCK.ref: replace(BLOCK, active=True), BOOST.ref: BOOST})
     # For price alone, it is let go and the pump charges by itself: no charge is started.
     found = decide(planned([0.6] + [0.0] * 15), problem(tank()), held)
     assert [(d.setting, d.op) for d in found] == [(BLOCK.ref, "release")]
@@ -99,7 +99,7 @@ def test_the_pumps_own_charges_are_held_off_until_the_plan_charges() -> None:
 
 
 def test_a_charge_the_plan_makes_for_price_is_the_block_let_go_where_the_tank_has_room() -> None:
-    held = {BLOCK.ref: replace(BLOCK, held=True), BOOST.ref: BOOST}
+    held = {BLOCK.ref: replace(BLOCK, active=True), BOOST.ref: BOOST}
     soon = planned([0.6] + [0.0] * 15)
     room = decide(soon, problem(tank()), now(settings=held))
     assert [(d.setting, d.op) for d in room] == [(BLOCK.ref, "release")]
@@ -115,7 +115,7 @@ def test_a_charge_the_plan_makes_for_price_is_the_block_let_go_where_the_tank_ha
 
 def test_a_block_held_the_longest_is_let_go_and_not_held_again_until_a_charge() -> None:
     spent = {TANK: TankNow(48.0, 40.0, False, spent=True)}
-    held = now(settings={BLOCK.ref: replace(BLOCK, held=True), BOOST.ref: BOOST}, tanks=spent)
+    held = now(settings={BLOCK.ref: replace(BLOCK, active=True), BOOST.ref: BOOST}, tanks=spent)
     # The plan would hold on: nothing is planned for hours.
     found = decide(planned([0.0] * 16), problem(tank()), held)
     assert [(d.setting, d.op, d.reason) for d in found] == [
@@ -139,7 +139,7 @@ def test_behind_plain_nibegw_a_block_keeps_the_wider_margin() -> None:
 
 def test_near_its_floor_every_hold_goes_whatever_the_plan() -> None:
     held = now(
-        settings={BLOCK.ref: replace(BLOCK, held=True), BOOST.ref: BOOST},
+        settings={BLOCK.ref: replace(BLOCK, active=True), BOOST.ref: BOOST},
         tanks={TANK: TankNow(39.5, 40.0, False)},
     )
     found = decide(planned([0.0] * 16), problem(tank()), held)
@@ -150,7 +150,7 @@ def test_a_boost_asked_for_now_is_fired_whatever_the_plan() -> None:
     """The plan charges only for deadlines; a boost now, asked by the household, is carried
     out at once, a hold on the pump's charges let go for it."""
     held = now(
-        settings={BLOCK.ref: replace(BLOCK, held=True), BOOST.ref: BOOST},
+        settings={BLOCK.ref: replace(BLOCK, active=True), BOOST.ref: BOOST},
         boosts={TANK: 2},
     )
     found = decide(planned([0.0] * 16), problem(tank()), held)

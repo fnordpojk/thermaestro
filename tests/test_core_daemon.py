@@ -100,7 +100,7 @@ async def test_stopping_puts_every_setting_back(tmp_path: Path) -> None:
     )
     assert outcomes == ["verified", "awaiting_effect"]
     assert device.registers["x.fake.offset"] == -4
-    assert device.held == set()
+    assert device.active == set()
     whats = audit_whats(lay.state)
     assert whats.index("setting.restore") < whats.index("core.stop")
 

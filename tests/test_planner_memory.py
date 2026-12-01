@@ -31,7 +31,7 @@ def remembered() -> Memory:
         charge_s={TANK: 846.0},
         blocked={TANK: True},
         blocked_since={TANK: NOW - timedelta(hours=2)},
-        held_since={TANK: NOW - timedelta(hours=2)},
+        active_since={TANK: NOW - timedelta(hours=2)},
         spent={f"{TANK}2": NOW - timedelta(hours=1)},
         fired={"in-boost": NOW - timedelta(minutes=5)},
         charging_since={TANK: NOW - timedelta(minutes=4), f"{TANK}#on": NOW},
@@ -64,7 +64,7 @@ async def test_after_a_long_stop_the_price_holds_are_over(tmp_path: Path) -> Non
         assert kept.fired == remembered().fired  # a boost asked for isn't asked for again
         # A block held through the stop counts its time from before it: let go once it has
         # held the longest, not held that long again.
-        assert (kept.held_since, kept.spent) == (remembered().held_since, remembered().spent)
+        assert (kept.active_since, kept.spent) == (remembered().active_since, remembered().spent)
         assert (kept.blocked, kept.blocked_since, kept.last_round) == ({}, {}, None)
         assert kept.charging_since == {}
 
@@ -72,7 +72,7 @@ async def test_after_a_long_stop_the_price_holds_are_over(tmp_path: Path) -> Non
 async def test_how_long_a_block_holds_is_kept_whichever_planner_holds_it(tmp_path: Path) -> None:
     block = f"{TANK}/block"
 
-    def sit(at: datetime, *, held: bool, demand: str | None = None) -> Situation:
+    def sit(at: datetime, *, active: bool, demand: str | None = None) -> Situation:
         return Situation(
             now=at,
             zone=UTC,
@@ -83,21 +83,21 @@ async def test_how_long_a_block_holds_is_kept_whichever_planner_holds_it(tmp_pat
             prices=[],
             rooms=[],
             tanks={TANK: Tank(TANK, 48.0, 35.0, 45.0)},
-            settings={block: SettingState(block, "block", held=held)},
+            settings={block: SettingState(block, "block", active=active)},
             demand=demand,
         )
 
     async with await Database.open(tmp_path / "t.db") as db:
         p = planner(db, tmp_path)
-        await p._observe(sit(NOW, held=True))
-        await p._observe(sit(NOW + timedelta(hours=2), held=True))
-        assert p.memory.held_since == {TANK: NOW}
+        await p._observe(sit(NOW, active=True))
+        await p._observe(sit(NOW + timedelta(hours=2), active=True))
+        assert p.memory.active_since == {TANK: NOW}
         assert p.memory.spent == {}
-        await p._observe(sit(NOW + BLOCK_MOST, held=True))
+        await p._observe(sit(NOW + BLOCK_MOST, active=True))
         assert p.memory.spent == {TANK: NOW + BLOCK_MOST}
-        await p._observe(sit(NOW + BLOCK_MOST + timedelta(minutes=15), held=False))
-        assert (p.memory.held_since, TANK in p.memory.spent) == ({}, True)  # until a charge
-        await p._observe(sit(NOW + BLOCK_MOST + timedelta(minutes=30), held=False, demand="dhw"))
+        await p._observe(sit(NOW + BLOCK_MOST + timedelta(minutes=15), active=False))
+        assert (p.memory.active_since, TANK in p.memory.spent) == ({}, True)  # until a charge
+        await p._observe(sit(NOW + BLOCK_MOST + timedelta(minutes=30), active=False, demand="dhw"))
         assert p.memory.spent == {}
 
 

@@ -277,8 +277,8 @@ async def test_the_runaway_guard_never_stops_a_way_back(tmp_path: Path) -> None:
             assert done.outcome in ("verified", "awaiting_effect"), done.detail
         released = await r.executor.act(BLOCK, "release", who="p")
         assert released.outcome != "refused", released.detail
-        engaged = await r.executor.act(BLOCK, "activate", who="p")
-        assert engaged.detail == "stopped by the runaway guard: 3 writes in a day"
+        activated = await r.executor.act(BLOCK, "activate", who="p")
+        assert activated.detail == "stopped by the runaway guard: 3 writes in a day"
         for value in (1, 2, 3):
             await r.executor.act(OFFSET, "set", {"value": value}, who="p")
         back = await r.executor.act(OFFSET, "set", {"value": -4}, who="p")  # its baseline
@@ -288,9 +288,9 @@ async def test_the_runaway_guard_never_stops_a_way_back(tmp_path: Path) -> None:
 async def test_restore_puts_everything_back(tmp_path: Path) -> None:
     async with rig(tmp_path, {OFFSET: "control", BLOCK: "control"}) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
-        engaged = await r.executor.act(BLOCK, "activate", who="planner")
-        assert engaged.outcome == "awaiting_effect"
-        assert engaged.detail is not None
+        activated = await r.executor.act(BLOCK, "activate", who="planner")
+        assert activated.outcome == "awaiting_effect"
+        assert activated.detail is not None
         assert r.device.registers["x.fake.start"] == 25
         results = await r.executor.restore("Thermaestro is stopping")
         assert {ref: res.outcome for ref, res in results.items()} == {
@@ -299,7 +299,7 @@ async def test_restore_puts_everything_back(tmp_path: Path) -> None:
         }
         assert results[BLOCK].detail is None  # what engaging does isn't said of a release
         assert r.device.registers["x.fake.offset"] == -4
-        assert r.device.held == set()
+        assert r.device.active == set()
         assert not any(c.changed for c in r.executor.claims.values())
         restore = [e for e in audited(r) if e["what"] == "setting.restore"]
         assert restore[-1]["why"] == "Thermaestro is stopping"
@@ -312,7 +312,7 @@ def covered() -> SettingDevice:
     return device
 
 
-async def test_a_stop_leaves_a_hold_the_dead_man_covers_engaged(tmp_path: Path) -> None:
+async def test_a_stop_leaves_a_hold_the_dead_man_covers_activated(tmp_path: Path) -> None:
     device = covered()
     async with rig(tmp_path, {OFFSET: "control", BLOCK: "control"}, device) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
@@ -321,8 +321,8 @@ async def test_a_stop_leaves_a_hold_the_dead_man_covers_engaged(tmp_path: Path) 
         results = await r.executor.stopping("Thermaestro is stopping")
         assert set(results) == {OFFSET}
         assert device.registers["x.fake.offset"] == -4  # a setting is put back as before
-        assert device.held == {"hp1/block"}
-        assert r.executor.claims[BLOCK].held
+        assert device.active == {"hp1/block"}
+        assert r.executor.claims[BLOCK].active
         [left] = [e for e in audited(r) if e["what"] == "setting.left"]
         assert left["why"] == "Thermaestro is stopping"
         assert left["details"] == {"settings": [BLOCK], "to": "dead-man"}
@@ -339,7 +339,7 @@ async def test_a_stop_releases_a_hold_left_to_no_one(
         r.executor.manages(managed)
         results = await r.executor.stopping("Thermaestro is stopping")
         assert [(ref, res.outcome) for ref, res in results.items()] == [(BLOCK, "awaiting_effect")]
-        assert r.device.held == set()
+        assert r.device.active == set()
         assert not any(e["what"] == "setting.left" for e in audited(r))
 
 
@@ -365,7 +365,7 @@ async def left_under_the_dead_man(tmp_path: Path, device: SettingDevice) -> None
         await r.executor.act(BLOCK, "activate", who="planner")
         r.executor.manages({BLOCK})
         await r.executor.stopping("Thermaestro is stopping")
-    assert device.held == {"hp1/block"}
+    assert device.active == {"hp1/block"}
 
 
 async def test_a_hold_left_under_the_dead_man_is_the_planners_after_a_restart(
@@ -375,8 +375,8 @@ async def test_a_hold_left_under_the_dead_man_is_the_planners_after_a_restart(
     await left_under_the_dead_man(tmp_path, device)
     async with rig(tmp_path, {BLOCK: "control"}, device) as r:
         await beating(r, 0.8)
-        assert device.held == {"hp1/block"}
-        assert r.executor.claims[BLOCK].held
+        assert device.active == {"hp1/block"}
+        assert r.executor.claims[BLOCK].active
         assert not any(e["what"] == "setting.restore" for e in audited(r))
         assert [a.op for a in device.acts] == ["activate"]  # nothing sent since
 
@@ -387,10 +387,10 @@ async def test_a_hold_left_under_the_dead_man_no_planner_takes_over_is_put_back(
     device = covered()
     await left_under_the_dead_man(tmp_path, device)
     async with rig(tmp_path, {BLOCK: "control"}, device) as r:
-        await until(lambda: device.held == set() and restored(r))
+        await until(lambda: device.active == set() and restored(r))
         [restore] = [e for e in audited(r) if e["what"] == "setting.restore"]
         assert restore["why"] == "the planner didn't take control of a block left active"
-        assert not r.executor.claims[BLOCK].held
+        assert not r.executor.claims[BLOCK].active
 
 
 async def test_a_hold_left_under_the_dead_man_the_planner_doesnt_manage_is_put_back(
@@ -403,13 +403,13 @@ async def test_a_hold_left_under_the_dead_man_the_planner_doesnt_manage_is_put_b
     # The watchdog's period far off: only checking in without it can put it back now.
     async with rig(tmp_path, {BLOCK: "control"}, device, watchdog_s=60.0) as r:
         await asyncio.sleep(0.3)
-        assert device.held == {"hp1/block"}  # waiting for the planner
+        assert device.active == {"hp1/block"}  # waiting for the planner
         r.executor.manages({"dev:hp1/other_block"})
         r.executor.heartbeat()
-        await until(lambda: device.held == set() and restored(r))
+        await until(lambda: device.active == set() and restored(r))
         [restore] = [e for e in audited(r) if e["what"] == "setting.restore"]
         assert restore["why"] == "the planner doesn't manage a block left active"
-        assert not r.executor.claims[BLOCK].held
+        assert not r.executor.claims[BLOCK].active
 
 
 @pytest.mark.parametrize("names", [False, True], ids=["without", "naming"])
@@ -425,16 +425,16 @@ async def test_a_check_in_from_before_the_plugin_came_up_doesnt_put_a_hold_back(
         r.executor.manages(set(), seen=0.0)  # looked before anything was up
         r.executor.heartbeat()
         await asyncio.sleep(0.3)
-        assert device.held == {"hp1/block"}
+        assert device.active == {"hp1/block"}
         assert not any(e["what"] == "setting.restore" for e in audited(r))
         r.executor.manages({BLOCK} if names else set())  # a look now
         r.executor.heartbeat()
         if names:
             await asyncio.sleep(0.3)
-            assert device.held == {"hp1/block"}
+            assert device.active == {"hp1/block"}
             assert [a.op for a in device.acts] == ["activate"]
         else:
-            await until(lambda: device.held == set() and restored(r))
+            await until(lambda: device.active == set() and restored(r))
             [restore] = [e for e in audited(r) if e["what"] == "setting.restore"]
             assert restore["why"] == "the planner doesn't manage a block left active"
 
@@ -453,7 +453,7 @@ async def test_a_look_taken_once_the_plugin_is_up_counts_before_the_hold_is_look
         assert up <= time.time()
         r.executor.manages(set())  # before the hold's first look
         r.executor.heartbeat()
-        await until(lambda: device.held == set() and restored(r))
+        await until(lambda: device.active == set() and restored(r))
         [restore] = [e for e in audited(r) if e["what"] == "setting.restore"]
         assert restore["why"] == "the planner doesn't manage a block left active"
 
@@ -464,19 +464,19 @@ async def test_a_release_whose_fate_isnt_known_leaves_the_hold_to_put_back(
     """The plugin says it doesn't know what became of a release, and the device is still
     held: the hold may be engaged, so it is still Thermaestro's to put back."""
     async with rig(tmp_path, {BLOCK: "control"}) as r:
-        engaged = await r.executor.act(BLOCK, "activate", who="planner")
-        assert engaged.accepted is not None  # when the device took it
+        activated = await r.executor.act(BLOCK, "activate", who="planner")
+        assert activated.accepted is not None  # when the device took it
         r.device.unknowing.add("hp1/block")
         released = await r.executor.act(BLOCK, "release", who="planner")
         assert (released.outcome, released.detail) == ("timeout", "no answer came")
         assert released.accepted is None
-        assert r.device.held == {"hp1/block"}
-        assert r.executor.claims[BLOCK].held
+        assert r.device.active == {"hp1/block"}
+        assert r.executor.claims[BLOCK].active
         assert not r.executor.put_back([BLOCK])
         r.device.unknowing.clear()
         results = await r.executor.restore("Thermaestro is stopping")
         assert results[BLOCK].outcome == "awaiting_effect"
-        assert r.device.held == set()
+        assert r.device.active == set()
         assert [a.op for a in r.device.acts] == ["activate", "release", "release"]
 
 
@@ -841,7 +841,7 @@ async def test_a_hold_described_anew_is_moved(tmp_path: Path) -> None:
                 ("release", outcome),
                 ("activate", outcome),
             ]
-            assert r.executor.claims[BLOCK].held
+            assert r.executor.claims[BLOCK].active
             sent = ["activate", "release", "activate"] if mode == "control" else []
             assert [a.op for a in r.device.acts] == sent
 
@@ -1045,7 +1045,7 @@ async def test_one_setting_failing_to_go_back_leaves_the_others_put_back(tmp_pat
         results = await r.executor.restore("Thermaestro is stopping")
         assert results[OFFSET].outcome == "dropped"
         assert results[BLOCK].outcome == "awaiting_effect"
-        assert r.device.held == set()
+        assert r.device.active == set()
 
 
 # --- Putting back, when it doesn't go as it should -----------------------------------------

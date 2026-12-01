@@ -157,7 +157,7 @@ class SettingDevice:
         """Setting paths whose writes are accepted and then dropped."""
         self.refused: set[str] = set()
         self.delay_s = 0.0
-        self.held: set[str] = set()
+        self.active: set[str] = set()
         self.cut_off: set[str] = set()
         """Setting paths whose next write is taken, and then the connection ends."""
         self.stalled: set[str] = set()
@@ -302,10 +302,10 @@ class SettingDevice:
             enum = setting.params["value"].enum.value
             self.registers[register] = enum[str(value)] if enum else value  # type: ignore[assignment]
         elif request.op == "activate":
-            self.held.add(request.setting)
+            self.active.add(request.setting)
             self.registers[register] = 25
         elif request.op == "release":
-            self.held.discard(request.setting)
+            self.active.discard(request.setting)
             self.registers[register] = REGISTERS[register]
 
     async def write(self, request: Write, send: Send) -> None:

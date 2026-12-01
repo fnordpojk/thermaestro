@@ -33,11 +33,18 @@ RENAMED = 37
 SETTINGS = 39
 """The migration that named the controlled settings' columns `setting`: below it, `lever`."""
 COLUMNS = ("acts", "claims", "claim_inflight", "claim_unit", "planned")
+ACTIVE = 40
+"""The migration that named a block's being on `active`: below it, `held`."""
 
 
 def back(raw: sqlite3.Connection, version: int) -> None:
     """The database as at `version`, so that the migrations after it run again: below the
     renames, with its tables and columns under their old names."""
+    active = raw.execute(
+        "SELECT 1 FROM pragma_table_info('claims') WHERE name = 'active'"
+    ).fetchone()
+    if version < ACTIVE and active:
+        raw.execute("ALTER TABLE claims RENAME COLUMN active TO held")
     named = raw.execute("SELECT 1 FROM pragma_table_info('acts') WHERE name = 'setting'").fetchone()
     if version < SETTINGS and named:
         for table in COLUMNS:
@@ -698,6 +705,37 @@ async def test_levers_are_settings_wherever_they_are_stored(tmp_path: Path) -> N
         assert found["granted"] == [("settings.control",)]
         assert json.loads(str(found["token"])) == ["plan.read", "settings.control"]
         assert found["indexes"] == [("acts_by_setting",)]
+
+
+async def test_a_block_on_is_active(tmp_path: Path) -> None:
+    """Migration 40: a claim's `held` is `active`, the planner's `held_since` its
+    `active_since`; what else they hold stays, and a second run changes nothing."""
+    path = tmp_path / "thermaestro.db"
+    async with await Database.open(path):
+        pass
+    since = {"pump:hp1/dhw": "2026-12-01T00:00:00+00:00"}
+    with closing(sqlite3.connect(path, autocommit=True)) as raw:
+        back(raw, ACTIVE - 1)
+        raw.execute(
+            "INSERT INTO claims (setting, claimed, mode, held) VALUES (?, 1, 'control', 1)", (REF,)
+        )
+        raw.execute(
+            "INSERT INTO planner_memory (id, kept, body) VALUES (1, 1, ?)",
+            (json.dumps({"held_since": since, "spent": {}}),),
+        )
+    for _ in range(2):
+        with closing(sqlite3.connect(path, autocommit=True)) as raw:
+            back(raw, ACTIVE - 1)
+        async with await Database.open(path) as db:
+            assert db.renamed == {"held": "active", "held_since": "active_since"}
+            claims = await db.run(
+                lambda t: t.execute("SELECT setting, active FROM claims").fetchall()
+            )
+            body = await db.run(
+                lambda t: t.execute("SELECT body FROM planner_memory").fetchone()[0]
+            )
+        assert claims == [(REF, 1)]
+        assert json.loads(body) == {"active_since": since, "spent": {}}
 
 
 async def test_what_the_migrations_renamed_is_known_once(tmp_path: Path) -> None:

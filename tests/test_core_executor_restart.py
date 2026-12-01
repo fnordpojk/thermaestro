@@ -103,10 +103,10 @@ async def test_a_holds_change_in_flight_at_a_crash_is_released_after_a_restart(
             await acting
         await r.executor.stop()
     getattr(device, how).clear()
-    assert device.held == {"hp1/block"}
+    assert device.active == {"hp1/block"}
     async with rig(tmp_path, {BLOCK: "control"}, device) as r:
         await until(lambda: not r.executor.claims[BLOCK].changed)
-        assert device.held == set()
+        assert device.active == set()
     assert device.acts[-1].op == "release"
 
 
@@ -120,7 +120,7 @@ async def test_a_hold_that_cant_be_released_to_move_stays_where_it_is(tmp_path: 
         await until(lambda: len(r.device.acts) == 2)
         await asyncio.sleep(0.2)
         assert [a.op for a in r.device.acts] == ["activate", "release"]
-        assert r.executor.claims[BLOCK].held
+        assert r.executor.claims[BLOCK].active
 
 
 async def test_a_baseline_the_dead_man_cant_be_told_of_isnt_taken(tmp_path: Path) -> None:

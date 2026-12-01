@@ -285,7 +285,7 @@ async def shadow_series(
 ) -> dict[str, Any]:
     """For a chart of a controlled setting in Shadow: `pump`, the history of the point it is
     checked by, and `shadow`, what Shadow would have had as steps `{t, value}` (a setting's
-    value; a block's `held` or `released`; a one-shot setting's `started`)."""
+    value; a block's `activated` or `released`; a one-shot setting's `started`)."""
     return await services(request).shadow_series(who, setting, days)
 
 

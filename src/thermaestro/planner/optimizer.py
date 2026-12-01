@@ -795,7 +795,7 @@ class Optimizer:
                 # A spent block, released, can't block it: the pump charges at its built-in
                 # start. While still active, the start read is the lowered one: not counted on.
                 least=tank.start
-                if block is None or (scope in sit.memory.spent and not block.held)
+                if block is None or (scope in sit.memory.spent and not block.active)
                 else None,
                 deadlines=tuple(deadlines),
                 room_c=rules.TANK_ROOM_C,

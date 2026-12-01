@@ -195,7 +195,7 @@ class Claim:
     """The setting's value when Thermaestro first took control of it; None for a block
     (released)."""
     mode: SettingMode
-    held: bool = False
+    active: bool = False
     """A block activated, or in Shadow, one that would be."""
     last: Value | None = None
     """What Thermaestro last set, or in Shadow would have; None when it is as found."""
@@ -214,7 +214,7 @@ class Claim:
     def changed(self) -> bool:
         """Whether the device may differ from how it was found because of Thermaestro."""
         return (
-            self.held
+            self.active
             or self.pending is not None
             or (self.last is not None and not same(self.last, self.baseline))
         )
@@ -504,7 +504,7 @@ class Executor:
             if _owing(claim):
                 return
             claim.mode = mode
-            claim.held, claim.last, claim.last_t = False, None, None
+            claim.active, claim.last, claim.last_t = False, None, None
             await self._save(claim)
 
     async def confirm_off(self, ref: str, features: Collection[str], *, who: str) -> None:
@@ -571,7 +571,7 @@ class Executor:
             if claim.drift is not None or not claim.changed:
                 continue
             if claim.mode != "control":
-                claim.held, claim.last, claim.last_t = False, None, None
+                claim.active, claim.last, claim.last_t = False, None, None
                 await self._save(claim)
                 continue
             async with self._lock(ref):
@@ -584,7 +584,7 @@ class Executor:
                     await self._paid(ref)
                     continue
                 try:
-                    if claim.held:
+                    if claim.active:
                         result = await self._act(ref, "release", {}, "core", why, restoring=True)
                     elif claim.baseline is not None:
                         result = await self._act(
@@ -597,7 +597,7 @@ class Executor:
                     failures.failed("restore", PUTTING_BACK, e, where=ref, logger=log, moment=True)
                     result = Result("dropped", f"restoring it failed: {e}")
                 if result.outcome == "unchanged":  # already as found
-                    claim.held, claim.last, claim.last_t, claim.pending = False, None, None, None
+                    claim.active, claim.last, claim.last_t, claim.pending = False, None, None, None
                     await self._save(claim)
                 results[ref] = result
             if claim.changed and claim.drift is None:
@@ -623,7 +623,7 @@ class Executor:
 
         def still(ref: str) -> bool:
             claim = self.claims.get(ref)
-            if claim is not None and claim.held and ref in self._managed and self.guarded(ref):
+            if claim is not None and claim.active and ref in self._managed and self.guarded(ref):
                 left.append(ref)
                 return False
             return True
@@ -689,7 +689,7 @@ class Executor:
                 refused = Result("refused", "it isn't restored yet")
                 return await self._record(ref, op, params, who, why, mode, refused)
             claim.mode = mode
-            claim.held, claim.last, claim.last_t = False, None, None
+            claim.active, claim.last, claim.last_t = False, None, None
         if claim.pending is not None:
             # Its fate first: a value read before it can't say whether it is back.
             unsettled = await self._settle_now(ref, claim, setting)
@@ -704,7 +704,7 @@ class Executor:
             written = await self._db.run(lambda t: _count(t, ref, since))
             # Back as found (a block released, a setting to its baseline) is never a runaway:
             # the changes away from it are what the guard counts.
-            back = (op == "release" and claim.held) or (
+            back = (op == "release" and claim.active) or (
                 op == "set"
                 and same(params.get("value"), claim.baseline, setting.params.get("value"))
             )
@@ -1020,9 +1020,9 @@ class Executor:
         self, claim: Claim, setting: ControlledSetting, op: Op, params: dict[str, Value]
     ) -> bool:
         if op == "activate":
-            return claim.held
+            return claim.active
         if op == "release":
-            return not claim.held
+            return not claim.active
         if op != "set":
             return False
         # What Thermaestro set (in Shadow: would have) stands until something else changes
@@ -1130,9 +1130,9 @@ class Executor:
     ) -> None:
         """A change taken: its state, and when (`at`, when it was asked; else now)."""
         if op == "activate":
-            claim.held = True
+            claim.active = True
         elif op == "release":
-            claim.held = False
+            claim.active = False
         elif op in ("set", "feed"):
             value = params.get("value")
             claim.last = None if same(value, claim.baseline) else value
@@ -1329,7 +1329,7 @@ class Executor:
             for described in message.settings:
                 ref = f"{instance}:{described.path}"
                 claim = self.claims.get(ref)
-                if claim is not None and claim.held and claim.drift is None:
+                if claim is not None and claim.active and claim.drift is None:
                     self._spawn(self._move(ref))
             return
         if not isinstance(message, ForeignWrite):
@@ -1382,7 +1382,7 @@ class Executor:
                     )
                     claim.drift = None
                 if claim.drift is None:
-                    claim.held = False
+                    claim.active = False
                     claim.last = None
                     claim.last_t = self._clock()
                     claim.pending = None
@@ -1507,15 +1507,15 @@ class Executor:
         why = "what it blocks moved: released and activated again"
         async with self._lock(ref):
             claim = self.claims.get(ref)
-            if claim is None or not claim.held or claim.drift is not None:
+            if claim is None or not claim.active or claim.drift is not None:
                 return
             released = await self._act(ref, "release", {}, "core", why)
             if released.outcome not in TAKEN | {"shadowed"}:
                 log.warning("%s: moving it, the release was %s", ref, released.outcome)
                 return
-            engaged = await self._act(ref, "activate", {}, "core", why, moving=True)
-            if engaged.outcome not in TAKEN | {"shadowed"}:
-                log.warning("%s: moving it, engaging it again was %s", ref, engaged.outcome)
+            activated = await self._act(ref, "activate", {}, "core", why, moving=True)
+            if activated.outcome not in TAKEN | {"shadowed"}:
+                log.warning("%s: moving it, activating it again was %s", ref, activated.outcome)
 
     async def _reconcile(self, ref: str) -> None:
         """A controlled setting left changed by an earlier run: once its plugin is up,
@@ -1567,7 +1567,7 @@ class Executor:
                 claim.pending = None
                 self._assume(claim, pending["op"], pending["params"])
             why = "Thermaestro restarted without restoring this"
-            if setting.kind == "block" and claim.held and self.guarded(ref):
+            if setting.kind == "block" and claim.active and self.guarded(ref):
                 # Left active under the fail-safe timeout: the planner takes control of it once
                 # its heartbeat says it manages it, and releases it if it doesn't want it.
                 if ref in self._managed:
@@ -1881,8 +1881,20 @@ def _owing(claim: Claim) -> bool:
 
 def _load_claims(t: Transaction) -> dict[str, Claim]:
     claims = {}
-    for setting, claimed, baseline, mode, held, last, last_t, drift, op, params, unit in t.execute(
-        "SELECT claims.setting, claimed, baseline, mode, held, last, last_t, drift, op, params,"
+    for (
+        setting,
+        claimed,
+        baseline,
+        mode,
+        active,
+        last,
+        last_t,
+        drift,
+        op,
+        params,
+        unit,
+    ) in t.execute(
+        "SELECT claims.setting, claimed, baseline, mode, active, last, last_t, drift, op, params,"
         " claim_unit.identity FROM claims"
         " LEFT JOIN claim_inflight ON claim_inflight.setting = claims.setting"
         " LEFT JOIN claim_unit ON claim_unit.setting = claims.setting"
@@ -1892,7 +1904,7 @@ def _load_claims(t: Transaction) -> dict[str, Claim]:
             claimed,
             None if baseline is None else json.loads(baseline),
             mode,
-            bool(held),
+            bool(active),
             None if last is None else json.loads(last),
             last_t,
             drift,
@@ -1904,16 +1916,16 @@ def _load_claims(t: Transaction) -> dict[str, Claim]:
 
 def _store_claim(t: Transaction, claim: Claim) -> None:
     t.execute(
-        "INSERT INTO claims (setting, claimed, baseline, mode, held, last, last_t, drift)"
+        "INSERT INTO claims (setting, claimed, baseline, mode, active, last, last_t, drift)"
         " VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (setting) DO UPDATE SET"
-        " baseline = excluded.baseline, mode = excluded.mode, held = excluded.held,"
+        " baseline = excluded.baseline, mode = excluded.mode, active = excluded.active,"
         " last = excluded.last, last_t = excluded.last_t, drift = excluded.drift",
         (
             claim.setting,
             claim.claimed,
             None if claim.baseline is None else json.dumps(claim.baseline),
             claim.mode,
-            int(claim.held),
+            int(claim.active),
             None if claim.last is None else json.dumps(claim.last),
             claim.last_t,
             claim.drift,

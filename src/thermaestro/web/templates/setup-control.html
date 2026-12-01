@@ -55,7 +55,7 @@
     {{ _("Now:") }} <strong>{{ _(modes[lv.mode]) }}</strong>
     {% if lv.claimed %}
     · {{ _("restored to %(value)s", value=lv.baseline if lv.baseline is not none else "–") }}
-    {% if lv.held %}· {{ _("activated now") }}{% elif lv.last is not none %}· {{ _("set to %(value)s", value=lv.last) }}{% endif %}
+    {% if lv.active %}· {{ _("activated now") }}{% elif lv.last is not none %}· {{ _("set to %(value)s", value=lv.last) }}{% endif %}
     {% endif %}
   </p>
   {% if lv.deadman %}<p class="hint">{{ _("If Thermaestro stops responding for 15 minutes, the pump's gateway restores this to its original value.") }}</p>{% endif %}

@@ -251,7 +251,10 @@ def test_the_integral_builds_while_a_room_stays_cold() -> None:
 
 
 def test_the_floor_releases_a_hold_and_charges_below_it() -> None:
-    held = {BLOCK: SettingState(BLOCK, "block", held=True), BOOST: SettingState(BOOST, "one_shot")}
+    held = {
+        BLOCK: SettingState(BLOCK, "block", active=True),
+        BOOST: SettingState(BOOST, "one_shot"),
+    }
     near = rules.plan(situation([floor(40.0)], top=41.5, settings=held))
     assert [(d.setting, d.op, d.rank) for d in near] == [(BLOCK, "release", 1)]
     below = rules.plan(situation([floor(40.0)], top=39.0, settings=held))
@@ -333,7 +336,7 @@ def test_the_periodic_increase_makes_a_charge_needless() -> None:
 
 def held(*, deadman: bool = True) -> dict[str, SettingState]:
     return {
-        BLOCK: SettingState(BLOCK, "block", held=True, deadman=deadman),
+        BLOCK: SettingState(BLOCK, "block", active=True, deadman=deadman),
         BOOST: SettingState(BOOST, "one_shot"),
     }
 

@@ -146,8 +146,10 @@ async def block(bench: Bench, o: Options) -> None:
     )
     if not await _no_charge_running(bench, o):
         return
-    engaged = await bench.act(path, "activate", why="the pump test tool: block the pump's charges")
-    if engaged.outcome not in FINE:
+    activated = await bench.act(
+        path, "activate", why="the pump test tool: block the pump's charges"
+    )
+    if activated.outcome not in FINE:
         return
     if not bench.write:
         await bench.put_back([path])
@@ -443,10 +445,10 @@ async def periodic(bench: Bench, o: Options) -> None:
         await bench.watch(lambda: clock.now() >= engage_at, minutes=wait / 60 + 1, show=HOT_WATER)
     if not await _no_charge_running(bench, o):
         return
-    engaged = await bench.act(
+    activated = await bench.act(
         path, "activate", why="the pump test tool: the periodic increase under a block"
     )
-    if engaged.outcome not in FINE:
+    if activated.outcome not in FINE:
         return
     if not bench.write:
         await bench.put_back([path])
@@ -497,7 +499,7 @@ async def periodic(bench: Bench, o: Options) -> None:
                 if increase.under
                 else "No periodic increase was observed, during the block or after."
             )
-        elif increase.began_held:
+        elif increase.began_active:
             bench.step(
                 f"the charge that began while the block was active reached {threshold:g} °C"
                 f" {durations.text(after)} after the release",
@@ -537,23 +539,23 @@ class _Increase:
         self.bench = bench
         self.threshold = threshold
         self.charged = False
-        self.held = True
+        self.active = True
         self.under = False
         """A charge was observed while the block was activated."""
-        self.began_held = False
+        self.began_active = False
         """The charge running, or the last one, began while the block was activated."""
         self._was = False
 
     def released(self) -> None:
-        self.held = False
+        self.active = False
 
     def __call__(self) -> bool:
         charging = _charging(self.bench)
         if charging:
             if not self._was:
-                self.began_held = self.held
+                self.began_active = self.active
             self.charged = True
-            self.under = self.under or self.held
+            self.under = self.under or self.active
         self._was = charging
         charge = self.bench.value("dhw/temp.charge")
         return self.charged and isinstance(charge, int | float) and charge >= self.threshold

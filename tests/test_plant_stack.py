@@ -107,8 +107,8 @@ def test_the_block_holds_off_charges_for_hours(tmp_path: Path) -> None:
     async def body() -> None:
         sim = Sim(s, tmp_path, settings={"dhw/block": "control"})
         async with running(sim):
-            engaged = await sim.act("dhw/block", "activate")
-            assert engaged.outcome == "awaiting_effect"
+            activated = await sim.act("dhw/block", "activate")
+            assert activated.outcome == "awaiting_effect"
             assert sim.plant.registers[47044] == s16(35.0)
             await sim.run(8 / 24)
             assert all(row["demand"] != "dhw" for row in sim.trace)
@@ -156,7 +156,7 @@ def test_a_restart_mid_hold_puts_it_back(tmp_path: Path) -> None:
             await sim.start()
             await sim.advance(300)
             assert sim.plant.registers[47044] == s16(45.0)
-            assert not sim.executor.claims["pump:hp1/dhw/block"].held
+            assert not sim.executor.claims["pump:hp1/dhw/block"].active
 
     run(s, body)
     restores = [e for e in audited(tmp_path) if e["what"] == "setting.restore"]

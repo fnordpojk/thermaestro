@@ -133,20 +133,20 @@ class Acting:
         return {ref: self._answer("restore") for ref in refs}
 
 
-async def test_a_release_waits_for_nothing_and_an_engage_for_no_charge(tmp_path: Path) -> None:
+async def test_a_release_waits_for_nothing_and_an_activation_for_no_charge(tmp_path: Path) -> None:
     async with await Database.open(tmp_path / "t.db") as db:
         p = planner(db, tmp_path)
         p._executor = cast(Any, Acting())
         released = Decision(BLOCK, "release", {}, 1, "a cheap hour")
         await p._ask(released, NOW)
         assert p.memory.effects == []
-        engaged = Decision(BLOCK, "activate", {}, 1, "held off until a cheap hour")
-        await p._ask(engaged, NOW)
+        activated = Decision(BLOCK, "activate", {}, 1, "held off until a cheap hour")
+        await p._ask(activated, NOW)
         assert [e.expects for e in p.memory.effects] == ["none"]
 
 
 @pytest.mark.parametrize("op", ["release", "restore"])
-async def test_a_release_ends_what_the_engage_waited_for(tmp_path: Path, op: str) -> None:
+async def test_a_release_ends_what_the_activation_waited_for(tmp_path: Path, op: str) -> None:
     """Released for a cheap hour's charge, or put back: the engage is judged up to then,
     and the charge after isn't put down to it."""
     async with await Database.open(tmp_path / "t.db") as db:
@@ -174,7 +174,7 @@ async def test_a_release_ends_what_the_engage_waited_for(tmp_path: Path, op: str
     ],
     ids=["refused", "timeout", "lost", "gone"],
 )
-async def test_a_release_not_taken_leaves_the_engage_waiting(
+async def test_a_release_not_taken_leaves_the_activation_waiting(
     tmp_path: Path, op: str, answer: Result
 ) -> None:
     """The pump refused the release, or what became of it isn't known: the block may still
