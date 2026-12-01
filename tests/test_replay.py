@@ -12,6 +12,7 @@ from test_learn_tank import DAYS, recorded, truth
 from thermaestro.cap.messages import Described
 from thermaestro.cap.model import Delivery, Node, Point, Presence
 from thermaestro.core.values import Key
+from thermaestro.learn.records import HOUSE_DAY, HouseDay, HouseHour
 from thermaestro.replay import export, replay
 from thermaestro.replay.labels import Label, read_labels
 from thermaestro.store import Database, Home, Location, Plugin, Sensor
@@ -94,6 +95,33 @@ async def test_an_export_leaves_out_secrets_addresses_and_coordinates(tmp_path: 
     assert header["timezone"] == "UTC"
     kinds = {json.loads(line)["record"] for line in text.splitlines()}
     assert {"header", "described", "config", "history"} <= kinds
+
+
+async def test_an_export_carries_the_house_learners_days(tmp_path: Path) -> None:
+    """Its stored hours, with the sun and wind as forecast then: past forecasts are kept a
+    week, these as long as the learner learns from them. Only the period's."""
+    path = tmp_path / "installation.db"
+    start = datetime(2026, 1, 12, tzinfo=UTC).timestamp()
+    hour = HouseHour(t=start, room=21.0, outdoor=-3.5, water=30.0, sun=180.0, wind=4.0)
+    day = HouseDay(day=date(2026, 1, 12), hours=[hour])
+    async with await Database.open(path) as db:
+        await db.put(Location(latitude=59.3, longitude=18.1, timezone="UTC"))
+        await db.run(
+            lambda t: t.executemany(
+                "INSERT INTO learn_events (scope, kind, t, body) VALUES (?, ?, ?, ?)",
+                [
+                    ("pump:hp1/cs1", HOUSE_DAY.name, at, day.model_dump_json())
+                    for at in (start, start - 86_400)
+                ],
+            )
+        )
+        out = tmp_path / "days.jsonl.gz"
+        counts = await export(db, out, start, start + 86_400)
+    assert counts["house_day"] == 1
+    with gzip.open(out, "rt", encoding="utf-8") as f:
+        found = [json.loads(line) for line in f if '"record":"house_day"' in line]
+    assert [(d["scope"], d["t"]) for d in found] == [("pump:hp1/cs1", start)]
+    assert found[0]["body"]["hours"][0]["sun"] == 180.0
 
 
 async def test_the_tank_is_learned_on_replay_and_its_draws_scored(tmp_path: Path) -> None:

@@ -11,7 +11,10 @@ its `record` kind. It holds what the learners need and what was decided:
   measured then; where a provider gives cloud cover but no sunlight, the sunlight worked
   out from it here, as the coordinates stay out;
 - what was decided (and in Shadow, would have been), with what the device showed;
-- intents, presets, and what had been learned and how the inputs were evaluated when exported.
+- intents, presets, and what had been learned and how the inputs were evaluated when exported;
+- each climate system's hours as the house learner stored them, day by day, with the sun and
+  wind as forecast then: the installation keeps past forecasts only a week, its learner's
+  hours as long as it learns from them.
 
 Accounts, sessions, tokens, the audit log, secrets and plugins' connection settings
 (hosts, ports, keys) aren't in it.
@@ -25,6 +28,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from ..core.sun import sunlight
+from ..learn.records import HOUSE_DAY
 from ..store import Database, Location, Transaction
 from ..store.database import VERSION
 
@@ -194,6 +198,13 @@ async def export(db: Database, out: Path, start: float, end: float) -> dict[str,
                 " ORDER BY instance, point",
             ):
                 put(f, "input_check", row=list(row))
+            for scope, at, body in _rows(
+                t,
+                "SELECT scope, t, body FROM learn_events WHERE kind = ? AND t >= ? AND t < ?"
+                " ORDER BY t",
+                (HOUSE_DAY.name, start, end),
+            ):
+                put(f, "house_day", scope=scope, t=at, body=json.loads(body))
         return counts
 
     return await db.run(write)

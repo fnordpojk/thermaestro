@@ -13,11 +13,12 @@ thermaestro export week.jsonl.gz --days 14
 `--days` is how far back from now; the raw history is stored for 14 days, its 15-minute aggregates far longer, but the learners need the raw readings. The file is gzip-compressed JSON lines: a header, then one record a line. It holds:
 
 - what each plugin described of its devices (a unit's serial number left out);
-- the settings learning reads: the house's answers, rooms, sensors, the outdoor references, names, control, the documented figures, the climate and the weather choice; of the location, only its time zone and hemisphere;
+- the configuration learning reads: the house's answers, rooms, sensors, the outdoor references, names, control, the documented figures, the climate and the weather choice; of the location, only its time zone and hemisphere;
 - the history in the period, raw and as 15-minute aggregates;
 - the forecasts' and prices' intervals, and the forecasts stored at lead times with what was measured then. Where a provider gives cloud cover but no sunlight, the sunlight worked out from it is in the file, since the coordinates aren't;
 - what was decided (in Shadow, what would have been), with what the device showed;
-- intents, presets, what had been learned, and how the inputs were evaluated.
+- intents, presets, what had been learned, and how the inputs were evaluated;
+- each climate system's hours as the house learner stored them, with the sun and wind as forecast then. Past forecasts are kept only a week, so for older days these hours are the only record of the sun the learner was given.
 
 **Not in it:** accounts, sessions, API tokens, the audit log, secrets, and plugins' connection settings (hosts, ports, keys). Room, sensor and device names and MQTT topics are. Look through a file before sending it to anyone.
 
