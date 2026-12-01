@@ -86,32 +86,34 @@ SETTINGS_RENAMING = """
     WHERE kind = 'plugin_state' AND json_type(body, '$.data.holds') IS NOT NULL;
     UPDATE described
     SET body = json_remove(
-        json_set(body, '$.settings', (
+        json_set(body, '$.settings', json((
             SELECT json_group_array(json(CASE json_extract(item.value, '$.kind')
                 WHEN 'hold' THEN json_set(item.value, '$.kind', 'block')
                 WHEN 'trigger' THEN json_set(item.value, '$.kind', 'one_shot')
                 ELSE item.value END))
             FROM json_each(body, '$.levers') AS item
-        )),
+        ))),
         '$.levers'
     )
     WHERE json_type(body, '$.levers') = 'array';
     UPDATE planner_memory
-    SET body = json_set(body, '$.effects', (
+    SET body = json_set(body, '$.effects', json((
         SELECT json_group_array(json(CASE WHEN json_type(item.value, '$.lever') IS NULL
             THEN item.value
             ELSE json_remove(
                 json_set(item.value, '$.setting', json_extract(item.value, '$.lever')), '$.lever'
             ) END))
         FROM json_each(body, '$.effects') AS item
-    ))
+    )))
     WHERE json_type(body, '$.effects') = 'array' AND EXISTS (
         SELECT 1 FROM json_each(body, '$.effects') AS item
         WHERE json_type(item.value, '$.lever') IS NOT NULL
     );
     """
 """Migration 39: a controlled setting is a `setting`, no longer a `lever`, wherever one is
-stored: columns, operations, kinds, event kinds and keys, and the bodies that name one."""
+stored: columns, operations, kinds, event kinds and keys, and the bodies that name one. A
+subquery's result is wrapped in `json()`: under SQLite 3.54 it reaches `json_set` as plain
+text, which would store an array as a string."""
 
 
 def renamed_rights(names: dict[str, str]) -> str:
