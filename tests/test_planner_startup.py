@@ -194,7 +194,7 @@ async def test_judging_the_intents_has_its_own_budget(
         release.wait(3)
         return {}
 
-    monkeypatch.setattr(service, "judge", slow)
+    monkeypatch.setattr(service, "evaluate", slow)
     monkeypatch.setattr(service, "EXPLAIN_BUDGET_S", 0.2)
     async with await Database.open(tmp_path / "t.db") as db:
         p = planner(db, tmp_path, cast(Any, None))
