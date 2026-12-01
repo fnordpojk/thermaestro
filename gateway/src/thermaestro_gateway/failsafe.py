@@ -21,6 +21,7 @@ import os
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Any
 
 from thermaestro_gateway import nibe
 from thermaestro_gateway import protocol as p
@@ -38,9 +39,11 @@ REPORT_KEPT_US = 30 * 24 * 3600 * 1_000_000
 REQUEST_TTL_MS = 60_000
 FIRST_ID = 0x8000_0000
 """Its own request ids, apart from any client's (they never share an outbox)."""
-UNOWNED = b""
-"""Entries saved by a gateway of revision 4, which knew no clients: they go to the first
-client granted the fail-safe timeout."""
+
+
+class StateFileError(Exception):
+    """The state file isn't in the form this gateway writes. It is refused, not loaded as
+    holding nothing: what it holds may still be to restore or to report."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,12 +80,30 @@ class Client:
 
 Submit = Callable[[object, p.Request, int], None]
 
+CLIENT_KEYS = frozenset({"id", "silence_s", "armed", "triggered"})
+ENTRY_KEYS = frozenset({"number", "width", "register", "expected", "frame"})
+OUTCOME_KEYS = frozenset({"entry", "outcome", "register", "read"})
 
-class DeadMan:
+
+def _keys(path: Path, what: str, found: object, expected: frozenset[str]) -> dict[str, Any]:
+    """`found`, a dict with exactly these keys, or StateFileError naming what differs."""
+    if not isinstance(found, dict):
+        raise StateFileError(f"the state file {path}: {what} isn't an object")
+    if set(found) != expected:
+        raise StateFileError(
+            f"the state file {path} isn't in this gateway's form: {what} has"
+            f" {', '.join(sorted(found)) or 'nothing'}, not {', '.join(sorted(expected))}."
+            " Convert it, or remove it once nothing it holds is needed"
+        )
+    return found
+
+
+class FailsafeTimeout:
     def __init__(self, submit: Submit, now_us: int, *, state: Path | None = None) -> None:
+        """Raises StateFileError for a state file that isn't in this gateway's form."""
         self._submit = submit
         self.clients: dict[bytes, Client] = {}
-        self._firing: set[bytes] = set()
+        self._triggering: set[bytes] = set()
         self._queue: list[tuple[bytes, Entry]] = []
         self._current: tuple[bytes, Entry] | None = None
         self._pending: tuple[int, str] | None = None
@@ -106,21 +127,7 @@ class DeadMan:
         seconds = min(max(asked_s, low), high)
         known = self.clients.get(client)
         if known is None:
-            unowned = self.clients.get(UNOWNED)
-            if unowned is not None:
-                log.info(
-                    "fail-safe timeout: the entries kept before clients were known are this one's"
-                )
-                known = self.clients[client] = self.clients.pop(UNOWNED)
-                if UNOWNED in self._firing:
-                    self._firing.discard(UNOWNED)
-                    self._firing.add(client)
-                self._queue = [(client if c == UNOWNED else c, e) for c, e in self._queue]
-                if self._current is not None and self._current[0] == UNOWNED:
-                    self._current = (client, self._current[1])
-                # Stored as theirs: a reboot must not give them to whoever comes first then.
-                self._dirty = True
-            elif self._holding(client) >= MAX_CLIENTS:
+            if self._holding(client) >= MAX_CLIENTS:
                 log.warning("fail-safe timeout: entries are held for %d other clients", MAX_CLIENTS)
                 return None
             else:
@@ -142,10 +149,10 @@ class DeadMan:
         if known is None:
             return
         known.heard_us = now_us
-        if client in self._firing:
+        if client in self._triggering:
             left = [e for c, e in self._queue if c == client]
             log.info("fail-safe timeout: the client is back, %d entries left armed", len(left))
-            self._firing.discard(client)
+            self._triggering.discard(client)
             self._queue = [(c, e) for c, e in self._queue if c != client]
 
     def arm(self, client: bytes, msg: p.Arm, entries: int, silence_s: int, now_us: int) -> p.Armed:
@@ -216,7 +223,7 @@ class DeadMan:
                 known.armed.setdefault(entry.number, entry)
         self._current = None
         self._pending = None
-        self._firing = set()
+        self._triggering = set()
         self._queue = []
         self.save(now_us)
 
@@ -258,7 +265,7 @@ class DeadMan:
         for client in sorted(self.clients):
             known = self.clients[client]
             if (
-                client not in self._firing
+                client not in self._triggering
                 and known.armed
                 and now_us - known.heard_us >= known.silence_us
             ):
@@ -267,7 +274,7 @@ class DeadMan:
                     known.silence_us // 10**6,
                     len(known.armed),
                 )
-                self._firing.add(client)
+                self._triggering.add(client)
                 self._queue += [(client, known.armed[n]) for n in sorted(known.armed)]
         if self._current is None:
             self._next(now_us)
@@ -286,7 +293,7 @@ class DeadMan:
                     )
                     del known.triggered[entry]
                     self._dirty = True
-        busy = {c for c, _ in self._queue} | self._firing
+        busy = {c for c, _ in self._queue} | self._triggering
         if self._current is not None:
             busy.add(self._current[0])
         for client in [
@@ -344,7 +351,7 @@ class DeadMan:
             client, entry = self._queue.pop(0)
             known = self.clients.get(client)
             if not any(c == client for c, _ in self._queue):
-                self._firing.discard(client)  # its last entry: once done, it isn't triggering
+                self._triggering.discard(client)  # its last entry: once done, it isn't triggering
             if known is None or known.armed.get(entry.number) != entry:
                 continue  # disarmed or armed anew since the triggering began: the client knows best
             del known.armed[entry.number]
@@ -450,17 +457,20 @@ class DeadMan:
         return list(armed.values())
 
     def _load(self, path: Path, now_us: int) -> None:
+        """What the state file holds. One in another form (another revision's, keys renamed
+        since) raises StateFileError; one that can't be read or parsed at all is logged, and
+        the gateway starts holding nothing."""
         with contextlib.suppress(FileNotFoundError):
             try:
                 body = json.loads(path.read_text())
-                if "clients" in body:
-                    saved = [
-                        (bytes.fromhex(c["id"]), c) for c in body["clients"] if isinstance(c, dict)
-                    ]
-                else:  # revision 4: one set of entries, for whoever comes first
-                    saved = [(UNOWNED, body)]
-                for client, c in saved:
-                    known = Client(int(c.get("silence_s", SILENCE_S[1])) * 1_000_000, now_us)
+                clients = _keys(path, "the file", body, frozenset({"clients"}))["clients"]
+                if not isinstance(clients, list):
+                    raise StateFileError(f"the state file {path}: its clients aren't a list")
+                for found in clients:
+                    c = _keys(path, "a client", found, CLIENT_KEYS)
+                    entries = [_keys(path, "an armed entry", e, ENTRY_KEYS) for e in c["armed"]]
+                    reports = [_keys(path, "a report", o, OUTCOME_KEYS) for o in c["triggered"]]
+                    known = Client(int(c["silence_s"]) * 1_000_000, now_us)
                     known.armed = {
                         int(e["number"]): Entry(
                             int(e["number"]),
@@ -469,7 +479,7 @@ class DeadMan:
                             int(e["expected"]),
                             bytes.fromhex(e["frame"]),
                         )
-                        for e in c.get("armed", ())
+                        for e in entries
                     }
                     known.triggered = {
                         int(o["entry"]): Outcome(
@@ -480,11 +490,10 @@ class DeadMan:
                             0,
                             now_us,
                         )
-                        for o in c.get("triggered", ())
+                        for o in reports
                     }
                     if known.holds:
-                        self.clients[client] = known
-                        self._dirty = self._dirty or client == UNOWNED  # saved in today's form
+                        self.clients[bytes.fromhex(c["id"])] = known
                 log.info(
                     "fail-safe timeout: %d entries armed for %d clients from %s",
                     sum(len(k.armed) for k in self.clients.values()),

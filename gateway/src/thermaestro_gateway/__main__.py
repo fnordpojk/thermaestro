@@ -14,6 +14,7 @@ from pathlib import Path
 import serial
 
 from thermaestro_gateway import nibe
+from thermaestro_gateway.failsafe import StateFileError
 from thermaestro_gateway.server import Config, Gateway
 
 
@@ -141,7 +142,7 @@ def main(argv: list[str] | None = None) -> None:
         )
     try:
         asyncio.run(_serve(config))
-    except (serial.SerialException, OSError) as e:
+    except (serial.SerialException, OSError, StateFileError) as e:
         sys.exit(f"thermaestro-gateway: {e}")
 
 

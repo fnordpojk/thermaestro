@@ -6,11 +6,17 @@ import json
 import tempfile
 from pathlib import Path
 
+import pytest
 from thermaestro_gateway import nibe
 from thermaestro_gateway import protocol as p
 from thermaestro_gateway.bus import BusStats, Exchange
 from thermaestro_gateway.control import Control, Settings
-from thermaestro_gateway.failsafe import MAX_CLIENTS, REPORT_KEPT_US, SAVE_EVERY_US
+from thermaestro_gateway.failsafe import (
+    MAX_CLIENTS,
+    REPORT_KEPT_US,
+    SAVE_EVERY_US,
+    StateFileError,
+)
 
 A = ("192.0.2.10", 40000)
 B = ("192.0.2.10", 40001)
@@ -27,7 +33,7 @@ SET, FOUND = 0xFFFE, 0xFFFC  # Thermaestro's -2, the household's -4
 
 def make(state: Path | None = None, *, psk: bytes | None = PSK, stored: bool = True) -> Control:
     """A gateway with a state file for the fail-safe timeout (a temporary one unless `state` is
-    given), or, `kept` False, without one."""
+    given), or, `stored` False, without one."""
     from thermaestro_gateway.engine import Engine
 
     if state is None and stored:
@@ -238,7 +244,7 @@ def test_a_change_made_by_someone_else_is_never_written_over() -> None:
     assert (triggered.outcome, triggered.read) == (p.TriggeredOutcome.SKIPPED, 0x0001)
 
 
-def test_any_message_from_the_client_keeps_it_from_firing_and_disarm_ends_it() -> None:
+def test_any_message_from_the_client_keeps_it_from_triggering_and_disarm_ends_it() -> None:
     control = make()
     client = Client(control, A, 0, asking())
     client.send(arm(), 1 * S)
@@ -252,7 +258,7 @@ def test_any_message_from_the_client_keeps_it_from_firing_and_disarm_ends_it() -
     assert pump.writes == []
 
 
-def test_a_client_back_meanwhile_stops_the_firing_after_the_entry_under_way() -> None:
+def test_a_client_back_meanwhile_stops_the_triggering_after_the_entry_under_way() -> None:
     control = make()
     client = Client(control, A, 0, asking())
     client.send(arm(0), 1 * S)
@@ -336,7 +342,7 @@ def test_kept_through_a_restart_of_the_gateway(tmp_path: Path) -> None:
     assert (triggered.outcome, triggered.triggered_us) == (p.TriggeredOutcome.PUT_BACK, 0)
 
 
-def test_stopping_mid_firing_keeps_the_entry_armed(tmp_path: Path) -> None:
+def test_stopping_mid_triggering_keeps_the_entry_armed(tmp_path: Path) -> None:
     state = tmp_path / "failsafe.json"
     control = make(state)
     Client(control, A, 0, asking()).send(arm(), 1 * S)
@@ -346,7 +352,7 @@ def test_stopping_mid_firing_keeps_the_entry_armed(tmp_path: Path) -> None:
     assert [e["number"] for e in stored] == [0]  # type: ignore[attr-defined]
 
 
-def firing_saved(tmp_path: Path, *, past_read: bool) -> tuple[Path, Pump]:
+def triggering_saved(tmp_path: Path, *, past_read: bool) -> tuple[Path, Pump]:
     """Armed (and saved) at 299 s and offline for 300 s, so triggered at 599 s; the gateway gone
     without a word while its read (or, with `past_read`, its write) is still out."""
     tmp_path.mkdir(parents=True, exist_ok=True)
@@ -361,9 +367,9 @@ def firing_saved(tmp_path: Path, *, past_read: bool) -> tuple[Path, Pump]:
     return state, pump
 
 
-def test_a_restart_during_a_firing_fires_it_again(tmp_path: Path) -> None:
+def test_a_restart_during_a_triggering_triggers_it_again(tmp_path: Path) -> None:
     for past_read in (False, True):
-        state, before = firing_saved(tmp_path / str(past_read), past_read=past_read)
+        state, before = triggering_saved(tmp_path / str(past_read), past_read=past_read)
         assert before.writes == []
         restarted = make(state)
         pump = Pump(restarted, {OFFSET: SET})  # still as the client left it
@@ -379,7 +385,7 @@ def test_after_a_restart_a_register_already_back_or_changed_isnt_written(tmp_pat
         (FOUND, p.TriggeredOutcome.PUT_BACK),
         (0x0001, p.TriggeredOutcome.SKIPPED),
     ):
-        state, _ = firing_saved(tmp_path / str(value), past_read=True)
+        state, _ = triggering_saved(tmp_path / str(value), past_read=True)
         restarted = make(state)
         # The write before the restart went through, or someone set the register meanwhile.
         pump = Pump(restarted, {OFFSET: value})
@@ -431,7 +437,7 @@ def test_two_clients_entries_of_one_number_are_each_their_own() -> None:
     assert pump.writes == [(OFFSET, FOUND)]  # Thermaestro's entry 0: not replaced, not dropped
 
 
-def test_another_client_talking_doesnt_keep_a_offline_ones_entries_from_firing() -> None:
+def test_another_client_talking_doesnt_keep_an_offline_ones_entries_from_triggering() -> None:
     control = make()
     Client(control, A, 0, asking()).send(arm(0), 1 * S)
     rig = Client(control, B, 0, asking(), client=RIG)
@@ -483,76 +489,75 @@ def test_a_report_goes_to_its_own_client_only() -> None:
     assert welcome.after_welcome == []
 
 
-def test_a_revision_4_state_file_is_the_first_granted_clients(tmp_path: Path) -> None:
+ENTRY = {
+    "number": 3,
+    "width": 2,
+    "register": OFFSET,
+    "expected": SET,
+    "frame": nibe.write_request(OFFSET, FOUND).hex(),
+}
+REPORT = {"entry": 1, "outcome": int(p.TriggeredOutcome.PUT_BACK), "register": OFFSET, "read": SET}
+
+
+@pytest.mark.parametrize(
+    ("body", "said"),
+    [
+        (  # a report stored under the name before the rename: it would load as none
+            {
+                "clients": [
+                    {"id": THERMAESTRO.hex(), "silence_s": 300, "armed": [], "fired": [REPORT]}
+                ]
+            },
+            "a client has armed, fired, id, silence_s, not armed, id, silence_s, triggered",
+        ),
+        (  # revision 4's single set of entries, which knew no clients
+            {"silence_s": 300, "armed": [ENTRY], "triggered": []},
+            "the file has armed, silence_s, triggered, not clients",
+        ),
+        (
+            {
+                "clients": [
+                    {
+                        "id": THERMAESTRO.hex(),
+                        "silence_s": 300,
+                        "armed": [{**ENTRY, "kept": True}],
+                        "triggered": [],
+                    }
+                ]
+            },
+            "an armed entry has",
+        ),
+    ],
+)
+def test_a_state_file_in_another_form_is_refused(
+    tmp_path: Path, body: dict[str, object], said: str
+) -> None:
+    """Refused, not loaded as holding nothing: what it holds may still be to restore or to
+    report. The gateway doesn't start until it is converted or removed."""
     state = tmp_path / "failsafe.json"
-    frame = nibe.write_request(OFFSET, FOUND).hex()
-    entry = {"number": 3, "width": 2, "register": OFFSET, "expected": SET, "frame": frame}
-    state.write_text(json.dumps({"silence_s": 300, "armed": [entry], "triggered": []}))
-    control = make(state)
-    first = Client(control, A, 0, asking(300))
-    option = p.find(first.welcome.options, p.Tag.FAILSAFE)
-    assert option is not None
-    assert option.unpack() == (300, 16, 1, 0)
-    (disarmed,) = first.send(p.Disarm(id=33, entry=3), 1 * S)
-    assert isinstance(disarmed, p.Armed)
-    assert disarmed.result == p.ArmResult.DISARMED
-    pump = Pump(control, {OFFSET: SET})
-    pump.run(2 * S, 2000 * S, step_us=60 * S)
-    assert pump.writes == []
+    state.write_text(json.dumps(body))
+    with pytest.raises(StateFileError, match=said):
+        make(state)
 
 
-def test_a_revision_4_entry_stays_with_the_client_that_took_it(tmp_path: Path) -> None:
-    """Taken with nothing else changed (the default silence asked), and kept as that
-    client's: after a reboot, another client coming first doesn't get it, and it triggers on
-    its own client's silence, not the other's. Taken at once, or after the gateway kept it
-    in today's form, still nobody's."""
-    frame = nibe.write_request(OFFSET, FOUND).hex()
-    entry = {"number": 3, "width": 2, "register": OFFSET, "expected": SET, "frame": frame}
-    for comes in (0, SAVE_EVERY_US // S + 60):
-        state = tmp_path / str(comes) / "failsafe.json"
-        state.parent.mkdir()
-        state.write_text(json.dumps({"silence_s": 900, "armed": [entry], "triggered": []}))
-        control = make(state)
-        pump = Pump(control, {OFFSET: SET})
-        if comes:
-            pump.run(60 * S, comes * S, step_us=60 * S)
-            assert list(saved(state)) == [""]  # nobody's yet
-        thermaestro = Client(control, A, comes * S, asking())
-        for t in range(comes + 60, comes + SAVE_EVERY_US // S + 120, 60):
-            thermaestro.send(p.Keepalive(), t * S)
-            pump.run(t * S, t * S)
-        assert pump.writes == []
-        assert list(saved(state)) == [THERMAESTRO.hex()], comes
-        restarted = make(state)  # the gateway rebooted
-        rig = Client(restarted, B, 0, asking(), client=RIG)
-        option = p.find(rig.welcome.options, p.Tag.FAILSAFE)
-        assert option is not None
-        assert option.unpack() == (900, 16, 0, 0)  # nothing held for the rig
-        back = Client(restarted, C, 1 * S, asking())
-        option = p.find(back.welcome.options, p.Tag.FAILSAFE)
-        assert option is not None
-        assert option.unpack() == (900, 16, 1, 0)
-        pump = Pump(restarted, {OFFSET: SET})
-        for t in range(60, 1200, 60):  # the rig offline, Thermaestro talking
-            back.send(p.Keepalive(), t * S)
-            pump.run(t * S, t * S)
-        assert pump.writes == []
-        pump.run(1200 * S, 2100 * S, step_us=60 * S)  # Thermaestro offline too
-        assert pump.writes == [(OFFSET, FOUND)]
-
-
-def test_a_revision_4_state_file_fires_if_nobody_comes(tmp_path: Path) -> None:
+def test_a_state_file_in_this_form_is_loaded(tmp_path: Path) -> None:
     state = tmp_path / "failsafe.json"
-    frame = nibe.write_request(OFFSET, FOUND).hex()
-    entry = {"number": 3, "width": 2, "register": OFFSET, "expected": SET, "frame": frame}
-    state.write_text(json.dumps({"silence_s": 300, "armed": [entry], "triggered": []}))
-    control = make(state)
-    pump = Pump(control, {OFFSET: SET})
-    pump.run(0, 310 * S)
-    assert pump.writes == [(OFFSET, FOUND)]
-    (triggered,) = Client(control, A, 400 * S, asking(300)).after_welcome
-    assert isinstance(triggered, p.Triggered)
-    assert (triggered.entry, triggered.outcome) == (3, p.TriggeredOutcome.PUT_BACK)
+    client = {"id": THERMAESTRO.hex(), "silence_s": 300, "armed": [ENTRY], "triggered": [REPORT]}
+    state.write_text(json.dumps({"clients": [client]}))
+    failsafe = make(state).failsafe
+    assert failsafe is not None
+    known = failsafe.clients[THERMAESTRO]
+    assert (list(known.armed), list(known.triggered)) == ([3], [1])
+
+
+def test_a_state_file_that_cant_be_parsed_is_logged_and_left(tmp_path: Path) -> None:
+    """Not another form, but nothing readable at all: the gateway starts holding nothing, as
+    before, and says so."""
+    state = tmp_path / "failsafe.json"
+    state.write_text("{not json")
+    failsafe = make(state).failsafe
+    assert failsafe is not None
+    assert failsafe.clients == {}
 
 
 def test_no_failsafe_for_a_client_past_those_held_for() -> None:

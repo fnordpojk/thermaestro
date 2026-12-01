@@ -23,7 +23,7 @@ from thermaestro_gateway import nibe
 from thermaestro_gateway import protocol as p
 from thermaestro_gateway.bus import BusStats, Exchange
 from thermaestro_gateway.engine import Engine, Outgoing, Queued
-from thermaestro_gateway.failsafe import DeadMan
+from thermaestro_gateway.failsafe import FailsafeTimeout
 
 Address = tuple[str, int]
 Datagram = tuple[Address, bytes]
@@ -31,7 +31,7 @@ Datagram = tuple[Address, bytes]
 IMPL = "thermaestro-gateway"
 LEASE_S = (10, 120, 600)  # minimum, default, maximum
 HEALTH_INTERVAL_S = (1, 10, 3600)
-SILENT_AFTER_US = 5_000_000
+OFFLINE_AFTER_US = 5_000_000
 ERROR_INTERVAL_US = 1_000_000
 BASE_FEATURES = (
     p.Feature.FATE
@@ -101,7 +101,7 @@ class Control:
         self._last_error_us: dict[Address, int] = {}
         self._bus_active = False
         self.failsafe = (
-            DeadMan(engine.submit, settings.started_us, state=settings.failsafe_state)
+            FailsafeTimeout(engine.submit, settings.started_us, state=settings.failsafe_state)
             if settings.psk is not None and settings.failsafe_state is not None
             else None
         )
@@ -346,7 +346,7 @@ class Control:
         for session in [s for s in self._sessions.values() if s.expires_us <= now_us]:
             self._end(session)
         last = self.bus_stats.last_byte_us
-        active = last is not None and now_us - last < SILENT_AFTER_US
+        active = last is not None and now_us - last < OFFLINE_AFTER_US
         changed, self._bus_active = active != self._bus_active, active
         out: list[Datagram] = []
         for session in self._sessions.values():
