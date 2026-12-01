@@ -70,7 +70,7 @@ class SettingState:
     ref: str
     """`<instance>:<path>`."""
     kind: str
-    """`setting`, `hold` or `trigger`."""
+    """`setting`, `block` or `one_shot`."""
     low: float | None = None
     high: float | None = None
     step: float | None = None

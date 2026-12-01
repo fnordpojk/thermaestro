@@ -1151,7 +1151,7 @@ class Planner:
             said=decision.said,
         )
         if decision.op == "release" and _released(result):
-            # A release ends the effect of `engage`, from when the device took it.
+            # A release ends the effect of `activate`, from when the device took it.
             await self._let_go(decision.setting, _took_effect(result, now))
         if result.outcome == "not_kept":
             self.memory.not_kept[key] = now.timestamp() + NOT_KEPT_S

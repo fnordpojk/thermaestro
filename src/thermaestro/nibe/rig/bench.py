@@ -486,7 +486,7 @@ class Bench:
 
     def put_back_step(self, ref: str, result: Result) -> None:
         path = ref.removeprefix(f"{PUMP}:{profile.UNIT}/")
-        # A block's release awaits no effect of its own: the expectation is `engage`'s.
+        # A block's release awaits no effect of its own: the expectation is `activate`'s.
         detail = None if result.outcome == "awaiting_effect" else result.detail
         self.step(f"restore {path}", result.outcome, detail, self.executor.put_back([ref]))
 

@@ -370,7 +370,7 @@ class ControlledSetting(Model):
     two controlled settings whose lists overlap at the same time."""
     baseline: bool | None = None
     """Whether the core records what it found before the first use; by default it does
-    for the `setting` and `hold` kinds."""
+    for the `setting` and `block` kinds."""
     hazard: Literal["control_sensor"] | None = None
     """A feed into a sensor the device controls with."""
     unavailable: str | None = None
