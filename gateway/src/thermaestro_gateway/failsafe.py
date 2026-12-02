@@ -80,6 +80,9 @@ class Client:
 
 Submit = Callable[[object, p.Request, int], None]
 
+CLIENT_ID_BYTES = 16
+"""The size of the CLIENT_ID option a client says who it is with."""
+U16, U32 = 0xFFFF, 0xFFFF_FFFF
 CLIENT_KEYS = frozenset({"id", "silence_s", "armed", "triggered"})
 ENTRY_KEYS = frozenset({"number", "width", "register", "expected", "frame"})
 OUTCOME_KEYS = frozenset({"entry", "outcome", "register", "read"})
@@ -111,9 +114,12 @@ def _list(path: Path, what: str, found: object) -> list[Any]:
     return found
 
 
-def _int(path: Path, what: str, found: object) -> int:
+def _int(path: Path, what: str, found: object, low: int, high: int) -> int:
+    """A whole number from `low` to `high`: what the gateway could have stored, and can send."""
     if not isinstance(found, int) or isinstance(found, bool):
         raise _refused(path, f"{what} isn't a whole number: {found!r}")
+    if not low <= found <= high:
+        raise _refused(path, f"{what} isn't from {low} to {high}: {found}")
     return found
 
 
@@ -486,7 +492,9 @@ class FailsafeTimeout:
         """What the state file holds. One that can't be read, or isn't JSON at all, is
         logged, and the gateway starts holding nothing. JSON in another form (another
         revision's, keys renamed since, a field of the wrong kind) raises StateFileError:
-        nothing in it is dropped in silence, and nothing is taken from it in part."""
+        nothing in it is dropped in silence, and nothing is taken from it in part. So is
+        a value this gateway couldn't have stored: one out of the protocol's range, or an
+        entry an ARM couldn't have armed."""
         try:
             body = json.loads(path.read_text())
         except FileNotFoundError:
@@ -496,43 +504,62 @@ class FailsafeTimeout:
             return
         found = _keys(path, "the file", body, frozenset({"clients"}))["clients"]
         loaded: dict[bytes, Client] = {}
+        low, _, high = SILENCE_S
+        last = ENTRIES - 1
         for c in (_keys(path, "a client", f, CLIENT_KEYS) for f in _list(path, "clients", found)):
             client = _hex(path, "a client's id", c["id"])
+            if len(client) != CLIENT_ID_BYTES:
+                raise _refused(path, f"client {c['id']} isn't {CLIENT_ID_BYTES} bytes")
             if client in loaded:
                 raise _refused(path, f"client {c['id']} is in it twice")
-            known = Client(_int(path, "a client's silence_s", c["silence_s"]) * 1_000_000, now_us)
+            silence_s = _int(path, "a client's silence_s", c["silence_s"], low, high)
+            known = Client(silence_s * 1_000_000, now_us)
             for item in _list(path, "a client's armed", c["armed"]):
                 raw = _keys(path, "an armed entry", item, ENTRY_KEYS)
                 entry = Entry(
-                    _int(path, "an armed entry's number", raw["number"]),
-                    _int(path, "an armed entry's width", raw["width"]),
-                    _int(path, "an armed entry's register", raw["register"]),
-                    _int(path, "an armed entry's expected", raw["expected"]),
+                    _int(path, "an armed entry's number", raw["number"], 0, last),
+                    _int(path, "an armed entry's width", raw["width"], 2, 4),
+                    _int(path, "an armed entry's register", raw["register"], 0, U16),
+                    _int(path, "an armed entry's expected", raw["expected"], 0, U32),
                     _hex(path, "an armed entry's frame", raw["frame"]),
                 )
+                arm = p.Arm(
+                    entry=entry.number,
+                    width=entry.width,
+                    register=entry.register,
+                    expected=entry.expected,
+                    frame=entry.frame,
+                )
+                refusal = self._refusal(arm, ENTRIES)
+                if refusal is not None:
+                    raise _refused(
+                        path, f"an ARM of entry {entry.number} would be refused: {refusal.name}"
+                    )
                 if entry.number in known.armed:
                     raise _refused(path, f"entry {entry.number} is armed twice for a client")
                 known.armed[entry.number] = entry
             for item in _list(path, "a client's triggered", c["triggered"]):
                 o = _keys(path, "a report", item, OUTCOME_KEYS)
-                code = _int(path, "a report's outcome", o["outcome"])
+                code = _int(path, "a report's outcome", o["outcome"], 0, U32)
                 try:
                     outcome = p.TriggeredOutcome(code)
                 except ValueError:
                     raise _refused(path, f"a report's outcome isn't one: {code}") from None
-                number = _int(path, "a report's entry", o["entry"])
+                number = _int(path, "a report's entry", o["entry"], 0, last)
                 if number in known.triggered:
                     raise _refused(path, f"entry {number} is reported twice for a client")
                 known.triggered[number] = Outcome(
                     number,
                     outcome,
-                    _int(path, "a report's register", o["register"]),
-                    _int(path, "a report's read", o["read"]),
+                    _int(path, "a report's register", o["register"], 0, U16),
+                    _int(path, "a report's read", o["read"], 0, U32),
                     0,
                     now_us,
                 )
             if known.holds:
                 loaded[client] = known
+        if len(loaded) > MAX_CLIENTS:
+            raise _refused(path, f"it holds {len(loaded)} clients, not at most {MAX_CLIENTS}")
         self.clients = loaded
         log.info(
             "fail-safe timeout: %d entries armed for %d clients from %s",

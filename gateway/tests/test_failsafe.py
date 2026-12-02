@@ -565,6 +565,42 @@ def held(**changes: object) -> dict[str, object]:
         (held(id=RIG.hex(), triggered=[{**REPORT, "outcome": 99}]), "outcome isn't one: 99"),
         (held(id=RIG.hex(), triggered=[REPORT, REPORT]), "entry 1 is reported twice"),
         (held(), f"client {THERMAESTRO.hex()} is in it twice"),
+        # In the right form, but out of what the gateway could have stored, or can send.
+        (held(id=bytes(15).hex()), "client 0{30} isn't 16 bytes"),
+        (held(id=RIG.hex(), silence_s=299), "a client's silence_s isn't from 300 to 7200: 299"),
+        (held(id=RIG.hex(), silence_s=7201), "silence_s isn't from 300 to 7200: 7201"),
+        (held(id=RIG.hex(), armed=[{**ENTRY, "number": 16}]), "number isn't from 0 to 15: 16"),
+        (held(id=RIG.hex(), armed=[{**ENTRY, "number": -1}]), "number isn't from 0 to 15: -1"),
+        (held(id=RIG.hex(), armed=[{**ENTRY, "width": 3}]), "would be refused: BAD_WIDTH"),
+        (held(id=RIG.hex(), armed=[{**ENTRY, "width": 8}]), "width isn't from 2 to 4: 8"),
+        (
+            held(id=RIG.hex(), armed=[{**ENTRY, "register": 0x10000}]),
+            "register isn't from 0 to 65535: 65536",
+        ),
+        (
+            held(id=RIG.hex(), armed=[{**ENTRY, "expected": 1 << 32}]),
+            "expected isn't from 0 to 4294967295: 4294967296",
+        ),
+        (
+            held(id=RIG.hex(), armed=[{**ENTRY, "frame": nibe.read_request(OFFSET).hex()}]),
+            "would be refused: INVALID_FRAME",
+        ),
+        (
+            held(id=RIG.hex(), armed=[{**ENTRY, "frame": nibe.write_request(40, FOUND).hex()}]),
+            "would be refused: REGISTER_MISMATCH",
+        ),
+        (
+            held(id=RIG.hex(), triggered=[{**REPORT, "entry": 256}]),
+            "a report's entry isn't from 0 to 15: 256",
+        ),
+        (
+            held(id=RIG.hex(), triggered=[{**REPORT, "register": -1}]),
+            "a report's register isn't from 0 to 65535: -1",
+        ),
+        (
+            held(id=RIG.hex(), triggered=[{**REPORT, "read": 1 << 32}]),
+            "a report's read isn't from 0 to 4294967295",
+        ),
     ],
 )
 def test_a_bad_field_refuses_the_whole_state_file(
@@ -586,6 +622,46 @@ def test_a_state_file_in_this_form_is_loaded(tmp_path: Path) -> None:
     assert failsafe is not None
     known = failsafe.clients[THERMAESTRO]
     assert (list(known.armed), list(known.triggered)) == ([3], [1])
+
+
+def test_more_clients_than_are_held_for_refuse_the_state_file(tmp_path: Path) -> None:
+    state = tmp_path / "failsafe.json"
+    clients = [held(id=bytes([n] * 16).hex()) for n in range(MAX_CLIENTS + 1)]
+    state.write_text(json.dumps({"clients": clients}))
+    with pytest.raises(StateFileError, match=f"holds {MAX_CLIENTS + 1} clients, not at most"):
+        make(state)
+
+
+def test_a_state_file_at_the_edges_is_loaded_and_its_reports_sent(tmp_path: Path) -> None:
+    """Each value at the end of its range loads, and a report holding them reaches the
+    client in its WELCOME: what the gateway can store, it can send."""
+    top, most = 0xFFFF, 0xFFFF_FFFF
+    highest = {
+        "id": THERMAESTRO.hex(),
+        "silence_s": 7200,
+        "armed": [
+            {
+                "number": 15,
+                "width": 4,
+                "register": top,
+                "expected": most,
+                "frame": nibe.write_request(top, 0).hex(),
+            }
+        ],
+        "triggered": [{**REPORT, "entry": 0, "register": 0, "read": 0}],
+    }
+    lowest = held(
+        id=RIG.hex(),
+        armed=[{**ENTRY, "number": 0}],
+        triggered=[{**REPORT, "entry": 15, "register": top, "read": most}],
+    )
+    state = tmp_path / "failsafe.json"
+    state.write_text(json.dumps({"clients": [highest, lowest]}))
+    control = make(state)
+    for who, addr, entry, register, read in ((THERMAESTRO, A, 0, 0, 0), (RIG, B, 15, top, most)):
+        (report,) = Client(control, addr, S, asking(), client=who).after_welcome
+        assert isinstance(report, p.Triggered)
+        assert (report.entry, report.register, report.read) == (entry, register, read)
 
 
 def test_a_state_file_that_cant_be_parsed_is_logged_and_left(tmp_path: Path) -> None:
