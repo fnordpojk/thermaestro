@@ -191,11 +191,7 @@ class FailsafeTimeout:
         """`entries` and `silence_s` as granted to the session."""
         refusal = self._refusal(msg, entries) or self._triggered(client, msg.entry)
         known = self.clients.get(client)
-        if (
-            refusal is None
-            and (known is None or not known.holds)
-            and self._holding(client) >= MAX_CLIENTS
-        ):
+        if refusal is None and not self._occupies(client) and self._holding(client) >= MAX_CLIENTS:
             refusal = p.ArmRefusal.NO_ROOM
         if refusal is not None:
             return p.Armed(entry=msg.entry, result=p.ArmResult.REFUSED, detail=refusal, id=msg.id)
@@ -271,9 +267,18 @@ class FailsafeTimeout:
         done, self._just_triggered = self._just_triggered, []
         return [(client, _report(o, now_us)) for client, o in done]
 
+    def _occupies(self, client: bytes) -> bool:
+        """Whether the gateway holds something for `client`: an entry armed, a report, or
+        the entry being triggered, which is neither until its outcome is stored, but is saved
+        as armed meanwhile."""
+        known = self.clients.get(client)
+        if known is not None and known.holds:
+            return True
+        return self._current is not None and self._current[0] == client
+
     def _holding(self, client: bytes) -> int:
-        """How many other clients the gateway holds entries or reports for."""
-        return sum(1 for c, known in self.clients.items() if c != client and known.holds)
+        """How many other clients the gateway holds something for."""
+        return sum(1 for c in self.clients if c != client and self._occupies(c))
 
     @staticmethod
     def _refusal(msg: p.Arm, entries: int) -> p.ArmRefusal | None:
@@ -456,7 +461,7 @@ class FailsafeTimeout:
                     ],
                 }
                 for client, known in self.clients.items()
-                if known.holds or (self._current is not None and self._current[0] == client)
+                if self._occupies(client)
             ],
         }
         tmp = self._state.with_suffix(".tmp")
@@ -558,8 +563,8 @@ class FailsafeTimeout:
                 )
             if known.holds:
                 loaded[client] = known
-        if len(loaded) > MAX_CLIENTS:
-            raise _refused(path, f"it holds {len(loaded)} clients, not at most {MAX_CLIENTS}")
+        # More clients than it takes on are all kept: the limit is on taking on another, and
+        # each of these holds what is still to be put back or reported.
         self.clients = loaded
         log.info(
             "fail-safe timeout: %d entries armed for %d clients from %s",

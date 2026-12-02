@@ -624,12 +624,24 @@ def test_a_state_file_in_this_form_is_loaded(tmp_path: Path) -> None:
     assert (list(known.armed), list(known.triggered)) == ([3], [1])
 
 
-def test_more_clients_than_are_held_for_refuse_the_state_file(tmp_path: Path) -> None:
+def test_a_state_file_past_the_clients_held_for_is_kept_whole(tmp_path: Path) -> None:
+    """Each holds what is still to be put back or reported; the limit is on taking on another."""
     state = tmp_path / "failsafe.json"
-    clients = [held(id=bytes([n] * 16).hex()) for n in range(MAX_CLIENTS + 1)]
-    state.write_text(json.dumps({"clients": clients}))
-    with pytest.raises(StateFileError, match=f"holds {MAX_CLIENTS + 1} clients, not at most"):
-        make(state)
+    ids = [bytes([n] * 16) for n in range(MAX_CLIENTS + 1)]
+    state.write_text(json.dumps({"clients": [held(id=i.hex()) for i in ids]}))
+    control = make(state)
+    assert control.failsafe is not None
+    assert sorted(control.failsafe.clients) == ids
+    for n, who in enumerate(ids):
+        back = Client(control, ("192.0.2.10", 40000 + n), S, asking(), client=who)
+        (report,) = back.after_welcome
+        assert isinstance(report, p.Triggered)
+        (armed,) = back.send(arm(5), S + 1)  # it has its place already
+        assert isinstance(armed, p.Armed)
+        assert armed.result == p.ArmResult.ARMED
+        back.send(p.Bye(), S + 2)
+    late = Client(control, C, 2 * S, asking(), client=bytes([0xEE] * 16))
+    assert p.find(late.welcome.options, p.Tag.FAILSAFE) is None
 
 
 def test_a_state_file_at_the_edges_is_loaded_and_its_reports_sent(tmp_path: Path) -> None:
@@ -701,6 +713,36 @@ def test_an_arm_past_the_clients_held_for_is_refused() -> None:
     (refused,) = second.send(arm(0), 12 * S)
     assert isinstance(refused, p.Armed)
     assert (refused.result, refused.detail) == (p.ArmResult.REFUSED, p.ArmRefusal.NO_ROOM)
+
+
+def test_a_client_whose_entry_is_being_triggered_keeps_its_place(tmp_path: Path) -> None:
+    """Its last entry is neither armed nor reported while it is triggered, but is saved as
+    armed: another client taking its place would make one more than the gateway holds for."""
+    state = tmp_path / "failsafe.json"
+    control = make(state)
+    offline, other = bytes([0xD0] * 16), bytes([0xE1] * 16)
+    Client(control, ("192.0.2.20", 1), 0, asking(), client=other)  # granted while there's room
+    leaving = Client(control, ("192.0.2.20", 2), 0, asking(300), client=offline)
+    for n in range(MAX_CLIENTS - 1):
+        held = Client(control, ("192.0.2.10", n), 0, asking(), client=bytes([n] * 16))
+        held.send(arm(0), S)
+        held.send(p.Bye(), S + 1)
+    (armed,) = leaving.send(arm(0), 1 * S)
+    assert isinstance(armed, p.Armed)
+    assert armed.result == p.ArmResult.ARMED
+    control.tick(302 * S)  # its read is out
+    assert control.failsafe is not None
+    assert not control.failsafe.clients[offline].armed  # being triggered, not armed
+    waiting = Client(control, ("192.0.2.20", 1), 303 * S, asking(), client=other)
+    assert p.find(waiting.welcome.options, p.Tag.FAILSAFE) is not None  # known, so granted again
+    (refused,) = waiting.send(arm(0), 303 * S + 1)
+    assert isinstance(refused, p.Armed)
+    assert (refused.result, refused.detail) == (p.ArmResult.REFUSED, p.ArmRefusal.NO_ROOM)
+    late = Client(control, C, 303 * S, asking(), client=bytes([0xEE] * 16))
+    assert p.find(late.welcome.options, p.Tag.FAILSAFE) is None
+    control.shutdown(304 * S)
+    assert len(saved(state)) == MAX_CLIENTS
+    assert len(make(state).failsafe.clients) == MAX_CLIENTS  # type: ignore[union-attr]
 
 
 def test_an_arm_that_cant_be_saved_is_refused(tmp_path: Path) -> None:
