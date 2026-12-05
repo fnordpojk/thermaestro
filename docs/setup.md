@@ -161,7 +161,7 @@ Each sensor also has:
 - **Where:** in a room, outdoors, or elsewhere, and which room;
 - **the room's reference:** this sensor alone gives the room's temperature;
 - **Calibration:** added to each value;
-- **Stale after (minutes):** when a value stops counting. Leave it empty and Thermaestro learns it from how often the sensor reports, between 60 and 720 minutes. An on/off sensor or an alarm from Home Assistant reports only when it changes: it counts for as long as Thermaestro is connected to Home Assistant, however long it stays the same, unless Home Assistant says it is unavailable.
+- **Stale after (minutes):** when a value stops counting. Leave it empty and Thermaestro learns it from how often the sensor reports, between 60 and 720 minutes. An on/off sensor or an alarm from Home Assistant reports only when it changes: it counts for as long as Thermaestro is connected to Home Assistant, however long it stays the same, unless Home Assistant says it is unavailable or unknown.
 
 A burglar alarm in Home Assistant (an alarm panel) can be picked like any other entity, placed elsewhere: its state is shown and stored (disarmed, armed for the night, armed away, and so on).
 
@@ -171,7 +171,7 @@ A burglar alarm in Home Assistant (an alarm panel) can be picked like any other 
 
 What one more kWh costs is a stack of layers: the spot price, the supplier's adders, taxes and grid fees, and VAT. Thermaestro adds them per 15 minutes, and refuses a stack that counts something twice.
 
-1. **Spot price:** choose your bidding zone and **Show its sources**. Thermaestro suggests a source for the zone and a fallback for a day the first has none. Every zone of a country takes its prices from the same source. Saving sets up the source and adds the spot layer to the stack.
+1. **Spot price:** choose your bidding zone and **Show its sources**. Thermaestro suggests a source for the zone and, where there is one, a fallback for a day the first has none. Every zone of a country takes its prices from the same source. Saving sets up the source and adds the spot layer to the stack.
 
    | where | suggested source |
    |---|---|
@@ -187,7 +187,7 @@ What one more kWh costs is a stack of layers: the spot price, the supplier's add
    **Denmark:** **Show the grid companies** lists every grid company's household tariff from Energi Data Service (Energinet's open data, no account); pick yours. Thermaestro then reads its tariff hour by hour (with any rebate on it), Energinet's transmission and system tariffs, and the electricity tax, and adds each as a layer where no layer has its role yet. Nothing about the house is sent.
 5. **Grid rules:** your grid company's rules, entered by hand from its price list.
    - **A time-of-use price:** a base price per kWh, and the prices that apply instead at some times (months, working days or weekends, hours). The first that holds applies. It becomes a layer of the stack by itself.
-   - **A power charge:** when power counts, how it is measured (per 15 minutes or per hour), how many of the month's highest intervals are averaged, whether on different days, and the price per kW. While it is in force, in its window, the planner keeps the house under the month's highest intervals so far, so a new one doesn't raise the bill. That needs the house's power from a meter (a `grid.import.power` sensor, in W or kW), and a rule that says how it is measured and how many intervals count. An interval's power is its mean over time, as its energy is billed; one the meter's readings cover less than half of (the meter or Thermaestro down) isn't counted.
+   - **A power charge:** when power counts, how it is measured (per 15 minutes or per hour), how many of the month's highest intervals are averaged, whether on different days, and the price per kW (shown with the rule; the planner doesn't reckon with it). While it is in force, in its window, the planner keeps the house under the month's highest intervals so far, so a new one doesn't raise the bill. That needs the house's power from a meter (a `grid.import.power` sensor, in W or kW), and a rule that says how it is measured and how many intervals count. An interval's power is its mean over time, as its energy is billed; one the meter's readings cover less than half of (the meter or Thermaestro down) isn't counted.
    - **A subscribed power:** the most the house may draw; the planner keeps under it.
    - Leave a field empty when the grid company doesn't say: the rule lists it as not given. Working days leave out public holidays, from the calendar chosen under House. A rule's clock is civil time, or normal time all year where the grid company measures so. A rule that is paused, announced or withdrawn is stored and charges nothing.
 6. **Layers:** add the series the sources offer, or fixed amounts per kWh for the supplier's charge, energy tax, a flat grid fee, levies or subsidies, each with or without VAT. Leave out no part of what a kWh costs, flat ones included: the planners weigh how much electricity a plan uses, not only when, and a kWh priced too low makes using more look cheaper than it is. The prices page and Setup → Control say what is missing.
@@ -201,8 +201,8 @@ Forecasts for the location, which must be set first, under House.
 
 **Add a provider:**
 
-- **MET Norway:** the forecast behind Yr, for the whole world. No sunlight.
-- **SMHI:** Sweden's forecast, for the Nordic and Baltic countries only. Thermaestro derives the dew point and sunlight.
+- **MET Norway:** the forecast behind Yr, for the whole world. Thermaestro derives sunlight from its cloud cover.
+- **SMHI:** Sweden's forecast, for the Nordic and Baltic countries only. Thermaestro derives the dew point, and sunlight from its cloud cover.
 - **Open-Meteo:** many national and global models through one service, sunlight included, with a model to choose. Free for non-commercial use.
 - **Home Assistant:** a weather entity's hourly forecast, to stand in while the chosen provider has none. Offered once Home Assistant is connected.
 
@@ -309,7 +309,7 @@ Where a brine flow is entered for the pump (under the pump's settings), the heat
 
 **A pool** is learned from its temperature, the outdoor temperature and the hours the compressor ran on it, once a day is over: how many degrees an hour of the compressor's heat gives it, and how much of its lead over the outdoor temperature it loses an hour. It is evaluated on its last four days against the pool staying as it was.
 
-**How far the forecasts miss**, per weather provider, from what Weather stores (its temperature forecast 1, 6, 24 and 48 hours ahead alongside the outdoor reference measured then, see Weather): the **bias**, how far it runs warm or cold on average at each lead time, is evaluated on the last week against the forecast as given, with the bias from the weeks before; once validated, the planner takes it off the temperature it heats ahead for (in between the lead times, by straight lines). The **spread**, how far the forecast missed nine times in ten over 30 days, is shown and stored for the optimizer's margin on intents marked must.
+**How far the forecasts miss**, per weather provider, from what Weather stores (its temperature forecast 1, 6, 24 and 48 hours ahead alongside the outdoor reference measured then, see Weather): the **bias**, how far it runs warm or cold on average at each lead time, is evaluated on the last week against the forecast as given, with the bias from the weeks before; once validated, the planner takes it off the temperature it heats ahead for (in between the lead times, by straight lines). The **spread**, how far the forecast missed nine times in ten over 30 days, is shown; nothing plans with it yet (the optimizer keeps a fixed 1 °C margin on hot water marked must).
 
 **Suggested from the week**: once a tank's week has been validated, the hours when hot water is drawn most, week after week, that no hot-water time covers yet, are offered as hot-water times: "Hot water at 50 °C by 07:00 on Monday, Tuesday, …", at the tank's hot-water preset where there is one, else at its stop temperature. **Ask for it** asks for it as a permanent intent, as the Intents page would, with your rights; **Not now** doesn't offer it again for eight weeks. Nothing is applied unless asked for.
 
@@ -345,7 +345,7 @@ Where [the optimizer](optimizer.md) plans an intent, its state says how it stand
 
 The overview says whether anyone seems to be home, why, and since when, from what the house shows. The house learns internal heat gains from it (see Learned), and a plan with that model expects it to hold; nothing heats less while nobody is home yet, and **Away** on the Intents page stays what the household asked, whatever this says.
 
-- **A burglar alarm** in Home Assistant, added as a sensor measuring Alarm: armed for away, or vacation, is nobody home at once; armed for the night, or with someone home, is someone home; disarmed or set off is someone there. While it is armed for away, a presence sensor or hot water drawn doesn't end the absence (a pet; a person would have set the alarm off). A short gap in what is known of it, such as Home Assistant restarting, doesn't end it either, if the alarm is still armed for away once known again; hot water drawn meanwhile does.
+- **A burglar alarm** in Home Assistant, added as a sensor measuring Alarm: armed for away, or vacation, is nobody home at once; armed for the night, or with someone home, is someone home; disarmed or set off is someone there. While it is armed for away, a presence sensor or hot water drawn doesn't end the absence (a pet; a person would have set the alarm off). A short gap in what is known of it, such as Home Assistant restarting, doesn't end it either, if the alarm is still armed for away once known again; hot water drawn meanwhile does, and so does activity spread over half an hour.
 - **Presence, occupancy and motion sensors:** one turning on is activity, for a moment; one that stays on is activity for as long as it does, never quiet. Activity spread over half an hour is someone home, so a sensor on for half an hour is too. One stuck on keeps the house from being concluded empty from quiet (an alarm armed for away still is).
 - **Hot water drawn**, from the tank's readings once they are usable (see Learned): someone home.
 - **Nobody home from quiet:** 12 hours in which every source above was observed and showed nothing, the household's quiet hours not counted; 24 hours where the house has only one of them. A source not observed (Home Assistant away, a sensor unavailable, Thermaestro stopped) starts the count again: no sign of anyone isn't a sign of nobody, unless everything that could show someone was observed.
