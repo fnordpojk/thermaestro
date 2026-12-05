@@ -35,7 +35,7 @@ uv run thermaestro run
 
 ## Where things live
 
-| | Docker | Raspberry Pi | |
+| | Docker | Run directly | |
 |---|---|---|---|
 | configuration | `/config` (`./config` next to `compose.yaml`) | `/etc/thermaestro` | the start-up file, `thermaestro.toml` |
 | state | `/data` (the `thermaestro_data` volume) | `/var/lib/thermaestro` | everything else |

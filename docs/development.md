@@ -56,6 +56,9 @@ uv sync --all-packages
 | `nibe-logset MODEL OUTPUT` | Write a LOG.SET for a Nibe bus pump, to copy to a USB stick |
 | `probe HOST` | Read a Nibe pump, writing nothing to it ([probe.md](probe.md)) |
 | `rig CHECK HOST [--write]` | Try a setting on a Nibe pump through the write path, and restore it; read-only without `--write` ([rig.md](rig.md)) |
+| `import nibepi CONFIG` | Read NibePi's `config.json` and say what Thermaestro would make of it, changing nothing ([nibepi.md](nibepi.md)) |
+| `export OUTPUT [--days N]` | Write a period of what was recorded, decided and learned, without accounts, secrets, addresses or coordinates ([replay.md](replay.md)) |
+| `replay EXPORT OUT [--labels CSV]` | Run the learners over an export, day by day, as they would have run then ([replay.md](replay.md)) |
 
 `--log-level` (before the command) sets the log level; the default is INFO.
 
