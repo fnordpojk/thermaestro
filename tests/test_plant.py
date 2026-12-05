@@ -210,7 +210,7 @@ def test_the_registers_follow() -> None:
 def test_writes_as_the_pump_takes_them() -> None:
     plant = begin(draw(1))
     plant.refuse.add(47011)
-    plant.not_kept.add(47041)
+    plant.not_retained.add(47041)
     assert not plant.write(47011, 2)
     assert plant.write(47041, 0)
     assert plant.word(47041) == 1

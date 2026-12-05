@@ -144,7 +144,7 @@ async def test_the_short_cycle_guard_airing_and_waits_outlast_a_restart(tmp_path
     stored = Memory(
         stopped=t - 300,
         aired={"room.hall/temperature": t - 600},
-        not_kept={'pump:hp1/cs1/heating.offset set {"value": 2}': t + 1000},
+        not_retained={'pump:hp1/cs1/heating.offset set {"value": 2}': t + 1000},
         effects=[Effect("pump:hp1/dhw/boost", "boost now, as asked", NOW, 900.0)],
     )
     async with await Database.open(tmp_path / "t.db") as db:

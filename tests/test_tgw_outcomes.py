@@ -601,7 +601,7 @@ async def test_the_failsafe_unanswered_and_its_reports_awaited(
     assert await keyed.arm(0, 2, REGISTER, 2, back) is None
     assert gateway.arms == keyed.config.failsafe_tries
     report = p.Triggered(
-        entry=3, outcome=p.TriggeredOutcome.PUT_BACK, register=REGISTER, triggered_us=0
+        entry=3, outcome=p.TriggeredOutcome.RESTORED, register=REGISTER, triggered_us=0
     )
     gateway.send(report)
     await until(lambda: keyed.triggered)

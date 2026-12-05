@@ -182,7 +182,7 @@ def test_a_change_made_elsewhere_is_released(tmp_path: Path) -> None:
     run(s, body)
 
 
-def test_accepted_but_not_kept(tmp_path: Path) -> None:
+def test_accepted_but_not_retained(tmp_path: Path) -> None:
     s = scenario()
 
     async def body() -> None:
@@ -190,17 +190,17 @@ def test_accepted_but_not_kept(tmp_path: Path) -> None:
         async with running(sim):
             assert isinstance(sim.plant, Plant)
             found = signed(sim.plant.registers[47011], 8)
-            sim.plant.not_kept.add(47011)
+            sim.plant.not_retained.add(47011)
             result = await sim.act("cs1/heating.offset", "set", {"value": 2})
             assert (result.outcome, result.detail) == (
-                "not_kept",
+                "not_retained",
                 f"accepted, but it reads {found}",
             )
 
     run(s, body)
 
 
-def test_a_offline_planner_has_everything_restored(tmp_path: Path) -> None:
+def test_an_offline_planner_has_everything_restored(tmp_path: Path) -> None:
     s = scenario()
 
     async def body() -> None:

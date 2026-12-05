@@ -981,6 +981,33 @@ MIGRATIONS: tuple[str, ...] = (
     """,
     # 46: messages still in the words the terms replaced, where they are stored
     TERMS_REWORDING,
+    # 47: the last stored values in the replaced words: an act's outcome `not_retained` and
+    # the planner's memory of one, the event kind `setting.released`, and the fail-safe
+    # timeout's outcome `restored` in a plugin's reports not yet acknowledged
+    """
+    UPDATE acts SET outcome = 'not_retained' WHERE outcome = 'not_kept';
+    UPDATE planner_memory
+    SET body = json_remove(
+        json_set(body, '$.not_retained', json(json_extract(body, '$.not_kept'))), '$.not_kept'
+    )
+    WHERE json_type(body, '$.not_kept') IS NOT NULL;
+    UPDATE events SET kind = 'setting.released' WHERE kind = 'setting.let_go';
+    UPDATE events SET key = 'setting.released:' || substr(key, 16)
+    WHERE substr(key, 1, 15) = 'setting.let_go:';
+    UPDATE config
+    SET body = json_set(body, '$.data.failsafe_reported', json((
+        SELECT json_group_object(item.key, json(
+            CASE WHEN json_extract(item.value, '$.outcome') = 'put_back'
+            THEN json_set(item.value, '$.outcome', 'restored')
+            ELSE item.value END))
+        FROM json_each(body, '$.data.failsafe_reported') AS item
+    )))
+    WHERE kind = 'plugin_state' AND json_type(body, '$.data.failsafe_reported') = 'object'
+      AND EXISTS (
+        SELECT 1 FROM json_each(body, '$.data.failsafe_reported') AS item
+        WHERE json_extract(item.value, '$.outcome') = 'put_back'
+      );
+    """,
 )
 VERSION = len(MIGRATIONS)
 
@@ -1030,6 +1057,12 @@ RENAMED: dict[int, dict[str, str]] = {
     },
     44: {"proved": "validated", "judged": "evaluated"},
     45: {"kept": "stored", "seen": "observed"},
+    47: {
+        "not_kept": "not_retained",
+        "setting.let_go": "setting.released",
+        "put_back": "restored",
+        "not_put_back": "unrestored",
+    },
 }
 """What each renaming migration renamed, old name to new: the audit log, which is never
 rewritten, gets one entry with these on the start where they run, so its older entries can

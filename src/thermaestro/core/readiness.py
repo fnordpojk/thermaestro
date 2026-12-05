@@ -36,7 +36,7 @@ def readiness(
     write: dict[str, Any] = (
         executor.readiness()
         if executor is not None
-        else {"planner": "none", "not_put_back": 0, "in_flight": 0, "tasks_down": 0}
+        else {"planner": "none", "unrestored": 0, "in_flight": 0, "tasks_down": 0}
     )
     planning = planner.readiness(now) if planner is not None else None
     instances = host.instances.items() if host is not None else ()
@@ -63,7 +63,7 @@ def readiness(
         and not stale
         and history == "writing"
         and not tasks
-        and not write["not_put_back"]
+        and not write["unrestored"]
     )
     return {
         "ready": ready,
@@ -73,6 +73,6 @@ def readiness(
         "inputs_stale": stale,
         "history": history,
         "tasks_down": tasks,
-        "not_put_back": write["not_put_back"],
+        "unrestored": write["unrestored"],
         "in_flight": write["in_flight"],
     }

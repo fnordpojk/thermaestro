@@ -60,8 +60,8 @@ async def test_a_refused_write(client: PlainClient, pump: SimPump) -> None:
     assert (await client.write(47011, 1, timeout=5)).result is WriteResult.REFUSED
 
 
-async def test_accepted_isnt_kept(client: PlainClient, pump: SimPump) -> None:
-    pump.not_kept.add(47387)
+async def test_accepted_isnt_retained(client: PlainClient, pump: SimPump) -> None:
+    pump.not_retained.add(47387)
     outcome = await client.write(47387, 0, timeout=5)
     assert outcome.result is WriteResult.ACCEPTED
     assert outcome.t_result is not None

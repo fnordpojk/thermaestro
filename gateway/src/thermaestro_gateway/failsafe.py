@@ -68,7 +68,7 @@ class Outcome:
 
 @dataclass(slots=True)
 class Client:
-    silence_us: int
+    failsafe_us: int
     heard_us: int
     armed: dict[int, Entry] = field(default_factory=dict)
     triggered: dict[int, Outcome] = field(default_factory=dict)
@@ -83,7 +83,7 @@ Submit = Callable[[object, p.Request, int], None]
 CLIENT_ID_BYTES = 16
 """The size of the CLIENT_ID option a client says who it is with."""
 U16, U32 = 0xFFFF, 0xFFFF_FFFF
-CLIENT_KEYS = frozenset({"id", "silence_s", "armed", "triggered"})
+CLIENT_KEYS = frozenset({"id", "failsafe_s", "armed", "triggered"})
 ENTRY_KEYS = frozenset({"number", "width", "register", "expected", "frame"})
 OUTCOME_KEYS = frozenset({"entry", "outcome", "register", "read"})
 
@@ -164,8 +164,8 @@ class FailsafeTimeout:
                 return None
             else:
                 known = self.clients[client] = Client(seconds * 1_000_000, now_us)
-        if seconds * 1_000_000 != known.silence_us:
-            known.silence_us = seconds * 1_000_000
+        if seconds * 1_000_000 != known.failsafe_us:
+            known.failsafe_us = seconds * 1_000_000
             self._dirty = True
         return seconds, min(max(asked_entries, 0), ENTRIES)
 
@@ -187,8 +187,8 @@ class FailsafeTimeout:
             self._triggering.discard(client)
             self._queue = [(c, e) for c, e in self._queue if c != client]
 
-    def arm(self, client: bytes, msg: p.Arm, entries: int, silence_s: int, now_us: int) -> p.Armed:
-        """`entries` and `silence_s` as granted to the session."""
+    def arm(self, client: bytes, msg: p.Arm, entries: int, failsafe_s: int, now_us: int) -> p.Armed:
+        """`entries` and `failsafe_s` as granted to the session."""
         refusal = self._refusal(msg, entries) or self._triggered(client, msg.entry)
         known = self.clients.get(client)
         if refusal is None and not self._occupies(client) and self._holding(client) >= MAX_CLIENTS:
@@ -196,7 +196,7 @@ class FailsafeTimeout:
         if refusal is not None:
             return p.Armed(entry=msg.entry, result=p.ArmResult.REFUSED, detail=refusal, id=msg.id)
         if known is None:  # it held nothing, and was forgotten while its session lasted
-            known = self.clients[client] = Client(silence_s * 1_000_000, now_us)
+            known = self.clients[client] = Client(failsafe_s * 1_000_000, now_us)
         before = known.armed.get(msg.entry)
         known.armed[msg.entry] = Entry(msg.entry, msg.width, msg.register, msg.expected, msg.frame)
         # Saved before it is confirmed: a client sent "armed" may stop, and a reboot of the
@@ -304,11 +304,11 @@ class FailsafeTimeout:
             if (
                 client not in self._triggering
                 and known.armed
-                and now_us - known.heard_us >= known.silence_us
+                and now_us - known.heard_us >= known.failsafe_us
             ):
                 log.warning(
-                    "fail-safe timeout: a client offline for %d s, putting %d back",
-                    known.silence_us // 10**6,
+                    "fail-safe timeout: a client offline for %d s, restoring %d",
+                    known.failsafe_us // 10**6,
                     len(known.armed),
                 )
                 self._triggering.add(client)
@@ -336,7 +336,7 @@ class FailsafeTimeout:
         for client in [
             c
             for c, known in self.clients.items()
-            if not known.holds and c not in busy and now_us - known.heard_us >= known.silence_us
+            if not known.holds and c not in busy and now_us - known.heard_us >= known.failsafe_us
         ]:
             del self.clients[client]
 
@@ -368,7 +368,7 @@ class FailsafeTimeout:
             elif value == _restores(entry):
                 # Already restored: a triggering before a restart wrote it, or someone did.
                 self._done(
-                    Outcome(entry.number, p.TriggeredOutcome.PUT_BACK, entry.register, value),
+                    Outcome(entry.number, p.TriggeredOutcome.RESTORED, entry.register, value),
                     now_us,
                 )
             elif value != entry.expected & _mask(entry.width):
@@ -380,7 +380,7 @@ class FailsafeTimeout:
                 self._request(nibe.WRITE_TOKEN, entry.frame, "write", now_us)
         else:
             taken = bool(payload) and payload[0] == 1
-            outcome = p.TriggeredOutcome.PUT_BACK if taken else p.TriggeredOutcome.REFUSED
+            outcome = p.TriggeredOutcome.RESTORED if taken else p.TriggeredOutcome.REFUSED
             self._done(Outcome(entry.number, outcome, entry.register, entry.expected), now_us)
 
     def _next(self, now_us: int) -> None:
@@ -446,7 +446,7 @@ class FailsafeTimeout:
             "clients": [
                 {
                     "id": client.hex(),
-                    "silence_s": known.silence_us // 1_000_000,
+                    "failsafe_s": known.failsafe_us // 1_000_000,
                     "armed": [
                         {**asdict(e), "frame": e.frame.hex()} for e in self._stored(client, known)
                     ],
@@ -517,8 +517,8 @@ class FailsafeTimeout:
                 raise _refused(path, f"client {c['id']} isn't {CLIENT_ID_BYTES} bytes")
             if client in loaded:
                 raise _refused(path, f"client {c['id']} is in it twice")
-            silence_s = _int(path, "a client's silence_s", c["silence_s"], low, high)
-            known = Client(silence_s * 1_000_000, now_us)
+            failsafe_s = _int(path, "a client's failsafe_s", c["failsafe_s"], low, high)
+            known = Client(failsafe_s * 1_000_000, now_us)
             for item in _list(path, "a client's armed", c["armed"]):
                 raw = _keys(path, "an armed entry", item, ENTRY_KEYS)
                 entry = Entry(

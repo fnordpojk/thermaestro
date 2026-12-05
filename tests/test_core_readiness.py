@@ -13,7 +13,7 @@ NOW = 2_000_000_000.0
 
 
 def executor(**kw: Any) -> Any:
-    state = {"planner": "running", "not_put_back": 0, "in_flight": 0, "tasks_down": 0}
+    state = {"planner": "running", "unrestored": 0, "in_flight": 0, "tasks_down": 0}
     return SimpleNamespace(readiness=lambda: state | kw)
 
 
@@ -66,14 +66,14 @@ async def test_ready_only_with_everything_running(tmp_path: Path) -> None:
             "inputs_stale": 0,
             "history": "writing",
             "tasks_down": 0,
-            "not_put_back": 0,
+            "unrestored": 0,
             "in_flight": 0,
         }
         assert ask(planner=planner(age=ROUND_S + 1))["ready"] is False  # no whole round
         assert ask(planner=planner(age=None))["ready"] is False
         assert ask(planner=planner(running=False))["tasks_down"] == 1
         assert ask(executor=executor(tasks_down=1))["ready"] is False  # a loop of the write path
-        assert ask(executor=executor(not_put_back=1))["ready"] is False
+        assert ask(executor=executor(unrestored=1))["ready"] is False
         down = cast(Any, SimpleNamespace(instances={"pump": pump(State.RESTARTING)}))
         assert ask(host=down)["devices_down"] == 1
         values.flushed = NOW - 181  # three of its periods and more

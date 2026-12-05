@@ -123,7 +123,7 @@ class Plant:
     registers32: dict[int, int] = field(default_factory=dict)
     refuse: set[int] = field(default_factory=set)
     """Registers whose writes the pump refuses."""
-    not_kept: set[int] = field(default_factory=set)
+    not_retained: set[int] = field(default_factory=set)
     """Registers whose writes the pump accepts and drops."""
     zones: list[Zone] = field(default_factory=list)
     top: float = 48.0
@@ -230,12 +230,12 @@ class Plant:
     # --- writing ---------------------------------------------------------------------------
 
     def write(self, register: int, value: int) -> bool:
-        """A write over the bus: whether the pump accepted it. Accepted isn't kept for
-        `not_kept` registers; the auxiliary heater's stop is kept no higher than the heating stop,
-        as the manual says."""
+        """A write over the bus: whether the pump accepted it. Accepted isn't retained for
+        `not_retained` registers; the auxiliary heater's stop is kept no higher than the
+        heating stop, as the manual says."""
         if register in self.refuse:
             return False
-        if register in self.not_kept:
+        if register in self.not_retained:
             return True
         word = value & 0xFFFF
         if register == 47376:

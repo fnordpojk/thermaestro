@@ -136,8 +136,8 @@ FATES: dict[WriteResult, FateStage] = {
     WriteResult.NOT_TAKEN: "dropped",
     WriteResult.UNKNOWN: "unknown",
 }
-OUTCOMES: dict[int, Literal["put_back", "refused", "skipped", "no_answer"]] = {
-    TriggeredOutcome.PUT_BACK: "put_back",
+OUTCOMES: dict[int, Literal["restored", "refused", "skipped", "no_answer"]] = {
+    TriggeredOutcome.RESTORED: "restored",
     TriggeredOutcome.REFUSED: "refused",
     TriggeredOutcome.SKIPPED: "skipped",
     TriggeredOutcome.NO_ANSWER: "no_answer",
@@ -238,7 +238,7 @@ class NibePlugin:
         self.blocks: dict[str, dict[str, Any]] = {}
         """Per block activated: the register written and the value to restore (and for the
         hot-water block, the mode it was activated in). Stored across restarts."""
-        self.put_back: dict[str, dict[str, Any]] = {}
+        self.failsafe_restored: dict[str, dict[str, Any]] = {}
         """Per block the gateway's fail-safe timeout restored in this run, the block it
         ended: a release asked before the core heard of it finds nothing left to do."""
         self.armed: dict[str, list[dict[str, int]]] = {}
@@ -1344,17 +1344,17 @@ class NibePlugin:
         now = await self._fresh(register)
         still = stored is not None and stored["register"] == register and _same(now, activated)
         if stored is not None and still:
-            put_back = stored["value"]  # activated before, and still: what was found then
+            restore_value = stored["value"]  # activated before, and still: what was found then
         elif spec.starts is not None and now <= activated:
             raise Refused(
                 f"the start temperature already reads {now:g} °C, so what to restore isn't known"
             )
         else:
-            put_back = now
-        self.blocks[spec.path] = {"register": register, "value": put_back, **extra}
-        self.put_back.pop(spec.path, None)
+            restore_value = now
+        self.blocks[spec.path] = {"register": register, "value": restore_value, **extra}
+        self.failsafe_restored.pop(spec.path, None)
         await self._save()  # before the write: a crash right after it still knows
-        written, back = self._encoded(register, activated), self._encoded(register, put_back)
+        written, back = self._encoded(register, activated), self._encoded(register, restore_value)
         armed = None
         try:
             if written is not None and back is not None and written != back:
@@ -1374,7 +1374,7 @@ class NibePlugin:
 
     async def _release(self, spec: profile.Spec) -> WriteOutcome:
         stored = self.blocks.get(spec.path)
-        ended = self.put_back.pop(spec.path, None)
+        ended = self.failsafe_restored.pop(spec.path, None)
         if stored is None and ended is not None:
             return WriteOutcome(
                 int(ended["register"]),
@@ -1834,14 +1834,14 @@ class NibePlugin:
             self._drop(path, [record])
             return
         put: list[float | int] | None = None
-        if outcome in ("put_back", "skipped"):
+        if outcome in ("restored", "skipped"):
             self.armed.pop(path, None)
             ended = self.blocks.pop(path, None)
-            if ended is not None and outcome == "put_back":
-                self.put_back[path] = ended
+            if ended is not None and outcome == "restored":
+                self.failsafe_restored[path] = ended
             self.disarming.update(k["entry"] for k in others)
             may = self.may_hold.pop(report.entry, [])
-            if outcome == "put_back":
+            if outcome == "restored":
                 # Every value it may have written, its own first: an edit that stopped
                 # half-way may have left the entry's own one not the core's baseline.
                 values = (self._read_value_of(report.register, v) for v in [record["back"], *may])

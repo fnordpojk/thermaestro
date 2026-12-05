@@ -201,7 +201,7 @@ Lease 120 s (granted between 10 and 600), health interval 10 s (1 to 3600), answ
 
 ARMED `result` (u8): 1 `ARMED`, 2 `DISARMED` (also the answer to ACK_TRIGGERED), 3 `REFUSED`. Its `detail` for a refusal (u16): 1 `NOT_GRANTED` (the session wasn't granted the fail-safe timeout), 2 `NO_SUCH_ENTRY` (past the entries granted), 3 `INVALID_FRAME` (not a valid `C0 6B` write of 6 data bytes), 4 `REGISTER_MISMATCH` (the frame writes another register), 5 `BAD_WIDTH`, 6 `TRIGGERED` (the entry is being triggered, or its outcome isn't acknowledged yet), 7 `NO_ROOM` (the gateway holds entries or reports for as many other clients as it can), 8 `NOT_STORED` (the entry couldn't be saved, so it isn't armed).
 
-TRIGGERED `outcome` (u8): 1 `PUT_BACK` (the pump's `0x6C` was 1), 2 `REFUSED` (it was 0), 3 `SKIPPED` (the register no longer held `expected`; `read` is what it held), 4 `NO_ANSWER` (the read or the write got no answer, an ambiguous one, or was dropped).
+TRIGGERED `outcome` (u8): 1 `RESTORED` (the pump's `0x6C` was 1), 2 `REFUSED` (it was 0), 3 `SKIPPED` (the register no longer held `expected`; `read` is what it held), 4 `NO_ANSWER` (the read or the write got no answer, an ambiguous one, or was dropped).
 
 ## 8. A request's life, and pairing answers
 
@@ -365,7 +365,7 @@ A second ARM for an entry replaces the first. DISARM drops an entry: the client 
 2. It compares the answer's value with `expected`. A 2-byte entry compares the first word after the register; a 4-byte entry compares both, the first as the low half.
 3. **If they match,** it sends `frame`, as a protocol write of its own, waiting for the write in flight as any other. **If not,** someone changed the register while the client was away, and the gateway leaves it as it is (`SKIPPED`).
 
-Each entry is triggered once, and then holds an outcome (§7.10) instead of being armed. A register that already holds what `frame` writes (a triggering before a restart wrote it, or someone restored it) counts as `PUT_BACK`, and isn't written again. A session of that client that starts meanwhile stops the triggering of its entries after the one under way; the rest stay armed. There is no read-back after the write: accepted isn't applied (§2), so the client reads the register when it returns.
+Each entry is triggered once, and then holds an outcome (§7.10) instead of being armed. A register that already holds what `frame` writes (a triggering before a restart wrote it, or someone restored it) counts as `RESTORED`, and isn't written again. A session of that client that starts meanwhile stops the triggering of its entries after the one under way; the rest stay armed. There is no read-back after the write: accepted isn't applied (§2), so the client reads the register when it returns.
 
 **Coming back.** After a WELCOME that grants the fail-safe timeout, the gateway sends one TRIGGERED for each of the client's entries that has been triggered since it last acknowledged it: `outcome`, the `register`, `read` (the value found), and `triggered_us`, the gateway's clock when it was triggered (0 when that was before the gateway restarted). An entry whose triggering finishes after that (the one under way as the session started) is reported at once to that client's sessions, as is any that is triggered while one lingers. The client answers each with ACK_TRIGGERED once it has taken it in. Until then, every later WELCOME reports it again.
 

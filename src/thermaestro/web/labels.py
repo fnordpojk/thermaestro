@@ -615,7 +615,7 @@ def _named(name: object) -> str:
 
 OUTCOMES = {
     "verified": mark("done, and read back"),
-    "not_kept": mark("accepted, but it didn't stick"),
+    "not_retained": mark("accepted, but it didn't stick"),
     "unverifiable": mark("sent; it can't be checked"),
     "awaiting_effect": mark("sent; its effect is awaited"),
     "timeout": mark("no answer in time"),

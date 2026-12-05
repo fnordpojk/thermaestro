@@ -87,8 +87,8 @@ async def test_a_refused_write(client: TgwClient, pump: SimPump) -> None:
     assert (await client.write(47011, 1, timeout=5)).result is WriteResult.REFUSED
 
 
-async def test_accepted_isnt_kept(client: TgwClient, pump: SimPump) -> None:
-    pump.not_kept.add(47387)
+async def test_accepted_isnt_retained(client: TgwClient, pump: SimPump) -> None:
+    pump.not_retained.add(47387)
     outcome = await client.write(47387, 0, timeout=5)
     assert outcome.result is WriteResult.ACCEPTED
     assert outcome.t_result is not None
@@ -188,7 +188,7 @@ async def test_a_triggered_report_waits_until_it_is_acknowledged(gateway_with_ps
     failsafe = gateway_with_psk.control.failsafe
     assert failsafe is not None
     failsafe.clients[CLIENT] = Client(900_000_000, 0)
-    failsafe.clients[CLIENT].triggered[3] = Outcome(3, p.TriggeredOutcome.PUT_BACK, 47011, 0xFFFC)
+    failsafe.clients[CLIENT].triggered[3] = Outcome(3, p.TriggeredOutcome.RESTORED, 47011, 0xFFFC)
     c = client_for(gateway_with_psk, PSK)
     await c.start()
     try:
@@ -199,7 +199,7 @@ async def test_a_triggered_report_waits_until_it_is_acknowledged(gateway_with_ps
         await until(lambda: heard)
         assert (heard[0].entry, heard[0].outcome, heard[0].register) == (
             3,
-            p.TriggeredOutcome.PUT_BACK,
+            p.TriggeredOutcome.RESTORED,
             47011,
         )
         acknowledged = await c.ack_triggered(3)

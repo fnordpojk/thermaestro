@@ -104,7 +104,7 @@ NOT_BACK = mark(
     "%(setting)s couldn't be restored to its original value (%(why)s): it is tried again"
 )
 TRIGGERED = {
-    "put_back": mark(
+    "restored": mark(
         "While Thermaestro was offline, the gateway restored %(setting)s to its original value"
     ),
     "skipped": mark(
@@ -123,7 +123,7 @@ TRIGGERED = {
 
 Outcome = Literal[
     "verified",
-    "not_kept",
+    "not_retained",
     "unverifiable",
     "awaiting_effect",
     "timeout",
@@ -139,7 +139,7 @@ Outcome = Literal[
 COUNTED: frozenset[str] = frozenset(
     {
         "verified",
-        "not_kept",
+        "not_retained",
         "unverifiable",
         "awaiting_effect",
         "timeout",
@@ -356,7 +356,7 @@ class Executor:
             planner = "running"
         return {
             "planner": planner,
-            "not_put_back": len(self._unrestored),
+            "unrestored": len(self._unrestored),
             "in_flight": sum(1 for c in self.claims.values() if c.pending is not None),
             "tasks_down": len(self.loops_down()),
         }
@@ -867,7 +867,7 @@ class Executor:
             await asyncio.sleep(min(self._poll_s, left))
         if observed is None:
             return Result("timeout", "no fresh value came back")
-        return Result("not_kept", f"accepted, but it reads {observed}")
+        return Result("not_retained", f"accepted, but it reads {observed}")
 
     def found(self, ref: str) -> dict[str, dict[str, Any]]:
         """What the device shows now at the points a controlled setting is checked by and rests
@@ -1135,7 +1135,7 @@ class Executor:
             await asyncio.sleep(min(self._poll_s, left))
         if observed is None:
             return Result("timeout", "no fresh value came back")
-        return Result("not_kept", f"accepted, but it reads {observed}")
+        return Result("not_retained", f"accepted, but it reads {observed}")
 
     def _took(
         self, claim: Claim, op: Op, params: dict[str, Value], at: float | None = None
@@ -1288,7 +1288,7 @@ class Executor:
                     "detail": result.detail,
                 },
             )
-        if result.outcome == "not_kept":
+        if result.outcome == "not_retained":
             log.warning("%s: %s was accepted but not kept (%s)", ref, op, result.detail)
         return result
 
@@ -1369,7 +1369,7 @@ class Executor:
         baseline in the controlled setting's own terms, so a report that names them waits
         for the setting's description, which its plugin may not have given yet as it
         starts."""
-        if message.outcome == "put_back" and message.put is not None:
+        if message.outcome == "restored" and message.put is not None:
             await self._described(ref)
         async with self._lock(ref):
             claim = self.claims.get(ref)
@@ -1380,7 +1380,7 @@ class Executor:
                     ref,
                 )
                 claim = None
-            if claim is not None and message.outcome == "put_back":
+            if claim is not None and message.outcome == "restored":
                 setting = self.setting(ref)
                 put = self._put_elsewhere(claim, setting, message.put)
                 if (

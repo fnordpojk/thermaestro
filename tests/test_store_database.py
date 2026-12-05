@@ -41,6 +41,8 @@ INTENTS = 42
 table is `levels`."""
 STORED = 45
 """The migration that named the planner's memory's time `stored`: below it, `kept`."""
+REWORDED = 46
+"""The migration that reworded the messages still in the replaced words."""
 
 
 def back(raw: sqlite3.Connection, version: int) -> None:
@@ -1059,7 +1061,7 @@ async def test_messages_in_the_replaced_words_are_reworded_where_stored(tmp_path
     balance = "no cost/comfort balance: the pump's built-in offset"
     said = json.dumps([[blocked, {"when": "03:00"}], [paused, {}]])
     with closing(sqlite3.connect(path, autocommit=True)) as raw:
-        back(raw, VERSION - 1)
+        back(raw, REWORDED - 1)
         failed = {"what_label": "Weighing whether anyone is home", "error": "x", "id": "e1"}
         named = {"name_label": "Cost stance", "principal": "anna"}
         for key, args in (("failure:a", failed), ("intent:b", named)):
@@ -1091,7 +1093,7 @@ async def test_messages_in_the_replaced_words_are_reworded_where_stored(tmp_path
         )
     for _ in range(2):
         with closing(sqlite3.connect(path, autocommit=True)) as raw:
-            back(raw, VERSION - 1)
+            back(raw, REWORDED - 1)
         async with await Database.open(path) as db:
 
             def read(t: Transaction) -> dict[str, object]:
@@ -1127,6 +1129,70 @@ async def test_messages_in_the_replaced_words_are_reworded_where_stored(tmp_path
             "why_args": {**named, "name_label": "Priority order"},
         }
         assert found["learned"] == {"why": few, "args": {"least": 10, "observed": 3}}
+
+
+async def test_the_last_stored_values_in_the_replaced_words_are_renamed(tmp_path: Path) -> None:
+    """Migration 47: an act's outcome and the planner's memory of it, the event kind of a
+    released setting, and a plugin's fail-safe report not yet acknowledged; the rest stays,
+    and a second run changes nothing."""
+    path = tmp_path / "thermaestro.db"
+    async with await Database.open(path):
+        pass
+    released = "setting.let_go:" + REF
+    reported = {
+        "3": {"path": "hp1/cs1/heating.offset", "outcome": "put_back", "t": "x"},
+        "4": {"path": "hp1/dhw/block", "outcome": "skipped", "t": "y"},
+    }
+    with closing(sqlite3.connect(path, autocommit=True)) as raw:
+        back(raw, VERSION - 1)
+        raw.execute(
+            "INSERT INTO acts (t, setting, op, params, who, why, mode, outcome) VALUES"
+            " (1, ?, 'set', '{}', 'planner', 'w', 'control', 'not_kept'),"
+            " (2, ?, 'set', '{}', 'planner', 'w', 'control', 'verified')",
+            (REF, REF),
+        )
+        raw.execute(
+            "INSERT INTO planner_memory (id, stored, body) VALUES (1, 5.0, ?)",
+            (json.dumps({"not_kept": {"k": 9.0}, "spent": []}),),
+        )
+        raw.execute(
+            "INSERT INTO events (key, kind, scope, audience, principal, message, args,"
+            " raised, changed) VALUES (?, 'setting.let_go', ?, 'house', NULL, 'm', '{}', 1, 1)",
+            (released, REF),
+        )
+        raw.execute(
+            "INSERT INTO config (kind, id, body, updated) VALUES ('plugin_state', 'pump', ?, 1)",
+            (json.dumps({"data": {"failsafe_reported": reported, "blocks": {}}}),),
+        )
+    for _ in range(2):
+        with closing(sqlite3.connect(path, autocommit=True)) as raw:
+            back(raw, VERSION - 1)
+        async with await Database.open(path) as db:
+            assert db.renamed["not_kept"] == "not_retained"
+
+            def read(t: Transaction) -> tuple[object, ...]:
+                return (
+                    [o for (o,) in t.execute("SELECT outcome FROM acts ORDER BY t")],
+                    json.loads(t.execute("SELECT body FROM planner_memory").fetchone()[0]),
+                    t.execute("SELECT key, kind FROM events").fetchone(),
+                    json.loads(
+                        t.execute("SELECT body FROM config WHERE kind = 'plugin_state'").fetchone()[
+                            0
+                        ]
+                    )["data"],
+                )
+
+            outcomes, memory, event, data = await db.run(read)
+        assert outcomes == ["not_retained", "verified"]
+        assert memory == {"not_retained": {"k": 9.0}, "spent": []}
+        assert event == ("setting.released:" + REF, "setting.released")
+        assert data == {
+            "failsafe_reported": {
+                "3": {**reported["3"], "outcome": "restored"},
+                "4": reported["4"],
+            },
+            "blocks": {},
+        }
 
 
 async def test_what_the_migrations_renamed_is_known_once(tmp_path: Path) -> None:

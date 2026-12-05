@@ -177,7 +177,7 @@ class Memory:
     """When the compressor last stopped, for the optimizer's guard against short cycles."""
     aired: dict[str, float] = field(default_factory=dict)
     """Rooms observed aired, by point: when."""
-    not_kept: dict[str, float] = field(default_factory=dict)
+    not_retained: dict[str, float] = field(default_factory=dict)
     """Changes the device accepted but didn't keep, by what was asked: until when they
     aren't asked again."""
     effects: list[Effect] = field(default_factory=list)
@@ -199,7 +199,7 @@ class Memory:
             "watch": self.watch,
             "stopped": self.stopped,
             "aired": self.aired,
-            "not_kept": self.not_kept,
+            "not_retained": self.not_retained,
             "effects": [
                 {
                     "setting": e.setting,
@@ -245,7 +245,7 @@ class Memory:
             watch=dict(body.get("watch") or {}),
             stopped=body.get("stopped"),
             aired={k: float(v) for k, v in (body.get("aired") or {}).items()},
-            not_kept={k: float(v) for k, v in (body.get("not_kept") or {}).items()},
+            not_retained={k: float(v) for k, v in (body.get("not_retained") or {}).items()},
             effects=[
                 Effect(
                     e["setting"],

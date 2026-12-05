@@ -230,13 +230,13 @@ async def test_two_settings_that_change_the_same_thing(tmp_path: Path) -> None:
         )
 
 
-async def test_accepted_but_not_kept(tmp_path: Path) -> None:
+async def test_accepted_but_not_retained(tmp_path: Path) -> None:
     async with rig(tmp_path, {OFFSET: "control"}) as r:
-        r.device.not_kept.add("hp1/offset")
+        r.device.not_retained.add("hp1/offset")
         result = await r.executor.act(OFFSET, "set", {"value": 3}, who="planner")
-        assert (result.outcome, result.detail) == ("not_kept", "accepted, but it reads -4")
+        assert (result.outcome, result.detail) == ("not_retained", "accepted, but it reads -4")
         assert r.executor.claims[OFFSET].last is None  # still as found
-        r.device.not_kept.clear()
+        r.device.not_retained.clear()
         r.device.refused.add("hp1/offset")
         refused = await r.executor.act(OFFSET, "set", {"value": 3}, who="planner")
         assert refused.outcome == "device_refused"
@@ -552,12 +552,12 @@ async def test_a_gateways_restore_isnt_taken_for_someone_elses(tmp_path: Path) -
         await asyncio.sleep(0.1)
         await r.device.someone_writes("x.fake.offset", -4, tell=False)  # the gateway
         await until(lambda: r.executor.claims[OFFSET].drift is not None)
-        r.executor._on_event("dev", triggered("put_back"))
+        r.executor._on_event("dev", triggered("restored"))
         await until(lambda: r.executor.claims[OFFSET].drift is None)
         assert not r.executor.claims[OFFSET].changed
         await until(
             lambda: any(
-                e["what"] == "setting.failsafe" and e["outcome"] == "put_back" for e in audited(r)
+                e["what"] == "setting.failsafe" and e["outcome"] == "restored" for e in audited(r)
             )
         )
         r.clock[0] += 901
@@ -568,7 +568,7 @@ async def test_a_gateways_restore_isnt_taken_for_someone_elses(tmp_path: Path) -
 async def test_a_gateways_restore_reported_before_its_reading(tmp_path: Path) -> None:
     async with rig(tmp_path, {OFFSET: "control"}) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
-        r.executor._on_event("dev", triggered("put_back"))
+        r.executor._on_event("dev", triggered("restored"))
         await until(lambda: not r.executor.claims[OFFSET].changed)
         await r.device.someone_writes("x.fake.offset", -4, tell=False)
         await asyncio.sleep(0.3)
@@ -593,7 +593,7 @@ async def test_a_refused_baseline_the_gateway_restored_is_set_back_to_the_baseli
         else:
             device.quiet = True  # the report comes before any reading
             device.registers["x.fake.offset"] = 1
-        r.executor._on_event("dev", triggered("put_back", put=1))
+        r.executor._on_event("dev", triggered("restored", put=1))
         device.quiet = False
         await until(lambda: device.registers["x.fake.offset"] == -4)
         await until(lambda: not r.executor.claims[OFFSET].changed)
@@ -617,7 +617,7 @@ async def test_a_restore_that_may_not_be_the_baseline_is_read_first(
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         device.quiet = True
         device.registers["x.fake.offset"] = found
-        r.executor._on_event("dev", triggered("put_back", put=1))
+        r.executor._on_event("dev", triggered("restored", put=1))
         claim = r.executor.claims[OFFSET]
         await until(
             lambda: (
@@ -646,7 +646,7 @@ async def test_a_restore_names_every_value_it_may_have_written(
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         device.quiet = True
         device.registers["x.fake.offset"] = 1 if written else -4
-        r.executor._on_event("dev", triggered("put_back", put=put))
+        r.executor._on_event("dev", triggered("restored", put=put))
         device.quiet = False
         await until(lambda: any(e["what"] == "setting.failsafe" for e in audited(r)))
         await until(lambda: not r.executor.claims[OFFSET].changed)
@@ -665,7 +665,7 @@ async def test_a_newer_change_ends_the_recovery_of_a_restore(tmp_path: Path, ove
         device.registers["x.fake.offset"] = 1  # the gateway restored a refused baseline
         if overlap:
             r.executor._poll_s = 0.5  # the recovery waits: the change comes first
-        r.executor._on_event("dev", triggered("put_back", put=1))
+        r.executor._on_event("dev", triggered("restored", put=1))
         await until(lambda: any(e["what"] == "setting.failsafe" for e in audited(r)))
         if not overlap:
             await until(lambda: device.registers["x.fake.offset"] == -4)
@@ -706,7 +706,7 @@ async def test_a_restore_that_may_not_be_the_baseline_outlives_a_restart(
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         device.registers["x.fake.offset"] = 1
         device.stale["x.fake.offset"] = 1  # only a reading from before: nothing settles it
-        r.executor._on_event("dev", triggered("put_back", put=put))
+        r.executor._on_event("dev", triggered("restored", put=put))
         await until(lambda: any(e["what"] == "setting.failsafe" for e in audited(r)))
         await asyncio.sleep(0.2)
         values = put if isinstance(put, list) else [put]
@@ -728,12 +728,12 @@ async def test_a_restore_reported_as_the_plugin_comes_up_is_heard(tmp_path: Path
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         await r.executor.stop()  # no restore: as if the process died
     device.registers["x.fake.offset"] = -4  # the gateway
-    device.outbox = [triggered("put_back")]
+    device.outbox = [triggered("restored")]
     async with rig(tmp_path, {OFFSET: "control"}, device) as r:
         await until(lambda: any(e["what"] == "setting.failsafe" for e in audited(r)))
         assert not r.executor.claims[OFFSET].changed
         reported = [e for e in audited(r) if e["what"] == "setting.failsafe"]
-        assert [e["outcome"] for e in reported] == ["put_back"]
+        assert [e["outcome"] for e in reported] == ["restored"]
         assert len(device.acts) == 1  # nothing written
 
 
@@ -762,7 +762,7 @@ async def test_a_restore_reported_before_the_setting_is_described_is_still_read_
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         await r.executor.stop()  # no restore: as if the process died
     device.registers["x.fake.offset"] = found  # a refused baseline, restored by the gateway
-    device.outbox = [triggered("put_back", put=put)]
+    device.outbox = [triggered("restored", put=put)]
     async with rig(tmp_path, {OFFSET: "control"}, device) as r:
         await until(lambda: device.registers["x.fake.offset"] == -4)
         await until(lambda: not r.executor.claims[OFFSET].changed)
@@ -786,7 +786,7 @@ async def test_a_report_from_before_a_newer_change_leaves_it(tmp_path: Path, fat
     restored."""
     device = SettingDevice()
     async with rig(tmp_path, {OFFSET: "control"}, device, act_timeout_s=0.5) as r:
-        report = triggered("put_back")  # taken in now, before the change
+        report = triggered("restored")  # taken in now, before the change
         await asyncio.sleep(0.01)
         if fate == "in_flight":
             device.quiet = True  # no reading settles it meanwhile
@@ -907,7 +907,7 @@ async def test_what_was_left_changed_and_forgetting(tmp_path: Path) -> None:
             assert [setting for (setting,) in raw.execute("SELECT setting FROM claims")] == [BLOCK]
 
 
-async def test_a_offline_planner_has_everything_restored(tmp_path: Path) -> None:
+async def test_an_offline_planner_has_everything_restored(tmp_path: Path) -> None:
     async with rig(tmp_path, {OFFSET: "control"}) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         r.executor.heartbeat()
@@ -1193,7 +1193,7 @@ async def test_how_the_write_path_stands(tmp_path: Path) -> None:
     async with rig(tmp_path, {OFFSET: "control"}) as r:
         assert r.executor.readiness() == {
             "planner": "not yet",
-            "not_put_back": 0,
+            "unrestored": 0,
             "in_flight": 0,
             "tasks_down": 0,
         }
@@ -1204,7 +1204,7 @@ async def test_how_the_write_path_stands(tmp_path: Path) -> None:
         await until(
             lambda: (
                 r.executor.readiness()
-                == {"planner": "offline", "not_put_back": 1, "in_flight": 0, "tasks_down": 0}
+                == {"planner": "offline", "unrestored": 1, "in_flight": 0, "tasks_down": 0}
             )
         )
 
@@ -1228,7 +1228,7 @@ async def test_a_change_whose_connection_ends_is_resolved_by_the_next_reading(
         assert (claim.last, claim.drift, r.device.registers["x.fake.offset"]) == (2, None, 2)
 
 
-async def test_a_change_whose_connection_ends_is_put_back_after_a_restart(
+async def test_a_change_whose_connection_ends_is_restored_after_a_restart(
     tmp_path: Path,
 ) -> None:
     device = SettingDevice()
@@ -1254,10 +1254,10 @@ async def test_a_restore_queued_and_never_done_stays_unrestored(tmp_path: Path) 
         assert results[OFFSET].outcome == "timeout"
         assert r.device.registers["x.fake.offset"] == 2
         assert await left_changed(r.db) == [OFFSET]
-        assert r.executor.readiness()["not_put_back"] == 1
+        assert r.executor.readiness()["unrestored"] == 1
         assert audited(r)[-1]["outcome"] == "failed"
         r.device.stalled.clear()
-        await until(lambda: r.executor.readiness()["not_put_back"] == 0, timeout=10)
+        await until(lambda: r.executor.readiness()["unrestored"] == 0, timeout=10)
         assert r.device.registers["x.fake.offset"] == -4
         assert not r.executor.claims[OFFSET].changed
 
@@ -1274,12 +1274,12 @@ async def test_a_restore_done_but_unanswered_is_resolved_by_reading(tmp_path: Pa
         assert r.device.registers["x.fake.offset"] == -4
         assert r.executor.readiness() == {
             "planner": "not yet",
-            "not_put_back": 1,
+            "unrestored": 1,
             "in_flight": 1,
             "tasks_down": 0,
         }
         r.device.quiet = False
-        await until(lambda: r.executor.readiness()["not_put_back"] == 0)
+        await until(lambda: r.executor.readiness()["unrestored"] == 0)
         claim = r.executor.claims[OFFSET]
         assert (claim.changed, claim.drift, claim.pending) == (False, None, None)
         assert r.device.registers["x.fake.offset"] == -4
@@ -1295,7 +1295,7 @@ async def test_someone_changing_a_setting_still_unrestored_releases_it(tmp_path:
         await r.executor.restore("Thermaestro is stopping")
         assert len(await events.open("setting.not_back:")) == 1
         await r.device.someone_writes("x.fake.offset", 0, tell=False)
-        await until(lambda: r.executor.readiness()["not_put_back"] == 0)
+        await until(lambda: r.executor.readiness()["unrestored"] == 0)
         assert r.executor.claims[OFFSET].drift == "it reads 0, not 2 as set"
         r.device.refused.clear()
         await asyncio.sleep(0.5)
@@ -1318,7 +1318,7 @@ async def test_a_setting_on_another_device_by_now_is_released_not_restored(tmp_p
         )
         await asyncio.sleep(0.3)
         assert r.device.registers["x.fake.offset"] == 2
-        assert r.executor.readiness()["not_put_back"] == 0
+        assert r.executor.readiness()["unrestored"] == 0
 
 
 async def test_a_retry_long_failing_waits_no_more_than_the_watchdog(tmp_path: Path) -> None:

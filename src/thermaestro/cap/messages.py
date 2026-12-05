@@ -32,7 +32,7 @@ from .model import (
 )
 
 PROTOCOL = "thermaestro-cap"
-VERSION = "0.13"
+VERSION = "0.14"
 """0.2 added the capability register: `Described.provider` and the forecast fields of
 `SeriesInfo`, announced by the `forecast` feature. 0.3 added `write`, a person's change of
 one of the device's built-in settings, which a plugin offers with the `write` feature. 0.4
@@ -49,6 +49,7 @@ older peers still talked to newer ones. 0.11 renamed what was a lever to a setti
 fail-safe timeout's names: a transport's `deadman` to `failsafe`, the message `deadman.fired`
 to `failsafe.triggered` and its `fired` to `triggered`. 0.13 renamed the node kind `addition`
 to `auxiliary`, and its points and settings with it (`auxiliary/power`, `auxiliary.stop_temp`).
+0.14 renamed the fail-safe timeout's outcome `put_back` to `restored`.
 Since 0.11 each version renamed what the one before it sends, so a peer talks only to one of
 the same version, and the other is told so at `hello`."""
 FEATURES = ("subscribe", "forecast", "write", "notify")
@@ -275,13 +276,13 @@ class FailsafeTriggered(Model):
     t: AwareDatetime
     """When the route's report came in: the timeout triggered before it."""
     setting: Path
-    outcome: Literal["put_back", "refused", "skipped", "no_answer"]
+    outcome: Literal["restored", "refused", "skipped", "no_answer"]
     found: Value | None = None
     """For `skipped`, the value found in place of what Thermaestro set."""
     triggered: AwareDatetime | None = None
     """When it triggered, where the route knows."""
     put: list[Value] | Value | None = None
-    """For `put_back`, every value the fail-safe timeout may have written (protocol 0.10;
+    """For `restored`, every value the fail-safe timeout may have written (protocol 0.10;
     0.9 sent one, besides the baseline): what its entry was armed with, and any the route
     sent it and can't say it holds no longer, such as a baseline the core sent and didn't
     take. Where one isn't the core's baseline, the core reads which it was."""

@@ -131,7 +131,7 @@ class SimPump:
     reply_wait_s: float = 0.2
     refuse: set[int] = field(default_factory=set)
     """Registers whose writes the pump refuses (0x6C = 0)."""
-    not_kept: set[int] = field(default_factory=set)
+    not_retained: set[int] = field(default_factory=set)
     """Registers whose writes the pump accepts but doesn't keep, as some settings are."""
     log_set: list[int] = field(default_factory=list)
     log_set_interval_s: float = 0.5
@@ -258,7 +258,7 @@ class SimPump:
             value = int.from_bytes(frame[5:9], "little")
             self.taken_writes.append((register, value))
             accepted = register not in self.refuse
-            if accepted and register not in self.not_kept:
+            if accepted and register not in self.not_retained:
                 self._apply(register, value)
             self._due.append((now + self.write_answer_delay_s, write_answer(int(accepted))))
 

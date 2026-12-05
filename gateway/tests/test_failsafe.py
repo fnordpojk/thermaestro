@@ -201,7 +201,7 @@ def test_what_arm_refuses() -> None:
     assert armed.result == p.ArmResult.ARMED
 
 
-def test_a_offline_client_has_its_change_restored_and_hears_of_it() -> None:
+def test_an_offline_client_has_its_change_restored_and_hears_of_it() -> None:
     control = make()
     client = Client(control, A, 0, asking())
     client.send(arm(), 1 * S)
@@ -218,7 +218,7 @@ def test_a_offline_client_has_its_change_restored_and_hears_of_it() -> None:
     assert isinstance(triggered, p.Triggered)
     assert (triggered.entry, triggered.outcome, triggered.register) == (
         0,
-        p.TriggeredOutcome.PUT_BACK,
+        p.TriggeredOutcome.RESTORED,
         OFFSET,
     )
     assert triggered.triggered_us > 900 * S
@@ -339,7 +339,7 @@ def test_kept_through_a_restart_of_the_gateway(tmp_path: Path) -> None:
     assert pump.writes == []
     (triggered,) = Client(again, A, 1000 * S, asking()).after_welcome
     assert isinstance(triggered, p.Triggered)
-    assert (triggered.outcome, triggered.triggered_us) == (p.TriggeredOutcome.PUT_BACK, 0)
+    assert (triggered.outcome, triggered.triggered_us) == (p.TriggeredOutcome.RESTORED, 0)
 
 
 def test_stopping_mid_triggering_keeps_the_entry_armed(tmp_path: Path) -> None:
@@ -377,12 +377,12 @@ def test_a_restart_during_a_triggering_triggers_it_again(tmp_path: Path) -> None
         assert pump.writes == [(OFFSET, FOUND)], past_read
         (triggered,) = Client(restarted, A, 1000 * S, asking()).after_welcome
         assert isinstance(triggered, p.Triggered)
-        assert triggered.outcome == p.TriggeredOutcome.PUT_BACK
+        assert triggered.outcome == p.TriggeredOutcome.RESTORED
 
 
 def test_after_a_restart_a_register_already_back_or_changed_isnt_written(tmp_path: Path) -> None:
     for value, outcome in (
-        (FOUND, p.TriggeredOutcome.PUT_BACK),
+        (FOUND, p.TriggeredOutcome.RESTORED),
         (0x0001, p.TriggeredOutcome.SKIPPED),
     ):
         state, _ = triggering_saved(tmp_path / str(value), past_read=True)
@@ -484,7 +484,7 @@ def test_a_report_goes_to_its_own_client_only() -> None:
     back = Client(control, A, 402 * S, asking(300))
     (triggered,) = back.after_welcome
     assert isinstance(triggered, p.Triggered)
-    assert (triggered.entry, triggered.outcome) == (0, p.TriggeredOutcome.PUT_BACK)
+    assert (triggered.entry, triggered.outcome) == (0, p.TriggeredOutcome.RESTORED)
     welcome = Client(control, B, 403 * S, asking(), client=RIG)
     assert welcome.after_welcome == []
 
@@ -496,7 +496,7 @@ ENTRY = {
     "expected": SET,
     "frame": nibe.write_request(OFFSET, FOUND).hex(),
 }
-REPORT = {"entry": 1, "outcome": int(p.TriggeredOutcome.PUT_BACK), "register": OFFSET, "read": SET}
+REPORT = {"entry": 1, "outcome": int(p.TriggeredOutcome.RESTORED), "register": OFFSET, "read": SET}
 
 
 @pytest.mark.parametrize(
@@ -505,21 +505,21 @@ REPORT = {"entry": 1, "outcome": int(p.TriggeredOutcome.PUT_BACK), "register": O
         (  # a report stored under the name before the rename: it would load as none
             {
                 "clients": [
-                    {"id": THERMAESTRO.hex(), "silence_s": 300, "armed": [], "fired": [REPORT]}
+                    {"id": THERMAESTRO.hex(), "failsafe_s": 300, "armed": [], "fired": [REPORT]}
                 ]
             },
-            "a client has armed, fired, id, silence_s, not armed, id, silence_s, triggered",
+            "a client has armed, failsafe_s, fired, id, not armed, failsafe_s, id, triggered",
         ),
         (  # revision 4's single set of entries, which knew no clients
-            {"silence_s": 300, "armed": [ENTRY], "triggered": []},
-            "the file has armed, silence_s, triggered, not clients",
+            {"failsafe_s": 300, "armed": [ENTRY], "triggered": []},
+            "the file has armed, failsafe_s, triggered, not clients",
         ),
         (
             {
                 "clients": [
                     {
                         "id": THERMAESTRO.hex(),
-                        "silence_s": 300,
+                        "failsafe_s": 300,
                         "armed": [{**ENTRY, "kept": True}],
                         "triggered": [],
                     }
@@ -544,7 +544,7 @@ def held(**changes: object) -> dict[str, object]:
     """A client holding an armed entry and a report, with these fields changed."""
     return {
         "id": THERMAESTRO.hex(),
-        "silence_s": 300,
+        "failsafe_s": 300,
         "armed": [ENTRY],
         "triggered": [REPORT],
         **changes,
@@ -556,8 +556,8 @@ def held(**changes: object) -> dict[str, object]:
     [
         (held(id=RIG.hex(), armed=None), "a client's armed isn't a list: None"),
         (held(id=RIG.hex(), triggered={}), r"a client's triggered isn't a list: \{\}"),
-        (held(id=RIG.hex(), silence_s=True), "a client's silence_s isn't a whole number: True"),
-        (held(id=RIG.hex(), silence_s="300"), "a client's silence_s isn't a whole number"),
+        (held(id=RIG.hex(), failsafe_s=True), "a client's failsafe_s isn't a whole number: True"),
+        (held(id=RIG.hex(), failsafe_s="300"), "a client's failsafe_s isn't a whole number"),
         (held(id="not hex"), "a client's id isn't bytes as hex"),
         (held(id=RIG.hex(), armed=[{**ENTRY, "frame": 7}]), "an armed entry's frame isn't"),
         (held(id=RIG.hex(), armed=[{**ENTRY, "width": 2.5}]), "an armed entry's width isn't"),
@@ -567,8 +567,8 @@ def held(**changes: object) -> dict[str, object]:
         (held(), f"client {THERMAESTRO.hex()} is in it twice"),
         # In the right form, but out of what the gateway could have stored, or can send.
         (held(id=bytes(15).hex()), "client 0{30} isn't 16 bytes"),
-        (held(id=RIG.hex(), silence_s=299), "a client's silence_s isn't from 300 to 7200: 299"),
-        (held(id=RIG.hex(), silence_s=7201), "silence_s isn't from 300 to 7200: 7201"),
+        (held(id=RIG.hex(), failsafe_s=299), "a client's failsafe_s isn't from 300 to 7200: 299"),
+        (held(id=RIG.hex(), failsafe_s=7201), "failsafe_s isn't from 300 to 7200: 7201"),
         (held(id=RIG.hex(), armed=[{**ENTRY, "number": 16}]), "number isn't from 0 to 15: 16"),
         (held(id=RIG.hex(), armed=[{**ENTRY, "number": -1}]), "number isn't from 0 to 15: -1"),
         (held(id=RIG.hex(), armed=[{**ENTRY, "width": 3}]), "would be refused: BAD_WIDTH"),
@@ -616,7 +616,7 @@ def test_a_bad_field_refuses_the_whole_state_file(
 
 def test_a_state_file_in_this_form_is_loaded(tmp_path: Path) -> None:
     state = tmp_path / "failsafe.json"
-    client = {"id": THERMAESTRO.hex(), "silence_s": 300, "armed": [ENTRY], "triggered": [REPORT]}
+    client = {"id": THERMAESTRO.hex(), "failsafe_s": 300, "armed": [ENTRY], "triggered": [REPORT]}
     state.write_text(json.dumps({"clients": [client]}))
     failsafe = make(state).failsafe
     assert failsafe is not None
@@ -650,7 +650,7 @@ def test_a_state_file_at_the_edges_is_loaded_and_its_reports_sent(tmp_path: Path
     top, most = 0xFFFF, 0xFFFF_FFFF
     highest = {
         "id": THERMAESTRO.hex(),
-        "silence_s": 7200,
+        "failsafe_s": 7200,
         "armed": [
             {
                 "number": 15,

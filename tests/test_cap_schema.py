@@ -190,7 +190,7 @@ EXAMPLES: list[dict[str, Any]] = [
         "type": "failsafe.triggered",
         "t": T,
         "setting": "hp1/cs1/heating.offset",
-        "outcome": "put_back",
+        "outcome": "restored",
     },
     {
         "type": "failsafe.triggered",
@@ -204,7 +204,7 @@ EXAMPLES: list[dict[str, Any]] = [
         "type": "failsafe.triggered",
         "t": T,
         "setting": "hp1/cs1/heating.offset",
-        "outcome": "put_back",
+        "outcome": "restored",
         "put": 1,
     },
     {

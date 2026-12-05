@@ -307,9 +307,9 @@ def triggered(gateway: Gateway) -> dict[int, Outcome]:
     return {n: o for c in clients(gateway) for n, o in c.triggered.items()}
 
 
-def set_silence(gateway: Gateway, us: int) -> None:
+def set_failsafe(gateway: Gateway, us: int) -> None:
     for c in clients(gateway):
-        c.silence_us = us
+        c.failsafe_us = us
 
 
 async def test_a_restart_is_the_same_client_to_the_gateway(
@@ -372,7 +372,7 @@ async def test_a_change_the_pump_refused_leaves_the_failsafe_as_it_was(
 
 
 @pytest.mark.parametrize(
-    ("meanwhile", "outcome", "found"), [(None, "put_back", None), (1, "skipped", 1)]
+    ("meanwhile", "outcome", "found"), [(None, "restored", None), (1, "skipped", 1)]
 )
 async def test_the_gateway_puts_back_what_a_offline_thermaestro_left(
     stocked: SimPump,
@@ -396,7 +396,7 @@ async def test_the_gateway_puts_back_what_a_offline_thermaestro_left(
             )
         if meanwhile is not None:
             stocked.registers[47011] = meanwhile  # the pump's menu
-        set_silence(gateway_with_psk, 200_000)  # the silence, shortened
+        set_failsafe(gateway_with_psk, 200_000)  # the fail-safe timeout, shortened
         await until(lambda: bool(triggered(gateway_with_psk)), 10)
         assert signed(stocked.registers[47011]) == (-4 if meanwhile is None else meanwhile)
         events: list[object] = []
@@ -431,7 +431,7 @@ async def test_a_triggered_entry_isnt_armed_again_before_its_report_comes(
             assert (await act_from(link, "cs1/heating.offset", "set", {"value": 3}, -4)).stage == (
                 "device_accepted"
             )
-        set_silence(gateway_with_psk, 200_000)  # the silence, shortened
+        set_failsafe(gateway_with_psk, 200_000)  # the fail-safe timeout, shortened
         await until(lambda: bool(triggered(gateway_with_psk)), 10)
         on_triggered = TgwClient._on_triggered
 
@@ -458,7 +458,7 @@ async def silenced_with_the_block_activated(
     many writes the pump has taken by then."""
     await activate()
     assert stocked.registers[47044] == TIMED
-    set_silence(gateway, 200_000)  # the silence, shortened
+    set_failsafe(gateway, 200_000)  # the fail-safe timeout, shortened
     await until(lambda: bool(triggered(gateway)), 10)
     assert stocked.registers[47044] == 450
     return len(stocked.taken_writes)
@@ -557,7 +557,7 @@ async def test_a_killed_runs_block_the_gateway_restored_is_found_so_by_restore(
         json.loads(line) for line in (state / "audit" / "audit.jsonl").read_text().splitlines()
     ]
     reported = [e["outcome"] for e in audit if e["what"] == "setting.failsafe"]
-    assert reported == ["put_back"]
+    assert reported == ["restored"]
 
 
 async def test_a_negative_byte_is_armed_as_the_pump_gives_it(
@@ -613,7 +613,7 @@ async def test_a_change_cut_off_before_its_write_is_still_restored(
             changing.cancel()
             await asyncio.gather(changing, return_exceptions=True)
         assert signed(stocked.registers[47011]) == 5
-        set_silence(gateway_with_psk, 200_000)
+        set_failsafe(gateway_with_psk, 200_000)
         await until(lambda: len(triggered(gateway_with_psk)) == 2, 10)
         assert signed(stocked.registers[47011]) == -4
         events: list[object] = []
@@ -622,7 +622,7 @@ async def test_a_change_cut_off_before_its_write_is_still_restored(
             await until(lambda: not triggered(gateway_with_psk), 10)
             await asyncio.sleep(0.3)
         reported = [(e.outcome, e.found) for e in events if isinstance(e, FailsafeTriggered)]
-        assert reported == [("put_back", None)]
+        assert reported == [("restored", None)]
         assert again.armed == {}
 
 
@@ -675,7 +675,7 @@ async def test_a_report_outlives_a_stop_before_the_core_was_notified(
             assert (await act_from(link, "cs1/heating.offset", "set", {"value": 3}, -4)).stage == (
                 "device_accepted"
             )
-        set_silence(gateway_with_psk, 200_000)
+        set_failsafe(gateway_with_psk, 200_000)
         await until(lambda: bool(triggered(gateway_with_psk)), 10)
         stopping = await over_the_protocol(gateway_with_psk, tmp_path, state)
         reached = asyncio.Event()
@@ -699,7 +699,7 @@ async def test_a_report_outlives_a_stop_before_the_core_was_notified(
         async with served(again, events):
             await until(lambda: not triggered(gateway_with_psk), 10)
         reported = [(e.setting, e.outcome) for e in events if isinstance(e, FailsafeTriggered)]
-        assert reported == [("hp1/cs1/heating.offset", "put_back")]
+        assert reported == [("hp1/cs1/heating.offset", "restored")]
         assert again.reported == {}
 
 
@@ -804,9 +804,9 @@ async def test_a_number_still_awaiting_a_report_isnt_given_to_a_new_value(
                 submit(client, request, now)
 
         failsafe._submit = stall_entry_1
-        set_silence(gateway_with_psk, 200_000)
+        set_failsafe(gateway_with_psk, 200_000)
         await until(lambda: 0 in triggered(gateway_with_psk) and bool(stalled), 10)
-        set_silence(gateway_with_psk, 900_000_000)
+        set_failsafe(gateway_with_psk, 900_000_000)
         assert signed(stocked.registers[47011]) == -4
         again = await over_the_protocol(gateway_with_psk, tmp_path, state)
         reached, deliver = asyncio.Event(), asyncio.Event()
@@ -835,8 +835,8 @@ async def test_a_number_still_awaiting_a_report_isnt_given_to_a_new_value(
             await asyncio.sleep(0.3)
             assert armed(gateway_with_psk) == [(47011, 7, 0xFFFF_FFFC)]
         reported = [(e.setting, e.outcome) for e in events if isinstance(e, FailsafeTriggered)]
-        assert reported == [("hp1/cs1/heating.offset", "put_back")]
-        set_silence(gateway_with_psk, 200_000)
+        assert reported == [("hp1/cs1/heating.offset", "restored")]
+        set_failsafe(gateway_with_psk, 200_000)
         await until(lambda: signed(stocked.registers[47011]) == -4, 10)
 
 
@@ -861,7 +861,7 @@ async def test_an_entry_kept_but_not_armed_in_this_session_is_armed_before_a_cha
         failsafe.clients.clear()
         arm = failsafe.arm
 
-        def refused(client: bytes, msg: Arm, entries: int, silence_s: int, now: int) -> Armed:
+        def refused(client: bytes, msg: Arm, entries: int, failsafe_s: int, now: int) -> Armed:
             return Armed(
                 entry=msg.entry, result=ArmResult.REFUSED, detail=ArmRefusal.NOT_GRANTED, id=msg.id
             )
@@ -955,7 +955,7 @@ async def test_a_refused_baseline_the_gateway_may_hold_is_reported_with_its_rest
                 monkeypatch.setattr(client, "arm", arm)
                 await until(lambda: armed(gateway_with_psk) == [(47011, 3, 0xFFFF_FFFC)], 5)
                 await until(lambda: not p.may_hold)
-        set_silence(gateway_with_psk, 200_000)
+        set_failsafe(gateway_with_psk, 200_000)
         await until(lambda: bool(triggered(gateway_with_psk)), 10)
         assert signed(stocked.registers[47011]) == (-4 if answering else 1)
         events: list[object] = []
@@ -963,7 +963,7 @@ async def test_a_refused_baseline_the_gateway_may_hold_is_reported_with_its_rest
         async with served(again, events):
             await until(lambda: any(isinstance(e, FailsafeTriggered) for e in events), 10)
         reported = next(e for e in events if isinstance(e, FailsafeTriggered))
-        assert (reported.outcome, reported.put) == ("put_back", [-4] if answering else [-4, 1])
+        assert (reported.outcome, reported.put) == ("restored", [-4] if answering else [-4, 1])
         assert again.may_hold == {}
 
 
@@ -998,7 +998,7 @@ async def test_a_stop_while_an_arming_is_answered_still_knows_what_the_gateway_m
             await until(lambda: armed(gateway_with_psk) == [(47011, 3, 1)], 10)
             choosing.cancel()
             await asyncio.gather(choosing, return_exceptions=True)
-        set_silence(gateway_with_psk, 200_000)
+        set_failsafe(gateway_with_psk, 200_000)
         await until(lambda: bool(triggered(gateway_with_psk)), 10)
         assert signed(stocked.registers[47011]) == 1
         events: list[object] = []
@@ -1006,7 +1006,7 @@ async def test_a_stop_while_an_arming_is_answered_still_knows_what_the_gateway_m
         async with served(again, events):
             await until(lambda: any(isinstance(e, FailsafeTriggered) for e in events), 10)
         reported = next(e for e in events if isinstance(e, FailsafeTriggered))
-        assert (reported.outcome, reported.put) == ("put_back", [1, -4])
+        assert (reported.outcome, reported.put) == ("restored", [1, -4])
 
 
 async def test_a_failsafe_granted_later_is_used_from_then_on(
@@ -1159,9 +1159,9 @@ async def test_a_restore_the_pump_refused_is_armed_again_once_reported(
                 "device_accepted"
             )
         stocked.refuse.add(47011)
-        set_silence(gateway_with_psk, 200_000)
+        set_failsafe(gateway_with_psk, 200_000)
         await until(lambda: bool(triggered(gateway_with_psk)), 10)
-        set_silence(gateway_with_psk, 900_000_000)
+        set_failsafe(gateway_with_psk, 900_000_000)
         assert signed(stocked.registers[47011]) == 3
         events: list[object] = []
         again = await over_the_protocol(gateway_with_psk, tmp_path, state)
@@ -1202,7 +1202,7 @@ async def test_a_report_the_gateway_was_notified_of_isnt_sent_again(
         report = {
             "path": "hp1/cs1/heating.offset",
             "register": 47011,
-            "outcome": "put_back",
+            "outcome": "restored",
             "t": "2026-11-22T12:00:00+00:00",
         }
         await state.save({"failsafe_reported": {"0": report}})
@@ -1234,9 +1234,9 @@ async def test_what_isnt_sent(stocked: SimPump, gateway: Gateway) -> None:
     assert stocked.taken_writes == []
 
 
-async def test_a_refused_write_and_one_not_kept(stocked: SimPump, gateway: Gateway) -> None:
+async def test_a_refused_write_and_one_not_retained(stocked: SimPump, gateway: Gateway) -> None:
     stocked.refuse.add(47011)
-    stocked.not_kept.add(47041)
+    stocked.not_retained.add(47041)
     async with served(plugin(gateway)) as link:
         refused = await act(link, "cs1/heating.offset", "set", {"value": 1})
         dropped = await act(link, "dhw/mode", "set", {"value": "eco"})

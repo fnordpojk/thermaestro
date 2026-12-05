@@ -153,7 +153,7 @@ class SettingDevice:
         self.registers = dict(REGISTERS)
         self.acts: list[Act] = []
         self.writes: list[Write] = []
-        self.not_kept: set[str] = set()
+        self.not_retained: set[str] = set()
         """Setting paths whose writes are accepted and then dropped."""
         self.refused: set[str] = set()
         self.delay_s = 0.0
@@ -291,7 +291,7 @@ class SettingDevice:
             await send(Fate(id=request.id, stage="device_refused", t=now()))
             return
         await send(Fate(id=request.id, stage="device_accepted", t=now()))
-        if request.setting in self.not_kept:
+        if request.setting in self.not_retained:
             return
         self._apply(setting, request)
 

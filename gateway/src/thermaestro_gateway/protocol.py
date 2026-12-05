@@ -122,7 +122,7 @@ class ArmRefusal(IntEnum):
 
 
 class TriggeredOutcome(IntEnum):
-    PUT_BACK = 1
+    RESTORED = 1
     REFUSED = 2
     SKIPPED = 3
     NO_ANSWER = 4

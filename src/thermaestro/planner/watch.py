@@ -104,7 +104,7 @@ class Watch:
         self._steady()
         await self._events.sync("minimum.broken:", self._minimums(sit), now=now)
         await self._events.sync("room.stale:", self._rooms(sit), now=now)
-        await self._events.sync("setting.let_go:", self._drifted(), now=now)
+        await self._events.sync("setting.released:", self._drifted(), now=now)
         await self._events.sync("plugin.missing:", self._plugins(now), now=now)
         await self._events.sync("device.warning:", self._warnings(), now=now)
         await self._events.sync("comfort.missed:", self._comfort(sit, now), now=now)
@@ -151,7 +151,7 @@ class Watch:
         for ref, claim in sorted(self._executor.claims.items()):
             if claim.drift is not None:
                 args = {"setting": ref, "why": claim.drift}
-                out[f"setting.let_go:{ref}"] = Raise("setting.let_go", ref, DRIFTED, args)
+                out[f"setting.released:{ref}"] = Raise("setting.released", ref, DRIFTED, args)
         return out
 
     def _plugins(self, now: float) -> dict[str, Raise]:

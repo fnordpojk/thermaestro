@@ -315,13 +315,13 @@ def test_a_lost_room_sensor_puts_the_offset_back(tmp_path: Path, optimizer: bool
     assert later == []  # and left alone
 
 
-def test_a_value_not_kept_is_not_asked_for_again_at_once(tmp_path: Path) -> None:
+def test_a_value_not_retained_is_not_asked_for_again_at_once(tmp_path: Path) -> None:
     s = draw(8, emitter="radiators")
 
     async def refuse(sim: Sim) -> None:
         assert isinstance(sim.plant, Plant)
         sim.plant.registers[47011] = -5 & 0xFF  # a cold house, so the planner asks
-        sim.plant.not_kept.add(47011)
+        sim.plant.not_retained.add(47011)
 
     _, writes = simulated(tmp_path, s, 1.0, price=True, during=refuse)
     asked = [w for w in writes if w[1] == OFFSET]

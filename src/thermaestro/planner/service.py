@@ -98,7 +98,7 @@ READY_S = 300.0
 """The longest a start waits for the plugins before it plans with what there is."""
 CHECK_S = 60.0
 """How often the planner sends its heartbeat, and looks for a reason to plan at once."""
-NOT_KEPT_S = 6 * 3600.0
+NOT_RETAINED_S = 6 * 3600.0
 """How long a value the device accepted but didn't keep isn't asked for again."""
 EFFECT_S = 900.0
 """How long a charge's effect is waited for, where the controlled setting names no delay."""
@@ -1149,7 +1149,7 @@ class Planner:
         ):
             return Asked(decision, "skipped", "changed too recently; asked again next slot")
         key = f"{decision.setting} {decision.op} {json.dumps(decision.params, sort_keys=True)}"
-        until = self.memory.not_kept.get(key)
+        until = self.memory.not_retained.get(key)
         if until is not None and now.timestamp() < until:
             return Asked(decision, "skipped", "accepted but not kept earlier")
         result = await self._executor.act(
@@ -1164,8 +1164,8 @@ class Planner:
         if decision.op == "release" and _released(result):
             # A release ends the effect of `activate`, from when the device took it.
             await self._block_released(decision.setting, _took_effect(result, now))
-        if result.outcome == "not_kept":
-            self.memory.not_kept[key] = now.timestamp() + NOT_KEPT_S
+        if result.outcome == "not_retained":
+            self.memory.not_retained[key] = now.timestamp() + NOT_RETAINED_S
         elif result.outcome == "awaiting_effect":
             setting = self._executor.setting(decision.setting)
             is_block = setting is not None and setting.kind == "block"
