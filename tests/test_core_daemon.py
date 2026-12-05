@@ -106,7 +106,7 @@ async def test_stopping_puts_every_setting_back(tmp_path: Path) -> None:
 
 
 async def test_notifications_hear_the_whole_run(tmp_path: Path) -> None:
-    """From the planner's first round to the settings put back on the way out."""
+    """From the planner's first round to the settings restored on the way out."""
     lay = layout(tmp_path)
     lay.state.mkdir(mode=0o700)
     async with await Database.open(lay.database) as db:
@@ -195,7 +195,7 @@ async def test_whether_anyone_is_home_from_home_assistant_through_the_api(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """As a household sets it up: an alarm and a sofa sensor from Home Assistant, added as
-    sensors. The running core weighs them, and the API says what it concluded."""
+    sensors. The running core assesses them, and the API says what it concluded."""
     from hafake import TOKEN, FakeHomeAssistant, running
 
     import thermaestro.occupancy

@@ -1,5 +1,5 @@
 """The optimizer's answer as something is asked: ready by its time, how late or how warm
-instead, a room short of its band, and what gives way for it."""
+instead, a room short of its comfort range, and what yields for it."""
 
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -70,8 +70,8 @@ def test_a_room_short_of_its_comfort_range() -> None:
     assert ", not 20.5 °C, by " in text
 
 
-def test_what_gives_way_for_it() -> None:
-    """A cold house planned met without the new band; with it, the bath gives way."""
+def test_what_yields_to_it() -> None:
+    """A cold house planned met without the new comfort range; with it, the bath yields."""
     hours = 2
     s = replace(system(hours, low=21.0, high=22.0, room=20.0), offset_low=-10, offset_high=10)
     t = tank(level=30.0, deadlines=(Deadline(slot=7, at_least=59.0, rank=3, by="bath-1"),))

@@ -986,7 +986,7 @@ async def test_the_overview_lists_devices_and_what_needs_attention(site: Site) -
 
 
 async def test_a_devices_own_warning_needs_attention(site: Site) -> None:
-    """A device event that is on (such as brine out near the pump's own limit) is under
+    """A device event that is on (such as brine out near the pump's built-in limit) is under
     "Needs attention" until the plugin says it's over."""
     from datetime import UTC, datetime
 
@@ -1101,7 +1101,7 @@ def test_values_are_shown_in_sentence_case() -> None:
     from thermaestro.web import labels
 
     assert labels.value("idle") == "Idle"  # a standard value
-    assert labels.value("Auto") == "Auto"  # the pump's own
+    assert labels.value("Auto") == "Auto"  # the pump's built-in name
     assert labels.value("on") == "On"
     assert labels.value("hot water") == "Hot water"
 

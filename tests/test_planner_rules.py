@@ -58,7 +58,7 @@ def comfort_range(preset: str = "day") -> Intent:
     return kinds.comfort_range(CS, [(preset, ((), None, None))], principal="user:a", created=BEFORE)
 
 
-def stance(slider: float = 1.0) -> Intent:
+def price_on() -> Intent:
     return kinds.priority_order(
         order=PRIORITY_ORDER, price=True, principal="user:a", created=BEFORE
     )
@@ -170,9 +170,11 @@ def test_a_cold_room_gets_more_heat_first() -> None:
 
 def test_cheap_hours_aim_high_in_the_comfort_range_and_expensive_ones_low() -> None:
     wide = comfort_range("wide")
-    cheap = offset(rules.plan(situation([wide, stance()], temp=21.5, price=prices(cheap_now=True))))
+    cheap = offset(
+        rules.plan(situation([wide, price_on()], temp=21.5, price=prices(cheap_now=True)))
+    )
     expensive = offset(
-        rules.plan(situation([wide, stance()], temp=21.5, price=prices(cheap_now=False)))
+        rules.plan(situation([wide, price_on()], temp=21.5, price=prices(cheap_now=False)))
     )
     assert value(cheap) > value(expensive)
     assert cheap.rank == expensive.rank == PRICE_RANK
@@ -203,7 +205,7 @@ def test_quiet_hours_raise_nothing_unless_a_room_is_cold() -> None:
     quiet = kinds.quiet_hours([((), None, None)], principal="user:a", created=BEFORE)
     warm = offset(
         rules.plan(
-            situation([comfort_range("wide"), stance(), quiet], temp=21.5, price=prices(True))
+            situation([comfort_range("wide"), price_on(), quiet], temp=21.5, price=prices(True))
         )
     )
     assert value(warm) <= 0
@@ -225,7 +227,7 @@ def test_without_a_room_sensor_price_shifts_within_the_bound() -> None:
     no_rooms = replace(CAPS, rooms={})
 
     def at(cheap: bool) -> float:
-        sit = situation([shift, stance()], price=prices(cheap_now=cheap))
+        sit = situation([shift, price_on()], price=prices(cheap_now=cheap))
         found = rules.plan(replace(sit, rooms=[], caps=no_rooms))
         return value(offset(found))
 
@@ -246,8 +248,8 @@ def test_a_slow_system_without_a_room_sensor_heats_ahead_of_the_weather() -> Non
     alone = at([shift], 2)
     assert value(alone) == 2
     assert "-8 °C expected in 9 hours" in alone.reason
-    assert value(at([shift, stance()], 2)) == 2  # within the household's bound
-    assert value(at([shift, stance()], 2, cheap=False)) == 0
+    assert value(at([shift, price_on()], 2)) == 2  # within the household's bound
+    assert value(at([shift, price_on()], 2, cheap=False)) == 0
     without = rules.plan(replace(situation([shift]), rooms=[], caps=no_rooms))
     assert not [d for d in without if d.setting == OFFSET and d.op == "set"]
 
@@ -265,15 +267,15 @@ def test_the_integral_builds_while_a_room_stays_cold() -> None:
 
 
 def test_the_minimum_releases_a_hold_and_charges_below_it() -> None:
-    held = {
+    blocked = {
         BLOCK: SettingState(BLOCK, "block", active=True),
         BOOST: SettingState(BOOST, "one_shot"),
     }
-    near = rules.plan(situation([minimum(40.0)], top=41.5, settings=held))
+    near = rules.plan(situation([minimum(40.0)], top=41.5, settings=blocked))
     assert [(d.setting, d.op, d.rank) for d in near] == [(BLOCK, "release", 1)]
-    below = rules.plan(situation([minimum(40.0)], top=39.0, settings=held))
+    below = rules.plan(situation([minimum(40.0)], top=39.0, settings=blocked))
     assert [(d.op, d.rank) for d in below] == [("release", 1), ("start", 1)]
-    charging = rules.plan(situation([minimum(40.0)], top=39.0, settings=held, demand="dhw"))
+    charging = rules.plan(situation([minimum(40.0)], top=39.0, settings=blocked, demand="dhw"))
     assert [d.op for d in charging] == ["release"]
 
 
@@ -297,8 +299,8 @@ def test_the_grid_companys_limit_holds_a_charge_back() -> None:
     assert start is not None
     sit = replace(situation([by], top=45.0, price=series), now=start, house_kw=4.0)
     assert any(d.op == "start" for d in rules.plan(sit))
-    held = replace(sit, grid_limit=GridLimit(5.0, "A grid company: the subscribed power"))
-    assert all(d.op != "start" for d in rules.plan(held))  # 4 kW and a charge's 2 is over 5
+    limited = replace(sit, grid_limit=GridLimit(5.0, "A grid company: the subscribed power"))
+    assert all(d.op != "start" for d in rules.plan(limited))  # 4 kW and a charge's 2 is over 5
 
 
 def test_a_learned_draw_replaces_the_guess_under_a_limit() -> None:
@@ -307,9 +309,9 @@ def test_a_learned_draw_replaces_the_guess_under_a_limit() -> None:
     start = rules.cheapest_start(series, NOW, NOW.replace(hour=23), rules.CHARGE_S)
     assert start is not None
     sit = replace(situation([by], top=45.0, price=series), now=start, house_kw=4.0)
-    held = replace(sit, grid_limit=GridLimit(5.0, "A grid company: the subscribed power"))
-    assert all(d.op != "start" for d in rules.plan(held))  # 4 kW and the guess's 2 is over 5
-    small = replace(held, charge_kw=0.8)
+    limited = replace(sit, grid_limit=GridLimit(5.0, "A grid company: the subscribed power"))
+    assert all(d.op != "start" for d in rules.plan(limited))  # 4 kW and the guess's 2 is over 5
+    small = replace(limited, charge_kw=0.8)
     assert any(d.op == "start" for d in rules.plan(small))  # 4.8 kW isn't
 
 
@@ -325,14 +327,14 @@ def test_no_charge_where_the_tank_will_make_it() -> None:
     assert all(d.op != "start" for d in rules.plan(situation([by], top=52.0)))
 
 
-def test_the_periodic_increase_is_told_by_its_own_stop_at_the_charge_sensor() -> None:
+def test_the_periodic_increase_is_detected_by_its_own_stop_at_the_charge_sensor() -> None:
     # As on a pump whose mode changes in the day: after a charge in a warmer mode, economy's
     # stop of 45 °C and the top at 48.5 °C. That is no periodic increase.
     economy = Tank(TANK, 48.5, 41.0, 45.0, charge=44.0, periodic_stop=55.0)
     assert not rules.periodic_observed(economy)
     assert not rules.periodic_observed(replace(economy, charge=51.0))  # a luxury charge's end
     assert rules.periodic_observed(replace(economy, top=59.5, charge=54.5))
-    # Without its own stop, or with one an ordinary charge reaches, it isn't told at all.
+    # Without its own stop, or with one an ordinary charge reaches, it isn't detected at all.
     assert not rules.periodic_observed(replace(economy, charge=56.0, periodic_stop=None))
     assert not rules.periodic_observed(replace(economy, stop=54.0, charge=56.0))
 
@@ -360,7 +362,7 @@ def test_a_periodic_increase_the_pump_says_is_off_is_not_counted_on() -> None:
     assert [d.op for d in rules.plan(off) if d.setting == BOOST] == ["start"]
 
 
-def held(*, failsafe: bool = True) -> dict[str, SettingState]:
+def blocked(*, failsafe: bool = True) -> dict[str, SettingState]:
     return {
         BLOCK: SettingState(BLOCK, "block", active=True, failsafe=failsafe),
         BOOST: SettingState(BOOST, "one_shot"),
@@ -389,17 +391,17 @@ def test_a_low_price_period_is_the_cheapest_quarter_of_the_known_prices_around_n
 
 
 def test_the_block_holds_the_pumps_own_charges_off_by_default() -> None:
-    intents = [minimum(40.0), stance()]
+    intents = [minimum(40.0), price_on()]
     found = rules.plan(situation(intents, top=48.0, charge=44.0, settings=free()))
     assert block(found) == [("activate", PRICE_RANK)]
     assert "blocked until a cheap hour" in next(d.reason for d in found if d.setting == BLOCK)
-    # Held, and no cheap hour now: it stays held, however long it has been.
+    # Active, and no cheap hour now: it stays active, however long it has been.
     long_ago = Memory(blocked_since={TANK: NOW - timedelta(hours=9)})
-    assert block(rules.plan(situation(intents, settings=held(), memory=long_ago))) == []
+    assert block(rules.plan(situation(intents, settings=blocked(), memory=long_ago))) == []
 
 
 def test_the_periodic_increase_must_run_at_most_seven_days_apart() -> None:
-    intents = [minimum(40.0), stance()]
+    intents = [minimum(40.0), price_on()]
 
     def pump_says(sit: Situation, **kw: object) -> Situation:
         return replace(sit, tanks={TANK: replace(sit.tanks[TANK], **kw)})  # type: ignore[arg-type]
@@ -410,8 +412,8 @@ def test_the_periodic_increase_must_run_at_most_seven_days_apart() -> None:
     assert block(rules.plan(pump_says(free_sit, periodic_on=False))) == []
     assert block(rules.plan(pump_says(free_sit, periodic_days=14.0))) == []
     # Activated already: released at once, as protection.
-    held_sit = situation(intents, top=48.0, charge=44.0, settings=held())
-    off = rules.plan(pump_says(held_sit, periodic_on=False))
+    blocked_sit = situation(intents, top=48.0, charge=44.0, settings=blocked())
+    off = rules.plan(pump_says(blocked_sit, periodic_on=False))
     assert block(off) == [("release", 1)]
     assert "periodic increase is off" in next(d.reason for d in off if d.setting == BLOCK)
     # Where the pump doesn't say, nothing is held against it.
@@ -419,7 +421,7 @@ def test_the_periodic_increase_must_run_at_most_seven_days_apart() -> None:
 
 
 def test_behind_the_fail_safe_timeout_only_the_minimums_own_margin_counts() -> None:
-    intents = [minimum(40.0), stance()]
+    intents = [minimum(40.0), price_on()]
     expensive = prices(cheap_now=False)
     # 3 °C above the minimum: blocked behind the timeout, which restores the block if
     # Thermaestro stops; behind plain NibeGW the 5 °C margin still applies.
@@ -432,24 +434,24 @@ def test_behind_the_fail_safe_timeout_only_the_minimums_own_margin_counts() -> N
 
 
 def test_a_cheap_hour_charges_where_the_tank_has_room() -> None:
-    intents = [minimum(40.0), stance()]
+    intents = [minimum(40.0), price_on()]
     cheap = prices(cheap_now=True)
-    room = rules.plan(situation(intents, top=48.0, charge=42.0, settings=held(), price=cheap))
+    room = rules.plan(situation(intents, top=48.0, charge=42.0, settings=blocked(), price=cheap))
     assert block(room) == [("release", PRICE_RANK)]
     assert "a cheap hour: the tank charges" in next(d.reason for d in room if d.setting == BLOCK)
     assert all(d.setting != BOOST for d in room)  # the release starts it: no boost
-    # The charge sensor at the mode's own start: the pump wouldn't charge, so it stays held.
-    full = rules.plan(situation(intents, top=52.0, charge=45.0, settings=held(), price=cheap))
+    # The charge sensor at the mode's own start: the pump wouldn't charge, so it stays active.
+    full = rules.plan(situation(intents, top=52.0, charge=45.0, settings=blocked(), price=cheap))
     assert block(full) == []
 
 
 def test_the_room_is_the_current_modes_start() -> None:
-    intents = [minimum(40.0), stance()]
+    intents = [minimum(40.0), price_on()]
     cheap = prices(cheap_now=True)
     # Luxury: a start of 47 °C, so a charge sensor at 45 has room. Economy's 41 doesn't.
-    luxury = situation(intents, charge=45.0, start=47.0, settings=held(), price=cheap)
+    luxury = situation(intents, charge=45.0, start=47.0, settings=blocked(), price=cheap)
     assert block(rules.plan(luxury)) == [("release", PRICE_RANK)]
-    economy = situation(intents, charge=45.0, start=41.0, settings=held(), price=cheap)
+    economy = situation(intents, charge=45.0, start=41.0, settings=blocked(), price=cheap)
     assert block(rules.plan(economy)) == []
 
 
@@ -467,7 +469,7 @@ def reason(decisions: list[Decision]) -> str:
 def test_planned_ahead_the_cheapest_charge_before_the_minimum() -> None:
     """48 °C falling 1.28 °C an hour reaches 42, its minimum's margin, at 16:45: the cheapest
     hour before then is 13:00, not noon's ordinary price."""
-    intents = [minimum(40.0), stance()]
+    intents = [minimum(40.0), price_on()]
     sit = learned(situation(intents, top=48.0, charge=42.0, settings=free()))
     assert rules.charge_ahead(sit, sit.tanks[TANK], 40.0, 3600.0) == (
         NOW.replace(hour=16, minute=45),
@@ -476,20 +478,20 @@ def test_planned_ahead_the_cheapest_charge_before_the_minimum() -> None:
     found = rules.plan(sit)
     assert block(found) == [("activate", PRICE_RANK)]
     assert reason(found).endswith("nears its minimum temperature starts at 13:00")
-    # Held, at 13:00 it is released, and the pump charges.
+    # Active, at 13:00 it is released, and the pump charges.
     at_one = replace(
-        learned(situation(intents, charge=42.0, settings=held())), now=NOW.replace(hour=13)
+        learned(situation(intents, charge=42.0, settings=blocked())), now=NOW.replace(hour=13)
     )
     released = rules.plan(at_one)
     assert block(released) == [("release", PRICE_RANK)]
     assert reason(released).startswith("the cheapest time to charge before the hot water nears")
     # Noon isn't it, though it would be a cheap hour without the tank's models.
-    assert block(rules.plan(learned(situation(intents, charge=42.0, settings=held())))) == []
+    assert block(rules.plan(learned(situation(intents, charge=42.0, settings=blocked())))) == []
 
 
 def test_planned_ahead_the_charge_is_outside_quiet_hours() -> None:
     """13:00 to 14:00 quiet: the cheapest hour before 16:45 outside them starts at 14:00."""
-    intents = [minimum(40.0), stance()]
+    intents = [minimum(40.0), price_on()]
     sit = learned(situation(intents, top=48.0, charge=42.0, settings=free()))
     sit = replace(sit, quiet_ahead=frozenset({NOW.replace(hour=13)}))
     assert rules.charge_ahead(sit, sit.tanks[TANK], 40.0, 3600.0) == (
@@ -542,7 +544,7 @@ def test_with_the_pumps_room_control_on_nothing_is_shifted_by_price() -> None:
             OFFSET, "setting", -10, 10, 1, current=0, baseline=0, unmet=("cs1/x == 0",)
         )
     }
-    found = rules.plan(situation([comfort_range(), stance()], temp=20.0, settings=on))
+    found = rules.plan(situation([comfort_range(), price_on()], temp=20.0, settings=on))
     assert [(d.setting, d.op) for d in found] == [(OFFSET, "restore")]
     assert found[0].reason.startswith("the pump's built-in room control is on")
 
@@ -551,7 +553,7 @@ def test_a_should_time_below_price_is_met_only_where_the_price_allows() -> None:
     """A `should` time an hour off, the tank short: charged at once, unless the household
     put price above it; then only in a cheap hour."""
     by = kinds.hot_water_by(TANK, [(50.0, (), time(13, 0))], **who())  # type: ignore[arg-type]
-    late = rules.plan(situation([by, stance()], top=45.0))
+    late = rules.plan(situation([by, price_on()], top=45.0))
     assert [d.op for d in late if d.setting == BOOST] == ["start"]
     below = rules.plan(situation([by, price_first()], top=45.0))
     assert [d for d in below if d.setting == BOOST] == []
@@ -561,7 +563,7 @@ def test_a_should_time_below_price_is_met_only_where_the_price_allows() -> None:
 
 def test_a_comfort_range_below_price_isnt_kept_in_an_expensive_hour() -> None:
     expensive = prices(cheap_now=False)
-    kept = offset(rules.plan(situation([comfort_range(), stance()], temp=20.0, price=expensive)))
+    kept = offset(rules.plan(situation([comfort_range(), price_on()], temp=20.0, price=expensive)))
     assert value(kept) > 0  # below its 20.5: more heat, whatever the price
     yielded = offset(
         rules.plan(situation([comfort_range(), price_first()], temp=20.0, price=expensive))
@@ -572,66 +574,70 @@ def test_a_comfort_range_below_price_isnt_kept_in_an_expensive_hour() -> None:
 
 
 def test_planned_ahead_a_charge_with_little_time_left_starts_now() -> None:
-    intents = [minimum(40.0), stance()]
-    late = rules.plan(learned(situation(intents, top=43.0, charge=41.0, settings=held())))
+    intents = [minimum(40.0), price_on()]
+    late = rules.plan(learned(situation(intents, top=43.0, charge=41.0, settings=blocked())))
     assert block(late) == [("release", PRICE_RANK)]
 
 
 def test_planned_ahead_a_tank_that_stays_warm_keeps_its_block() -> None:
-    intents = [minimum(40.0), stance()]
+    intents = [minimum(40.0), price_on()]
     warm = learned(situation(intents, top=55.0, charge=42.0, settings=free()), draws=0.0)
     assert rules.charge_ahead(warm, warm.tanks[TANK], 40.0, 3600.0) == (None, None)
     found = rules.plan(warm)
     assert block(found) == [("activate", PRICE_RANK)]
     assert reason(found).endswith("stays above its minimum temperature while prices are known")
     cheap = prices(cheap_now=True)
-    held_warm = learned(
-        situation(intents, top=55.0, charge=42.0, settings=held(), price=cheap), draws=0.0
+    blocked_warm = learned(
+        situation(intents, top=55.0, charge=42.0, settings=blocked(), price=cheap), draws=0.0
     )
-    assert block(rules.plan(held_warm)) == []  # a cheap hour alone doesn't charge it
+    assert block(rules.plan(blocked_warm)) == []  # a cheap hour alone doesn't charge it
 
 
 def test_planned_ahead_away_still_charges_to_keep_the_minimum() -> None:
-    intents = [minimum(40.0), stance()]
-    sit = learned(situation(intents, charge=42.0, settings=held(), away=True))
+    intents = [minimum(40.0), price_on()]
+    sit = learned(situation(intents, charge=42.0, settings=blocked(), away=True))
     assert block(rules.plan(replace(sit, now=NOW.replace(hour=13)))) == [("release", PRICE_RANK)]
 
 
 def test_a_charge_under_way_is_left_to_finish() -> None:
-    intents = [minimum(40.0), stance()]
+    intents = [minimum(40.0), price_on()]
     charging = situation(intents, top=50.0, charge=47.0, settings=free(), demand="dhw")
-    assert block(rules.plan(charging)) == []  # engaged once it has ended
+    assert block(rules.plan(charging)) == []  # activated once it has ended
 
 
 def test_quiet_hours_away_and_the_power_limit_keep_a_cheap_hours_charge_off() -> None:
     cheap = prices(cheap_now=True)
-    base = [minimum(40.0), stance()]
+    base = [minimum(40.0), price_on()]
     quiet = kinds.quiet_hours([((), None, None)], principal="user:a", created=BEFORE)
     assert (
-        block(rules.plan(situation([*base, quiet], charge=42.0, settings=held(), price=cheap)))
+        block(rules.plan(situation([*base, quiet], charge=42.0, settings=blocked(), price=cheap)))
         == []
     )
-    away = situation(base, charge=42.0, settings=held(), price=cheap, away=True)
+    away = situation(base, charge=42.0, settings=blocked(), price=cheap, away=True)
     assert block(rules.plan(away)) == []
     peak = kinds.power_peak(3.0, principal="user:a", created=BEFORE)
-    over = situation([*base, peak], charge=42.0, settings=held(), price=cheap, house_kw=2.5)
+    over = situation([*base, peak], charge=42.0, settings=blocked(), price=cheap, house_kw=2.5)
     assert block(rules.plan(over)) == []  # 2.5 kW and a charge's 2 is over 3
 
 
 def test_without_a_priority_order_or_prices_the_pump_charges_on_its_own() -> None:
-    no_stance = rules.plan(situation([minimum(40.0)], charge=44.0, settings=held()))
-    assert block(no_stance) == [("release", PRICE_RANK)]
+    no_order = rules.plan(situation([minimum(40.0)], charge=44.0, settings=blocked()))
+    assert block(no_order) == [("release", PRICE_RANK)]
     assert block(rules.plan(situation([minimum(40.0)], charge=44.0, settings=free()))) == []
     no_prices = rules.plan(
-        situation([minimum(40.0), stance()], charge=44.0, settings=held(), price=[])
+        situation([minimum(40.0), price_on()], charge=44.0, settings=blocked(), price=[])
     )
     assert block(no_prices) == [("release", PRICE_RANK)]
 
 
-def test_near_the_minimum_the_block_is_let_go_whatever_the_price() -> None:
-    near = rules.plan(situation([minimum(40.0), stance()], top=41.5, charge=40.0, settings=held()))
+def test_near_the_minimum_the_block_is_released_whatever_the_price() -> None:
+    near = rules.plan(
+        situation([minimum(40.0), price_on()], top=41.5, charge=40.0, settings=blocked())
+    )
     assert block(near) == [("release", 1)]
-    assert block(rules.plan(situation([minimum(40.0), stance()], top=41.5, settings=free()))) == []
+    assert (
+        block(rules.plan(situation([minimum(40.0), price_on()], top=41.5, settings=free()))) == []
+    )
 
 
 def periodic(sit: Situation, *, days: float | None = 7.0) -> Situation:
@@ -654,10 +660,10 @@ def test_the_block_holds_whenever_the_periodic_increase_is_due(
     observed: datetime | None, days: float | None, now: datetime
 ) -> None:
     # The pump starts its periodic increase by its own schedule, not by the start
-    # temperature the block lowers: the block has no reason to let go for it.
-    intents = [minimum(40.0), stance()]
+    # temperature the block lowers: the block has no reason to release for it.
+    intents = [minimum(40.0), price_on()]
     memory = Memory(periodic={TANK: observed} if observed is not None else {})
-    sit = periodic(situation(intents, charge=46.0, settings=held(), memory=memory), days=days)
+    sit = periodic(situation(intents, charge=46.0, settings=blocked(), memory=memory), days=days)
     assert block(rules.plan(replace(sit, now=now))) == []
     free_ = periodic(situation(intents, charge=44.0, settings=free(), memory=memory), days=days)
     assert block(rules.plan(replace(free_, now=now))) == [("activate", PRICE_RANK)]
@@ -668,8 +674,8 @@ def test_the_block_holds_whenever_the_periodic_increase_is_due(
     assert block(rules.plan(periodic(plain, days=days))) == [("activate", PRICE_RANK)]
 
 
-def test_behind_a_gateway_without_a_failsafe_charges_are_held_off_in_expensive_hours_only() -> None:
-    intents = [minimum(40.0), stance()]
+def test_behind_a_gateway_without_a_failsafe_charges_are_blocked_in_expensive_hours_only() -> None:
+    intents = [minimum(40.0), price_on()]
     plain = free(failsafe=False)
     expensive = rules.plan(
         situation(intents, top=48.0, charge=44.0, settings=plain, price=prices(cheap_now=False))
@@ -678,10 +684,10 @@ def test_behind_a_gateway_without_a_failsafe_charges_are_held_off_in_expensive_h
     assert block(rules.plan(situation(intents, top=48.0, charge=44.0, settings=plain))) == []
     low = situation(intents, top=42.5, settings=plain, price=prices(cheap_now=False))
     assert block(rules.plan(low)) == []
-    # Held, it is let go once prices ease.
+    # Active, it is released once prices ease.
     eased = situation(
         intents,
-        settings=held(failsafe=False),
+        settings=blocked(failsafe=False),
         memory=Memory(blocked={TANK: True}),
         price=prices(cheap_now=True),
     )
@@ -689,16 +695,18 @@ def test_behind_a_gateway_without_a_failsafe_charges_are_held_off_in_expensive_h
 
 
 def test_behind_a_gateway_without_a_failsafe_a_hold_lasts_three_hours_at_most() -> None:
-    intents = [minimum(40.0), stance()]
+    intents = [minimum(40.0), price_on()]
     spent = Memory(spent={TANK: NOW})
-    found = rules.plan(situation(intents, charge=44.0, settings=held(failsafe=False), memory=spent))
+    found = rules.plan(
+        situation(intents, charge=44.0, settings=blocked(failsafe=False), memory=spent)
+    )
     assert block(found) == [("release", 1)]
     assert "blocked long enough" in next(d.reason for d in found if d.setting == BLOCK)
     again = situation(intents, charge=44.0, settings=free(failsafe=False), memory=spent)
     assert block(rules.plan(again)) == []
     # The day's write budget spent: the limit is kept all the same.
     budget = situation(
-        intents, charge=44.0, settings=held(failsafe=False), memory=spent, budget=(50, 50)
+        intents, charge=44.0, settings=blocked(failsafe=False), memory=spent, budget=(50, 50)
     )
     assert block(rules.plan(budget)) == [("release", 1)]
     # Behind it, the margin above the minimum stays too: 5 °C, so 44 °C over a minimum of 40 isn't.
@@ -738,7 +746,7 @@ def test_control_paused_restores_what_thermaestro_changed() -> None:
 def test_a_spent_budget_leaves_only_the_top_ranks() -> None:
     expensive = prices(cheap_now=False)
     spent = rules.plan(
-        situation([comfort_range(), minimum(40.0), stance()], price=expensive, budget=(50, 50))
+        situation([comfort_range(), minimum(40.0), price_on()], price=expensive, budget=(50, 50))
     )
     assert spent == []
     cold = rules.plan(situation([comfort_range(), minimum(40.0)], temp=19.0, budget=(50, 50)))
@@ -782,7 +790,7 @@ def test_a_pool_by_price() -> None:
         start: SettingState(start, "setting", 5, 80, 0.5, current=26, baseline=26),
         stop: SettingState(stop, "setting", 5, 80, 0.5, current=29, baseline=29),
     }
-    resolver = Resolver([intent, stance()], presets, Calendar("UTC"))
+    resolver = Resolver([intent, price_on()], presets, Calendar("UTC"))
 
     def at(cheap: bool) -> dict[str, object]:
         sit = situation([], settings=settings, price=prices(cheap_now=cheap))
@@ -791,4 +799,4 @@ def test_a_pool_by_price() -> None:
 
     cheap, expensive = at(True), at(False)
     assert cheap[start] == ("set", 28.5)  # warmed toward the top
-    assert expensive[start] == ("set", 26.0)  # held at the band's bottom, never switched off
+    assert expensive[start] == ("set", 26.0)  # kept at the range's bottom, never switched off

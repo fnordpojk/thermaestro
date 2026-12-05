@@ -125,7 +125,7 @@ async def test_an_offer_is_asked_for_or_turned_down(tmp_path: Path) -> None:
         unvalidated = Learned(name="tank.demand", scope=TANK, kind="model", value=week.to_value())
         await learning.learnings.put(unvalidated)
         headers = await login(client, "admin")
-        assert (await client.get("/api/v1/learned")).json()["offers"] == []  # not proved
+        assert (await client.get("/api/v1/learned")).json()["offers"] == []  # not validated
         await learning.learnings.put(unvalidated.model_copy(update={"state": "validated"}))
         found = (await client.get("/api/v1/learned")).json()["offers"]
         assert [o["by"] for o in found] == ["07:00", "09:00"]

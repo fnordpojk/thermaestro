@@ -125,12 +125,13 @@ async def learned(tmp_path: Path, rating: Rating | None) -> Learnings:
         await HotWater(db, Values(db), host(rating), learnings, lambda key: True).run(truth["end"])
         efficiency = Efficiency(db, Values(db), host(rating), learnings, lambda key: True)
         await efficiency.run(truth["end"])
-        await efficiency.run(truth["end"])  # the brine, proved, lets heating be learned
+        await efficiency.run(truth["end"])  # the brine, validated, lets heating be learned
         return learnings
 
 
 async def test_metered_the_cop_needs_no_draw(tmp_path: Path) -> None:
-    """With the pump's own meter, each charge's electricity is counted, not reckoned."""
+    """With an electricity meter on the pump's supply, each charge's electricity is
+    counted, not reckoned."""
     series, truth = recorded()
     async with await Database.open(tmp_path / "t.db") as db:
         await db.put(

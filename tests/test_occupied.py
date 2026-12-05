@@ -148,7 +148,7 @@ def test_a_day_with_a_waking_hour_not_known_is_not_known() -> None:
     assert observed.day(on(1), UTC) == "home"
 
 
-# --- before occupancy was weighed live -------------------------------------------------------
+# --- before occupancy was assessed live -------------------------------------------------------
 
 
 async def test_the_kept_draws_are_assessed_as_a_house_with_one_source(db: Database) -> None:
@@ -183,7 +183,7 @@ async def test_what_the_draws_tell_is_known_once_their_day_was_read(
     """A day is read an hour after it ends. Home until 20:00 on day 11, then quiet: nobody
     home, concluded on day 12 and known once it was read. As at day 14's midnight day 13
     isn't read yet, so whether it was read since, with a draw late in it, or not changes
-    nothing known then, whatever minute the draws are weighed from; from 01:00 its draw
+    nothing known then, whatever minute the draws are assessed from; from 01:00 its draw
     is known, and that it wasn't read."""
     draws = [at(n, h) for n in range(4, 12) for h in (8, 20)]
     await stored(db, list(range(13)), draws)
@@ -217,7 +217,7 @@ async def test_an_absence_concluded_late_in_a_day_is_known_once_that_day_was_rea
     db: Database,
 ) -> None:
     """The last draw at 23:55 on day 1: quiet for a day by 23:55 on day 2, so known once
-    day 2 was read, whatever minute the draws are weighed from (read since before then)."""
+    day 2 was read, whatever minute the draws are assessed from (read since before then)."""
     await stored(db, list(range(-8, 4)), [at(1, 8), at(1, 23 + 55 / 60)])
     for minute in (0, 7, 22, 50):
         rows = await history(db, at(0, 0) + minute * 60, at(4, 1), [TANK], UTC)
@@ -285,7 +285,7 @@ async def test_the_households_quiet_hours_are_not_counted(db: Database) -> None:
 
 
 async def test_what_occupancy_concluded_takes_over_from_the_kept_draws(db: Database) -> None:
-    """The draws are weighed only until occupancy's first conclusion; from then on, only
+    """The draws are assessed only until occupancy's first conclusion; from then on, only
     what it concluded counts."""
     await stored(db, list(range(5)), [at(0, 8), at(4, 12)])
     await concluded(

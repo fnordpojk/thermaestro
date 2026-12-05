@@ -13,7 +13,7 @@ def good(t: float, value: float) -> Sample:
 def test_a_reading_holds_until_the_next() -> None:
     samples = [good(0, 30.0), good(1800, 40.0)]
     assert held_mean(samples, 0, 3600) == pytest.approx(35.0)
-    # Weighed by how long each held, not by how many there were.
+    # Weighted by how long each held, not by how many there were.
     samples = [good(0, 30.0), good(3000, 40.0), good(3300, 40.0)]
     assert held_mean(samples, 0, 3600) == pytest.approx((30 * 3000 + 40 * 600) / 3600)
 

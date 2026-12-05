@@ -226,13 +226,13 @@ def test_rooms_inherit_unless_they_have_their_own() -> None:
 
 def test_minimums_and_the_order() -> None:
     minimum = kinds.hot_water_minimum(TANK, 40.0, principal="u", created=T0)
-    stance = kinds.priority_order(
+    order = kinds.priority_order(
         order=["must_deadlines", "comfort_low", "should_deadlines", "comfort_high", "power_peak"],
         price=True,
         principal="u",
         created=T0,
     )
-    found = resolver(comfort_range(), minimum, stance).in_force(local(21, 12))
+    found = resolver(comfort_range(), minimum, order).in_force(local(21, 12))
     tank = found.bound("tank_top_temp", TANK)
     assert tank is not None
     assert (tank.low, tank.low_rank) == (40.0, 1)
@@ -253,7 +253,7 @@ def test_price_may_go_anywhere_below_must_hot_water() -> None:
         ordered(("price", "must_deadlines", *rest))
     with pytest.raises(ValueError, match="each once"):
         ordered(("comfort_low", "comfort_low"))
-    # A stance off: nothing is moved by price.
+    # Price's switch off: nothing is moved by price.
     off = kinds.priority_order(order=PRIORITY_ORDER, price=False, principal="u", created=T0)
     assert resolver(comfort_range(), off).in_force(local(21, 12)).price is False
 

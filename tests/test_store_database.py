@@ -401,7 +401,7 @@ async def test_the_houses_recent_days_are_read_again(tmp_path: Path) -> None:
     assert left == [("day", 3), ("house_day", 20)]
 
 
-async def test_the_device_a_setting_was_taken_over_on_is_kept(tmp_path: Path) -> None:
+async def test_the_device_of_a_controlled_setting_is_kept(tmp_path: Path) -> None:
     path = tmp_path / "thermaestro.db"
     async with await Database.open(path):
         pass
@@ -437,7 +437,7 @@ async def test_periodic_increases_seen_from_the_modes_stop_are_forgotten(tmp_pat
     assert left == ["tank.ceiling@pump:hp1/dhw"]
 
 
-async def test_a_proof_an_earlier_version_kept_is_judged_again(tmp_path: Path) -> None:
+async def test_a_validation_an_earlier_version_kept_is_evaluated_again(tmp_path: Path) -> None:
     """Rows the earlier version kept proved for too little to judge by may use values added
     since (hot water's draw beside heating's): set aside, to be judged again. A pin stays,
     and a proof judged as such is untouched."""

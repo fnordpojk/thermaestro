@@ -1,6 +1,6 @@
 """`thermaestro rig` against the plant, in simulated time: each check through the executor,
-read-only unless asked, everything put back on every way out, and a run that was killed
-put back by `restore`. And the command, in real time, against the simulated pump."""
+read-only unless asked, everything restored on every way out, and a run that was killed
+restored by `restore`. And the command, in real time, against the simulated pump."""
 
 import asyncio
 import inspect
@@ -176,11 +176,11 @@ def test_mode(tmp_path: Path) -> None:
 
 def test_block(tmp_path: Path) -> None:
     """A draw at 01:00 takes the charge sensor below the start: the block holds the charge
-    off, puts the start back, and the pump charges then."""
+    off, restores the start, and the pump charges then."""
     s = scenario(draws=(Draw(hour=1.0, liters=30.0, minutes=4.0),)).set({47050: 0})
     r = rig(tmp_path, s, "block", options=Options(minutes=6 * 60))
-    held = r.step("blocked:")
-    assert held.passed is True
+    blocked = r.step("blocked:")
+    assert blocked.passed is True
     assert r.step("the start temperature (47044) reads 35.0").passed is True
     assert r.step("the start temperature (47044) is back at 45").passed is True
     assert r.step("a charge started").what.endswith("after the release")
@@ -190,7 +190,7 @@ def test_block(tmp_path: Path) -> None:
     assert r.report.evidence is not None
     assert r.report.timeline
     assert "charge sensor" in r.report.timeline[0]
-    # The start shown as the pump holds it while blocked, not what the release puts back.
+    # The start shown as the pump holds it while blocked, not what the release restores.
     starts = [row["start"] for row in r.report.timeline]
     assert 35.0 in starts
     assert starts[0] == starts[-1] == 45.0
@@ -198,7 +198,7 @@ def test_block(tmp_path: Path) -> None:
 
 def test_a_block_is_a_minimum_too(tmp_path: Path) -> None:
     """A big draw takes the charge sensor below the start the block sets: the pump charges
-    anyway, so a block left held can't let the tank fall further."""
+    anyway, so a block left active can't let the tank fall further."""
     s = scenario(draws=(Draw(hour=1.0, liters=120.0, minutes=10.0),)).set({47050: 0})
     r = rig(tmp_path, s, "block", options=Options(minutes=6 * 60))
     # The periodic increase is off: only the block's own start can have started it.
@@ -212,7 +212,7 @@ def test_block_with_nothing_to_hold_off(tmp_path: Path) -> None:
     assert r.step("the charge sensor stayed at or above").outcome == "not observed"
     assert r.plant.registers[47044] == s16(45.0)
     assert not r.report.failed
-    assert r.report.evidence is not None  # the write and the put-back went as they should
+    assert r.report.evidence is not None  # the write and the restore went as they should
 
 
 def test_boost(tmp_path: Path) -> None:
@@ -290,7 +290,7 @@ def test_stopped_by_the_person_puts_back(tmp_path: Path) -> None:
     assert r.plant.registers[47044] == s16(45.0)
 
 
-def test_another_clients_change_is_let_go_not_written_over(tmp_path: Path) -> None:
+def test_another_clients_change_is_released_not_written_over(tmp_path: Path) -> None:
     """NibePi beside the rig sets the start while the block holds: the rig lets the setting
     go, says so, and doesn't write over it."""
     s = scenario().set({47050: 0})
@@ -302,17 +302,17 @@ def test_another_clients_change_is_let_go_not_written_over(tmp_path: Path) -> No
         bus.foreign_write(47044, s16(40.0))
 
     r = rig(tmp_path, s, "block", options=Options(minutes=60), during=nibepi)
-    let_go = r.step("dhw/block was changed by something else")
-    assert let_go.outcome == "released"
-    assert "47044" in let_go.detail
+    released = r.step("dhw/block was changed by something else")
+    assert released.outcome == "released"
+    assert "47044" in released.detail
     assert r.report.failed
     assert r.plant.registers[47044] == s16(40.0)
     assert written(r.bus) == [(47044, s16(35.0)), (47044, s16(40.0))]  # the rig's, NibePi's
 
 
-def test_a_killed_run_is_put_back_by_restore(tmp_path: Path) -> None:
-    """A run that dies with the block engaged: no check starts until `restore` has put it
-    back, and restore writes only with --write."""
+def test_restore_restores_what_a_killed_run_changed(tmp_path: Path) -> None:
+    """A run that dies with the block activated: no check starts until `restore` has
+    restored it, and restore writes only with --write."""
     s = scenario().set({47050: 0})
     plant = begin(s)
     bus = SimBus(plant)
@@ -362,9 +362,9 @@ def test_a_killed_run_is_put_back_by_restore(tmp_path: Path) -> None:
     )
 
 
-def test_a_setting_let_go_by_a_run_that_died_is_forgotten_by_restore(tmp_path: Path) -> None:
+def test_a_setting_released_by_a_run_that_died_is_forgotten_by_restore(tmp_path: Path) -> None:
     """A run let the block go after someone else's change, then died. `restore` has nothing
-    to put back, but says the setting was let go and forgets it: the next check takes it over
+    to restore, but says the setting was released and forgets it: the next check takes control of it
     afresh instead of refusing it for good."""
     s = scenario().set({47050: 0})
     plant = begin(s)
@@ -427,8 +427,8 @@ def due_in_an_hour(plant: Plant) -> None:
 
 
 def test_periodic(tmp_path: Path) -> None:
-    """The block is engaged half an hour before the periodic increase is due, held until
-    the charge sensor reaches its stop, and put back. The simulated pump runs it whatever
+    """The block is activated half an hour before the periodic increase is due, kept until
+    the charge sensor reaches its stop, and restored. The simulated pump runs it whatever
     the start temperature: whether a real one does is what the check is for."""
     s = scenario()
     due = datetime.fromtimestamp(s.start_time.timestamp() + 3600, UTC).astimezone()
@@ -460,7 +460,7 @@ def test_a_tank_already_hot_is_no_periodic_increase(tmp_path: Path) -> None:
 
 
 def due_late(seconds: float) -> Callable[[Plant], None]:
-    """The pump's periodic increase due `seconds` from the start, later than the rig is told;
+    """The pump's periodic increase due `seconds` from the start, later than the tool is given;
     the tank a little above its start, so the increase takes a while."""
 
     def prepare(plant: Plant) -> None:
@@ -476,8 +476,8 @@ def test_an_increase_begun_under_the_block_is_not_put_down_to_the_release(
     """The increase starts while the block holds and reaches its stop only after the
     release: it ran under the block, and the release didn't start it."""
     s = scenario()
-    told = datetime.fromtimestamp(s.start_time.timestamp() + 3600, UTC).astimezone()
-    options = Options(due=f"{told:%Y-%m-%d %H:%M}")
+    given = datetime.fromtimestamp(s.start_time.timestamp() + 3600, UTC).astimezone()
+    options = Options(due=f"{given:%Y-%m-%d %H:%M}")
     # The watch under the block ends at 7200 s; the increase starts ten minutes before.
     r = rig(tmp_path, s, "periodic", options=options, prepare=due_late(6600))
     assert r.step("a charge began while the block was active").outcome == "not finished"
@@ -492,8 +492,8 @@ def test_an_increase_begun_under_the_block_is_not_put_down_to_the_release(
 def test_an_increase_begun_after_the_release_was_held_off(tmp_path: Path) -> None:
     """No charge while the block holds; the increase starts after the release."""
     s = scenario()
-    told = datetime.fromtimestamp(s.start_time.timestamp() + 3600, UTC).astimezone()
-    options = Options(due=f"{told:%Y-%m-%d %H:%M}")
+    given = datetime.fromtimestamp(s.start_time.timestamp() + 3600, UTC).astimezone()
+    options = Options(due=f"{given:%Y-%m-%d %H:%M}")
     r = rig(tmp_path, s, "periodic", options=options, prepare=due_late(7800))
     assert r.step("no periodic increase while the block was active").outcome == "not observed"
     assert r.step("it ran").outcome == "observed"
@@ -573,7 +573,7 @@ def test_a_block_refused_writes_nothing(tmp_path: Path) -> None:
     assert not [w for w, o in r.outcomes() if o in ("observed", "not observed")]  # nothing to watch
 
 
-def test_mode_from_smart_control_is_put_back_to_it(tmp_path: Path) -> None:
+def test_mode_from_smart_control_is_restored_to_it(tmp_path: Path) -> None:
     """Smart Control isn't a mode the setting offers, but it is what the pump was found in:
     the check tries Economy, and puts Smart Control back."""
     r = rig(tmp_path, scenario().set({47041: 4}), "mode")

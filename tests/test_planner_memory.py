@@ -62,8 +62,8 @@ async def test_after_a_long_stop_the_price_holds_are_over(tmp_path: Path) -> Non
         assert stored.charge_s == {TANK: 846.0}
         assert stored.drift == {CS: 0.4}
         assert stored.triggered == remembered().triggered  # a boost asked for isn't asked for again
-        # A block held through the stop counts its time from before it: let go once it has
-        # held the longest, not held that long again.
+        # A block active through the stop counts its time from before it: released once it
+        # has been active the longest, not activated that long again.
         assert (stored.active_since, stored.spent) == (
             remembered().active_since,
             remembered().spent,
@@ -72,7 +72,9 @@ async def test_after_a_long_stop_the_price_holds_are_over(tmp_path: Path) -> Non
         assert stored.charging_since == {}
 
 
-async def test_how_long_a_block_holds_is_kept_whichever_planner_holds_it(tmp_path: Path) -> None:
+async def test_how_long_a_block_is_active_is_kept_whichever_planner_activated_it(
+    tmp_path: Path,
+) -> None:
     block = f"{TANK}/block"
 
     def sit(at: datetime, *, active: bool, demand: str | None = None) -> Situation:
@@ -154,7 +156,7 @@ async def test_the_short_cycle_guard_airing_and_waits_outlast_a_restart(tmp_path
         assert after.memory == stored
         later = planner(db, tmp_path)
         await later.restore_memory(t + FRESH_S + 60)
-        assert later.memory.effects == []  # a wait a stop ended isn't judged
+        assert later.memory.effects == []  # a wait a stop ended isn't evaluated
         assert later.memory.stopped == t - 300
         assert later.memory.aired == stored.aired
 
@@ -188,18 +190,18 @@ async def test_an_ordinary_charge_isnt_taken_for_the_periodic_increase(tmp_path:
 
 
 async def test_the_offset_stays_within_three_steps_of_the_households(tmp_path: Path) -> None:
-    """Both planners see the offset's range as the household's own offset, what it is put
-    back to, give or take three steps, within the setting's own: a value left behind is a few
+    """Both planners see the offset's range as the household's own offset, what it is
+    restored to, give or take three steps, within the setting's own: a value left behind is a few
     degrees of water."""
     from types import SimpleNamespace
 
-    from settingfake import LEVERS
+    from settingfake import SETTINGS
 
     from thermaestro.cap.model import Envelope
     from thermaestro.core.executor import Claim
     from thermaestro.store import Control
 
-    offset = LEVERS[0].model_copy(update={"path": "hp1/cs1/heating.offset"})
+    offset = SETTINGS[0].model_copy(update={"path": "hp1/cs1/heating.offset"})
     ref = "dev:hp1/cs1/heating.offset"
     async with await Database.open(tmp_path / "t.db") as db:
         p = planner(db, tmp_path)
@@ -221,6 +223,6 @@ async def test_the_offset_stays_within_three_steps_of_the_households(tmp_path: P
         p._executor = cast(Any, SimpleNamespace(claims={ref: claimed}))
         found = p._setting_state("dev", ref, offset, Control())
         assert (found.low, found.high, found.current) == (-7, -1, -6)
-        other = LEVERS[0]  # not a heating offset: its own range
+        other = SETTINGS[0]  # not a heating offset: its own range
         found = p._setting_state("dev", "dev:hp1/offset", other, Control())
         assert (found.low, found.high) == (-10, 10)

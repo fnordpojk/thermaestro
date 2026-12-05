@@ -62,7 +62,7 @@ POINTS = (
     Point(path="hp1/x.fake.prio", unit=None, delivery=POLLED),
 )
 
-LEVERS = (
+SETTINGS = (
     ControlledSetting(
         path="hp1/cs1/heating.offset",
         kind="setting",
@@ -137,7 +137,7 @@ class FakePump:
             points = (points[0].model_copy(update={"unit": "K"}), *points[1:])
         if "made-up-name" in self.flaws:
             points = (*points, Point(path="hp1/flow.temp", unit="degC", delivery=POLLED))
-        return Described(id=id, nodes=NODES, points=points, settings=LEVERS)
+        return Described(id=id, nodes=NODES, points=points, settings=SETTINGS)
 
     def envelope(self, point: str) -> Envelope:
         if point not in READINGS:
@@ -171,7 +171,7 @@ class FakePump:
 
     async def act(self, request: Act, send: Send) -> None:
         self.acts.append(request)
-        known = any(lv.path == request.setting for lv in LEVERS)
+        known = any(lv.path == request.setting for lv in SETTINGS)
         if not known and "act-accepts-anything" not in self.flaws:
             await send(Fate(id=request.id, stage="dropped", t=now(), detail="no such setting"))
             return

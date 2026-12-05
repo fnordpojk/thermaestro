@@ -191,7 +191,7 @@ class Sim:
             )
             await self.db.put(Plugin(plugin="plant_sensors"), PLANT)
             confirmed = self.confirmed_off
-            if confirmed is None:  # the pump's own schedule and price adaption are off
+            if confirmed is None:  # the pump's built-in schedule and price adaption are off
                 everything = (profile.SCHEDULE.name, profile.PRICE_ADAPTION.name)
                 confirmed = dict.fromkeys(self.settings, everything)
             await self.db.put(
@@ -263,7 +263,7 @@ class Sim:
         self, days: float, decide: Callable[["Sim"], Awaitable[None]] | None = None
     ) -> None:
         """Run for `days`, calling `decide` at every slot, the trace kept every slot. While
-        it runs, the stand-in planner checks in every minute, as a live planner does."""
+        it runs, the stand-in planner sends its heartbeat every minute, as a live planner does."""
         tasks = [asyncio.create_task(every(SLOT_S, self._snapshot))]
         if decide is not None:
             self.executor.heartbeat()
@@ -313,7 +313,7 @@ class Sim:
     def catch_up(self) -> None:
         """The plant moved on to the last whole step. Readings come through here, so what
         one sees depends on the time alone, not on whether the step or the reading ran
-        first at the same moment: in control, the writes change that order."""
+        first at the same moment: in Active, the writes change that order."""
         to = clock.time() // STEP_S * STEP_S
         if to <= self.plant.t + 1e-9:
             return

@@ -136,14 +136,14 @@ async def test_the_tank_is_learned_on_replay_and_its_draws_scored(tmp_path: Path
     assert {i["point"]: i["verdict"] for i in inputs}["hp1/dhw/temp.top"] == "usable"
     learned = json.loads((tmp_path / "replayed" / "learned.json").read_text())["replayed"]
     assert "tank.demand@dev:hp1/dhw" in learned
-    # Whether anyone was home, weighed as it would have been: drawn from every day, so
+    # Whether anyone was home, assessed as it would have been: drawn from every day, so
     # someone was, and never nobody.
     concluded = [(c["state"], c["why"]) for c in summary["occupancy"]]
     assert concluded[0] == ("home", "draw")
     assert ("away", "quiet") not in concluded
     stored = (tmp_path / "replayed" / "occupancy.jsonl").read_text().splitlines()
     assert [json.loads(line) for line in stored] == summary["occupancy"]
-    # The tank by condition: every day at home here, each judged with what was learned by
+    # The tank by condition: every day at home here, each evaluated with what was learned by
     # the night before; the week once it had seen a day, the line by kind of day once days
     # were kept with their kinds.
     by = summary["by_condition"]
@@ -174,7 +174,7 @@ async def test_replaying_fewer_days_gives_the_same_for_those_days(tmp_path: Path
     days = sorted({r["day"] for r in first})  # type: ignore[type-var]
     assert len(days) == 3
     assert [r for r in every if r["day"] in days] == first
-    # Whether anyone was home, too: the same for the days both weighed.
+    # Whether anyone was home, too: the same for the days both assessed.
     all_home = lines(tmp_path / "all" / "occupancy.jsonl")
     three_home = lines(tmp_path / "three" / "occupancy.jsonl")
     assert three_home
@@ -184,7 +184,7 @@ async def test_replaying_fewer_days_gives_the_same_for_those_days(tmp_path: Path
 async def test_a_sensor_on_for_days_stays_on_through_each_days_learning(tmp_path: Path) -> None:
     """The sofa on from the start, through three nights, each followed by the learners'
     run, and off at noon on the fourth day: home all along, and nobody home only twelve
-    quiet hours after it went off, as the core weighs it live. The history keeps on as 1."""
+    quiet hours after it went off, as the core assesses it live. The history keeps on as 1."""
     start = datetime(2026, 1, 12, tzinfo=UTC).timestamp()
     off = start + 3.5 * 86_400
     async with await Database.open(tmp_path / "installation.db") as db:

@@ -1,5 +1,5 @@
 """The daily summary: made at 07:00 for the day before, once; the pump's electricity from its
-meter, what it cost, a temporary intent's share, the minutes a room was below its band,
+meter, what it cost, a temporary intent's share, the minutes a room was below its comfort range,
 the writes and the compressor's starts. It waits for the pump and the day's prices, and
 makes the days missed while Thermaestro wasn't running."""
 
@@ -90,7 +90,7 @@ async def house(db: Database, days: int = 1) -> Events:
             (finished.id, finished.model_dump_json(), "finished", at(5), at(7)),
         )
     )
-    # The living room below its band from 09:50 (raised half an hour on) to 10:20.
+    # The living room below its comfort range from 09:50 (raised half an hour on) to 10:20.
     events = Events(db)
     below = Raise(
         "comfort.missed",
@@ -129,8 +129,10 @@ async def test_the_day_before_summed_up_at_seven(tmp_path: Path) -> None:
         assert made["rooms"] == [{"name": "Living room", "minutes": 60}]
         assert made["writes"] == 3
         assert made["starts"] == 2
-        told = await events.since(0.0, "summary.daily:")
-        assert [(e.key, e.audience) for e in told] == [("summary.daily:2026-10-15", "household")]
+        reported = await events.since(0.0, "summary.daily:")
+        assert [(e.key, e.audience) for e in reported] == [
+            ("summary.daily:2026-10-15", "household")
+        ]
         assert json.loads(json.dumps(made)) == made  # kept as it was made
 
 

@@ -1,4 +1,4 @@
-"""How far the weather forecasts miss at this house: the bias by lead time, judged before
+"""How far the weather forecasts miss at this house: the bias by lead time, evaluated before
 the planner takes it off, and the spread kept for the optimizer."""
 
 import random
@@ -81,7 +81,7 @@ async def test_learned_from_what_weather_keeps(tmp_path: Path) -> None:
         smhi = learnings.get(f.BIAS, "smhi:temperature")
         assert smhi is not None
         assert smhi.state == "learning"
-        assert f.correction(learnings, "smhi", 48) == 0.0  # not proved: the forecast as given
+        assert f.correction(learnings, "smhi", 48) == 0.0  # not validated: the forecast as given
         assert f.correction(learnings, None, 48) == 0.0
         spread = learnings.get(f.SPREAD, "met:temperature")
         assert spread is not None

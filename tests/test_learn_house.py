@@ -79,7 +79,7 @@ def test_only_hours_whose_inputs_moved_are_compared() -> None:
     assert h.inputs_moved(colder)
     assert not h.inputs_moved([replace(x, water=None, outdoor=None) for x in still])
     # A held-out stretch where nothing the model is given moved isn't compared at all: it
-    # can't be judged there, rather than judged against a guess that is right by design.
+    # can't be evaluated there, rather than evaluated against a guess that is right by design.
     hours = known()
     steady = [
         replace(x, outdoor=hours[-60].outdoor, water=hours[-60].water)
@@ -273,7 +273,7 @@ async def test_the_planner_leads_only_a_validated_curve_without_a_room_sensor(
             await learnings.put(
                 Learned(name=PUMP, scope=scope, kind="model", value=curve, state="learning")
             )
-        assert await planner._leads(caps, now, 0.0) == {}  # not proved yet
+        assert await planner._leads(caps, now, 0.0) == {}  # not validated yet
         for scope in ("dev:hp1/cs1", "dev:hp1/cs2"):
             await learnings.put(
                 Learned(name=PUMP, scope=scope, kind="model", value=curve, state="validated")
@@ -283,7 +283,7 @@ async def test_the_planner_leads_only_a_validated_curve_without_a_room_sensor(
         steps, ahead, hours = found["dev:hp1/cs1"]
         assert (steps, ahead) == (3, -8.0)
         assert hours >= 2
-        # A forecast that runs a degree warm, once that is proved, is taken a degree down.
+        # A forecast that runs a degree warm, once that is validated, is taken a degree down.
         warm = {"1": 1.0, "6": 1.0, "24": 1.0, "48": 1.0}
         await learnings.put(
             Learned(name=BIAS, scope="met:temperature", kind="model", value=warm, state="validated")
@@ -439,7 +439,7 @@ async def test_a_system_without_its_inputs_says_why(tmp_path: Path) -> None:
 
 def test_an_offset_that_never_moved_takes_the_documented_step() -> None:
     """Nothing moves the offset: what a step does is the maker's figure, and the curve's
-    slope is learned and judged against a supply that doesn't follow the weather."""
+    slope is learned and evaluated against a supply that doesn't follow the weather."""
     hours = [
         h.Hour(
             START + i * 3600,
@@ -470,7 +470,7 @@ async def test_an_hour_without_the_outdoor_reference_takes_the_pumps_sensor(
     tmp_path: Path,
 ) -> None:
     """The outdoor reference away for days (its Home Assistant down): those hours take the
-    pump's own outdoor sensor rather than being lost."""
+    pump's outdoor sensor rather than being lost."""
     _, hours = plant_hours()
     node = SimpleNamespace
     described = node(

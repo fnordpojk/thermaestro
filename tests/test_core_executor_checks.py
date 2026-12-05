@@ -186,7 +186,7 @@ async def test_a_change_whose_read_back_never_comes_fresh(tmp_path: Path) -> Non
         assert (result.outcome, result.detail) == ("timeout", "no fresh value came back")
 
 
-# --- a setting's baseline, a change let go ------------------------------------------------
+# --- a setting's baseline, a change released ------------------------------------------------
 
 
 async def test_a_baseline_that_cant_be_set(tmp_path: Path) -> None:
@@ -259,11 +259,11 @@ async def test_a_write_whose_read_back_never_comes_fresh(tmp_path: Path) -> None
         assert (result.outcome, result.detail) == ("timeout", "no fresh value came back")
 
 
-async def test_a_write_under_a_setting_let_go_is_the_households(tmp_path: Path) -> None:
+async def test_a_write_under_a_released_setting_is_the_households(tmp_path: Path) -> None:
     async with rig(tmp_path, {OFFSET: "control"}) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         await r.device.someone_writes("x.fake.offset", 5, tell=True)
         await until(lambda: r.executor.claims[OFFSET].drift is not None)
         result = await r.executor.write("dev", "hp1/x.fake.offset", 3, who="anna")
         assert result.outcome == "verified"  # not "hp1/offset is in control"
-        assert OFFSET in r.executor.claims  # still let go, for the household to settle
+        assert OFFSET in r.executor.claims  # still released, for the household to settle

@@ -228,7 +228,7 @@ async def test_forecasts_kept_and_scored_by_lead_time(
     assert ("met", "dew_point", 1) not in scores  # no outdoor humidity, nothing to compare
 
 
-async def test_old_forecasts_are_let_go(
+async def test_old_forecasts_are_dropped(
     weather: tuple[Weather, Series, Values, Clock, Database],
 ) -> None:
     w, series, _, clock, _ = weather

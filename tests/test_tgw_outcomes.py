@@ -330,7 +330,7 @@ async def test_what_the_pumps_answer_says(
     assert (outcome.result, outcome.why) == (result, why)
 
 
-# --- a write the deadline or the gateway's silence cuts short -----------------------------
+# --- a write the deadline or a gateway that stops answering cuts short ---------------------
 
 
 async def test_a_write_the_gateway_never_reports_on_is_canceled(
@@ -606,7 +606,7 @@ async def test_the_failsafe_unanswered_and_its_reports_awaited(
     gateway.send(report)
     await until(lambda: keyed.triggered)
     heard: list[p.Triggered] = []
-    keyed.on_triggered(heard.append)  # told at once of what came before it listened
+    keyed.on_triggered(heard.append)  # notified at once of what came before it listened
     assert [r.entry for r in heard] == [3]
     assert await keyed.reports_in()
 

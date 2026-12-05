@@ -97,7 +97,7 @@ NODES = [
     {"path": "hp1/dhw", "kind": "dhw_tank", "presence": {"how": "assumed"}},
 ]
 
-LEVER = {
+SETTING = {
     "path": "hp1/dhw/block",
     "kind": "block",
     "works": {"value": True, "known": "verified", "basis": "a tank test"},
@@ -140,7 +140,7 @@ EXAMPLES: list[dict[str, Any]] = [
         "id": 2,
         "nodes": NODES,
         "points": [POINT],
-        "settings": [LEVER],
+        "settings": [SETTING],
         "series": [SERIES],
     },
     {"type": "described", "complete": False, "removed": ["hp1/cs2"]},

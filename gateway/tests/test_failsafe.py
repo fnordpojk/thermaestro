@@ -1,4 +1,4 @@
-"""The fail-safe timeout: what an offline client changed is put back, and only where nobody else has
+"""The fail-safe timeout: what an offline client changed is restored, and only where nobody else has
 changed it since (docs/gateway-protocol.md §15). Each client has its own entries, silence
 and reports."""
 
@@ -201,7 +201,7 @@ def test_what_arm_refuses() -> None:
     assert armed.result == p.ArmResult.ARMED
 
 
-def test_a_offline_client_has_its_change_put_back_and_hears_of_it() -> None:
+def test_a_offline_client_has_its_change_restored_and_hears_of_it() -> None:
     control = make()
     client = Client(control, A, 0, asking())
     client.send(arm(), 1 * S)
@@ -431,7 +431,7 @@ def test_two_clients_entries_of_one_number_are_each_their_own() -> None:
     rig = Client(control, B, 0, asking(), client=RIG)
     thermaestro.send(arm(0), 1 * S)
     rig.send(arm(0, register=47376, expected=0xFF6A, put=0x0096), 2 * S)
-    rig.send(p.Disarm(id=30, entry=0), 3 * S)  # the rig puts its own back
+    rig.send(p.Disarm(id=30, entry=0), 3 * S)  # the test tool restores its own
     pump = Pump(control, {OFFSET: SET, 47376: 0xFF6A})
     pump.run(904 * S, 910 * S)
     assert pump.writes == [(OFFSET, FOUND)]  # Thermaestro's entry 0: not replaced, not dropped
@@ -625,7 +625,7 @@ def test_a_state_file_in_this_form_is_loaded(tmp_path: Path) -> None:
 
 
 def test_a_state_file_past_the_clients_held_for_is_kept_whole(tmp_path: Path) -> None:
-    """Each holds what is still to be put back or reported; the limit is on taking on another."""
+    """Each holds what is still to be restored or reported; the limit is on taking on another."""
     state = tmp_path / "failsafe.json"
     ids = [bytes([n] * 16) for n in range(MAX_CLIENTS + 1)]
     state.write_text(json.dumps({"clients": [held(id=i.hex()) for i in ids]}))

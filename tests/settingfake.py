@@ -53,7 +53,7 @@ def number(low: float, high: float) -> Param:
 
 WORKS = Knowledge[bool](value=True, known="documented", basis="the fake's manual")
 
-LEVERS = (
+SETTINGS = (
     ControlledSetting(
         path="hp1/offset",
         kind="setting",
@@ -176,7 +176,7 @@ class SettingDevice:
         send after a restart."""
         self.push_before_read = False
         """Whether a read is answered only after a fresh push on every subscription."""
-        self.told: list[Message] = []
+        self.outbox: list[Message] = []
         """Sent as soon as it is up, once: what a plugin tells of its own accord, such as
         what a fail-safe timeout did while the core was offline."""
         self._subscriptions: dict[int, tuple[Send, tuple[str, ...]]] = {}
@@ -201,7 +201,7 @@ class SettingDevice:
                         transport=self.transport,
                     ),
                 )
-                await send(Described(id=request.id, nodes=nodes, points=points, settings=LEVERS))
+                await send(Described(id=request.id, nodes=nodes, points=points, settings=SETTINGS))
             case Read():
                 if request.after is not None:
                     self.read_after.append(request.after)
@@ -233,8 +233,8 @@ class SettingDevice:
         self._send = send
         self._cut = asyncio.Event()
         await send(Health(t=now(), unit="hp1", state="up", last_traffic=now()))
-        told, self.told = self.told, []
-        for message in told:
+        outbox, self.outbox = self.outbox, []
+        for message in outbox:
             await send(message)
         await self._cut.wait()
         raise ConnectionError("the connection was cut")  # ends it
@@ -270,7 +270,7 @@ class SettingDevice:
 
     async def act(self, request: Act, send: Send) -> None:
         self.acts.append(request)
-        setting = next((lv for lv in LEVERS if lv.path == request.setting), None)
+        setting = next((lv for lv in SETTINGS if lv.path == request.setting), None)
         if setting is None:
             await send(Fate(id=request.id, stage="dropped", t=now(), detail="no such setting"))
             return
@@ -319,8 +319,8 @@ class SettingDevice:
         self.registers[register] = request.value  # type: ignore[assignment]
 
     async def redescribe(self, path: str) -> None:
-        """Describe a setting anew, as a plugin does when what a hold acts on has moved."""
-        setting = next(lv for lv in LEVERS if lv.path == path)
+        """Describe a setting anew, as a plugin does when what a block acts on has moved."""
+        setting = next(lv for lv in SETTINGS if lv.path == path)
         if self._send is not None:
             await self._send(Described(complete=False, settings=(setting,)))
 

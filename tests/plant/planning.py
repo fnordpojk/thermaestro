@@ -27,7 +27,7 @@ from .vloop import every
 EVERYTHING = frozenset({ALL})
 CHECK_S = 60.0
 """How often the planner checks, as the daemon runs it. A reading replayed for Shadow can
-come a check before the pump's own bus showed it in the run being replayed, so a round
+come a check before the pump's bus showed it in the run being replayed, so a round
 between slots may come a check earlier: a decision within a check of the next slot counts
 as that slot's."""
 CS = "pump:hp1/cs1"

@@ -1,4 +1,4 @@
-"""After a start: the planner waits for the plugins before it decides, judges or reports;
+"""After a start: the planner waits for the plugins before it decides, evaluates or reports;
 the watch's timers carry on; a failed solve changes no intent; and one failing step
 doesn't end a round."""
 
@@ -69,7 +69,7 @@ async def test_an_open_plugin_missing_event_stays_open_after_a_restart(tmp_path:
         await events.raise_("plugin.missing:pump", missing, now=now - 2 * MISSING_S)
         watch = Watch(events, cast(Any, SimpleNamespace(claims={})), host)
         await watch.resume()
-        assert "plugin.missing:pump" in watch._plugins(now)  # still missing: still told
+        assert "plugin.missing:pump" in watch._plugins(now)  # still missing: still raised
 
 
 async def test_the_watchs_timers_as_kept(tmp_path: Path) -> None:
@@ -181,11 +181,11 @@ async def test_a_plan_over_its_budget_leaves_it_to_the_rules(
         assert third.why == "the slow solve ended"
 
 
-async def test_judging_the_intents_has_its_own_budget(
+async def test_evaluating_the_intents_has_its_own_budget(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Judging the plan's intents solves again: past its budget, the round goes on without
-    it, and while the judging cut off still runs, the next round doesn't start another."""
+    """Evaluating the plan's intents solves again: past its budget, the round goes on without
+    it, and while the evaluating cut off still runs, the next round doesn't start another."""
     release = threading.Event()
     calls: list[int] = []
 
@@ -202,7 +202,7 @@ async def test_judging_the_intents_has_its_own_budget(
         sit = cast(Any, SimpleNamespace(zone=UTC))
         with pytest.raises(TimeoutError):
             await p._assure(planned, sit)
-        await p._assure(planned, sit)  # still judging: not again
+        await p._assure(planned, sit)  # still evaluating: not again
         assert calls == [1]
         release.set()
 

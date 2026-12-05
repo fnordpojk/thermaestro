@@ -1,13 +1,13 @@
 """What the learners would have made of a house, for the optimizer to plan with: fitted on
-fifteen days of the same house recorded beforehand (the house is judged on the last week of
-them, as on a pump), and kept as proved.
+fifteen days of the same house recorded beforehand (the house is evaluated on the last week of
+them, as on a pump), and kept as validated.
 
-The house, its water and its emitters are fitted and judged as the learners do; the draws and
+The house, its water and its emitters are fitted and evaluated as the learners do; the draws and
 the COP are measured in the recording; the tank's standing loss and its week are what the
 tank learner finds within its tolerance, taken from the scenario.
 
 The forecast is the plant's own weather, off as a provider's is: by an error that grows
-with how far ahead it looks. Told the truth (hindsight), it isn't, and the week of draws
+with how far ahead it looks. Given the truth (hindsight), it isn't, and the week of draws
 is each day's own."""
 
 import random
@@ -64,8 +64,8 @@ def _fit(scenario: Scenario) -> dict[tuple[str, str], object]:
         (DHW, UNIT): round(statistics.median(observed.dhw_share), 4),
         (DRAW, UNIT): {"dhw": round(statistics.median(observed.dhw_kw), 3)},
     }
-    # Each judged as a pump judges it: fitted on the hours before its last few, tested on
-    # them. Only what proves itself is taught.
+    # Each evaluated as a pump evaluates it: fitted on the hours before its last few, tested on
+    # them. Only what is validated is taught.
     end = observed.hours[-1].t + 3600
     fit, house_verdict, _, _ = house.evaluate(observed.hours, end - house.TEST_HOURS * 3600)
     water, water_verdict, _, _ = pump.evaluate_water(observed.hours, end - pump.TEST_HOURS * 3600)

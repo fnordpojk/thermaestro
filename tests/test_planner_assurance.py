@@ -1,4 +1,4 @@
-"""How each intent stands in the optimizer's plan: at risk, giving way, or planned met."""
+"""How each intent stands in the optimizer's plan: at risk, yielding, or planned met."""
 
 from dataclasses import replace
 from datetime import UTC
@@ -32,7 +32,7 @@ def evaluated(watched: Watched, problem: Problem) -> dict[str, tuple[str, str]]:
     return {k: (f.state, f.text()) for k, f in found.items()}
 
 
-def test_a_bath_short_for_the_rooms_gives_way_to_comfort() -> None:
+def test_a_bath_short_for_the_rooms_yields_to_comfort() -> None:
     watched, problem = bath()
     found = evaluated(watched, problem)
     state, text = found["bath-1"]

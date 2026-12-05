@@ -175,7 +175,7 @@ async def test_the_outdoor_reference(db: Database) -> None:
     values = Values(db)
     hub = SensorHub(db, values)
     await hub.load()
-    # Without a choice, the pump's own sensor.
+    # Without a choice, the pump's sensor.
     values.add("pump", envelope("hp1/outdoor.temp", 4.5))
     assert site(values, "outdoor/temperature")[:2] == (4.5, "good")
     await db.put(

@@ -149,7 +149,7 @@ def sent_order(e: Engine) -> list[int]:
 
 def test_each_protocol_client_has_a_slot_of_its_own() -> None:
     """A client's second request waits for its first to go; another client's isn't kept
-    out by it (revision 4), so Thermaestro and the rig, say, can both read."""
+    out by it (revision 4), so Thermaestro and the pump test tool, say, can both read."""
     e = Engine(keys={READ_KEY, WRITE_KEY})
     e.submit("a", read(1), 0)
     e.submit("a", read(2, register=40004), 0)

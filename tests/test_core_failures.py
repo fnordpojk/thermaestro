@@ -74,7 +74,7 @@ async def test_a_learner_that_fails_is_an_event_until_it_works(
             assert await events.open(PREFIX) == []
 
 
-async def test_a_moment_is_told_at_most_once_an_hour(
+async def test_a_moment_is_raised_at_most_once_an_hour(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = [2_000_000_000.0]
@@ -91,9 +91,9 @@ async def test_a_moment_is_told_at_most_once_an_hour(
                 "shutdown", "A step of stopping Thermaestro", _raised("no"), moment=True
             )
             await failures.settle()
-            told = await events.since(0.0, PREFIX)
-            assert len(told) == 2
-            assert all(not e.open for e in told)
+            reported = await events.since(0.0, PREFIX)
+            assert len(reported) == 2
+            assert all(not e.open for e in reported)
 
 
 async def test_a_failure_left_open_clears_after_a_restart_once_it_works(tmp_path: Path) -> None:

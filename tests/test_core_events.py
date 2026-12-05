@@ -20,7 +20,7 @@ async def test_raised_once_while_open(tmp_path: Path) -> None:
         assert first.text() == "The hot water is below its floor: 41.2 °C"
         assert await events.raise_("minimum.broken:pump:hp1/dhw", MINIMUM, now=160.0) is None
         assert [e.id for e in await events.open()] == [first.id]
-        # What it says changed: the same event, told again.
+        # What it says changed: the same event, raised again.
         lower = Raise(MINIMUM.kind, MINIMUM.scope, MINIMUM.message, {"top": 40.1})
         changed = await events.raise_("minimum.broken:pump:hp1/dhw", lower, now=220.0)
         assert changed is not None
@@ -39,8 +39,8 @@ async def test_raised_once_while_open(tmp_path: Path) -> None:
 async def test_a_moment_and_what_was_open_since(tmp_path: Path) -> None:
     async with await Database.open(tmp_path / "t.db") as db:
         events = Events(db)
-        put_back = Raise("restore.watchdog", "house", "Every setting was put back")
-        await events.moment("restore.watchdog", put_back, now=50.0)
+        restored = Raise("restore.watchdog", "house", "Every setting was restored")
+        await events.moment("restore.watchdog", restored, now=50.0)
         assert await events.open() == []
         await events.raise_("minimum.broken:pump:hp1/dhw", MINIMUM, now=100.0)
         assert [e.kind for e in await events.since(0.0)] == ["restore.watchdog", "minimum.broken"]
@@ -50,8 +50,8 @@ async def test_a_moment_and_what_was_open_since(tmp_path: Path) -> None:
 async def test_sync_raises_what_is_wanted_and_clears_the_rest(tmp_path: Path) -> None:
     async with await Database.open(tmp_path / "t.db") as db:
         events = Events(db)
-        a = Raise("setting.drift", "pump:hp1/cs1/heating.offset", "Let go: %(why)s", {"why": "x"})
-        b = Raise("setting.drift", "pump:hp1/dhw/block", "Let go: %(why)s", {"why": "y"})
+        a = Raise("setting.drift", "pump:hp1/cs1/heating.offset", "Released: %(why)s", {"why": "x"})
+        b = Raise("setting.drift", "pump:hp1/dhw/block", "Released: %(why)s", {"why": "y"})
         await events.sync("setting.drift:", {"setting.drift:a": a, "setting.drift:b": b}, now=10.0)
         await events.raise_("minimum.broken:x", MINIMUM, now=10.0)
         await events.sync("setting.drift:", {"setting.drift:b": b}, now=20.0)
@@ -85,7 +85,7 @@ async def test_a_failure_cleared_by_hand_is_raised_anew_when_it_happens_again(
         assert len(heard) == 4  # raised, raised, cleared, raised
 
 
-async def test_old_events_are_let_go(tmp_path: Path) -> None:
+async def test_old_events_are_dropped(tmp_path: Path) -> None:
     async with await Database.open(tmp_path / "t.db") as db:
         events = Events(db)
         await events.raise_("minimum.broken:x", MINIMUM, now=0.0)

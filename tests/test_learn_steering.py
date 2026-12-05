@@ -238,7 +238,7 @@ async def test_a_pool_is_learned_and_proves_itself(tmp_path: Path) -> None:
         )
         learnings = Learnings(db, AuditLog(tmp_path / "audit"))
         await learnings.load()
-        # The pump's own outdoor sensor: the site has no outdoor reference here.
+        # The pump's outdoor sensor: the site has no outdoor reference here.
         pools = Pools(db, Values(db), pool_host(), learnings, lambda key: key.instance == "dev")
         await pools.run(end)
         found = learnings.get(POOL, "dev:hp1/pool1")

@@ -1,5 +1,5 @@
 """The optimizer's plan: checked against an exhaustive search on small cases, against the
-house model stepped on its own, and for what must never give way to price."""
+house model stepped on its own, and for what must never yield to price."""
 
 import itertools
 from collections.abc import Sequence
@@ -324,7 +324,7 @@ def test_the_rooms_follow_the_house_model_stepped_on_its_own() -> None:
 
 def test_the_households_heat_follows_who_is_expected_home() -> None:
     """A house model with the household's heat: the rooms follow it stepped on its own, with
-    the household out for the middle hours; and holding the band then takes more heat."""
+    the household out for the middle hours; and holding the comfort range then takes more heat."""
     hours = 12
     fit = replace(FIT, eta=0.2, household=True)
     home = (1.0,) * 3 + (0.0,) * 5 + (1.0,) * 4
@@ -356,7 +356,7 @@ def test_cheap_hours_store_heat_in_the_house_and_expensive_ones_use_it() -> None
     assert sum(planned.offset[:6]) > sum(planned.offset[6:])
     assert found.stages["comfort_low"] == pytest.approx(0.0, abs=2e-3)
     assert found.stages["comfort_high"] == pytest.approx(0.0, abs=2e-3)
-    # Without a cost stance nothing is moved by price: the rooms kept near the middle.
+    # With shifting by price off nothing is moved by price: the rooms kept near the middle.
     still = plan(replace(p, price=False))
     assert max(abs(r - 21.25) for r in still.systems["pump:hp1/cs1"].room[2:]) < 0.15
 
@@ -373,7 +373,7 @@ def test_extreme_prices_buy_neither_cold_nor_heat() -> None:
     assert max(free.systems["pump:hp1/cs1"].room) <= 22.0 + 2e-3
 
 
-def test_the_order_decides_what_gives_way() -> None:
+def test_the_order_decides_what_yields() -> None:
     """A cold house and a bath, with one compressor that can't do both at once: comfort's
     low edge first by default; the bath first once the household ranks it higher."""
     hours = 2
@@ -441,7 +441,7 @@ def test_the_pumps_own_auxiliary_gives_what_the_compressor_cant() -> None:
     assert max(mild.systems["pump:hp1/cs1"].auxiliary_kw) == pytest.approx(0.0, abs=1e-9)
 
 
-def test_the_power_limit_gives_way_only_to_what_ranks_above_it() -> None:
+def test_the_power_limit_yields_only_to_what_ranks_above_it() -> None:
     t = tank(level=45.0, deadlines=(Deadline(slot=3, at_least=50.0, rank=4),))
     limited = slots([0.5] * 16, power_limit=1.2, other_kw=1.0)
     found = plan(Problem(limited, tanks=(t,), price=True))

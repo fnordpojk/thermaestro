@@ -1,7 +1,7 @@
 """The plant: a house per climate system, the hot-water tank, a pool, and the pump that
 heats them as an F1245 in auto mode does, roughly.
 
-Everything the pump shows or is told is a register word in `registers` (16-bit) or
+Everything the pump shows or is sent is a register word in `registers` (16-bit) or
 `registers32`, as on the bus: the settings are read from there at every step, so a write
 over the bus takes effect, and the status registers follow the state. The physics is
 simple on purpose (lumped nodes, explicit steps of at most 10 s); it is plausible, not

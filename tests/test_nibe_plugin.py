@@ -348,7 +348,7 @@ async def test_a_heat_meter_that_doesnt_count_is_left_out(
 
 
 async def test_the_brines_delta_t_and_its_warning(stocked: SimPump, gateway: Gateway) -> None:
-    """The brine's delta-T, worked out; and a warning near the pump's own low brine-out
+    """The brine's delta-T, worked out; and a warning near the pump's built-in low brine-out
     limit while the compressor runs, which ends a little above it, said once each way."""
     stocked.registers.update({40015: 30, 40016: -20, 43439: 50, 47381: -80})  # 3.0, -2.0 °C
     events: list[object] = []
@@ -365,12 +365,12 @@ async def test_the_brines_delta_t_and_its_warning(stocked: SimPump, gateway: Gat
     async def brine_out(raw: int) -> None:
         stocked.registers[40016] = raw
         await until(lambda: value(p, "brine/brine.out.temp")[0] == raw / 10)
-        await asyncio.sleep(0.3)  # a few health rounds, where the warning is judged
+        await asyncio.sleep(0.3)  # a few health rounds, where the warning is evaluated
 
     async with running_plugin(p, events):
         await until(lambda: value(p, "brine/brine.delta_t")[0] == 5.0)
         assert value(p, "brine/brine.delta_t") == (5.0, "good", None)
-        await until(lambda: value(p, "brine/x.nibe.47381")[0] == -8.0)  # the pump's own
+        await until(lambda: value(p, "brine/x.nibe.47381")[0] == -8.0)  # the pump's built-in limit
         assert "hp1/brine/heat.extracted.power" not in {x.path for x in p.describe().points}
         await brine_out(-20)
         assert warnings() == []  # -2.0 is far from -8.0
@@ -383,7 +383,7 @@ async def test_the_brines_delta_t_and_its_warning(stocked: SimPump, gateway: Gat
         assert len(warnings()) == 1
         await brine_out(-50)  # -5.0: clear
         assert [w.active for w in warnings()] == [True, False]
-        stocked.registers[43439] = 0  # the brine pump stands still
+        stocked.registers[43439] = 0  # the brine pump is stopped
         await until(lambda: value(p, "brine/brine.delta_t")[1] == "no_flow")
 
 

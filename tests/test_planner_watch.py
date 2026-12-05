@@ -80,7 +80,7 @@ async def test_rooms_without_a_fresh_temperature(tmp_path: Path) -> None:
         assert await keys(db) == []
 
 
-async def test_a_setting_let_go(tmp_path: Path) -> None:
+async def test_a_setting_released(tmp_path: Path) -> None:
     async with await Database.open(tmp_path / "t.db") as db:
         claim = Claim(
             "pump:hp1/cs1/heating.offset", 0.0, 0, "control", drift="set to 3 at the pump"
@@ -155,7 +155,9 @@ async def test_a_room_below_its_comfort_range_for_over_half_an_hour(tmp_path: Pa
 async def test_a_room_isnt_missed_before_its_heat_could_show(tmp_path: Path) -> None:
     async with await Database.open(tmp_path / "t.db") as db:
         watch = watching(db)
-        cold = situation([comfort_range()], temp=20.0)  # first seen: as if the band had just risen
+        cold = situation(
+            [comfort_range()], temp=20.0
+        )  # first seen: as if the comfort range had just risen
         await watch.look(cold)
         await watch.look(later_by(cold, MISSED_S + 60))
         assert await keys(db) == []
@@ -186,12 +188,12 @@ async def test_a_clock_set_right_is_no_time_passed(tmp_path: Path) -> None:
         assert await keys(db) == []
 
 
-async def test_a_room_still_below_its_comfort_range_stays_told_after_a_restart(
+async def test_a_room_still_below_its_comfort_range_stays_reported_after_a_restart(
     tmp_path: Path,
 ) -> None:
     """Restarted with no timers kept (as the first start with them is): a comfort event
-    still open stays open while its room is still below its band, rather than cleared and
-    told again half an hour later."""
+    still open stays open while its room is still below its comfort range, rather than cleared and
+    raised again half an hour later."""
     async with await Database.open(tmp_path / "t.db") as db:
         watch = watching(db)
         await watch.look(situation([comfort_range()], temp=21.25))

@@ -178,14 +178,14 @@ async def test_each_days_lowest_mean_and_highest(db: Database) -> None:
 
 
 async def test_a_value_observed_before_the_one_shown_is_dropped(db: Database) -> None:
-    """Came late, out of order: neither shown, told nor kept."""
+    """Came late, out of order: neither shown, sent nor kept."""
     values = Values(db)
-    told: list[object] = []
-    values.listeners.append(lambda instance, e: told.append(e.value))
+    reported: list[object] = []
+    values.listeners.append(lambda instance, e: reported.append(e.value))
     values.add("pump", env(22.0, s(30)))
     values.add("pump", env(18.0, s(0)))
     assert values.latest[KEY].value == 22.0
-    assert told == [22.0]
+    assert reported == [22.0]
     await values.flush()
     stored = await values.history(KEY, 0, 2e9)
     assert [k.value for k in stored] == [22.0]
@@ -205,15 +205,15 @@ async def test_a_counter_sent_again_out_of_order_isnt_taken_for_running_backward
 
 
 async def test_the_same_reading_said_again_at_its_time(db: Database) -> None:
-    """A later word on the same reading (it went stale): shown and told, while the history
+    """A later word on the same reading (it went stale): shown and sent, while the history
     keeps the reading as it was."""
     values = Values(db)
-    told: list[str] = []
-    values.listeners.append(lambda instance, e: told.append(e.quality))
+    reported: list[str] = []
+    values.listeners.append(lambda instance, e: reported.append(e.quality))
     values.add("pump", env(4.5, s(10)))
     values.add("pump", env(4.5, s(10), quality="stale"))
     assert values.latest[KEY].quality == "stale"
-    assert told == ["good", "stale"]
+    assert reported == ["good", "stale"]
     await values.flush()
     stored = await values.history(KEY, 0, 2e9)
     assert [(k.value, k.quality) for k in stored] == [(4.5, "good")]

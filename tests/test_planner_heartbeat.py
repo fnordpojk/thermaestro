@@ -1,4 +1,4 @@
-"""What the planner says as it checks in: the holds it manages, from what it last looked at,
+"""What the planner says with its heartbeat: the blocks it manages, from what it last looked at,
 and a fresh look when a tank comes or goes, as when the pump's plugin comes up."""
 
 from datetime import UTC, datetime, timedelta
@@ -20,7 +20,7 @@ BLOCK = f"{TANK}/block"
 
 
 class Checking:
-    """An executor that keeps what the planner says as it checks in."""
+    """An executor that keeps what the planner says with its heartbeat."""
 
     def __init__(self) -> None:
         self.managed: list[tuple[frozenset[str], float | None]] = []

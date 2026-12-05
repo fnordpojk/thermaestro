@@ -63,7 +63,7 @@ def test_the_house_settles_near_comfort(seed: int, emitter: str) -> None:
     plant = begin(draw(seed, emitter=emitter))  # type: ignore[arg-type]
     rows = hours(plant, 72)
     last_day = [float(r["air"]) for r in rows[-1440:]]
-    # A house left to its curve: near comfort, not held in a band; that's the planner's.
+    # A house left to its curve: near comfort, not held in a comfort range; that's the planner's.
     assert 18.5 <= statistics.mean(last_day) <= 23.5
     assert max(last_day) - min(last_day) < 5.0
 

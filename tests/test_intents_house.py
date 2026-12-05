@@ -1,5 +1,5 @@
 """Intents and the house they are about: what it has, read from the plugins, and the
-defaults seeded from the pump's own settings or a day of the plant's readings."""
+defaults seeded from the pump's settings or a day of the plant's readings."""
 
 from pathlib import Path
 
@@ -17,7 +17,7 @@ TANK = "pump:hp1/dhw"
 
 
 def test_seeded_from_the_pumps_settings(tmp_path: Path) -> None:
-    """The tank's floor and level from the mode's start and stop at once; the comfort band
+    """The tank's floor and level from the mode's start and stop at once; the comfort range
     without a room sensor at once too."""
     scenario = draw(1, emitter="radiators")
 

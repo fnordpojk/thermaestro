@@ -1,4 +1,4 @@
-"""A heat pump's own electricity meter on its supply: a pulse counter over MQTT or a Home
+"""An electricity meter on a heat pump's supply: a pulse counter over MQTT or a Home
 Assistant entity, checked, and the draw, the day's energy and each charge's electricity
 read from it: against the simulated house, whose pump's draw is known."""
 

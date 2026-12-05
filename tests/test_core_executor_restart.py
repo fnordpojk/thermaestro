@@ -1,6 +1,6 @@
-"""The executor after a restart, and putting back when it doesn't go as it should: what a
-read after the restart says, a change in flight on a setting that can't be read, a hold
-whose move fails, a baseline the fail-safe timeout can't be told, the watchdog's event."""
+"""The executor after a restart, and restoring when it doesn't go as it should: what a
+read after the restart says, a change in flight on a setting that can't be read, a block
+whose move fails, a baseline the fail-safe timeout can't be sent, the watchdog's event."""
 
 import asyncio
 import contextlib
@@ -35,7 +35,7 @@ def fresh_reads(r: Rig) -> None:
 
 
 async def left_set_to_2(tmp_path: Path, device: SettingDevice) -> None:
-    """The offset set to 2, and the process gone without putting it back."""
+    """The offset set to 2, and the process gone without restoring it."""
     async with rig(tmp_path, {OFFSET: "control"}, device) as r:
         assert (await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")).outcome == (
             "verified"
@@ -43,9 +43,9 @@ async def left_set_to_2(tmp_path: Path, device: SettingDevice) -> None:
         await r.executor.stop()
 
 
-async def test_a_setting_put_back_by_hand_while_down_is_found_as_found(tmp_path: Path) -> None:
+async def test_a_setting_restored_by_hand_while_down_is_found_as_found(tmp_path: Path) -> None:
     """Someone set it back to what it was found at while Thermaestro was down: a read after
-    the restart says so, and nothing is written, nor let go."""
+    the restart says so, and nothing is written, nor released."""
     device = SettingDevice()
     await left_set_to_2(tmp_path, device)
     device.registers["x.fake.offset"] = -4
@@ -57,7 +57,7 @@ async def test_a_setting_put_back_by_hand_while_down_is_found_as_found(tmp_path:
     assert [a.params for a in device.acts] == [{"value": 2}]
 
 
-async def test_a_setting_changed_while_down_is_let_go_not_written_over(tmp_path: Path) -> None:
+async def test_a_setting_changed_while_down_is_released_not_written_over(tmp_path: Path) -> None:
     device = SettingDevice()
     await left_set_to_2(tmp_path, device)
     device.registers["x.fake.offset"] = 0
@@ -89,8 +89,8 @@ async def test_a_device_replaced_while_down_isnt_written_after_a_restart(tmp_pat
 async def test_a_holds_change_in_flight_at_a_crash_is_released_after_a_restart(
     tmp_path: Path, op: Op, how: str
 ) -> None:
-    """A hold can't be read back: a change of it in flight is taken as made, an engage as
-    engaged and a release as not yet done, so the restart releases it either way."""
+    """A block can't be read back: a change of it in flight is taken as made, an activation as
+    activated and a release as not yet done, so the restart releases it either way."""
     device = SettingDevice()
     async with rig(tmp_path, {BLOCK: "control"}, device) as r:
         if op == "release":
@@ -111,8 +111,8 @@ async def test_a_holds_change_in_flight_at_a_crash_is_released_after_a_restart(
 
 
 async def test_a_hold_that_cant_be_released_to_move_stays_where_it_is(tmp_path: Path) -> None:
-    """What the hold acts on moved, and its release is refused: it isn't engaged again,
-    so nothing is held twice, and it stays held, to be put back."""
+    """What the block acts on moved, and its release is refused: it isn't activated again,
+    so nothing is activated twice, and it stays active, to be restored."""
     async with rig(tmp_path, {BLOCK: "control"}) as r:
         await r.executor.act(BLOCK, "activate", who="planner")
         r.device.refused.add("hp1/block")
@@ -123,9 +123,9 @@ async def test_a_hold_that_cant_be_released_to_move_stays_where_it_is(tmp_path: 
         assert r.executor.claims[BLOCK].active
 
 
-async def test_a_baseline_the_failsafe_cant_be_told_of_isnt_taken(tmp_path: Path) -> None:
+async def test_a_baseline_the_failsafe_cant_be_notified_of_isnt_taken(tmp_path: Path) -> None:
     """No answer from its plugin in time, or its plugin down: the baseline stays as it was,
-    so the fail-safe timeout and the executor put back the same."""
+    so the fail-safe timeout and the executor restored the same."""
     async with rig(tmp_path, {OFFSET: "control"}, covered(), act_timeout_s=0.3) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         r.device.unanswered.add("hp1/offset")
@@ -141,7 +141,7 @@ async def test_a_baseline_the_failsafe_cant_be_told_of_isnt_taken(tmp_path: Path
         assert r.executor.claims[OFFSET].baseline == -4
 
 
-async def test_a_watchdog_put_back_is_told_as_an_event(tmp_path: Path) -> None:
+async def test_a_watchdog_restore_is_raised_as_an_event(tmp_path: Path) -> None:
     async with rig(tmp_path, {OFFSET: "control"}) as r:
         events = r.executor.events = Events(r.db)
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
@@ -149,6 +149,6 @@ async def test_a_watchdog_put_back_is_told_as_an_event(tmp_path: Path) -> None:
         async with asyncio.timeout(5):
             while not await events.since(0, "restore.watchdog"):
                 await asyncio.sleep(0.02)
-        [told] = await events.since(0, "restore.watchdog")
-        assert told.cleared is not None  # over as it happens
+        [reported] = await events.since(0, "restore.watchdog")
+        assert reported.cleared is not None  # over as it happens
         assert r.device.registers["x.fake.offset"] == -4

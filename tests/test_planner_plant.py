@@ -35,7 +35,7 @@ from thermaestro.planner.model import Price
 from thermaestro.planner.summary import Summaries
 from thermaestro.store import Control, Database, Plugin, SettingMode
 
-LEVERS: dict[str, SettingMode] = {
+SETTINGS: dict[str, SettingMode] = {
     "cs1/heating.offset": "control",
     "dhw/block": "control",
     "dhw/boost_once": "control",
@@ -101,21 +101,21 @@ def simulated(
     As in a house: each day's draws differ, and the prices are those published by then,
     estimated beyond. `optimizer`: what the learners would have made of the house is known,
     the forecast is off as a provider's is, and the optimizer drives. `hindsight`: the
-    optimizer, told the truth: the weather as it comes, every price, each day's draws.
+    optimizer, given the truth: the weather as it comes, every price, each day's draws.
     `more`: intents of the household's besides, made as the run starts. `unvalidated`: learned
-    values, by name and scope, started over, so not proved."""
+    values, by name and scope, started over, so not validated."""
 
     path.mkdir(parents=True, exist_ok=True)
     optimizer = optimizer or hindsight
     s = replace(s, varied=True)
 
     async def body() -> tuple[Sim, Intended]:
-        sim = Sim(s, path, settings or LEVERS, record=record, replay=replay, failsafe=failsafe)
+        sim = Sim(s, path, settings or SETTINGS, record=record, replay=replay, failsafe=failsafe)
         async with running(sim):
             series = day_ahead(
                 s.seed, s.start_time, days, spike=spike, negative=negative, history_days=28
             )
-            # Told the truth: every price from the day before, none of the weeks kept
+            # Given the truth: every price from the day before, none of the weeks kept
             # for estimates.
             since = s.start_time - timedelta(days=1)
             truth = [p for p in series if p.start >= since]
@@ -197,8 +197,8 @@ def offsets(writes: Intended) -> list[tuple[float, float]]:
 
 
 def test_the_planner_says_which_holds_it_manages(tmp_path: Path) -> None:
-    """As it checks in: each tank's block, which it keeps or releases, and no other hold,
-    so one left engaged that it doesn't manage is put back."""
+    """With its heartbeat: each tank's block, which it keeps or releases, and no other block,
+    so one left activated that it doesn't manage is restored."""
     managed: list[frozenset[str]] = []
 
     async def during(sim: Sim) -> None:
@@ -224,7 +224,7 @@ BLOCK = f"{TANK}/block"
 
 
 def longest_hold(writes: Intended) -> float:
-    """The longest the block was held at a stretch, by the planner's intended writes."""
+    """The longest the block was active at a stretch, by the planner's intended writes."""
     longest, since = 0.0, None
     for slot, setting, op, _ in writes:
         if setting != BLOCK:
@@ -241,14 +241,14 @@ def longest_hold(writes: Intended) -> float:
 def test_the_tank_charges_in_cheap_hours_and_keeps_its_minimum(
     tmp_path: Path, failsafe: bool, optimizer: bool
 ) -> None:
-    """The pump's own charges held off by the block and let go in cheap hours: the minimum
-    holds, and only where the gateway's fail-safe timeout covers the block does a hold outlast three
-    hours."""
+    """The charges the pump starts by itself, blocked and released in cheap hours: the minimum
+    holds, and only where the gateway's fail-safe timeout covers the block does a block
+    outlast three hours."""
     s = draw(9, emitter="radiators")
     sim, writes = simulated(tmp_path, s, 2.0, price=True, failsafe=failsafe, optimizer=optimizer)
     assert minimum_holds(sim, s.start_time)
     longest = longest_hold(writes)
-    # Three hours from when the block was first seen held, give or take the slots the
+    # Three hours from when the block was first seen active, give or take the slots the
     # planner sees it in.
     if failsafe:
         assert longest > 4 * 3600
@@ -300,14 +300,14 @@ def test_a_lost_room_sensor_puts_the_offset_back(tmp_path: Path, optimizer: bool
     s = draw(7, emitter="radiators")
     stopped: list[float] = []
 
-    async def silence(sim: Sim) -> None:
+    async def offline(sim: Sim) -> None:
         await sim.run(1.0)
         await sim.db.put(Plugin(plugin="plant_sensors", enabled=False), PLANT)
         await sim.host.apply(PLANT)
         stopped.append(clock.time())
 
     sim, writes = simulated(
-        tmp_path, s, 1.5, price=True, spike=3.0, during=silence, optimizer=optimizer
+        tmp_path, s, 1.5, price=True, spike=3.0, during=offline, optimizer=optimizer
     )
     claim = sim.executor.claims[OFFSET]
     assert not claim.changed  # back as found
@@ -338,8 +338,8 @@ def test_a_value_not_kept_is_not_asked_for_again_at_once(tmp_path: Path) -> None
 
 
 def shadow_equals_control(path: Path, s: Scenario, days: float, *, optimizer: bool = False) -> None:
-    controls: dict[str, SettingMode] = dict.fromkeys(LEVERS, "control")
-    shadows: dict[str, SettingMode] = dict.fromkeys(LEVERS, "shadow")
+    controls: dict[str, SettingMode] = dict.fromkeys(SETTINGS, "control")
+    shadows: dict[str, SettingMode] = dict.fromkeys(SETTINGS, "shadow")
     done, wanted = simulated(
         path / "control", s, days, settings=controls, record=True, optimizer=optimizer
     )
@@ -396,7 +396,7 @@ def test_the_optimizer_keeps_comfort_the_minimum_and_the_budget(tmp_path: Path) 
 
 
 def test_a_bath_too_hot_to_make_is_at_risk_then_missed(tmp_path: Path) -> None:
-    """Hotter than the compressor can make the tank: at risk in the plan, told as an event,
+    """Hotter than the compressor can make the tank: at risk in the plan, raised as an event,
     and missed at its latest, with how warm the water was."""
     s = draw(3, emitter="radiators")
 
@@ -418,11 +418,11 @@ def test_a_bath_too_hot_to_make_is_at_risk_then_missed(tmp_path: Path) -> None:
     assert found.why is not None
     assert found.why.startswith("The hot water was ")
     assert found.why.endswith("at its latest, short of 75.0 °C")
-    told = [e for e in events if e.key == f"intent.state:{found.id}"]
-    assert told
-    assert told[0].kind in ("intent.at_risk", "intent.giving_way")
-    assert told[0].principal == "user:test"
-    assert all(e.cleared is not None for e in told)  # over once the bath was
+    raised = [e for e in events if e.key == f"intent.state:{found.id}"]
+    assert raised
+    assert raised[0].kind in ("intent.at_risk", "intent.giving_way")
+    assert raised[0].principal == "user:test"
+    assert all(e.cleared is not None for e in raised)  # over once the bath was
     [missed] = [e for e in events if e.key == f"intent.missed:{found.id}"]
     assert missed.principal == "user:test"
     assert missed.text().startswith("Bath was missed: the hot water was ")
@@ -470,9 +470,9 @@ def test_the_day_before_is_summed_up_at_seven(tmp_path: Path) -> None:
             stored = await Summaries(db, Values(db), None, None, list, unpriced).recent(7)
             return stored, await Events(db).since(0.0, "summary.daily:")
 
-    [day], told = asyncio.run(read())
+    [day], raised = asyncio.run(read())
     assert day["day"] == s.start_time.date().isoformat()
-    assert [e.key for e in told] == [f"summary.daily:{day['day']}"]
+    assert [e.key for e in raised] == [f"summary.daily:{day['day']}"]
     assert day["kwh"] > 0
     assert day["cost"] > 0
     [half] = day["temporary"]
@@ -486,7 +486,7 @@ def test_the_day_before_is_summed_up_at_seven(tmp_path: Path) -> None:
 # --- what the optimizer plans with, and what it leaves to the rules ---------------------------
 
 SYSTEM_OFFSET = f"{CS}/heating.offset"
-TANK_LEVERS = {f"{TANK}/block", f"{TANK}/boost_once"}
+TANK_SETTINGS = {f"{TANK}/block", f"{TANK}/boost_once"}
 
 
 def plans(path: Path) -> list[dict[str, Any]]:
@@ -517,7 +517,7 @@ def drove(path: Path, setting: str) -> set[str]:
 
 
 def test_validated_models_are_what_the_optimizer_plans_with(tmp_path: Path) -> None:
-    """With the house, the tank and the pump proved, every plan covers the heating and the
+    """With the house, the tank and the pump validated, every plan covers the heating and the
     hot water, leaves nothing to the rules, and is what drives them."""
     s = draw(3, emitter="radiators")
     simulated(tmp_path, s, 0.25, optimizer=True)
@@ -526,7 +526,7 @@ def test_validated_models_are_what_the_optimizer_plans_with(tmp_path: Path) -> N
     for body in stored:
         assert body["ok"], body["why"]
         assert body["notes"] == []
-        assert {SYSTEM_OFFSET, *TANK_LEVERS} <= set(body["covered"])
+        assert {SYSTEM_OFFSET, *TANK_SETTINGS} <= set(body["covered"])
         assert CS in body["systems"]
         assert TANK in body["tanks"]
     assert drove(tmp_path, SYSTEM_OFFSET) == {"optimizer"}
@@ -535,14 +535,14 @@ def test_validated_models_are_what_the_optimizer_plans_with(tmp_path: Path) -> N
 
 def test_a_house_model_not_validated_is_left_to_the_rules_and_says_why(tmp_path: Path) -> None:
     """The house model started over: the heating isn't planned with it, the plans say why,
-    and the rules drive the offset; the hot water, proved, is still the optimizer's."""
+    and the rules drive the offset; the hot water, validated, is still the optimizer's."""
     s = draw(3, emitter="radiators")
     simulated(tmp_path, s, 0.25, optimizer=True, unvalidated=[(MODEL, CS)])
     stored = plans(tmp_path)
     assert stored
     for body in stored:
         assert SYSTEM_OFFSET not in body["covered"]
-        assert set(body["covered"]) >= TANK_LEVERS
+        assert set(body["covered"]) >= TANK_SETTINGS
         [(scope, why)] = body["notes"]
         assert scope == CS
         assert why
@@ -602,13 +602,13 @@ class Gap(UserWarning):
 
 
 class Hindsight(UserWarning):
-    """The optimizer told the truth beside it and the rules: what perfect information would
+    """The optimizer given the truth alongside it and the rules: what perfect information would
     be worth, reported every night."""
 
 
 def scored(sim: Sim, s: Scenario, after_days: float) -> tuple[float, float]:
     """From `after_days` on: what the pump's electricity cost, and the rooms' degree-hours
-    outside their band, as a person feels them (the hourly mean)."""
+    outside their comfort range, as a person feels them (the hourly mean)."""
     prices = {p.start.timestamp(): p.value for p in day_ahead(s.seed, s.start_time, 4.0)}
     since = s.start_time.timestamp() + after_days * DAY_S
     rows = [row for row in sim.trace if row["t"] >= since]
@@ -633,21 +633,21 @@ def test_the_optimizer_against_the_rules(tmp_path: Path, seed: int) -> None:
     """On the same house, weather and prices, over the last two of three days: where the
     optimizer doesn't cost less than the rules at comfort as good, the gap is reported; a
     loss far beyond what it has shown fails, so a regression shows. Beside them, the
-    optimizer told the truth, as the hindsight optimum: its gap is reported every night."""
+    optimizer given the truth, as the hindsight optimum: its gap is reported every night."""
     emitter: Emitter = "floor" if seed % 2 else "radiators"
     s = draw(seed, emitter=emitter, start=datetime(2026, 1, 10 + seed, tzinfo=UTC))
     ruled, _ = simulated(tmp_path / "rules", s, 3.0)
     optimized, _ = simulated(tmp_path / "optimizer", s, 3.0, optimizer=True)
-    told, _ = simulated(tmp_path / "hindsight", s, 3.0, hindsight=True)
+    truthful, _ = simulated(tmp_path / "hindsight", s, 3.0, hindsight=True)
     rules_cost, rules_outside = scored(ruled, s, 1.0)
     cost, outside = scored(optimized, s, 1.0)
-    best_cost, best_outside = scored(told, s, 1.0)
+    best_cost, best_outside = scored(truthful, s, 1.0)
     gap = (
         f"seed {seed}, {emitter}: the rules {rules_cost:.2f} at {rules_outside:.2f} °C·h"
         f" outside the band, the optimizer {cost:.2f} at {outside:.2f} °C·h"
     )
     warnings.warn(
-        Hindsight(f"{gap}, told the truth {best_cost:.2f} at {best_outside:.2f} °C·h"),
+        Hindsight(f"{gap}, given the truth {best_cost:.2f} at {best_outside:.2f} °C·h"),
         stacklevel=1,
     )
     if cost > rules_cost or outside > rules_outside + 0.1:

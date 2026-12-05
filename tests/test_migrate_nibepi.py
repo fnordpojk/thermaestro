@@ -37,7 +37,7 @@ def test_the_consolidated_fork() -> None:
     assert Location.model_validate(found["location:"]).timezone == "Europe/Stockholm"
     assert found["spot:SE3"] == {"zone": "SE3"}
     # The living room is named by two features of system 1, the office by system 2; the
-    # hall by none, so it has no room; the pump's own register isn't a sensor to make.
+    # hall by none, so it has no room; the pump's register isn't a sensor to make.
     rooms = {k: Room.model_validate(v) for k, v in found.items() if k.startswith("room:")}
     assert {r.name: r.climate_system for r in rooms.values()} == {
         "Living room": "pump:hp1/cs1",

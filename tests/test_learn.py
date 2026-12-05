@@ -366,7 +366,7 @@ async def test_a_plugin_not_described_keeps_its_inputs_checks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Starting, or its device unreachable: what was found of it stands until it can be
-    judged again."""
+    evaluated again."""
     audit = AuditLog(tmp_path / "audit")
     node = SimpleNamespace
     described = SimpleNamespace(

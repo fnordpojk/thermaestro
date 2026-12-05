@@ -1,5 +1,5 @@
 """What a tank's household will draw by kind of day: the line nine days in ten stay within,
-judged against the week and simpler guesses, and planned with once it beats them."""
+evaluated against the week and simpler guesses, and planned with once it beats them."""
 
 import itertools
 from collections.abc import AsyncIterator, Mapping, Sequence
@@ -166,7 +166,7 @@ def test_a_short_away_between_the_heatings_hours_counts_for_both() -> None:
     assert heating == (0.0,) * 48
 
 
-# --- judging it ----------------------------------------------------------------------------
+# --- evaluating it ----------------------------------------------------------------------------
 
 
 def moment(
@@ -203,7 +203,7 @@ def test_it_is_evaluated_by_its_quantile_loss_against_the_others() -> None:
     assert drawn.score(near[:6]).why == drawn.FEW
 
 
-def test_the_quantile_loss_weighs_too_low_nine_times_too_high() -> None:
+def test_the_quantile_loss_weights_too_low_nine_times_too_high() -> None:
     assert drawn.pinball(10.0, 9.0) == pytest.approx(0.9)
     assert drawn.pinball(9.0, 10.0) == pytest.approx(0.1)
 
@@ -332,7 +332,7 @@ def test_a_midnight_is_evaluated_with_what_was_concluded_by_then() -> None:
 def test_a_midnight_is_evaluated_only_with_what_was_known_then() -> None:
     """Nothing first known after the midnight changes a guess made at it: the day just
     ended (read only after midnight), the week as it stood once it had learned from that
-    day or later, what was concluded later, and the two days judged themselves."""
+    day or later, what was concluded later, and the two days evaluated themselves."""
     week = [0.25] * 48
     read: dict[date, tuple[float, ...]] = {day(n): (0.25,) * 24 for n in range(12)}
     issued: dict[date, tuple[list[float] | None, list[float] | None]] = {
@@ -343,7 +343,7 @@ def test_a_midnight_is_evaluated_only_with_what_was_known_then() -> None:
     found = evaluated_at(evaluated, "home", read, issued, rows, UTC, lambda d: False)
     assert set(found.guesses) == {*drawn.MODELS, *drawn.OTHERS}
     later = dict(read)
-    for n in (9, 10, 11):  # the day just ended, and the two judged
+    for n in (9, 10, 11):  # the day just ended, and the two evaluated
         later[day(n)] = (1.25,) * 24
     later_issued = dict(issued)
     for n in (10, 11):  # the week once it had learned from the day just ended, and later
@@ -374,7 +374,7 @@ async def test_another_tanks_gap_changes_no_guess_made_before_it_was_known(
 ) -> None:
     """Two tanks, home until day 11, then nobody: whether the second was read on day 13
     is known only after day 14's midnight, so its gap then changes no guess made at that
-    midnight or before, judged at whatever minute (off the weighing's quarter hours too)."""
+    midnight or before, evaluated at whatever minute (off the assessment's quarter hours too)."""
     home = range(4, 12)
     second = "dev2:hp2/dhw"
 

@@ -88,7 +88,7 @@ def test_hours_whose_occupancy_isnt_known_are_left_out() -> None:
     assert h.simulate(known, 46, h.Fit(0.3, 0.1, 0.0, 0.0, 0.0, 0.25, 3, 0, 0.0)) is None
 
 
-# --- judging it against the model as it is ----------------------------------------------
+# --- evaluating it against the model as it is ----------------------------------------------
 
 
 def test_it_beats_the_model_as_it_is_where_the_household_comes_and_goes() -> None:
@@ -127,7 +127,7 @@ def test_a_household_that_adds_nothing_doesnt_replace_the_model() -> None:
 
 
 def test_without_time_away_in_the_hours_tested_it_isnt_evaluated() -> None:
-    """Out only in the first days: learned, but not judged until a test has time away."""
+    """Out only in the first days: learned, but not evaluated until a test has time away."""
     hours = household(away=lambda k: k < 120 and at_work(k))
     _, (found, verdict, _, _) = h.contest(hours, hours[-48].t)
     assert found is not None
@@ -204,7 +204,7 @@ async def evaluated(db: Database, tmp_path: Path, now: float) -> Learnings:
 async def test_the_learner_keeps_the_households_model_beside_the_other(
     db: Database, tmp_path: Path
 ) -> None:
-    """From who was home as occupancy concluded it, each hour: proved by beating the model
+    """From who was home as occupancy concluded it, each hour: validated by beating the model
     as it is, which stays as it was learned."""
     hours = household(hours=14 * 24)
     await stored(db, hours)
@@ -224,7 +224,7 @@ async def test_the_learner_keeps_the_households_model_beside_the_other(
 async def test_weekday_absences_are_evaluated_on_a_weekend_with_airings(
     db: Database, tmp_path: Path
 ) -> None:
-    """Out at work and school on weekdays only, a room aired twice a day: judged on a
+    """Out at work and school on weekdays only, a room aired twice a day: evaluated on a
     Sunday night, the last two days have no time away and too few comparisons, the last
     week enough of both."""
 
@@ -266,7 +266,7 @@ async def test_without_occupancy_the_learner_learns_no_household(
 async def test_the_replay_reports_the_house_by_whether_anyone_was_home(
     db: Database, tmp_path: Path
 ) -> None:
-    """Each day judged with the models as they stood at its start: away, the household's
+    """Each day evaluated with the models as they stood at its start: away, the household's
     heat follows the rooms where the model without it can't."""
     from types import SimpleNamespace
 
@@ -338,7 +338,7 @@ async def test_an_away_request_holds_until_its_end_then_home(db: Database, tmp_p
 async def test_the_household_model_is_planned_with_once_validated(
     db: Database, tmp_path: Path
 ) -> None:
-    """Learned but not proved, the model as it is is planned with; proved, it is."""
+    """Learned but not validated, the model as it is is planned with; validated, it is."""
     learnings = Learnings(db, AuditLog(tmp_path / "audit"))
     as_is = h.Fit(0.3, 0.1, 0.02, 0.0, 0.5, 0.25, 3, 0, 0.1).as_value()
     theirs = h.Fit(0.3, 0.1, 0.02, 0.0, 0.1, 0.25, 3, 0, 0.1, 0.4, True).as_value()

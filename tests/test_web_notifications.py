@@ -286,8 +286,8 @@ async def test_the_daily_summary_carries_the_summary(tmp_path: Path) -> None:
         kid, admin = await h.user("kid"), await h.user("admin")
         await h.notifier.choose(kid, Wanted(conditions=("summary",), mqtt=True))
         await h.notifier.choose(admin, Wanted(conditions=("summary",), home_assistant=PHONE))
-        told = Raise("summary.daily", "house", READY, {"day": DAY["day"]}, audience="household")
-        await h.events.moment(f"summary.daily:{DAY['day']}", told, now=h.clock[0])
+        ready = Raise("summary.daily", "house", READY, {"day": DAY["day"]}, audience="household")
+        await h.events.moment(f"summary.daily:{DAY['day']}", ready, now=h.clock[0])
         await h.notifier.drain()
         [(_, payload)] = h.broker.sent
         lines = payload["message"].splitlines()

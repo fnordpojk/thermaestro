@@ -163,13 +163,13 @@ async def test_without_a_key_there_is_no_failsafe(client: TgwClient) -> None:
 
 
 async def test_arming_and_disarming(keyed: TgwClient, gateway_with_psk: Gateway) -> None:
-    held = gateway_with_psk.control.failsafe
-    assert held is not None
+    failsafe = gateway_with_psk.control.failsafe
+    assert failsafe is not None
     back = nibe.write_request(47011, 0xFFFC)
     armed = await keyed.arm(0, 2, 47011, 0xFFFE, back)
     assert armed is not None
     assert armed.result == p.ArmResult.ARMED
-    assert held.clients[CLIENT].armed[0].expected == 0xFFFE
+    assert failsafe.clients[CLIENT].armed[0].expected == 0xFFFE
     elsewhere = await keyed.arm(1, 2, 47012, 0xFFFE, back)
     assert elsewhere is not None
     assert (elsewhere.result, elsewhere.detail) == (
@@ -179,16 +179,16 @@ async def test_arming_and_disarming(keyed: TgwClient, gateway_with_psk: Gateway)
     disarmed = await keyed.disarm(0)
     assert disarmed is not None
     assert disarmed.result == p.ArmResult.DISARMED
-    assert held.clients[CLIENT].armed == {}
+    assert failsafe.clients[CLIENT].armed == {}
 
 
 async def test_a_triggered_report_waits_until_it_is_acknowledged(gateway_with_psk: Gateway) -> None:
-    """The gateway reports what it put back right after WELCOME; a listener that comes
+    """The gateway reports what it restored right after WELCOME; a listener that comes
     later still hears it, and once acknowledged, the gateway forgets it."""
-    held = gateway_with_psk.control.failsafe
-    assert held is not None
-    held.clients[CLIENT] = Client(900_000_000, 0)
-    held.clients[CLIENT].triggered[3] = Outcome(3, p.TriggeredOutcome.PUT_BACK, 47011, 0xFFFC)
+    failsafe = gateway_with_psk.control.failsafe
+    assert failsafe is not None
+    failsafe.clients[CLIENT] = Client(900_000_000, 0)
+    failsafe.clients[CLIENT].triggered[3] = Outcome(3, p.TriggeredOutcome.PUT_BACK, 47011, 0xFFFC)
     c = client_for(gateway_with_psk, PSK)
     await c.start()
     try:
@@ -205,13 +205,13 @@ async def test_a_triggered_report_waits_until_it_is_acknowledged(gateway_with_ps
         acknowledged = await c.ack_triggered(3)
         assert acknowledged is not None
         assert acknowledged.result == p.ArmResult.DISARMED
-        assert held.clients[CLIENT].triggered == {}
+        assert failsafe.clients[CLIENT].triggered == {}
         assert c.triggered == {}
     finally:
         await c.close()
 
 
-async def test_a_new_session_is_told(keyed: TgwClient) -> None:
+async def test_a_new_session_is_reported(keyed: TgwClient) -> None:
     sessions: list[None] = []
     keyed.on_session(lambda: sessions.append(None))
     keyed._lose_session("a test", gone=False)

@@ -1,5 +1,5 @@
 """From the plan to the settings: the offset's steps within the write budget, a tank's
-charges and holds, compressor starts at the pump's own pace, the auxiliary heater and a pool."""
+charges and blocks, compressor starts at the pump's own pace, the auxiliary heater and a pool."""
 
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -81,32 +81,32 @@ def test_a_charge_the_plan_makes_now_is_started() -> None:
     assert d.reason.startswith("hot water 52 °C by 12:00: the plan charges now")
 
 
-def test_the_pumps_own_charges_are_held_off_until_the_plan_charges() -> None:
+def test_the_charges_the_pump_starts_are_blocked_until_the_plan_charges() -> None:
     [d] = decide(planned([0.0] * 8 + [1.0] + [0.0] * 7), problem(tank()), now())
     assert (d.setting, d.op) == (BLOCK.ref, "activate")
     assert d.reason == (
         "the plan: the hot-water charges the pump starts by itself are blocked; it charges at 12:00"
     )
     assert d.said == ((R.BLOCK_PLANNED, {"when": "12:00"}),)  # each reader's language
-    held = now(settings={BLOCK.ref: replace(BLOCK, active=True), BOOST.ref: BOOST})
-    # For price alone, it is let go and the pump charges by itself: no charge is started.
-    found = decide(planned([0.6] + [0.0] * 15), problem(tank()), held)
+    blocked = now(settings={BLOCK.ref: replace(BLOCK, active=True), BOOST.ref: BOOST})
+    # For price alone, it is released and the pump charges by itself: no charge is started.
+    found = decide(planned([0.6] + [0.0] * 15), problem(tank()), blocked)
     assert [(d.setting, d.op) for d in found] == [(BLOCK.ref, "release")]
-    # Held until the plan charges within the slot after; once let go, held again only
+    # Active until the plan charges within the slot after; once released, activated again only
     # while nothing is planned for an hour.
-    assert decide(planned([0.0] * 3 + [1.0] + [0.0] * 12), problem(tank()), held) == []
+    assert decide(planned([0.0] * 3 + [1.0] + [0.0] * 12), problem(tank()), blocked) == []
     assert decide(planned([0.0] * 3 + [1.0] + [0.0] * 12), problem(tank()), now()) == []
-    # Without a cost stance or prices, the pump's own thermostat stands.
+    # With shifting by price off or no prices, the pump's built-in thermostat applies.
     assert decide(planned([0.0] * 16), problem(tank()), now(shifting=False)) == []
 
 
-def test_a_charge_the_plan_makes_for_price_is_the_block_let_go_where_the_tank_has_room() -> None:
-    held = {BLOCK.ref: replace(BLOCK, active=True), BOOST.ref: BOOST}
+def test_a_charge_the_plan_makes_for_price_is_the_block_released_where_the_tank_has_room() -> None:
+    blocked = {BLOCK.ref: replace(BLOCK, active=True), BOOST.ref: BOOST}
     soon = planned([0.6] + [0.0] * 15)
-    room = decide(soon, problem(tank()), now(settings=held))
+    room = decide(soon, problem(tank()), now(settings=blocked))
     assert [(d.setting, d.op) for d in room] == [(BLOCK.ref, "release")]
     # The charge sensor at the mode's own start: a release would start nothing, so it holds.
-    full = now(settings=held, tanks={TANK: TankNow(52.0, 40.0, False, room=False)})
+    full = now(settings=blocked, tanks={TANK: TankNow(52.0, 40.0, False, room=False)})
     assert decide(soon, problem(tank()), full) == []
     # Not held, and a charge planned within the hour but no room: held off till there is.
     free = now(tanks={TANK: TankNow(52.0, 40.0, False, room=False)})
@@ -115,11 +115,11 @@ def test_a_charge_the_plan_makes_for_price_is_the_block_let_go_where_the_tank_ha
     ]
 
 
-def test_a_block_held_the_longest_is_let_go_and_not_held_again_until_a_charge() -> None:
+def test_a_block_active_the_longest_is_released_and_not_activated_again_until_a_charge() -> None:
     spent = {TANK: TankNow(48.0, 40.0, False, spent=True)}
-    held = now(settings={BLOCK.ref: replace(BLOCK, active=True), BOOST.ref: BOOST}, tanks=spent)
+    blocked = now(settings={BLOCK.ref: replace(BLOCK, active=True), BOOST.ref: BOOST}, tanks=spent)
     # The plan would hold on: nothing is planned for hours.
-    found = decide(planned([0.0] * 16), problem(tank()), held)
+    found = decide(planned([0.0] * 16), problem(tank()), blocked)
     assert [(d.setting, d.op, d.reason) for d in found] == [
         (BLOCK.ref, "release", "blocked long enough: the pump may charge again")
     ]
@@ -130,7 +130,7 @@ def test_a_block_held_the_longest_is_let_go_and_not_held_again_until_a_charge() 
 
 def test_behind_plain_nibegw_a_block_keeps_the_wider_margin() -> None:
     """4 °C above the minimum: behind the fail-safe timeout the plan's block is activated,
-    behind plain NibeGW, where nothing puts the start back, it isn't."""
+    behind plain NibeGW, where nothing restores the start, it isn't."""
     nothing = planned([0.0] * 16)
     low = {TANK: TankNow(44.0, 40.0, False)}
     assert decide(nothing, problem(tank()), now(tanks=low)) == []
@@ -140,27 +140,27 @@ def test_behind_plain_nibegw_a_block_keeps_the_wider_margin() -> None:
 
 
 def test_near_its_minimum_every_hold_goes_whatever_the_plan() -> None:
-    held = now(
+    blocked = now(
         settings={BLOCK.ref: replace(BLOCK, active=True), BOOST.ref: BOOST},
         tanks={TANK: TankNow(39.5, 40.0, False)},
     )
-    found = decide(planned([0.0] * 16), problem(tank()), held)
+    found = decide(planned([0.0] * 16), problem(tank()), blocked)
     assert [(d.op, d.rank) for d in found] == [("release", 1), ("start", 1)]
 
 
 def test_a_boost_asked_for_now_is_triggered_whatever_the_plan() -> None:
     """The plan charges only for deadlines; a boost now, asked by the household, is carried
-    out at once, a hold on the pump's charges let go for it."""
-    held = now(
+    out at once, a block on the pump's charges released for it."""
+    blocked = now(
         settings={BLOCK.ref: replace(BLOCK, active=True), BOOST.ref: BOOST},
         boosts={TANK: 2},
     )
-    found = decide(planned([0.0] * 16), problem(tank()), held)
+    found = decide(planned([0.0] * 16), problem(tank()), blocked)
     assert [(d.setting, d.op, d.rank, d.reason) for d in found] == [
         (BLOCK.ref, "release", 2, "boost now, as asked"),
         (BOOST.ref, "start", 2, "boost now, as asked"),
     ]
-    # Already charging: nothing more to ask, and nothing held off for price meanwhile.
+    # Already charging: nothing more to ask, and nothing blocked for price meanwhile.
     charging = now(boosts={TANK: 2}, tanks={TANK: TankNow(48.0, 40.0, True)})
     assert decide(planned([0.0] * 16), problem(tank()), charging) == []
 

@@ -203,7 +203,7 @@ def test_the_cold_water_follows_the_seasons() -> None:
     assert south > 1
 
 
-def test_a_proof_is_kept_through_a_quiet_week() -> None:
+def test_a_validation_is_kept_through_a_quiet_week() -> None:
     validated = Check("dev", "hp1/auxiliary/power", "usable", "Behaved as it should.", 100.0)
     quiet = Check("dev", "hp1/auxiliary/power", "not_yet", "Not seen.", 200.0)
     stored = _still_validated(quiet, validated)
@@ -279,7 +279,7 @@ async def test_the_tank_is_learned_day_by_day_and_kept(tmp_path: Path) -> None:
         assert compared >= 2
         await hot.run(end)  # nothing new to read
         assert len(await hot.days("dev:hp1/dhw", 0.0)) == n - 1
-        # Not used until proved: the loss alone, or a week not yet judged, isn't enough.
+        # Not used until validated: the loss alone, or a week not yet evaluated, isn't enough.
         calendar = SimpleNamespace(weekday=lambda d: d.weekday(), zone=UTC_ZONE)
         start = datetime.fromtimestamp(end, UTC)
         assert expected(learnings, "dev:hp1/dhw", cast(Any, calendar), lambda d: 1.0, start) is None

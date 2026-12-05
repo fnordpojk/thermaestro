@@ -1,5 +1,6 @@
-"""A proof stands until a test with enough to judge by fails: too little since to judge a
-model again keeps it proved; a failed test, or other inputs, doesn't."""
+"""A validation remains valid until a test with enough to evaluate by fails: too little
+since to evaluate a model again keeps it validated; a failed test, or other inputs,
+doesn't."""
 
 import json
 from datetime import date
@@ -30,7 +31,7 @@ def _draw(state: Any, why: str, value: dict[str, float] | None, **more: Any) -> 
     )
 
 
-async def test_a_proof_stands_until_a_test_with_enough_fails(
+async def test_a_validation_remains_valid_until_a_test_with_enough_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = [2_000_000_000.0]
@@ -51,18 +52,18 @@ async def test_a_proof_stands_until_a_test_with_enough_fails(
         assert (stored.why, stored.args) == (STILL_VALIDATED, {"observed": validated_at})
         assert stored.value == {"heating": 2.0}  # the newest value learns on
         assert stored.validated == {"heating": 1.9}
-        assert learnings.used(DRAW, "dev:hp1") == {"heating": 1.9}  # what was proved is used
-        now[0] += 86_400  # still too little: when it was proved stays as it was
+        assert learnings.used(DRAW, "dev:hp1") == {"heating": 1.9}  # what was validated is used
+        now[0] += 86_400  # still too little: when it was validated stays as it was
         again = await learnings.put(_draw("learning", FEW, None, args={"n": 3, "least": 24}))
         assert again.args == {"observed": validated_at}
         assert again.value == {"heating": 2.0}  # nothing new: the last one kept
         assert learnings.used(DRAW, "dev:hp1") == {"heating": 1.9}
-        now[0] += 86_400  # judged with enough, and better: the newest is proved and used
+        now[0] += 86_400  # evaluated with enough, and better: the newest is validated and used
         evaluated = await learnings.put(
             _draw("validated", VALIDATED, {"heating": 2.1}, args=args, n=30)
         )
         assert (evaluated.validated, learnings.used(DRAW, "dev:hp1")) == (None, {"heating": 2.1})
-        now[0] += 86_400  # judged, and not better: it isn't used any more
+        now[0] += 86_400  # evaluated, and not better: it isn't used any more
         failed = await learnings.put(
             _draw("learning", NOT_BETTER, {"heating": 2.4}, args={"error": 0.3, "baseline": 0.2})
         )
@@ -71,9 +72,9 @@ async def test_a_proof_stands_until_a_test_with_enough_fails(
 
 
 async def test_a_purpose_added_since_the_proof_isnt_used_until_validated(tmp_path: Path) -> None:
-    """The compressor's draw proved for heating; hot-water runs seen since, with none older
+    """The compressor's draw validated for heating; hot-water runs seen since, with none older
     to test them against: heating's draw stays in use, hot water's isn't until a test with
-    enough proves it. Kept so across a restart."""
+    enough validates it. Kept so across a restart."""
     async with await Database.open(tmp_path / "t.db") as db:
         learnings = Learnings(db, AuditLog(tmp_path / "audit"))
         await learnings.load()
@@ -97,7 +98,7 @@ async def test_a_purpose_added_since_the_proof_isnt_used_until_validated(tmp_pat
         found = learnings.get(EDRAW, scope)
         assert found is not None
         assert found.state == "validated"
-        assert found.value == {"heating": 1.9, "dhw": 3.2}  # learned, not yet proved
+        assert found.value == {"heating": 1.9, "dhw": 3.2}  # learned, not yet validated
         assert learnings.used(EDRAW, scope) == {"heating": 1.9}
         assert charge_kw(learnings) is None  # hot water: the planner's own guess
         restarted = Learnings(db, AuditLog(tmp_path / "audit"))
@@ -109,9 +110,9 @@ async def test_a_purpose_added_since_the_proof_isnt_used_until_validated(tmp_pat
         assert charge_kw(learnings) == 3.2
 
 
-async def test_a_proof_kept_the_earlier_way_is_set_aside_when_loaded(tmp_path: Path) -> None:
-    """A row in the shape the earlier version wrote a kept proof in (no value proved beside
-    it), found after the migration: judged again, not used."""
+async def test_a_validation_kept_the_earlier_way_is_set_aside_when_loaded(tmp_path: Path) -> None:
+    """A row in the shape the earlier version wrote a kept validation in (no value validated beside
+    it), found after the migration: evaluated again, not used."""
     async with await Database.open(tmp_path / "t.db") as db:
         body = {
             "name": DRAW,
@@ -164,9 +165,9 @@ def test_each_learners_too_little_to_evaluate_is_marked() -> None:
 
 
 async def test_freezing_keeps_what_was_validated_in_use(tmp_path: Path) -> None:
-    """The house's values proved, newer ones learned since and not yet judged: heating
-    stopping freezes what was proved, not the newer ones, across a restart; heating back with
-    too little to judge by keeps it; a test with enough puts the newest in use."""
+    """The house's values validated, newer ones learned since and not yet evaluated: heating
+    stopping freezes what was validated, not the newer ones, across a restart; heating back with
+    too little to evaluate by keeps it; a test with enough puts the newest in use."""
     async with await Database.open(tmp_path / "t.db") as db:
         learnings = Learnings(db, AuditLog(tmp_path / "audit"))
         await learnings.load()

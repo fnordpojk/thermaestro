@@ -1,4 +1,4 @@
-"""A bath is judged at its time: hot before then, it stays open, so the plan keeps the
+"""A bath is evaluated at its time: hot before then, it stays open, so the plan keeps the
 water hot for it."""
 
 from datetime import UTC, datetime, timedelta

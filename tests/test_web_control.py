@@ -114,18 +114,20 @@ async def test_a_request_takes_only_its_own_fields(tmp_path: Path) -> None:
         assert missing.json()["error"] == "bath needs at_least, by"
 
 
-async def test_the_household_asks_for_a_while_but_doesnt_set_the_stance(tmp_path: Path) -> None:
+async def test_the_household_makes_temporary_requests_but_doesnt_set_the_priority_order(
+    tmp_path: Path,
+) -> None:
     async with site(tmp_path) as (_, _, client):
         headers = await login(client, "kid")
         warmer = await client.post(
             "/api/v1/intents", json={"kind": "warmer", "scope": CS, "offset": -1}, headers=headers
         )
         assert warmer.status_code == 201
-        stance = await client.post(
+        order = await client.post(
             "/api/v1/intents", json={"kind": "priority_order", "price": True}, headers=headers
         )
-        assert stance.status_code == 403
-        assert "intent." in stance.json()["error"]
+        assert order.status_code == 403
+        assert "intent." in order.json()["error"]
         settings = await client.put(
             f"/api/v1/settings/{OFFSET}/mode", json={"mode": "control"}, headers=headers
         )
@@ -444,7 +446,7 @@ async def test_the_control_page_says_which_settings_the_gateway_puts_back(tmp_pa
             lv["setting"]: lv["failsafe"] for lv in (await client.get("/api/v1/settings")).json()
         }
         assert rows[OFFSET] is True  # a setting
-        assert rows["dev:hp1/block"] is True  # a hold
+        assert rows["dev:hp1/block"] is True  # a block
         assert rows["dev:hp1/boost"] is False  # a trigger ends by itself
 
 
@@ -561,8 +563,8 @@ async def test_what_was_asked_for_folds_out(tmp_path: Path) -> None:
         assert "<li>Rooms not below their comfort range</li>" in page
         # The five rows given, then the pools and price, which an order lacking them puts last.
         assert "price comes last: it decides only what everything else leaves open" in page
-        stance = next(i for i in await services.intents.all() if i.kind == "priority_order")
-        assert stance.parameters["order"] == [*ranks, "pools", "price"]
+        order = next(i for i in await services.intents.all() if i.kind == "priority_order")
+        assert order.parameters["order"] == [*ranks, "pools", "price"]
 
 
 async def test_changing_what_was_asked_for(tmp_path: Path) -> None:

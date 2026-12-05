@@ -100,7 +100,7 @@ async def test_the_plant_drives_the_simulated_pump_in_real_time(
 
 
 def test_the_block_holds_off_charges_for_hours(tmp_path: Path) -> None:
-    """Engaged at midnight, a draw takes the tank below its start, and no charge comes
+    """Activated at midnight, a draw takes the tank below its start, and no charge comes
     until the block is released at 08:00; then one does."""
     s = scenario(draws=(Draw(hour=1.0, liters=30.0, minutes=4.0),)).set({47050: 0})
 
@@ -123,7 +123,7 @@ def test_the_block_holds_off_charges_for_hours(tmp_path: Path) -> None:
 
 
 def test_price_adaption_must_be_confirmed_off(tmp_path: Path) -> None:
-    """Until the household says the pump's own price adaption is off, the offset is
+    """Until the household says the pump's built-in price adaption is off, the offset is
     Thermaestro's to read, not to change."""
     s = scenario()
 
@@ -142,7 +142,7 @@ def test_price_adaption_must_be_confirmed_off(tmp_path: Path) -> None:
 
 
 def test_a_restart_mid_hold_puts_it_back(tmp_path: Path) -> None:
-    """The process dies with the block engaged; an hour later it starts again, puts the
+    """The process dies with the block activated; an hour later it starts again, puts the
     start temperature back, and says so."""
     s = scenario()
 
@@ -163,8 +163,8 @@ def test_a_restart_mid_hold_puts_it_back(tmp_path: Path) -> None:
     assert restores[0]["why"] == "Thermaestro restarted without restoring this"
 
 
-def test_a_change_made_elsewhere_is_let_go(tmp_path: Path) -> None:
-    """Another client sets the offset Thermaestro set: Thermaestro lets go and never
+def test_a_change_made_elsewhere_is_released(tmp_path: Path) -> None:
+    """Another client sets the offset Thermaestro set: Thermaestro releases and never
     writes over it, not even when it stops."""
     s = scenario()
 
@@ -200,7 +200,7 @@ def test_accepted_but_not_kept(tmp_path: Path) -> None:
     run(s, body)
 
 
-def test_a_offline_planner_has_everything_put_back(tmp_path: Path) -> None:
+def test_a_offline_planner_has_everything_restored(tmp_path: Path) -> None:
     s = scenario()
 
     async def body() -> None:
@@ -219,7 +219,7 @@ def test_a_offline_planner_has_everything_put_back(tmp_path: Path) -> None:
 
 # --- shadow decides as control would -------------------------------------------------------
 
-LEVERS = ("dhw/block", "dhw/boost_once", "cs1/heating.offset", "auxiliary/stop_temp")
+SETTINGS = ("dhw/block", "dhw/boost_once", "cs1/heating.offset", "auxiliary/stop_temp")
 
 
 async def stand_in(sim: Sim) -> None:
@@ -245,10 +245,10 @@ def intended(sim: Sim) -> list[tuple[float, str, str, str]]:
 
 
 def shadow_equals_control(path: Path, s: Scenario, days: float) -> None:
-    """The same scenario in control, then in shadow on the control run's recorded plant:
+    """The same scenario in Active, then in Shadow on the Active run's recorded plant:
     the same intended writes, slot for slot, and none at all from shadow."""
-    controls: dict[str, SettingMode] = dict.fromkeys(LEVERS, "control")
-    shadows: dict[str, SettingMode] = dict.fromkeys(LEVERS, "shadow")
+    controls: dict[str, SettingMode] = dict.fromkeys(SETTINGS, "control")
+    shadows: dict[str, SettingMode] = dict.fromkeys(SETTINGS, "shadow")
 
     async def control() -> Sim:
         sim = Sim(s, path / "control", controls, record=True)
@@ -268,7 +268,7 @@ def shadow_equals_control(path: Path, s: Scenario, days: float) -> None:
     copied = run(s, lambda: shadow(done.frames))
     wanted = intended(done)
     assert len(wanted) >= 8 * days
-    assert {setting for _, setting, _, _ in wanted} >= set(LEVERS) - {"dhw/boost_once"}
+    assert {setting for _, setting, _, _ in wanted} >= set(SETTINGS) - {"dhw/boost_once"}
     assert intended(copied) == wanted
     assert all(r.outcome == "shadowed" for r in copied.requests if r.intended)
     assert copied.bus.writes == []
@@ -280,7 +280,7 @@ def shadow_equals_control(path: Path, s: Scenario, days: float) -> None:
     }
     claimed = {
         int(touched.removeprefix("x.nibe."))
-        for setting in LEVERS
+        for setting in SETTINGS
         for touched in specs[f"hp1/{setting}"].setting.touches
     }
     written = {register for _, register, _ in done.bus.writes}

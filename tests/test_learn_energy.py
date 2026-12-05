@@ -155,7 +155,7 @@ async def test_the_compressor_is_learned_day_by_day_and_kept(tmp_path: Path) -> 
         assert all(isinstance(d, CompressorDay) and d.run_s.get("heating", 0) > 0 for d in days)
         await energy.run(truth["end"])  # nothing new to read
         assert len(await records.read(db, "dev:hp1", records.COMPRESSOR_DAY)) == DAYS - 2
-        # Used for a charge only once proved.
+        # Used for a charge only once validated.
         await learnings.put(found.model_copy(update={"state": "learning"}))
         assert charge_kw(learnings) is None
         await learnings.put(found.model_copy(update={"state": "validated"}))
