@@ -97,7 +97,7 @@ class Report:
     options: dict[str, Any]
     steps: list[Step] = field(default_factory=list)
     timeline: list[dict[str, Any]] = field(default_factory=list)
-    judging: bool = False
+    asks_person: bool = False
     """Whether the check asks a person "as expected?"."""
     evaluated: bool | None = None
     """The answer."""
@@ -117,7 +117,7 @@ class Report:
         acted = [s for s in self.steps if s.outcome in TAKEN]
         if not self.wrote or self.failed or not acted or self.check == "restore":
             return None
-        if self.judging and self.evaluated is not True:
+        if self.asks_person and self.evaluated is not True:
             return None
         return {
             "settings": list(self.settings),
@@ -207,7 +207,7 @@ class Bench:
         self._ready_s = ready_s
         self.steps: list[Step] = []
         self.timeline: list[dict[str, Any]] = []
-        self.judging = False
+        self.asks_person = False
         self.evaluated: bool | None = None
         self.plugin: NibePlugin | None = None
         self._plugins: list[NibePlugin] = []
@@ -354,9 +354,9 @@ class Bench:
             if self._running:
                 results = await self.executor.restore("the pump test tool is stopping")
                 for ref, result in results.items():
-                    self.put_back_step(ref, result)
+                    self.restore_step(ref, result)
             if self._executor is not None:
-                self._let_go()
+                self._report_drifted()
                 await self._executor.forget()
         finally:
             self._running = False
@@ -459,7 +459,7 @@ class Bench:
         self.step(what, result.outcome, result.detail, result.outcome in FINE)
         return result
 
-    async def put_back(self, paths: Collection[str]) -> None:
+    async def restore(self, paths: Collection[str]) -> None:
         """Restore controlled settings to their original values, as Thermaestro does on its
         way out."""
         refs = [self.ref(p) for p in paths]
@@ -470,10 +470,10 @@ class Bench:
                     self.step(f"restore {path}", "shadowed", "nothing was changed", True)
         results = await self.executor.restore("the pump test tool's check is done", refs)
         for ref, result in results.items():
-            self.put_back_step(ref, result)
-        self._let_go(refs)
+            self.restore_step(ref, result)
+        self._report_drifted(refs)
 
-    def _let_go(self, refs: Collection[str] | None = None) -> None:
+    def _report_drifted(self, refs: Collection[str] | None = None) -> None:
         """Say which controlled settings were released after a change the pump test tool
         didn't make: those aren't restored, as Thermaestro never writes over someone else's
         change."""
@@ -484,11 +484,11 @@ class Bench:
             path = ref.removeprefix(f"{PUMP}:{profile.UNIT}/")
             self.step(f"{path} was changed by something else", "released", claim.drift, False)
 
-    def put_back_step(self, ref: str, result: Result) -> None:
+    def restore_step(self, ref: str, result: Result) -> None:
         path = ref.removeprefix(f"{PUMP}:{profile.UNIT}/")
         # A block's release awaits no effect of its own: the expectation is `activate`'s.
         detail = None if result.outcome == "awaiting_effect" else result.detail
-        self.step(f"restore {path}", result.outcome, detail, self.executor.put_back([ref]))
+        self.step(f"restore {path}", result.outcome, detail, self.executor.all_restored([ref]))
 
     async def watch(
         self, until: Callable[[], bool], *, minutes: float, show: Mapping[str, str]
@@ -557,7 +557,7 @@ class Bench:
     async def evaluate(self, summary: str) -> None:
         """Ask the person whether the pump did what was expected, where a person must evaluate."""
         self.say(summary)
-        self.judging = True
+        self.asks_person = True
         self.evaluated = await self.ask("Did the pump do what you expected?")
 
     def report(self, check: str, options: Options, settings: Sequence[str]) -> Report:
@@ -569,7 +569,7 @@ class Bench:
             options=asdict(options),
             steps=self.steps,
             timeline=self.timeline,
-            judging=self.judging,
+            asks_person=self.asks_person,
             evaluated=self.evaluated,
             settings=tuple(f"{profile.UNIT}/{p}" for p in settings),
             written=sum(p.writes_sent for p in self._plugins),

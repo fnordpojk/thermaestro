@@ -6,7 +6,7 @@ messages themselves (`HELD_BACK`)."""
 
 from .model import mark
 
-CONTROL_PAUSED = mark("control is paused: the pump runs on its own settings")
+CONTROL_PAUSED = mark("control is paused: the pump runs on its built-in control")
 
 # --- heating, with room sensors ------------------------------------------------------------
 
@@ -30,8 +30,6 @@ NO_FRESH_ROOM = mark("no room in it has a fresh temperature: the pump's built-in
 
 # --- heating, without a room sensor -------------------------------------------------------
 
-NO_BALANCE = mark("no cost/comfort balance: the pump's built-in offset")
-"""As stored before price got its switch: kept, so earlier decisions are still said."""
 NO_SHIFTING = mark("shifting by price is off: the pump's built-in offset")
 ROOM_CONTROL_ON = mark(
     "the pump's built-in room control is on and corrects the offset itself: no shifting by price,"
@@ -77,20 +75,27 @@ DEADLINE_CHEAPEST = mark("hot water %(least)s °C by %(when)s: the cheapest time
 DEADLINE_PLANNED = mark(
     "hot water %(least)s °C by %(when)s: the plan charges now, the cheapest way to make it"
 )
-BLOCK_EXPENSIVE = mark("expensive hours: the pump's own hot-water charges blocked")
-BLOCK_UNTIL_CHEAP = mark("the pump's own hot-water charges blocked until a cheap hour")
-BLOCK_PLANNED = mark("the plan: the pump's own hot-water charges blocked; it charges at %(when)s")
+BLOCK_EXPENSIVE = mark(
+    "expensive hours: the hot-water charges the pump starts by itself are blocked"
+)
+BLOCK_UNTIL_CHEAP = mark(
+    "the hot-water charges the pump starts by itself are blocked until a cheap hour"
+)
+BLOCK_PLANNED = mark(
+    "the plan: the hot-water charges the pump starts by itself are blocked; it charges at %(when)s"
+)
 BLOCK_PLANNED_NONE = mark(
-    "the plan: the pump's own hot-water charges blocked; no charge is needed before then"
+    "the plan: the hot-water charges the pump starts by itself are blocked; no charge is"
+    " needed before then"
 )
 CHEAP_CHARGE = mark("a cheap hour: the tank charges")
 BLOCK_AHEAD = mark(
-    "the pump's own hot-water charges blocked; the cheapest charge before the hot water"
-    " nears its minimum temperature starts at %(when)s"
+    "the hot-water charges the pump starts by itself are blocked; the cheapest charge before"
+    " the hot water nears its minimum temperature starts at %(when)s"
 )
 BLOCK_AHEAD_NONE = mark(
-    "the pump's own hot-water charges blocked; the hot water stays above its minimum"
-    " temperature while prices are known"
+    "the hot-water charges the pump starts by itself are blocked; the hot water stays above"
+    " its minimum temperature while prices are known"
 )
 CHARGE_AHEAD = mark(
     "the cheapest time to charge before the hot water nears its minimum temperature, about"

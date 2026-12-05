@@ -30,8 +30,8 @@ from .values import Values
 
 log = logging.getLogger(__name__)
 RUNNING = mark("Running a plugin")
-AUDITING = mark("Keeping a plugin's restart in the audit log")
-KEEPING_DESCRIBED = mark("Keeping what a plugin described")
+AUDITING = mark("Recording a plugin's restart in the audit log")
+STORING_DESCRIBED = mark("Storing what a plugin described")
 
 STABLE_S = 60.0
 """A session that lasted this long resets the failure count."""
@@ -253,7 +253,7 @@ class PluginHost:
             await _write_described(self._db, instance, described)
         except Exception as e:  # noqa: BLE001 - logged and raised as an event
             failures.failed(
-                "plugin.described", KEEPING_DESCRIBED, e, where=instance, logger=log, moment=True
+                "plugin.described", STORING_DESCRIBED, e, where=instance, logger=log, moment=True
             )
 
     async def _session(self, instance: Instance, link: Link) -> None:

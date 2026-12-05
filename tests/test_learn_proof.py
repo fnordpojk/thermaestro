@@ -17,7 +17,7 @@ from thermaestro.learn.energy import DRAW as EDRAW
 from thermaestro.learn.energy import Energy, charge_kw
 from thermaestro.learn.heating import MODEL, RESPONSE, TAU, TESTING, Heating, SystemKeys
 from thermaestro.learn.records import HouseDay, HouseHour, PowerRun
-from thermaestro.learn.store import KEPT_PROOF, SET_ASIDE
+from thermaestro.learn.store import SET_ASIDE, STILL_VALIDATED
 from thermaestro.learn.validate import FEW, NOT_BETTER, UNEVALUATED, VALIDATED
 from thermaestro.store import Database, Home
 
@@ -46,9 +46,9 @@ async def test_a_proof_stands_until_a_test_with_enough_fails(
             _draw("learning", FEW, {"heating": 2.0}, args={"n": 12, "least": 24}, n=12)
         )
         assert stored.state == "validated"
-        from thermaestro.learn.store import KEPT_PROOF
+        from thermaestro.learn.store import STILL_VALIDATED
 
-        assert (stored.why, stored.args) == (KEPT_PROOF, {"observed": validated_at})
+        assert (stored.why, stored.args) == (STILL_VALIDATED, {"observed": validated_at})
         assert stored.value == {"heating": 2.0}  # the newest value learns on
         assert stored.validated == {"heating": 1.9}
         assert learnings.used(DRAW, "dev:hp1") == {"heating": 1.9}  # what was proved is used
@@ -119,7 +119,7 @@ async def test_a_proof_kept_the_earlier_way_is_set_aside_when_loaded(tmp_path: P
             "kind": "model",
             "value": {"heating": 1.9, "dhw": 3.2},
             "state": "validated",
-            "why": KEPT_PROOF,
+            "why": STILL_VALIDATED,
             "args": {"observed": 1.0},
         }
         await db.run(

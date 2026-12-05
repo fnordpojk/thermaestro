@@ -74,7 +74,7 @@ HOME_ARMED = frozenset({"armed_home", "armed_night"})
 SOMEONE = frozenset({"disarmed", "triggered", "pending", "disarming"})
 """Alarm states that say someone is there: a disarm, or the alarm going off."""
 
-ASSESSING = mark("Weighing whether anyone is home")
+ASSESSING = mark("Assessing whether anyone is home")
 
 State = Literal["home", "away", "unknown"]
 Source = Literal["alarm", "presence", "draws"]

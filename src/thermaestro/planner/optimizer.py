@@ -104,8 +104,8 @@ NO_OFFSET = mark("its offset isn't a controlled setting in use")
 TANK_UNVALIDATED = mark("its standing loss and its week haven't been validated")
 NO_VOLUME = mark("its volume isn't known")
 NO_COMFORT_RANGE = mark("it has no comfort range")
-NO_TANK_LEVER = mark("neither its block nor its boost is a controlled setting in use")
-NO_POOL_LEVER = mark("none of its controlled settings is in use")
+NO_TANK_SETTING = mark("neither its block nor its boost is a controlled setting in use")
+NO_POOL_SETTING = mark("none of its controlled settings is in use")
 NO_ROOM = mark("no room in it has a fresh temperature")
 NO_DRAW = mark("the compressor's draw isn't known")
 HEATING_OFF = mark("the pump's heating stop has heating off")
@@ -157,7 +157,7 @@ def _running(s: Sample) -> float | None:
 
 
 @dataclass(frozen=True)
-class RoomGoal:
+class RoomAsked:
     """What a room's intents ask of it, hour by hour, as they ask it: the comfort range's low
     edge without the margin the plan keeps inside it, and which intents set it."""
 
@@ -170,7 +170,7 @@ class RoomGoal:
 
 
 @dataclass(frozen=True)
-class DeadlineGoal:
+class DeadlineAsked:
     """A hot-water deadline as its intent asks it, without the margin a `must` is planned
     with."""
 
@@ -185,8 +185,8 @@ class DeadlineGoal:
 class Watched:
     """What each planned intent asks, for evaluating how it stands in the plan."""
 
-    rooms: dict[str, RoomGoal] = field(default_factory=dict)
-    deadlines: list[DeadlineGoal] = field(default_factory=list)
+    rooms: dict[str, RoomAsked] = field(default_factory=dict)
+    deadlines: list[DeadlineAsked] = field(default_factory=list)
 
 
 @dataclass
@@ -622,7 +622,7 @@ class Optimizer:
                 whose[r.scope].append(bound.by if bound is not None else ())
         reach = rules._response_h(sit, system)
         for r in rooms:
-            self._watched.rooms[r.scope] = RoomGoal(
+            self._watched.rooms[r.scope] = RoomAsked(
                 system, r.name, tuple(lows[r.scope]), tuple(whose[r.scope]), reach
             )
         current = rules._number(setting.current, rules._number(setting.baseline))
@@ -744,7 +744,7 @@ class Optimizer:
         block = sit.settings.get(f"{scope}/block")
         boost = sit.settings.get(f"{scope}/boost_once")
         if block is None and boost is None:
-            return None, NO_TANK_LEVER
+            return None, NO_TANK_SETTING
         if tank.loss_per_h is None or tank.top is None:
             return None, TANK_UNVALIDATED
         unit = self._unit_of(scope)
@@ -779,7 +779,7 @@ class Optimizer:
             if 0 <= slot < len(starts):
                 margin = MUST_MARGIN if d.strength == "must" else 0.0
                 deadlines.append(Deadline(slot, d.at_least + margin, d.rank, d.by))
-                goal = DeadlineGoal(d.by, scope, slot, d.at_least, d.strength)
+                goal = DeadlineAsked(d.by, scope, slot, d.at_least, d.strength)
                 self._watched.deadlines.append(goal)
         return (
             Tank(
@@ -810,7 +810,7 @@ class Optimizer:
         model = self._learnings.used(POOL, scope)
         bound = sit.force.bound("pool_temp", scope)
         if not any(f"{scope}/{n}" in sit.settings for n in ("start_temp", "stop_temp")):
-            return None, NO_POOL_LEVER
+            return None, NO_POOL_SETTING
         if not isinstance(model, dict) or temp is None:
             return None, POOL_UNVALIDATED
         if bound is None or bound.low is None or bound.high is None:
@@ -885,13 +885,13 @@ class Optimizer:
             block = sit.settings.get(f"{scope}/block")
             # Thermal storage only where the fail-safe timeout covers the block; behind a
             # plain gateway, as before.
-            battery = block is not None and block.failsafe
+            storage = block is not None and block.failsafe
             tanks[scope] = settings.TankNow(
                 tank.top,
                 minimum.low if minimum is not None else None,
                 sit.demand == "dhw",
                 spent=scope in sit.memory.spent,
-                room=not battery
+                room=not storage
                 or (
                     tank.charge is not None and tank.start is not None and tank.charge < tank.start
                 ),

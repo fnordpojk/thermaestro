@@ -35,11 +35,11 @@ STAGE = {"must": "must_deadlines", "should": "should_deadlines"}
 
 AT_RISK_ROOM = mark("The plan has %(room)s at %(temp)s °C at %(time)s, below its %(low)s °C")
 AT_RISK_WATER = mark("The plan has the hot water at %(temp)s °C at %(time)s, short of %(least)s °C")
-GIVING_WAY_ROOM = mark(
+YIELDING_ROOM = mark(
     "Yields to %(what_label)s: the plan has %(room)s at %(temp)s °C at %(time)s,"
     " below its %(low)s °C"
 )
-GIVING_WAY_WATER = mark(
+YIELDING_WATER = mark(
     "Yields to %(what_label)s: the plan has the hot water at %(temp)s °C at %(time)s,"
     " short of %(least)s °C"
 )
@@ -83,27 +83,27 @@ def shorts(watched: Watched, problem: Problem, plan: Plan) -> list[Short]:
     t0 = problem.slots[0].t if problem.slots else 0.0
     systems = {s.scope: s for s in problem.systems}
     found: dict[tuple[str, str], Short] = {}
-    for scope, goal in watched.rooms.items():
-        system, planned = systems.get(goal.system), plan.systems.get(goal.system)
+    for scope, asked in watched.rooms.items():
+        system, planned = systems.get(asked.system), plan.systems.get(asked.system)
         if system is None or planned is None:
             continue
         off = next((r.off for r in system.rooms if r.scope == scope), 0.0)
         rose_at, before = 0, None
-        for h in range(min(AHEAD_H, len(planned.room), len(goal.low))):
-            low = goal.low[h]
+        for h in range(min(AHEAD_H, len(planned.room), len(asked.low))):
+            low = asked.low[h]
             if low is not None and before is not None and low > before + 1e-9:
                 rose_at = h
             before = low
-            if low is None or h + 1 - rose_at < goal.reach_h:
+            if low is None or h + 1 - rose_at < asked.reach_h:
                 continue
             temp = planned.room[h] + off
             if temp >= low - COMFORT_TOLERANCE:
                 continue
-            for intent in goal.by[h]:
+            for intent in asked.by[h]:
                 key = (intent, scope)
                 if key not in found:
                     t = t0 + 3600 * (h + 1)
-                    name = goal.name or rules._name(scope)
+                    name = asked.name or rules._name(scope)
                     found[key] = Short(intent, "comfort_low", scope, name, t, temp, low)
     for d in watched.deadlines:
         tank = plan.tanks.get(d.scope)
@@ -161,10 +161,10 @@ def evaluate(
                 "time": when,
                 "low": round(s.wanted, 1),
             }
-            messages = (AT_RISK_ROOM, GIVING_WAY_ROOM)
+            messages = (AT_RISK_ROOM, YIELDING_ROOM)
         else:
             args = {"temp": round(s.planned, 1), "time": when, "least": round(s.wanted, 1)}
-            messages = (AT_RISK_WATER, GIVING_WAY_WATER)
+            messages = (AT_RISK_WATER, YIELDING_WATER)
         if s.intent in gave:
             args["what_label"] = GIVEN_WAY_TO.get(gave[s.intent], gave[s.intent])
             out[s.intent] = Finding("giving_way", messages[1], args)

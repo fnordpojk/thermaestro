@@ -319,6 +319,79 @@ def renamed_rights(names: dict[str, str]) -> str:
     return "\n".join(out) + "\n"
 
 
+FAILED_REWORDED = {
+    "Keeping a plugin's restart in the audit log": "Recording a plugin's restart in the audit log",
+    "Keeping what a plugin described": "Storing what a plugin described",
+    "Keeping forecasts to score them": "Storing forecasts to score them",
+    "Keeping how often each sensor reports": "Storing how often each sensor reports",
+    "Keeping the round's decisions": "Storing the round's decisions",
+    "Weighing whether anyone is home": "Assessing whether anyone is home",
+    "Putting a setting back": "Restoring a setting",
+    "The watchdog putting the settings back": "The watchdog restoring the settings",
+}
+"""What was being done when a step failed, as a failure event names it (`what_label`)."""
+REASONS_REWORDED = {
+    "the pump's own hot-water charges blocked": (
+        "the hot-water charges the pump starts by itself are blocked"
+    ),
+    "control is paused: the pump runs on its own settings": (
+        "control is paused: the pump runs on its built-in control"
+    ),
+    "no cost/comfort balance: the pump's built-in offset": (
+        "shifting by price is off: the pump's built-in offset"
+    ),
+}
+"""Parts of the planners' reasons, as they appear in a reason stored in English and in its
+parts (JSON, where none of these needs escaping)."""
+
+
+def _reasons_reworded(table: str, column: str) -> str:
+    replaced = column
+    for old, new in REASONS_REWORDED.items():
+        replaced = f"replace({replaced}, {_quoted(old)}, {_quoted(new)})"
+    found = " OR ".join(f"instr({column}, {_quoted(old)})" for old in REASONS_REWORDED)
+    return f"UPDATE {table} SET {column} = {replaced} WHERE {found};\n"  # noqa: S608
+
+
+def _order_named(table: str, column: str) -> str:
+    old, new = _quoted('"Cost stance"'), _quoted('"Priority order"')
+    return (
+        f"UPDATE {table} SET {column} = replace({column}, {old}, {new})"  # noqa: S608
+        f" WHERE instr({column}, {old});\n"
+    )
+
+
+_WHAT = "json_extract(args, '$.what_label')"
+TERMS_REWORDING = (
+    f"UPDATE events SET args = json_set(args, '$.what_label', CASE {_WHAT} "  # noqa: S608
+    + " ".join(f"WHEN {_quoted(old)} THEN {_quoted(new)}" for old, new in FAILED_REWORDED.items())
+    + f" END) WHERE {_WHAT} IN ({', '.join(_quoted(old) for old in FAILED_REWORDED)});\n"
+    + "".join(
+        _reasons_reworded(table, column)
+        for table, column in (
+            ("planned", "why"),
+            ("planned_said", "said"),
+            ("acts", "why"),
+            ("act_said", "said"),
+        )
+    )
+    + "".join(
+        _order_named(table, column)
+        for table, column in (("intents", "body"), ("events", "args"), ("summaries", "body"))
+    )
+    + """
+    UPDATE learned
+    SET body = json_remove(
+        json_set(body, '$.args.observed', json_extract(body, '$.args.seen')), '$.args.seen'
+    )
+    WHERE json_type(body, '$.args.seen') IS NOT NULL;
+    """
+)
+"""Migration 46: messages still in the words the terms replaced, where they are stored:
+what failed, the planners' reasons, and the priority order's name; and the value a learned
+COP's reason names, which was still stored as `seen` after migration 45."""
+
+
 MIGRATIONS: tuple[str, ...] = (
     # 1: settings, one JSON document per kind and id
     """
@@ -906,6 +979,8 @@ MIGRATIONS: tuple[str, ...] = (
         args = json_remove(json_set(args, '$.observed', json_extract(args, '$.seen')), '$.seen')
     WHERE json_type(args, '$.seen') IS NOT NULL;
     """,
+    # 46: messages still in the words the terms replaced, where they are stored
+    TERMS_REWORDING,
 )
 VERSION = len(MIGRATIONS)
 

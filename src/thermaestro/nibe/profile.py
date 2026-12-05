@@ -118,20 +118,22 @@ def counting(register: int, purpose: str) -> Rule:
     return rule
 
 
-SUPPLY_STOPPED = "the heating medium pump (GP1) is stopped, so the water at the sensor stands still"
-DIVERTED = (
-    "the heating medium goes to the hot-water tank, so the climate system's water stands still"
+SUPPLY_STOPPED = (
+    "the heating medium pump (GP1) is stopped, so the water at the sensor isn't flowing"
 )
-POOLED = "the heating medium goes to the pool, so the climate system's water stands still"
+DIVERTED = (
+    "the heating medium goes to the hot-water tank, so the climate system's water isn't flowing"
+)
+POOLED = "the heating medium goes to the pool, so the climate system's water isn't flowing"
 DEFROSTING = "the outdoor unit is defrosting, which cools the heating medium for a while"
 PRIO_POOL = (40, 41)
 DEFROST = 44703
 """Defrosting, on the bus pumps with an outdoor unit (EB101)."""
-BRINE_STOPPED = "the brine pump (GP2) is stopped, so the brine at the sensor stands still"
+BRINE_STOPPED = "the brine pump (GP2) is stopped, so the brine at the sensor isn't flowing"
 
 
 def no_flow(pump: int, why: str) -> Rule:
-    """No flow while the circulation pump `pump` stands still; `why` says which."""
+    """No flow while the circulation pump `pump` is stopped; `why` says which."""
 
     def rule(s: Snapshot) -> tuple[Quality, str] | None:
         if s.values.get(pump) == 0:
@@ -547,7 +549,7 @@ def brine_derived(brine_in: int, brine_out: int, pump_speed: int) -> tuple[Deriv
             "K",
             0.1,
             "calculated",
-            ("brine in less brine out; no_flow when the brine pump stands still",),
+            ("brine in less brine out; no_flow when the brine pump is stopped",),
         ),
         Derived(
             "brine/heat.extracted.power",
@@ -748,7 +750,7 @@ def unit(register_unit: str) -> str | None:
     return UNITS.get(register_unit, register_unit) or None
 
 
-LEVERS = (
+SETTING_PATHS = (
     "cs1/heating.offset",
     "dhw/mode",
     "dhw/block",
@@ -1209,7 +1211,7 @@ BUS = Family(
     systems=SYSTEMS,
     groups=definitions,
     settings=settings,
-    setting_paths=LEVERS,
+    setting_paths=SETTING_PATHS,
     word_swap=WORD_SWAP,
     firmware=FIRMWARE,
     unit_registers=UNIT_REGISTERS,

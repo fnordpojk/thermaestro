@@ -51,7 +51,7 @@ log = logging.getLogger(__name__)
 LEARNING = mark("Learning")
 
 CHECK_S = 3600.0
-KEPT = mark("Behaved as it should when last observed, %(observed)s; not observed since.")
+BEHAVED = mark("Behaved as it should when last observed, %(observed)s; not observed since.")
 FIRST_S = 600.0
 """The first check waits this long after a start: until then the devices may not have
 said what they have, and what was stored from before remains valid."""
@@ -193,7 +193,7 @@ class Learning:
             meters = await pump_meters(self._db)
             for key, expect, context in self._inputs(meters):
                 evaluated = await evaluate(key, expect, recorded, context, now)
-                found.append(_kept_proof(evaluated, self.checks.get(key)))
+                found.append(_still_validated(evaluated, self.checks.get(key)))
             # A plugin not described yet (starting, or its device unreachable) can't be
             # evaluated now: what was found of it remains valid until it can.
             unobserved = {
@@ -253,14 +253,14 @@ class Learning:
                 yield key, Expect(), Context()
 
 
-def _kept_proof(now: Check, before: Check | None) -> Check:
+def _still_validated(now: Check, before: Check | None) -> Check:
     """A week that shows nothing doesn't undo what an earlier one validated: the auxiliary
     heater may run only for the periodic increase, every week or two, and in the coldest
     days. Only a week that shows something wrong does."""
     if now.verdict != "not_yet" or before is None or before.verdict != "usable":
         return now
     observed = before.args.get("observed", before.checked)
-    return Check(now.instance, now.point, "usable", KEPT, now.checked, {"observed": observed})
+    return Check(now.instance, now.point, "usable", BEHAVED, now.checked, {"observed": observed})
 
 
 def _key(instance: str, path: str, paths: set[str]) -> Key | None:

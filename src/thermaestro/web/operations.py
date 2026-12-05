@@ -142,8 +142,8 @@ class Services(
     def occupancy_now(self, caller: Caller) -> dict[str, Any] | None:
         """Whether anyone is home, as concluded: `state` (home, away, unknown), `why`, when
         what it concludes `began` and when it was `concluded` (seconds since the epoch),
-        `args`, any activity `seen_since` during an absence, and each source of evidence
-        with whether it is `known` and why not. None where nothing weighs it."""
+        `args`, any activity `observed_since` during an absence, and each source of evidence
+        with whether it is `known` and why not. None where nothing assesses it."""
         caller.principal.require("points.read")
         if self.occupancy is None:
             return None

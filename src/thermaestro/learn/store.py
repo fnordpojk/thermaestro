@@ -10,7 +10,7 @@ from ..store import Database, Transaction
 from .model import Learned, Number, key, mark
 from .validate import UNEVALUATED
 
-KEPT_PROOF = mark(
+STILL_VALIDATED = mark(
     "Validated when last evaluated, %(observed)s; too little data since to evaluate it again."
 )
 SET_ASIDE = mark(
@@ -25,7 +25,7 @@ class NotLearned(KeyError):
     pass
 
 
-def _proof_stands(now: Learned, before: Learned) -> bool:
+def _validation_holds(now: Learned, before: Learned) -> bool:
     """A model validated before (and still so while frozen), now only not evaluated for too
     little to evaluate it by, and learned from the same inputs."""
     return (
@@ -50,7 +50,7 @@ class Learnings:
 
         self._stored = await self._db.run(read)
         for found in list(self._stored.values()):
-            if found.why == KEPT_PROOF and found.validated is None:
+            if found.why == STILL_VALIDATED and found.validated is None:
                 # Stored by an earlier version, which used values added since (migration 31
                 # does this on upgrade; a row written so afterward is set aside here).
                 await self._write(
@@ -73,17 +73,19 @@ class Learnings:
         before = self._stored.get(learned.key)
         pinned = before.pinned if before is not None else None
         stored = learned.model_copy(update={"pinned": pinned, "updated": clock.time()})
-        if before is not None and _proof_stands(stored, before):
+        if before is not None and _validation_holds(stored, before):
             # What was validated stays in use; the newest value continues learning alongside
             # it (a model learned day by day, the tank's week, learns from it), and is used
             # once a test with enough to evaluate by validates it.
-            observed = before.args.get("observed") if before.why == KEPT_PROOF else before.updated
+            observed = (
+                before.args.get("observed") if before.why == STILL_VALIDATED else before.updated
+            )
             stored = stored.model_copy(
                 update={
                     "value": stored.value if stored.value is not None else before.value,
                     "validated": before.validated if before.validated is not None else before.value,
                     "state": "validated",
-                    "why": KEPT_PROOF,
+                    "why": STILL_VALIDATED,
                     "args": {"observed": observed if observed is not None else clock.time()},
                     "n": max(stored.n, before.n),
                     "since": before.since or stored.since,

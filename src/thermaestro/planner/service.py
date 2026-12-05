@@ -85,8 +85,8 @@ log = logging.getLogger(__name__)
 PLANNING = mark("Planning")
 SUMMING_UP = mark("Making the daily summary")
 WATCHING = mark("Watching for events")
-JUDGING = mark("Evaluating the requests in the plan")
-KEEPING = mark("Keeping the round's decisions")
+EVALUATING = mark("Evaluating the requests in the plan")
+STORING = mark("Storing the round's decisions")
 READING_AHEAD = mark("Reading the temperature forecast for heating ahead")
 PRICING = mark("Working out the prices")
 EXPLAIN_BUDGET_S = 30.0
@@ -168,7 +168,7 @@ class Plan:
 
 
 MISSED_WATER = mark("The hot water was %(top)s °C at its latest, short of %(least)s °C")
-KEPT_COMFORT_RANGE = mark("Its rooms stayed in their comfort range throughout")
+STAYED_IN_RANGE = mark("Its rooms stayed in their comfort range throughout")
 BELOW_COMFORT_RANGE = mark(
     "Its rooms were below their comfort range for %(minutes)s minutes in all"
 )
@@ -245,7 +245,7 @@ class Planner:
         self._price_left_out: tuple[str, ...] = ()
         """What the price stack last left out."""
         self._task: asyncio.Task[None] | None = None
-        self._judging: asyncio.Future[Any] | None = None
+        self._evaluating: asyncio.Future[Any] | None = None
         self._situation_settings: dict[str, SettingState] = {}
         self._recent: dict[str, deque[tuple[float, float]]] = {}
         self._grid = GridLimits(db, values)
@@ -475,7 +475,7 @@ class Planner:
                 try:
                     await self._assure(optimized, sit)
                 except Exception as e:  # noqa: BLE001 - logged and raised as an event
-                    failures.failed("planning.assure", JUDGING, e, logger=log)
+                    failures.failed("planning.assure", EVALUATING, e, logger=log)
                 else:
                     failures.worked("planning.assure")
         elif self.optimizer.last is not None and self.optimizer.last.ok and not control_paused:
@@ -499,7 +499,7 @@ class Planner:
             try:
                 await self._keep(sit, ruled, theirs, optimized, control.planner)
             except Exception as e:  # noqa: BLE001 - logged and raised as an event
-                failures.failed("planning.keep", KEEPING, e, logger=log)
+                failures.failed("planning.keep", STORING, e, logger=log)
             else:
                 failures.worked("planning.keep")
         return chosen
@@ -511,7 +511,7 @@ class Planner:
         move every slot, and an intent isn't notified again for that."""
         if not optimized.ok or optimized.problem is None or optimized.plan is None:
             return  # no plan says anything new: every intent stays as it stands
-        if self._judging is not None and not self._judging.done():
+        if self._evaluating is not None and not self._evaluating.done():
             log.info("the intents weren't evaluated in this plan: the evaluation before still runs")
             return
         deadline = clock.monotonic() + EXPLAIN_BUDGET_S
@@ -524,14 +524,14 @@ class Planner:
 
         watched = optimized.watched
         loop = asyncio.get_running_loop()
-        self._judging = loop.run_in_executor(
+        self._evaluating = loop.run_in_executor(
             EVALUATE, evaluate, watched, optimized.problem, optimized.plan, sit.zone, again
         )
-        self._judging.add_done_callback(retrieved)
+        self._evaluating.add_done_callback(retrieved)
         async with asyncio.timeout(EXPLAIN_BUDGET_S):
-            found: dict[str, Finding] = await asyncio.shield(self._judging)
+            found: dict[str, Finding] = await asyncio.shield(self._evaluating)
         evaluated = {d.by for d in watched.deadlines} | {
-            i for goal in watched.rooms.values() for hour in goal.by for i in hour
+            i for asked in watched.rooms.values() for hour in asked.by for i in hour
         }
         for intent in await self._intents.all():
             if intent.state not in ("active", "at_risk", "giving_way"):
@@ -546,8 +546,8 @@ class Planner:
                     if self.events is not None:
                         await self.events.clear(key)
                 continue
-            gives_way_to = intent.why_args.get("what_label")
-            if intent.state == finding.state and gives_way_to == finding.args.get("what_label"):
+            yields_to = intent.why_args.get("what_label")
+            if intent.state == finding.state and yields_to == finding.args.get("what_label"):
                 continue
             await self._intents.report(
                 intent.id, finding.state, finding.text(), message=finding.message, args=finding.args
@@ -636,7 +636,7 @@ class Planner:
             ended = min(event.cleared if event.cleared is not None else now, now)
             seconds += max(0.0, ended - began)
         if seconds <= 0:
-            return KEPT_COMFORT_RANGE, {}
+            return STAYED_IN_RANGE, {}
         return BELOW_COMFORT_RANGE, {"minutes": round(seconds / 60)}
 
     def _follow(self, sit: Situation, covered: frozenset[str], theirs: list[Decision]) -> None:
@@ -1132,7 +1132,7 @@ class Planner:
             )
             result = results.get(decision.setting, Result("unchanged"))
             if _released(result):
-                await self._let_go(decision.setting, _took_effect(result, now))
+                await self._block_released(decision.setting, _took_effect(result, now))
             return Asked(decision, result.outcome, result.detail)
         state = self._situation_settings.get(decision.setting)
         changes = state is not None and (
@@ -1163,15 +1163,15 @@ class Planner:
         )
         if decision.op == "release" and _released(result):
             # A release ends the effect of `activate`, from when the device took it.
-            await self._let_go(decision.setting, _took_effect(result, now))
+            await self._block_released(decision.setting, _took_effect(result, now))
         if result.outcome == "not_kept":
             self.memory.not_kept[key] = now.timestamp() + NOT_KEPT_S
         elif result.outcome == "awaiting_effect":
             setting = self._executor.setting(decision.setting)
-            hold = setting is not None and setting.kind == "block"
-            if not (hold and decision.op == "release"):  # it waits for nothing of its own
+            is_block = setting is not None and setting.kind == "block"
+            if not (is_block and decision.op == "release"):  # it waits for nothing of its own
                 wait = assume(setting).effect_delay_s if setting is not None else None
-                expects: Literal["charge", "none"] = "none" if hold else "charge"
+                expects: Literal["charge", "none"] = "none" if is_block else "charge"
                 effect = Effect(decision.setting, decision.reason, now, wait or EFFECT_S, expects)
                 self.memory.effects.append(effect)
         elif result.outcome == "shadowed":
@@ -1182,7 +1182,7 @@ class Planner:
                     self.memory.triggered.setdefault(intent.id, now)
         return Asked(decision, result.outcome, result.detail)
 
-    async def _let_go(self, setting: str, at: datetime) -> None:
+    async def _block_released(self, setting: str, at: datetime) -> None:
         """A block released: what it blocked is evaluated now, up to `at`, when the release
         took effect (`_took_effect`). A charge observed starting from then on is the
         release's, as a cheap hour's, and isn't put down to the block, even when it is

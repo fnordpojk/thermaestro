@@ -564,7 +564,7 @@ class FailsafeTimeout:
             if known.holds:
                 loaded[client] = known
         # More clients than it takes on are all kept: the limit is on taking on another, and
-        # each of these holds what is still to be put back or reported.
+        # each of these holds what is still to be restored or reported.
         self.clients = loaded
         log.info(
             "fail-safe timeout: %d entries armed for %d clients from %s",

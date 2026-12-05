@@ -715,7 +715,7 @@ def test_boost_now() -> None:
 
 
 def test_control_paused_restores_what_thermaestro_changed() -> None:
-    """The pump runs on its own settings: a block left active would keep the hot water below
+    """The pump runs on its built-in control: a block left active would keep the hot water below
     its minimum temperature for as long as control is paused."""
     control_paused = kinds.control_paused(NOW + timedelta(hours=2), principal="user:a", created=NOW)
     intents = [comfort_range(), minimum(40.0), control_paused]

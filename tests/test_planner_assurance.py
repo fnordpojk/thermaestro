@@ -7,15 +7,15 @@ from test_optimize_lp import hourly, system, tank
 
 from thermaestro.optimize import Deadline, Problem, plan
 from thermaestro.planner.assurance import evaluate
-from thermaestro.planner.optimizer import DeadlineGoal, RoomGoal, Watched
+from thermaestro.planner.optimizer import DeadlineAsked, RoomAsked, Watched
 
 TANK = "pump:hp1/dhw"
 ROOM = "room:living"
 CS = "pump:hp1/cs1"
 
 
-def room(hours: int, low: float = 21.0, reach_h: float = 1.0) -> RoomGoal:
-    return RoomGoal(CS, "Living room", (low,) * hours, (("band-1",),) * hours, reach_h)
+def room(hours: int, low: float = 21.0, reach_h: float = 1.0) -> RoomAsked:
+    return RoomAsked(CS, "Living room", (low,) * hours, (("band-1",),) * hours, reach_h)
 
 
 def bath(least: float = 59.0) -> tuple[Watched, Problem]:
@@ -23,7 +23,7 @@ def bath(least: float = 59.0) -> tuple[Watched, Problem]:
     s = replace(system(hours, low=21.0, high=22.0, room=20.0), offset_low=-10, offset_high=10)
     t = tank(level=30.0, deadlines=(Deadline(slot=7, at_least=least, rank=3, by="bath-1"),))
     problem = Problem(hourly([0.5] * hours, outdoor=-15.0), systems=(s,), tanks=(t,), price=True)
-    watched = Watched({ROOM: room(hours)}, [DeadlineGoal("bath-1", TANK, 7, least, "must")])
+    watched = Watched({ROOM: room(hours)}, [DeadlineAsked("bath-1", TANK, 7, least, "must")])
     return watched, problem
 
 

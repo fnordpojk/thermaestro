@@ -180,4 +180,4 @@ def test_names_outside_the_vocabulary() -> None:
     assert vocabulary.setting("climate_system", "room.temp.input") is None  # feeds end `_input`
     assert vocabulary.is_vendor("x.nibe.47134", "nibe")
     assert not vocabulary.is_vendor("x.nibe.47134", "ctc")
-    assert vocabulary.LEVERS["alarm.reset"].user_only
+    assert vocabulary.SETTING_KINDS["alarm.reset"].user_only

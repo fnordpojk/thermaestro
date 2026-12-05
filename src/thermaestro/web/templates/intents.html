@@ -52,11 +52,11 @@
 
 <section id="now">
 <h2>{{ _("Now") }}</h2>
-{% if force.control_paused_until %}<p class="notice">{{ _("Control paused until %(until)s: Thermaestro restores what it changed, and the pump runs on its own settings.", until=force.control_paused_until | when) }}</p>{% endif %}
+{% if force.control_paused_until %}<p class="notice">{{ _("Control paused until %(until)s: Thermaestro restores what it changed, and the pump runs on its built-in control.", until=force.control_paused_until | when) }}</p>{% endif %}
 <ul>
 {% for b in force.bounds %}
   <li>{{ names.get(b.scope, b.scope) }}:
-    {% if b.target == "room_temp" %}{{ _("rooms %(low)s–%(high)s °C", low=b.low | num(1), high=b.high | num(1)) }}{% if b.scope in reach and force.price %}{% set moved = reach[b.scope] %} · {% if reach[b.scope] <= 0 %}{{ _("the band is too narrow for price to move the target, which stays %(edge)s °C inside each edge", edge=edge | num(2)) }}{% else %}{{ _("price may move the target up to %(reach)s °C either way", reach=moved | num(2 if (moved * 10) % 1 > 0.01 else 1)) }}{% endif %}{% endif %}
+    {% if b.target == "room_temp" %}{{ _("rooms %(low)s–%(high)s °C", low=b.low | num(1), high=b.high | num(1)) }}{% if b.scope in reach and force.price %}{% set moved = reach[b.scope] %} · {% if reach[b.scope] <= 0 %}{{ _("the comfort range is too narrow for price to move the target, which stays %(edge)s °C inside each edge", edge=edge | num(2)) }}{% else %}{{ _("price may move the target up to %(reach)s °C either way", reach=moved | num(2 if (moved * 10) % 1 > 0.01 else 1)) }}{% endif %}{% endif %}
     {% elif b.target == "offset_shift" %}{{ _("no room sensor: the heat shifted by price at most %(steps)s steps", steps=b.high | num(0)) }}
     {% elif b.target == "tank_top_temp" %}{{ _("hot water at least %(temp)s °C", temp=b.low | num(1)) }}
     {% elif b.target == "pool_temp" %}{{ _("pool %(low)s–%(high)s °C", low=b.low | num(1), high=b.high | num(1)) }}
@@ -88,7 +88,7 @@
         {% endfor %}
         {% if i.kind == "warmer" %}<li>{{ _("%(offset)s °C on whatever comfort range is in force", offset="%+g" | format(i.parameters.offset)) }}</li>{% endif %}
         {% if i.kind == "away" %}<li>{{ _("Hot water down to its lowest, and the house ready again by the return.") }}</li>{% endif %}
-        {% if i.kind == "control_paused" %}<li>{{ _("Thermaestro restores what it changed, and the pump runs on its own settings.") }}</li>{% endif %}
+        {% if i.kind == "control_paused" %}<li>{{ _("Thermaestro restores what it changed, and the pump runs on its built-in control.") }}</li>{% endif %}
         {% if i.kind == "fireplace" %}<li>{{ _("Another heat source is warming the house: comfort eases off.") }}</li>{% endif %}
         {% if i.kind == "boost_now" %}<li>{{ _("One hot-water charge, now.") }}</li>{% endif %}
         {% for scope, lid in (i.parameters.get("presets") or {}).items() %}<li>{{ names.get(scope, scope) }}: {{ preset_name(lid) }}</li>{% endfor %}
@@ -192,7 +192,7 @@
 </form>
 </details>
 {% endif %}
-<details><summary>{{ _("Cost and comfort: whether to shift by price, and what gives way first") }}</summary>
+<details><summary>{{ _("Priority order: what yields first, and whether to shift by price") }}</summary>
 <form method="post" action="/intents" class="grid">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="priority_order">
   {% set k = "priority_order" %}{% set r = {"price": force.price, "order": force.order | list} %}

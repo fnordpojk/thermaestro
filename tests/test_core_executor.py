@@ -487,7 +487,7 @@ async def test_a_release_whose_fate_isnt_known_leaves_the_hold_to_put_back(
         assert released.accepted is None
         assert r.device.active == {"hp1/block"}
         assert r.executor.claims[BLOCK].active
-        assert not r.executor.put_back([BLOCK])
+        assert not r.executor.all_restored([BLOCK])
         r.device.unknowing.clear()
         results = await r.executor.restore("Thermaestro is stopping")
         assert results[BLOCK].outcome == "awaiting_effect"
@@ -1323,7 +1323,7 @@ async def test_a_retry_long_failing_waits_no_more_than_the_watchdog(tmp_path: Pa
     async with rig(tmp_path, {OFFSET: "control"}) as r:
         r.executor._unrestored[OFFSET] = _Unrestored("stopping", tries=1024)
         before = time.time() + r.clock[0]
-        await r.executor._owe(OFFSET, "stopping", "its plugin isn't running")
+        await r.executor._retry_later(OFFSET, "stopping", "its plugin isn't running")
         assert r.executor._unrestored[OFFSET].due - before <= 0.3 + 0.05
 
 
@@ -1346,7 +1346,7 @@ async def test_a_restore_right_after_a_lost_change_reads_the_device_afresh(
         results = await r.executor.restore("Thermaestro is stopping")
         assert results[OFFSET].outcome == "verified"
         assert r.device.registers["x.fake.offset"] == -4
-        assert r.executor.put_back([OFFSET])
+        assert r.executor.all_restored([OFFSET])
 
 
 async def test_a_lost_change_with_no_way_to_the_device_stays_unrestored(tmp_path: Path) -> None:
@@ -1369,7 +1369,7 @@ async def test_a_lost_change_with_no_way_to_the_device_stays_unrestored(tmp_path
                 await r.executor.set_mode(OFFSET, "off", who="anna")
             assert device.registers["x.fake.offset"] == 2
             assert r.executor.claims[OFFSET].pending == {"op": "set", "params": {"value": 2}}
-            assert not r.executor.put_back([OFFSET])
+            assert not r.executor.all_restored([OFFSET])
             assert await left_changed(r.db) == [OFFSET]
             await r.executor.stop()
         device.quiet = False
@@ -1393,7 +1393,7 @@ async def test_a_restore_right_after_an_unanswered_change_reads_the_device_afres
         results = await r.executor.restore("Thermaestro is stopping")
         assert results[OFFSET].outcome == "verified"
         assert r.device.registers["x.fake.offset"] == -4
-        assert r.executor.put_back([OFFSET])
+        assert r.executor.all_restored([OFFSET])
 
 
 async def test_after_a_restart_only_a_reading_taken_since_counts(tmp_path: Path) -> None:
@@ -1441,7 +1441,7 @@ async def test_a_reading_pushed_while_the_device_is_read_anew(tmp_path: Path) ->
             if other is None:
                 assert results[OFFSET].outcome == "verified"
                 assert r.device.registers["x.fake.offset"] == -4
-                assert r.executor.put_back([OFFSET])
+                assert r.executor.all_restored([OFFSET])
             else:
                 assert results[OFFSET].outcome == "refused"
                 assert r.executor.claims[OFFSET].drift == "it reads 0, neither 2 as sent nor -4"

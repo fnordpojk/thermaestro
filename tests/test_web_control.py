@@ -688,7 +688,7 @@ async def test_now_says_how_far_price_may_move_the_target(tmp_path: Path) -> Non
         )
         await form(client, "/intents", "/intents", kind="priority_order", price="on")
         page = (await client.get("/intents")).text
-        assert "the band is too narrow for price to move the target" in page
+        assert "the comfort range is too narrow for price to move the target" in page
         await form(
             client, "/intents", "/presets/narrow", name="Narrow", scope=CS, low="19", high="21"
         )

@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Thermaestro 0.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-05 03:19+0100\n"
+"POT-Creation-Date: 2026-12-05 22:17+0100\n"
 "PO-Revision-Date: 2026-10-08 02:28+0200\n"
 "Last-Translator: \n"
 "Language: de\n"
@@ -728,6 +728,9 @@ msgstr "Gewünscht."
 msgid "Asked now"
 msgstr "Jetzt gewünscht"
 
+msgid "Assessing whether anyone is home"
+msgstr "Das Einschätzen, ob jemand zu Hause ist"
+
 msgid "At"
 msgstr "Zeit"
 
@@ -1019,10 +1022,10 @@ msgstr "Steuerung pausiert"
 #, python-format
 msgid ""
 "Control paused until %(until)s: Thermaestro restores what it changed, and the pump "
-"runs on its own settings."
+"runs on its built-in control."
 msgstr ""
 "Steuerung pausiert bis %(until)s: Thermaestro stellt zurück, was es geändert hat, und"
-" die Pumpe läuft mit ihren eigenen Einstellungen."
+" die Pumpe läuft mit ihrer eingebauten Regelung."
 
 msgid "Control port"
 msgstr "Steuerport"
@@ -1035,15 +1038,6 @@ msgstr "Kühler, bitte"
 
 msgid "Copy it now: it is shown only this once."
 msgstr "Kopieren Sie es jetzt: Es wird nur dieses eine Mal angezeigt."
-
-msgid "Cost and comfort"
-msgstr "Kosten und Komfort"
-
-msgid "Cost and comfort: whether to shift by price, and what gives way first"
-msgstr "Kosten und Komfort: ob nach dem Preis verschoben wird, und was zuerst nachgibt"
-
-msgid "Cost stance"
-msgstr "Kosten und Komfort"
 
 msgid "Counts"
 msgstr "Zählt"
@@ -1685,23 +1679,8 @@ msgstr "Behalten"
 msgid "Keep the change, and take control from there"
 msgstr "Die Änderung behalten und von dort die Steuerung übernehmen"
 
-msgid "Keeping a plugin's restart in the audit log"
-msgstr "Das Eintragen eines Plugin-Neustarts ins Prüfprotokoll"
-
-msgid "Keeping forecasts to score them"
-msgstr "Das Speichern von Vorhersagen, um sie zu bewerten"
-
-msgid "Keeping how often each sensor reports"
-msgstr "Das Speichern, wie oft jeder Sensor meldet"
-
 msgid "Keeping the intents up to date"
 msgstr "Das Aktualisieren der Anfragen"
-
-msgid "Keeping the round's decisions"
-msgstr "Das Speichern der Entscheidungen der Runde"
-
-msgid "Keeping what a plugin described"
-msgstr "Das Speichern dessen, was ein Plugin beschrieb"
 
 msgid "Key"
 msgstr "Schlüssel"
@@ -2199,8 +2178,8 @@ msgstr "Nicht in teuren Stunden"
 msgid "Not known well enough to be changed unattended on this pump."
 msgstr "Nicht gut genug bekannt, um an dieser Pumpe unbeaufsichtigt geändert zu werden."
 
-msgid "Not known yet: Thermaestro has only just started weighing the evidence."
-msgstr "Noch nicht bekannt: Thermaestro hat eben erst begonnen, die Anzeichen abzuwägen."
+msgid "Not known yet: Thermaestro has only just started assessing the evidence."
+msgstr "Noch nicht bekannt: Thermaestro hat eben erst begonnen, die Anzeichen einzuschätzen."
 
 msgid "Not known: there is no alarm, presence sensor or hot-water tank to tell it by."
 msgstr ""
@@ -2627,6 +2606,12 @@ msgstr ""
 "Wochen geschätzt und gestrichelt gezeichnet. Der Plan wird fester, sobald sie "
 "veröffentlicht sind."
 
+msgid "Priority order"
+msgstr "Rangfolge"
+
+msgid "Priority order: what yields first, and whether to shift by price"
+msgstr "Rangfolge: was zuerst nachgibt, und ob nach dem Preis verschoben wird"
+
 msgid "Protocol"
 msgstr "Protokoll"
 
@@ -2647,9 +2632,6 @@ msgstr "Veröffentlichte Verifikation"
 
 msgid "Pump"
 msgstr "Wärmepumpe"
-
-msgid "Putting a setting back"
-msgstr "Das Zurücksetzen einer Einstellung"
 
 msgid "Quantity"
 msgstr "Größe"
@@ -2727,6 +2709,9 @@ msgstr "Etwa %(minutes)s Minuten zu spät fertig, um %(later)s; oder %(temp)s °
 msgid "Recorded for %(span)s; a day is needed."
 msgstr "Aufgezeichnet seit %(span)s; ein Tag ist nötig."
 
+msgid "Recording a plugin's restart in the audit log"
+msgstr "Das Eintragen eines Plugin-Neustarts ins Prüfprotokoll"
+
 msgid "Refused."
 msgstr "Abgelehnt."
 
@@ -2762,6 +2747,9 @@ msgstr "Neustarts"
 
 msgid "Restore value"
 msgstr "Wiederherstellungswert"
+
+msgid "Restoring a setting"
+msgstr "Das Zurücksetzen einer Einstellung"
 
 msgid "Restoring it is recommended."
 msgstr "Ihn zurückzusetzen wird empfohlen."
@@ -3090,6 +3078,18 @@ msgstr "Stopptemperatur"
 
 msgid "Stop temperature, periodic increase"
 msgstr "Stopptemperatur, periodische Erhöhung"
+
+msgid "Storing forecasts to score them"
+msgstr "Das Speichern von Vorhersagen, um sie zu bewerten"
+
+msgid "Storing how often each sensor reports"
+msgstr "Das Speichern, wie oft jeder Sensor meldet"
+
+msgid "Storing the round's decisions"
+msgstr "Das Speichern der Entscheidungen der Runde"
+
+msgid "Storing what a plugin described"
+msgstr "Das Speichern dessen, was ein Plugin beschrieb"
 
 msgid "Subscribed power"
 msgstr "Abonnierte Leistung"
@@ -3525,7 +3525,7 @@ msgstr "Die Werte konnten nicht geladen werden."
 msgid "The warmest a charge has made the top"
 msgstr "Das Wärmste, das eine Ladung oben erreicht hat"
 
-msgid "The watchdog putting the settings back"
+msgid "The watchdog restoring the settings"
 msgstr "Das Zurücksetzen der Einstellungen durch den Watchdog"
 
 msgid "The water"
@@ -3561,10 +3561,10 @@ msgstr ""
 msgid "Thermaestro restores it to"
 msgstr "Thermaestro setzt sie zurück auf"
 
-msgid "Thermaestro restores what it changed, and the pump runs on its own settings."
+msgid "Thermaestro restores what it changed, and the pump runs on its built-in control."
 msgstr ""
-"Thermaestro stellt zurück, was es geändert hat, und die Pumpe läuft mit ihren eigenen"
-" Einstellungen."
+"Thermaestro stellt zurück, was es geändert hat, und die Pumpe läuft mit ihrer "
+"eingebauten Regelung."
 
 msgid ""
 "Thermaestro starts from these until it has learned the house: how slowly each climate"
@@ -3775,9 +3775,6 @@ msgstr "Wetter"
 
 msgid "Weather entity"
 msgstr "Wetter-Entität"
-
-msgid "Weighing whether anyone is home"
-msgstr "Abwägen, ob jemand zu Hause ist"
 
 msgid "Well insulated"
 msgstr "Gut gedämmt"
@@ -4001,6 +3998,11 @@ msgstr ""
 msgid "Without it, heat loss and the pump's efficiency can't be planned ahead."
 msgstr "Ohne sie lassen sich Wärmeverlust und Wirkungsgrad der Pumpe nicht vorausplanen."
 
+msgid "Without it, only this house's own forecast errors show how far the forecast may miss."
+msgstr ""
+"Ohne sie zeigen nur die eigenen Prognosefehler dieses Hauses, wie weit die Vorhersage"
+" danebenliegen kann."
+
 msgid "Without it, sun gains can't be planned ahead, only learned afterward."
 msgstr "Ohne es lassen sich Sonnengewinne nicht vorausplanen, nur im Nachhinein lernen."
 
@@ -4014,13 +4016,6 @@ msgstr ""
 
 msgid "Without it, the extra heat loss in wind can't be planned ahead."
 msgstr "Ohne ihn lässt sich der zusätzliche Wärmeverlust bei Wind nicht vorausplanen."
-
-msgid ""
-"Without it, the margin on firm intents comes from this house's own forecast errors "
-"only."
-msgstr ""
-"Ohne es kommt die Reserve für feste Wünsche nur aus den eigenen Vorhersagefehlern "
-"dieses Hauses."
 
 msgid "Working out the prices"
 msgstr "Das Berechnen der Preise"
@@ -4362,8 +4357,8 @@ msgstr "verbindet"
 msgid "contended"
 msgstr "belegt"
 
-msgid "control is paused: the pump runs on its own settings"
-msgstr "die Steuerung ist pausiert: die Pumpe läuft mit ihren eigenen Einstellungen"
+msgid "control is paused: the pump runs on its built-in control"
+msgstr "die Steuerung ist pausiert: die Pumpe läuft mit ihrer eingebauten Regelung"
 
 msgid "control paused for 2 days"
 msgstr "Steuerung pausiert für 2 Tage"
@@ -4478,8 +4473,8 @@ msgstr ""
 msgid "expensive hours: the auxiliary heater kept off"
 msgstr "teure Stunden: der Zuheizer bleibt aus"
 
-msgid "expensive hours: the pump's own hot-water charges blocked"
-msgstr "teure Stunden: die eigenen Warmwasserladungen der Pumpe gesperrt"
+msgid "expensive hours: the hot-water charges the pump starts by itself are blocked"
+msgstr "teure Stunden: die Warmwasserladungen, die die Pumpe selbst startet, sind gesperrt"
 
 msgid "extra hot water"
 msgstr "mehr Warmwasser"
@@ -4731,9 +4726,6 @@ msgstr "nein"
 
 msgid "no answer in time"
 msgstr "keine Antwort rechtzeitig"
-
-msgid "no cost/comfort balance: the pump's built-in offset"
-msgstr "keine Abwägung zwischen Kosten und Komfort: die eingebaute Verschiebung der Pumpe"
 
 msgid "no prices yet: comfort only, no shifting by price"
 msgstr "noch keine Preise: nur Komfort, keine Verschiebung nach dem Preis"
@@ -5088,14 +5080,6 @@ msgstr "die Leistung des Zuheizers, wie die Pumpe sie hat"
 msgid "the auxiliary heater: %(policy)s"
 msgstr "der Zuheizer: %(policy)s"
 
-#, python-format
-msgid ""
-"the band is too narrow for price to move the target, which stays %(edge)s °C inside "
-"each edge"
-msgstr ""
-"das Band ist zu schmal, als dass der Preis das Ziel verschieben könnte; es bleibt "
-"%(edge)s °C innerhalb jeder Kante"
-
 msgid "the base price"
 msgstr "den Grundpreis"
 
@@ -5112,6 +5096,14 @@ msgstr ""
 
 msgid "the climate system's supply temperature"
 msgstr "die Vorlauftemperatur des Heizkreises"
+
+#, python-format
+msgid ""
+"the comfort range is too narrow for price to move the target, which stays %(edge)s °C"
+" inside each edge"
+msgstr ""
+"der Komfortbereich ist zu schmal, als dass der Preis das Ziel verschieben könnte; es "
+"bleibt %(edge)s °C innerhalb jeder Kante"
 
 msgid "the compressor's draw isn't known"
 msgstr "die Leistungsaufnahme des Verdichters ist nicht bekannt"
@@ -5170,6 +5162,27 @@ msgstr "die Mindesttemperatur des Warmwassers"
 msgid "the hot water's temperature isn't known: the pump may charge again"
 msgstr "die Temperatur des Warmwassers ist unbekannt: die Pumpe darf wieder laden"
 
+msgid "the hot-water charges the pump starts by itself are blocked until a cheap hour"
+msgstr ""
+"die Warmwasserladungen, die die Pumpe selbst startet, sind bis zu einer günstigen "
+"Stunde gesperrt"
+
+#, python-format
+msgid ""
+"the hot-water charges the pump starts by itself are blocked; the cheapest charge "
+"before the hot water nears its minimum temperature starts at %(when)s"
+msgstr ""
+"die Warmwasserladungen, die die Pumpe selbst startet, sind gesperrt; die günstigste "
+"Ladung, bevor sich das Warmwasser seiner Mindesttemperatur nähert, beginnt um "
+"%(when)s"
+
+msgid ""
+"the hot-water charges the pump starts by itself are blocked; the hot water stays "
+"above its minimum temperature while prices are known"
+msgstr ""
+"die Warmwasserladungen, die die Pumpe selbst startet, sind gesperrt; das Warmwasser "
+"bleibt über seiner Mindesttemperatur, solange Preise bekannt sind"
+
 #, python-format
 msgid "the house at most %(kw)s kW"
 msgstr "das Haus höchstens %(kw)s kW"
@@ -5202,13 +5215,19 @@ msgid "the plan uses the auxiliary heater: as the pump has it"
 msgstr "der Plan nutzt den Zuheizer: wie die Pumpe ihn hat"
 
 #, python-format
-msgid "the plan: the pump's own hot-water charges blocked; it charges at %(when)s"
-msgstr "der Plan: die eigenen Warmwasserladungen der Pumpe gesperrt; er lädt um %(when)s"
-
-msgid "the plan: the pump's own hot-water charges blocked; no charge is needed before then"
+msgid ""
+"the plan: the hot-water charges the pump starts by itself are blocked; it charges at "
+"%(when)s"
 msgstr ""
-"der Plan: die eigenen Warmwasserladungen der Pumpe gesperrt; bis dahin ist keine "
-"Ladung nötig"
+"der Plan: die Warmwasserladungen, die die Pumpe selbst startet, sind gesperrt; er "
+"lädt um %(when)s"
+
+msgid ""
+"the plan: the hot-water charges the pump starts by itself are blocked; no charge is "
+"needed before then"
+msgstr ""
+"der Plan: die Warmwasserladungen, die die Pumpe selbst startet, sind gesperrt; bis "
+"dahin ist keine Ladung nötig"
 
 msgid "the pool can't be changed here: the pump's built-in pool control stays"
 msgstr ""
@@ -5259,24 +5278,6 @@ msgstr "die Heizgrenze der Pumpe hat die Heizung ausgeschaltet"
 
 msgid "the pump's heating stop has heating off: its built-in offset"
 msgstr "die Heizgrenze der Pumpe hat die Heizung aus: ihre eingebaute Verschiebung"
-
-msgid "the pump's own hot-water charges blocked until a cheap hour"
-msgstr "die eigenen Warmwasserladungen der Pumpe bis zu einer günstigen Stunde gesperrt"
-
-#, python-format
-msgid ""
-"the pump's own hot-water charges blocked; the cheapest charge before the hot water "
-"nears its minimum temperature starts at %(when)s"
-msgstr ""
-"die eigenen Warmwasserladungen der Pumpe gesperrt; die günstigste Ladung, bevor sich "
-"das Warmwasser seiner Mindesttemperatur nähert, beginnt um %(when)s"
-
-msgid ""
-"the pump's own hot-water charges blocked; the hot water stays above its minimum "
-"temperature while prices are known"
-msgstr ""
-"die eigenen Warmwasserladungen der Pumpe gesperrt; das Warmwasser bleibt über seiner "
-"Mindesttemperatur, solange Preise bekannt sind"
 
 msgid "the pump's periodic increase is off: no block"
 msgstr "die periodische Erhöhung der Pumpe ist aus: keine Sperre"

@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Thermaestro 0.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-05 03:19+0100\n"
+"POT-Creation-Date: 2026-12-05 22:17+0100\n"
 "PO-Revision-Date: 2026-10-08 02:28+0200\n"
 "Last-Translator: \n"
 "Language: sv\n"
@@ -715,6 +715,9 @@ msgstr "Begärt."
 msgid "Asked now"
 msgstr "Begärt nu"
 
+msgid "Assessing whether anyone is home"
+msgstr "Att bedöma om någon är hemma"
+
 msgid "At"
 msgstr "Tid"
 
@@ -1003,10 +1006,10 @@ msgstr "Styrning pausad"
 #, python-format
 msgid ""
 "Control paused until %(until)s: Thermaestro restores what it changed, and the pump "
-"runs on its own settings."
+"runs on its built-in control."
 msgstr ""
 "Styrning pausad till %(until)s: Thermaestro återställer det den ändrat, och pumpen "
-"går på sina egna inställningar."
+"går på sin inbyggda styrning."
 
 msgid "Control port"
 msgstr "Kontrollport"
@@ -1019,15 +1022,6 @@ msgstr "Svalare, tack"
 
 msgid "Copy it now: it is shown only this once."
 msgstr "Kopiera den nu: den visas bara den här gången."
-
-msgid "Cost and comfort"
-msgstr "Kostnad och komfort"
-
-msgid "Cost and comfort: whether to shift by price, and what gives way first"
-msgstr "Kostnad och komfort: om prisstyrning ska användas, och vad som ger vika först"
-
-msgid "Cost stance"
-msgstr "Kostnad och komfort"
 
 msgid "Counts"
 msgstr "Räknas"
@@ -1661,23 +1655,8 @@ msgstr "Behåll"
 msgid "Keep the change, and take control from there"
 msgstr "Behåll ändringen och ta över därifrån"
 
-msgid "Keeping a plugin's restart in the audit log"
-msgstr "Att föra in ett tilläggs omstart i granskningsloggen"
-
-msgid "Keeping forecasts to score them"
-msgstr "Att spara prognoser för att bedöma dem"
-
-msgid "Keeping how often each sensor reports"
-msgstr "Att spara hur ofta varje givare rapporterar"
-
 msgid "Keeping the intents up to date"
 msgstr "Att hålla önskemålen aktuella"
-
-msgid "Keeping the round's decisions"
-msgstr "Att spara omgångens beslut"
-
-msgid "Keeping what a plugin described"
-msgstr "Att spara vad ett tillägg beskrev"
 
 msgid "Key"
 msgstr "Nyckel"
@@ -2162,8 +2141,8 @@ msgstr "Inte under dyra timmar"
 msgid "Not known well enough to be changed unattended on this pump."
 msgstr "Inte tillräckligt känd för att ändras utan tillsyn på den här pumpen."
 
-msgid "Not known yet: Thermaestro has only just started weighing the evidence."
-msgstr "Inte känt än: Thermaestro har just börjat väga det som syns."
+msgid "Not known yet: Thermaestro has only just started assessing the evidence."
+msgstr "Inte känt än: Thermaestro har just börjat bedöma det som syns."
 
 msgid "Not known: there is no alarm, presence sensor or hot-water tank to tell it by."
 msgstr ""
@@ -2578,6 +2557,12 @@ msgstr ""
 "Priser som inte publicerats ännu uppskattas från samma timmar de senaste fyra "
 "veckorna och ritas streckade. Planen blir säkrare när de publiceras."
 
+msgid "Priority order"
+msgstr "Prioritetsordning"
+
+msgid "Priority order: what yields first, and whether to shift by price"
+msgstr "Prioritetsordning: vad som ger vika först, och om prisstyrning ska användas"
+
 msgid "Protocol"
 msgstr "Protokoll"
 
@@ -2598,9 +2583,6 @@ msgstr "Publicerad verifiering"
 
 msgid "Pump"
 msgstr "Värmepump"
-
-msgid "Putting a setting back"
-msgstr "Att återställa en inställning"
 
 msgid "Quantity"
 msgstr "Storhet"
@@ -2679,6 +2661,9 @@ msgstr ""
 msgid "Recorded for %(span)s; a day is needed."
 msgstr "Registrerat i %(span)s; ett dygn behövs."
 
+msgid "Recording a plugin's restart in the audit log"
+msgstr "Att föra in ett tilläggs omstart i granskningsloggen"
+
 msgid "Refused."
 msgstr "Nekat."
 
@@ -2714,6 +2699,9 @@ msgstr "Omstarter"
 
 msgid "Restore value"
 msgstr "Återställningsvärde"
+
+msgid "Restoring a setting"
+msgstr "Att återställa en inställning"
 
 msgid "Restoring it is recommended."
 msgstr "Att återställa den rekommenderas."
@@ -3041,6 +3029,18 @@ msgstr "Stopptemperatur"
 
 msgid "Stop temperature, periodic increase"
 msgstr "Stopptemperatur, periodisk höjning"
+
+msgid "Storing forecasts to score them"
+msgstr "Att spara prognoser för att bedöma dem"
+
+msgid "Storing how often each sensor reports"
+msgstr "Att spara hur ofta varje givare rapporterar"
+
+msgid "Storing the round's decisions"
+msgstr "Att spara omgångens beslut"
+
+msgid "Storing what a plugin described"
+msgstr "Att spara vad ett tillägg beskrev"
 
 msgid "Subscribed power"
 msgstr "Abonnerad effekt"
@@ -3467,7 +3467,7 @@ msgstr "Värdena kunde inte hämtas."
 msgid "The warmest a charge has made the top"
 msgstr "Det varmaste en laddning har gjort toppen"
 
-msgid "The watchdog putting the settings back"
+msgid "The watchdog restoring the settings"
 msgstr "Vakthundens återställning av inställningarna"
 
 msgid "The water"
@@ -3503,8 +3503,8 @@ msgstr ""
 msgid "Thermaestro restores it to"
 msgstr "Thermaestro återställer den till"
 
-msgid "Thermaestro restores what it changed, and the pump runs on its own settings."
-msgstr "Thermaestro återställer det den ändrat, och pumpen går på sina egna inställningar."
+msgid "Thermaestro restores what it changed, and the pump runs on its built-in control."
+msgstr "Thermaestro återställer det den ändrat, och pumpen går på sin inbyggda styrning."
 
 msgid ""
 "Thermaestro starts from these until it has learned the house: how slowly each climate"
@@ -3711,9 +3711,6 @@ msgstr "Väder"
 
 msgid "Weather entity"
 msgstr "Väderentitet"
-
-msgid "Weighing whether anyone is home"
-msgstr "Att väga om någon är hemma"
 
 msgid "Well insulated"
 msgstr "Välisolerat"
@@ -3933,6 +3930,9 @@ msgstr ""
 msgid "Without it, heat loss and the pump's efficiency can't be planned ahead."
 msgstr "Utan den kan värmeförlusten och pumpens verkningsgrad inte planeras i förväg."
 
+msgid "Without it, only this house's own forecast errors show how far the forecast may miss."
+msgstr "Utan den visar bara husets egna prognosfel hur mycket prognosen kan slå fel."
+
 msgid "Without it, sun gains can't be planned ahead, only learned afterward."
 msgstr "Utan det kan solvärmen inte planeras i förväg, bara läras i efterhand."
 
@@ -3944,11 +3944,6 @@ msgstr "Utan det uppskattas solljuset på fönster åt ett visst håll ur det gl
 
 msgid "Without it, the extra heat loss in wind can't be planned ahead."
 msgstr "Utan den kan den extra värmeförlusten i blåst inte planeras i förväg."
-
-msgid ""
-"Without it, the margin on firm intents comes from this house's own forecast errors "
-"only."
-msgstr "Utan den kommer marginalen på fasta önskemål bara från det här husets egna prognosfel."
 
 msgid "Working out the prices"
 msgstr "Att räkna ut priserna"
@@ -4276,8 +4271,8 @@ msgstr "ansluter"
 msgid "contended"
 msgstr "upptagen"
 
-msgid "control is paused: the pump runs on its own settings"
-msgstr "styrningen är pausad: pumpen går på sina egna inställningar"
+msgid "control is paused: the pump runs on its built-in control"
+msgstr "styrningen är pausad: pumpen går på sin inbyggda styrning"
 
 msgid "control paused for 2 days"
 msgstr "styrning pausad i 2 dagar"
@@ -4390,8 +4385,8 @@ msgstr "dyra timmar: %(room)s får sjunka mot %(target)s °C, lågt i sitt komfo
 msgid "expensive hours: the auxiliary heater kept off"
 msgstr "dyra timmar: tillsatsen hålls avstängd"
 
-msgid "expensive hours: the pump's own hot-water charges blocked"
-msgstr "dyra timmar: pumpens egna varmvattenladdningar spärrade"
+msgid "expensive hours: the hot-water charges the pump starts by itself are blocked"
+msgstr "dyra timmar: varmvattenladdningarna som pumpen startar själv är spärrade"
 
 msgid "extra hot water"
 msgstr "extra varmvatten"
@@ -4641,9 +4636,6 @@ msgstr "nej"
 
 msgid "no answer in time"
 msgstr "inget svar i tid"
-
-msgid "no cost/comfort balance: the pump's built-in offset"
-msgstr "ingen avvägning mellan kostnad och komfort: pumpens inbyggda förskjutning"
 
 msgid "no prices yet: comfort only, no shifting by price"
 msgstr "inga priser ännu: bara komfort, ingen flytt efter priset"
@@ -4994,14 +4986,6 @@ msgstr "tillsatsens effekt som pumpen har den"
 msgid "the auxiliary heater: %(policy)s"
 msgstr "tillsatsen: %(policy)s"
 
-#, python-format
-msgid ""
-"the band is too narrow for price to move the target, which stays %(edge)s °C inside "
-"each edge"
-msgstr ""
-"intervallet är för smalt för att priset ska flytta målet, som håller sig %(edge)s °C "
-"innanför varje kant"
-
 msgid "the base price"
 msgstr "grundpriset"
 
@@ -5018,6 +5002,14 @@ msgstr ""
 
 msgid "the climate system's supply temperature"
 msgstr "klimatsystemets framledningstemperatur"
+
+#, python-format
+msgid ""
+"the comfort range is too narrow for price to move the target, which stays %(edge)s °C"
+" inside each edge"
+msgstr ""
+"komfortintervallet är för smalt för att priset ska flytta målet, som håller sig "
+"%(edge)s °C innanför varje kant"
 
 msgid "the compressor's draw isn't known"
 msgstr "kompressorns effekt är inte känd"
@@ -5072,6 +5064,24 @@ msgstr "varmvattnets lägsta temperatur"
 msgid "the hot water's temperature isn't known: the pump may charge again"
 msgstr "varmvattnets temperatur är okänd: pumpen får ladda igen"
 
+msgid "the hot-water charges the pump starts by itself are blocked until a cheap hour"
+msgstr "varmvattenladdningarna som pumpen startar själv är spärrade till en billig timme"
+
+#, python-format
+msgid ""
+"the hot-water charges the pump starts by itself are blocked; the cheapest charge "
+"before the hot water nears its minimum temperature starts at %(when)s"
+msgstr ""
+"varmvattenladdningarna som pumpen startar själv är spärrade; den billigaste "
+"laddningen innan varmvattnet närmar sig sin lägsta temperatur börjar %(when)s"
+
+msgid ""
+"the hot-water charges the pump starts by itself are blocked; the hot water stays "
+"above its minimum temperature while prices are known"
+msgstr ""
+"varmvattenladdningarna som pumpen startar själv är spärrade; varmvattnet håller sig "
+"över sin lägsta temperatur så länge priserna är kända"
+
 #, python-format
 msgid "the house at most %(kw)s kW"
 msgstr "huset högst %(kw)s kW"
@@ -5104,11 +5114,19 @@ msgid "the plan uses the auxiliary heater: as the pump has it"
 msgstr "planen använder tillsatsen: som pumpen har den"
 
 #, python-format
-msgid "the plan: the pump's own hot-water charges blocked; it charges at %(when)s"
-msgstr "planen: pumpens egna varmvattenladdningar spärrade; den laddar kl. %(when)s"
+msgid ""
+"the plan: the hot-water charges the pump starts by itself are blocked; it charges at "
+"%(when)s"
+msgstr ""
+"planen: varmvattenladdningarna som pumpen startar själv är spärrade; den laddar kl. "
+"%(when)s"
 
-msgid "the plan: the pump's own hot-water charges blocked; no charge is needed before then"
-msgstr "planen: pumpens egna varmvattenladdningar spärrade; ingen laddning behövs innan dess"
+msgid ""
+"the plan: the hot-water charges the pump starts by itself are blocked; no charge is "
+"needed before then"
+msgstr ""
+"planen: varmvattenladdningarna som pumpen startar själv är spärrade; ingen laddning "
+"behövs innan dess"
 
 msgid "the pool can't be changed here: the pump's built-in pool control stays"
 msgstr "poolen kan inte ändras här: pumpens inbyggda poolstyrning gäller"
@@ -5155,24 +5173,6 @@ msgstr "pumpens värmestopp har stängt av värmen"
 
 msgid "the pump's heating stop has heating off: its built-in offset"
 msgstr "pumpens värmestopp har värmen avstängd: dess inbyggda förskjutning"
-
-msgid "the pump's own hot-water charges blocked until a cheap hour"
-msgstr "pumpens egna varmvattenladdningar spärrade till en billig timme"
-
-#, python-format
-msgid ""
-"the pump's own hot-water charges blocked; the cheapest charge before the hot water "
-"nears its minimum temperature starts at %(when)s"
-msgstr ""
-"pumpens egna varmvattenladdningar spärrade; den billigaste laddningen innan "
-"varmvattnet närmar sig sin lägsta temperatur börjar %(when)s"
-
-msgid ""
-"the pump's own hot-water charges blocked; the hot water stays above its minimum "
-"temperature while prices are known"
-msgstr ""
-"pumpens egna varmvattenladdningar spärrade; varmvattnet håller sig över sin lägsta "
-"temperatur så länge priserna är kända"
 
 msgid "the pump's periodic increase is off: no block"
 msgstr "pumpens periodiska höjning är avstängd: ingen spärr"

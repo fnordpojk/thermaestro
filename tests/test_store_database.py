@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from thermaestro.learn.store import KEPT_PROOF, SET_ASIDE
+from thermaestro.learn.store import SET_ASIDE, STILL_VALIDATED
+from thermaestro.planner import reasons as R
 from thermaestro.store import (
     VERSION,
     Database,
@@ -36,10 +37,10 @@ COLUMNS = ("acts", "claims", "claim_inflight", "claim_unit", "planned")
 ACTIVE = 40
 """The migration that named a block's being on `active`: below it, `held`."""
 INTENTS = 42
-STORED = 45
-"""The migration that named the planner's memory's time `stored`: below it, `kept`."""
 """The migration that named the intents' words as the terms have them: below it, the presets'
 table is `levels`."""
+STORED = 45
+"""The migration that named the planner's memory's time `stored`: below it, `kept`."""
 
 
 def back(raw: sqlite3.Connection, version: int) -> None:
@@ -574,7 +575,7 @@ async def test_messages_stored_in_their_earlier_wording_are_reworded(tmp_path: P
             lambda t: dict(t.execute("SELECT point, why FROM input_checks").fetchall())
         )
         why = await db.run(lambda t: t.execute("SELECT why FROM occupancy").fetchone()[0])
-    assert json.loads(body)["why"] == KEPT_PROOF
+    assert json.loads(body)["why"] == STILL_VALIDATED
     assert message == (
         "While Thermaestro was offline, the gateway restored %(setting)s to its original value"
     )
@@ -1044,6 +1045,88 @@ async def test_what_was_kept_is_stored_and_what_was_seen_observed(tmp_path: Path
         assert isinstance(check, tuple)
         assert check[0] == why.replace("%(seen)s", "%(observed)s")
         assert json.loads(check[1]) == {"observed": 2.0}
+
+
+async def test_messages_in_the_replaced_words_are_reworded_where_stored(tmp_path: Path) -> None:
+    """Migration 46: what failed, the planners' reasons (in English and in their parts) and
+    the priority order's name, in the words the terms have, and a learned COP's `seen` as
+    `observed`; a second run changes nothing."""
+    path = tmp_path / "thermaestro.db"
+    async with await Database.open(path):
+        pass
+    blocked = "the plan: the pump's own hot-water charges blocked; it charges at %(when)s"
+    paused = "control is paused: the pump runs on its own settings"
+    balance = "no cost/comfort balance: the pump's built-in offset"
+    said = json.dumps([[blocked, {"when": "03:00"}], [paused, {}]])
+    with closing(sqlite3.connect(path, autocommit=True)) as raw:
+        back(raw, VERSION - 1)
+        failed = {"what_label": "Weighing whether anyone is home", "error": "x", "id": "e1"}
+        named = {"name_label": "Cost stance", "principal": "anna"}
+        for key, args in (("failure:a", failed), ("intent:b", named)):
+            raw.execute(
+                "INSERT INTO events (key, kind, scope, audience, principal, message, args,"
+                " raised, changed) VALUES (?, 'k', 'house', 'house', NULL, 'm', ?, 1, 1)",
+                (key, json.dumps(args)),
+            )
+        planned = raw.execute(
+            "INSERT INTO planned (t, planner, driving, setting, op, params, rank, why)"
+            " VALUES (1, 'rules', 1, ?, 'activate', '{}', 5, ?)",
+            (REF, blocked.replace("%(when)s", "03:00") + "; " + balance),
+        ).lastrowid
+        raw.execute("INSERT INTO planned_said (planned, said) VALUES (?, ?)", (planned, said))
+        act = raw.execute(
+            "INSERT INTO acts (t, setting, op, params, who, why, mode, outcome)"
+            " VALUES (1, ?, 'restore', '{}', 'planner', ?, 'control', 'ok')",
+            (REF, paused),
+        ).lastrowid
+        raw.execute("INSERT INTO act_said (act, said) VALUES (?, ?)", (act, said))
+        raw.execute(
+            "INSERT INTO intents (id, body, state, created) VALUES ('i', ?, 'active', 1)",
+            (json.dumps({"kind": "priority_order", "why_args": named}),),
+        )
+        few = "%(observed)s of %(least)s charges or hours observed to learn from."
+        raw.execute(
+            "INSERT INTO learned (key, body, updated) VALUES ('cop@x', ?, 1)",
+            (json.dumps({"why": few, "args": {"seen": 3, "least": 10}}),),
+        )
+    for _ in range(2):
+        with closing(sqlite3.connect(path, autocommit=True)) as raw:
+            back(raw, VERSION - 1)
+        async with await Database.open(path) as db:
+
+            def read(t: Transaction) -> dict[str, object]:
+                return {
+                    "events": [json.loads(a) for (a,) in t.execute("SELECT args FROM events")],
+                    "planned": t.execute("SELECT why FROM planned").fetchone()[0],
+                    "planned_said": json.loads(
+                        t.execute("SELECT said FROM planned_said").fetchone()[0]
+                    ),
+                    "acts": t.execute("SELECT why FROM acts").fetchone()[0],
+                    "act_said": json.loads(t.execute("SELECT said FROM act_said").fetchone()[0]),
+                    "intent": json.loads(t.execute("SELECT body FROM intents").fetchone()[0]),
+                    "learned": json.loads(t.execute("SELECT body FROM learned").fetchone()[0]),
+                }
+
+            found = await db.run(read)
+        assert found["events"] == [
+            {**failed, "what_label": "Assessing whether anyone is home"},
+            {**named, "name_label": "Priority order"},
+        ]
+        assert found["planned"] == (
+            "the plan: the hot-water charges the pump starts by itself are blocked; it charges at"
+            " 03:00; shifting by price is off: the pump's built-in offset"
+        )
+        parts = [
+            [R.BLOCK_PLANNED, {"when": "03:00"}],
+            [R.CONTROL_PAUSED, {}],
+        ]
+        assert found["planned_said"] == found["act_said"] == parts
+        assert found["acts"] == R.CONTROL_PAUSED
+        assert found["intent"] == {
+            "kind": "priority_order",
+            "why_args": {**named, "name_label": "Priority order"},
+        }
+        assert found["learned"] == {"why": few, "args": {"least": 10, "observed": 3}}
 
 
 async def test_what_the_migrations_renamed_is_known_once(tmp_path: Path) -> None:

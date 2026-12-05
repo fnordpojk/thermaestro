@@ -22,7 +22,7 @@ from pydantic import JsonValue
 
 from ..store import Emitter
 from .calendar import Calendar
-from .kinds import HANDS_OFF_MOST
+from .kinds import PAUSE_MOST
 from .model import STANDING, TEMPORARY, Intent, Preset, Validity
 from .resolve import STEP, Resolver
 
@@ -65,7 +65,7 @@ NAMES = {
     "comfort_range": mark("Comfort range"),
     "hot_water_by": mark("Hot water by"),
     "hot_water_minimum": mark("Hot-water minimum temperature"),
-    "priority_order": mark("Cost stance"),
+    "priority_order": mark("Priority order"),
     "auxiliary_policy": mark("Auxiliary heater policy"),
     "pool": mark("Pool"),
     "power_peak": mark("Power peak"),
@@ -82,7 +82,7 @@ CONTRADICTS = mark(
     "it contradicts what is set for %(scope)s: %(target)s at least %(low)s and at most %(high)s,"
     " %(when)s"
 )
-HANDS_OFF_MOST_SAID = mark("a pause in control lasts at most 48 hours")
+PAUSE_MOST_SAID = mark("a pause in control lasts at most 48 hours")
 SET_ASIDE = mark("%(name_label)s (%(principal)s) is set aside meanwhile")
 SET_ASIDE_OFFSET = mark("%(name_label)s (%(offset)s °C) (%(principal)s) is set aside meanwhile")
 UNTIL_DONE = mark("%(name_label)s: until done, at the latest %(when)s")
@@ -214,10 +214,10 @@ def _definite_end(intent: Intent) -> tuple[Intent, Said | None]:
     v = intent.validity
     if intent.kind == "control_paused":
         start = v.starts or intent.created
-        latest = start + HANDS_OFF_MOST
+        latest = start + PAUSE_MOST
         if v.at is None or v.at > latest:
             ended = Validity(starts=v.starts, ends="at", at=latest)
-            return intent.model_copy(update={"validity": ended}), say(HANDS_OFF_MOST_SAID)
+            return intent.model_copy(update={"validity": ended}), say(PAUSE_MOST_SAID)
     return intent, None
 
 

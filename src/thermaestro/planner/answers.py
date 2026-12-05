@@ -30,8 +30,8 @@ LATE = mark("Ready about %(minutes)s minutes late, at %(later)s; or %(temp)s °C
 NOT_WITHIN = mark("It can't be made within two days: at most %(temp)s °C")
 FIRMS_UP = mark("The plan firms up when tomorrow's prices are published")
 ROOM_SHORT = mark("%(room)s will reach %(temp)s °C, not %(low)s °C, by %(time)s")
-GIVES_WAY = mark("%(name_label)s yields to it")
-GIVES_WAY_OFFSET = mark("%(name_label)s (%(offset)s °C) yields to it")
+YIELDS = mark("%(name_label)s yields to it")
+YIELDS_OFFSET = mark("%(name_label)s (%(offset)s °C) yields to it")
 
 
 def answer(
@@ -101,7 +101,7 @@ def answer(
             if other is None:
                 continue
             name = named(other)
-            out.append(say(GIVES_WAY_OFFSET if "offset" in name else GIVES_WAY, **name))
+            out.append(say(YIELDS_OFFSET if "offset" in name else YIELDS, **name))
     return out
 
 

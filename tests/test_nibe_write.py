@@ -116,7 +116,7 @@ async def test_the_settings_on_offer(stocked: SimPump, gateway: Gateway) -> None
         described = await link.describe(timeout=5)
     settings = {lv.path.removeprefix("hp1/"): lv for lv in described.settings}
     assert set(settings) == {
-        *profile.LEVERS,
+        *profile.SETTING_PATHS,
         "pool1/start_temp",
         "pool1/stop_temp",
     }  # a pool has no block: switched off and left so, it would stay off
@@ -1854,7 +1854,7 @@ async def test_an_upgrade_puts_back_a_pool_block_an_earlier_version_left(
             async with asyncio.timeout(30):
                 while (claim := core.executor.claims.get(ref)) is None or claim.changed:
                     await asyncio.sleep(0.1)
-            assert core.executor.put_back([ref])
+            assert core.executor.all_restored([ref])
 
         (tmp_path / str(meanwhile)).mkdir()
         await daemon(

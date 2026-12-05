@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from .host import PluginHost
 
 log = logging.getLogger(__name__)
-SCORING = mark("Keeping forecasts to score them")
+SCORING = mark("Storing forecasts to score them")
 
 LEADS_H = (1, 6, 24, 48)
 SCORED = ("temperature", "dew_point")

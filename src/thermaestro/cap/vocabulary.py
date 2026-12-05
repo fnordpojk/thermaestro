@@ -167,7 +167,7 @@ ALARM_STATES = (
     "triggered",
 )
 
-LEVERS: dict[str, SettingName] = {
+SETTING_KINDS: dict[str, SettingName] = {
     "heating.offset": _l("setting"),
     "heating.curve": _l("setting"),
     "heating.flow_setpoint": _l("setting", "feed"),
@@ -229,8 +229,8 @@ def point(node_kind: str, name: str) -> PointName | None:
 def setting(node_kind: str, name: str) -> SettingName | None:
     """The standard controlled setting a name on a node of this kind stands for, if any."""
     for full in _full_names(node_kind, name):
-        if full in LEVERS:
-            return LEVERS[full]
+        if full in SETTING_KINDS:
+            return SETTING_KINDS[full]
         if _FEED.match(full):
             return _l("feed")
     return None

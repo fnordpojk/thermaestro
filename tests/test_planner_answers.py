@@ -11,7 +11,7 @@ from thermaestro.intents import kinds
 from thermaestro.intents.entry import english
 from thermaestro.optimize import Deadline, Problem, plan
 from thermaestro.planner.answers import answer
-from thermaestro.planner.optimizer import DeadlineGoal, Optimized, Watched
+from thermaestro.planner.optimizer import DeadlineAsked, Optimized, Watched
 
 T = datetime(2026, 1, 12, tzinfo=UTC)
 
@@ -33,7 +33,7 @@ def said(intent: object, preview: Optimized, current: Optimized | None = None) -
 def hot_water(least: float, slot: int, estimated: bool = False) -> Optimized:
     t = tank(level=40.0, deadlines=(Deadline(slot=slot, at_least=least, rank=3, by="bath-1"),))
     problem = Problem(slots([0.5] * 16, estimated=estimated), tanks=(t,), price=True)
-    return planned(problem, Watched(deadlines=[DeadlineGoal("bath-1", TANK, slot, least, "must")]))
+    return planned(problem, Watched(deadlines=[DeadlineAsked("bath-1", TANK, slot, least, "must")]))
 
 
 def test_ready_by_its_time() -> None:
@@ -78,7 +78,7 @@ def test_what_gives_way_for_it() -> None:
     with_comfort_range = Problem(
         hourly([0.5] * hours, outdoor=-15.0), systems=(s,), tanks=(t,), price=True
     )
-    deadline = [DeadlineGoal("bath-1", TANK, 7, 59.0, "must")]
+    deadline = [DeadlineAsked("bath-1", TANK, 7, 59.0, "must")]
     preview = planned(with_comfort_range, Watched({ROOM: room(hours)}, deadline))
     alone = Problem(with_comfort_range.slots, tanks=(t,), price=True)
     current = planned(alone, Watched(deadlines=deadline))

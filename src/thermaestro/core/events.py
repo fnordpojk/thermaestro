@@ -28,7 +28,7 @@ def mark(text: str) -> str:
     return text
 
 
-PUT_BACK = mark(
+ALL_RESTORED = mark(
     "The planner stopped answering: every setting Thermaestro changed was restored to its"
     " original value"
 )

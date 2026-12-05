@@ -84,7 +84,9 @@ def test_a_charge_the_plan_makes_now_is_started() -> None:
 def test_the_pumps_own_charges_are_held_off_until_the_plan_charges() -> None:
     [d] = decide(planned([0.0] * 8 + [1.0] + [0.0] * 7), problem(tank()), now())
     assert (d.setting, d.op) == (BLOCK.ref, "activate")
-    assert d.reason == "the plan: the pump's own hot-water charges blocked; it charges at 12:00"
+    assert d.reason == (
+        "the plan: the hot-water charges the pump starts by itself are blocked; it charges at 12:00"
+    )
     assert d.said == ((R.BLOCK_PLANNED, {"when": "12:00"}),)  # each reader's language
     held = now(settings={BLOCK.ref: replace(BLOCK, active=True), BOOST.ref: BOOST})
     # For price alone, it is let go and the pump charges by itself: no charge is started.

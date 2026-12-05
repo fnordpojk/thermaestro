@@ -49,7 +49,7 @@ SEED_EVERY = 10
 SHUTTING_DOWN = mark("A step of stopping Thermaestro")
 KEEPING_INTENTS = mark("Keeping the intents up to date")
 MARKING_STALE = mark("Marking quiet sensors as stale")
-KEEPING_RHYTHMS = mark("Keeping how often each sensor reports")
+STORING_RHYTHMS = mark("Storing how often each sensor reports")
 
 ShutdownHook = Callable[[], Awaitable[None]]
 
@@ -402,7 +402,7 @@ async def _tick(sensors: SensorHub, every_s: float = 30.0) -> None:
         try:
             await sensors.save()
         except Exception as e:  # noqa: BLE001 - logged and raised as an event
-            failures.failed("sensors.rhythms", KEEPING_RHYTHMS, e, logger=log)
+            failures.failed("sensors.rhythms", STORING_RHYTHMS, e, logger=log)
         else:
             failures.worked("sensors.rhythms")
 

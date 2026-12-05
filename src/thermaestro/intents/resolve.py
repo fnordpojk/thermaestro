@@ -178,7 +178,7 @@ class Resolver:
         while off, comfort is scheduled, not in force."""
         result = InForce(at)
         live = [i for i in self.intents if self.live(i, at)]
-        result.order, result.price = _stance(live)
+        result.order, result.price = _priority_order(live)
         for intent in live:
             if intent.kind == "control_paused":
                 end = self.end(intent)
@@ -325,7 +325,7 @@ class Resolver:
         "away" only the minimum temperature holds, and the house is ready by its return."""
         out: list[Deadline] = []
         result = InForce(start)
-        result.order, _ = _stance([i for i in self.intents if self.live(i, start)])
+        result.order, _ = _priority_order([i for i in self.intents if self.live(i, start)])
         aways = [i for i in self.intents if i.kind == "away" and i.open]
         guests = [i for i in self.intents if i.kind == "guests" and i.open]
         for intent in self.intents:
@@ -445,23 +445,23 @@ def ordered(order: Iterable[str]) -> tuple[str, ...]:
     return tuple(rows)
 
 
-def _stance(live: list[Intent]) -> tuple[tuple[str, ...], bool]:
+def _priority_order(live: list[Intent]) -> tuple[tuple[str, ...], bool]:
     """The priority order and whether to shift by price, of the `priority_order` intent in
     force: a confirmed one before a seeded one. Without one, the default priority order and
     no shifting by price."""
-    stance = _newest(i for i in live if i.kind == "priority_order" and i.confirmed) or _newest(
-        i for i in live if i.kind == "priority_order"
-    )
-    if stance is None:
+    order_intent = _newest(
+        i for i in live if i.kind == "priority_order" and i.confirmed
+    ) or _newest(i for i in live if i.kind == "priority_order")
+    if order_intent is None:
         return PRIORITY_ORDER, False
-    order = stance.parameters.get("order")
+    order = order_intent.parameters.get("order")
     found: tuple[str, ...] = PRIORITY_ORDER
     if isinstance(order, list):
         try:
             found = ordered(map(str, order))
         except ValueError:
             found = PRIORITY_ORDER  # checked when entered: only a hand-edited store gets here
-    return found, stance.parameters.get("price") is True
+    return found, order_intent.parameters.get("price") is True
 
 
 def _in_span(now: time, start: time, end: time) -> bool:

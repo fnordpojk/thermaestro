@@ -408,7 +408,7 @@ def main() -> int:
     parser.add_argument(
         "--tries",
         default="[]",
-        help='controlled settings to act on, as JSON: [["hp1/dhw/block", "engage", {}], ...]',
+        help='controlled settings to act on, as JSON: [["hp1/dhw/block", "activate", {}], ...]',
     )
     return asyncio.run(_main(parser.parse_args()))
 

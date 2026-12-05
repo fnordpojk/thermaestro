@@ -36,7 +36,7 @@ MINIMUM_BROKEN = mark("The hot water fell below its minimum temperature of %(min
 NO_FRESH_ROOM = mark(
     "No room in %(system)s has a fresh temperature: its offset is left to the pump meanwhile"
 )
-LET_GO = mark("%(setting)s was released: %(why)s")
+DRIFTED = mark("%(setting)s was released: %(why)s")
 DOWN = mark("%(name)s has been %(state_label)s for over an hour")
 UNHEALTHY = mark("%(name)s has been down for over an hour")
 ASKS = mark("%(name)s needs you: %(why)s")
@@ -104,7 +104,7 @@ class Watch:
         self._steady()
         await self._events.sync("minimum.broken:", self._minimums(sit), now=now)
         await self._events.sync("room.stale:", self._rooms(sit), now=now)
-        await self._events.sync("setting.let_go:", self._let_go(), now=now)
+        await self._events.sync("setting.let_go:", self._drifted(), now=now)
         await self._events.sync("plugin.missing:", self._plugins(now), now=now)
         await self._events.sync("device.warning:", self._warnings(), now=now)
         await self._events.sync("comfort.missed:", self._comfort(sit, now), now=now)
@@ -146,12 +146,12 @@ class Watch:
                 out[f"room.stale:{system}"] = Raise("room.stale", system, NO_FRESH_ROOM, args)
         return out
 
-    def _let_go(self) -> dict[str, Raise]:
+    def _drifted(self) -> dict[str, Raise]:
         out = {}
         for ref, claim in sorted(self._executor.claims.items()):
             if claim.drift is not None:
                 args = {"setting": ref, "why": claim.drift}
-                out[f"setting.let_go:{ref}"] = Raise("setting.let_go", ref, LET_GO, args)
+                out[f"setting.let_go:{ref}"] = Raise("setting.let_go", ref, DRIFTED, args)
         return out
 
     def _plugins(self, now: float) -> dict[str, Raise]:

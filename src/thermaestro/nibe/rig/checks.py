@@ -95,7 +95,7 @@ async def offset(bench: Bench, o: Options) -> None:
     )
     result = await bench.act(path, "set", {"value": target}, why="the pump test tool: a new offset")
     if result.outcome in FINE:
-        await bench.put_back([path])
+        await bench.restore([path])
 
 
 # --- mode -----------------------------------------------------------------------------------
@@ -123,7 +123,7 @@ async def mode(bench: Bench, o: Options) -> None:
         start = bench.value("dhw/temp.start")
         shown = "-" if start is None else f"{start:g} °C"
         bench.step(f"the start temperature now: {shown}, {target}'s", "observed")
-    await bench.put_back([path])
+    await bench.restore([path])
 
 
 # --- block ----------------------------------------------------------------------------------
@@ -152,7 +152,7 @@ async def block(bench: Bench, o: Options) -> None:
     if activated.outcome not in FINE:
         return
     if not bench.write:
-        await bench.put_back([path])
+        await bench.restore([path])
         return
     lowered = await bench.fresh(f"dhw/x.nibe.{register}")
     # As far as the route says: lower behind the gateway's fail-safe timeout.
@@ -198,7 +198,7 @@ async def block(bench: Bench, o: Options) -> None:
                 passed=True,
             )
             held = True
-    await bench.put_back([path])
+    await bench.restore([path])
     back = await bench.fresh(f"dhw/x.nibe.{register}")
     bench.step(
         f"the start temperature ({register}) is back at {start:g} °C",
@@ -314,7 +314,7 @@ async def auxiliary(bench: Bench, o: Options) -> None:
     if result.outcome not in FINE:
         return
     if not bench.write:
-        await bench.put_back([path])
+        await bench.restore([path])
         return
     took = await bench.watch(
         lambda: not _auxiliary_running(bench), minutes=EFFECT_S / 60, show=AUXILIARY
@@ -333,7 +333,7 @@ async def auxiliary(bench: Bench, o: Options) -> None:
             f"demand: {demand}",
             True,
         )
-    await bench.put_back([path])
+    await bench.restore([path])
     again = await bench.watch(
         lambda: _auxiliary_running(bench), minutes=EFFECT_S / 60, show=AUXILIARY
     )
@@ -379,7 +379,7 @@ async def pool(bench: Bench, o: Options) -> None:
         )
         if result.outcome not in FINE:
             return
-        await bench.put_back([path])
+        await bench.restore([path])
     await bench.evaluate(f"{node}'s start and stop, each changed and restored.")
 
 
@@ -429,13 +429,13 @@ async def periodic(bench: Bench, o: Options) -> None:
     setting = bench.need(path)
     now = clock.now().astimezone()
     due = due_at(o.due, now)
-    engage_at = due - timedelta(seconds=LEAD_S)
+    activate_at = due - timedelta(seconds=LEAD_S)
     until = due + timedelta(seconds=PERIODIC_WAIT_S)
     if until <= now:
         raise RigError(
             f"the periodic increase was due at {due:%Y-%m-%d %H:%M %Z}: give the next one"
         )
-    start = max(engage_at, now)
+    start = max(activate_at, now)
     await bench.consent(
         [
             f"{setting.implementation.how} at {start:%Y-%m-%d %H:%M %Z}, until the periodic"
@@ -443,10 +443,10 @@ async def periodic(bench: Bench, o: Options) -> None:
         ],
         [path],
     )
-    if engage_at > now:
-        wait = (engage_at - now).total_seconds()
-        bench.say(f"Waiting {durations.text(wait)}, until {engage_at:%H:%M %Z}. Ctrl-C ends it.")
-        await bench.watch(lambda: clock.now() >= engage_at, minutes=wait / 60 + 1, show=HOT_WATER)
+    if activate_at > now:
+        wait = (activate_at - now).total_seconds()
+        bench.say(f"Waiting {durations.text(wait)}, until {activate_at:%H:%M %Z}. Ctrl-C ends it.")
+        await bench.watch(lambda: clock.now() >= activate_at, minutes=wait / 60 + 1, show=HOT_WATER)
     if not await _no_charge_running(bench, o):
         return
     activated = await bench.act(
@@ -455,7 +455,7 @@ async def periodic(bench: Bench, o: Options) -> None:
     if activated.outcome not in FINE:
         return
     if not bench.write:
-        await bench.put_back([path])
+        await bench.restore([path])
         return
 
     left = (until - clock.now()).total_seconds()
@@ -488,7 +488,7 @@ async def periodic(bench: Bench, o: Options) -> None:
             f" {PERIODIC_WAIT_S / 60:g} minutes after it was due",
             "not observed",
         )
-    await bench.put_back([path])
+    await bench.restore([path])
     summary = "The periodic increase ran while the block was active."
     if took is None:
         increase.released()
@@ -719,4 +719,4 @@ async def _restore(bench: Bench, left: list[str]) -> None:
     for ref in left:
         result = results.get(ref)
         if result is not None:
-            bench.put_back_step(ref, result)
+            bench.restore_step(ref, result)

@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict
 State = Literal["starting", "learning", "validated", "frozen", "rejected"]
 """- starting: nothing learned yet; the starting value remains in use.
 - learning: learned from too little, or not yet validated.
-- proved: beat its baseline on held-out data, so it is used.
+- validated: beat its baseline on held-out data, so it is used.
 - frozen: can't be learned now (no heating in summer); left as it was.
 - rejected: lost to its baseline, or its data said nothing; the starting value remains in use."""
 

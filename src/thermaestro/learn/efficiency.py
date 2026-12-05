@@ -348,7 +348,7 @@ class Efficiency:
         n: int,
     ) -> None:
         if value is None:
-            args: dict[str, float | int | str] = {"seen": n, "least": cop.WARM}
+            args: dict[str, float | int | str] = {"observed": n, "least": cop.WARM}
             await self._put(name, scope, None, starting, "learning", cop.FEW, args, n)
             return
         state: State = "validated" if verdict.validated else "learning"

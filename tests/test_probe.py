@@ -93,7 +93,7 @@ async def test_the_report(stocked: SimPump, gateway: Gateway) -> None:
     assert all(m["register"] not in PUMP for m in report["missing"])
     assert {setting["path"] for setting in report["settings"]} | set(
         report["settings_missing"]
-    ) == {f"hp1/{p}" for p in profile.LEVERS}
+    ) == {f"hp1/{p}" for p in profile.SETTING_PATHS}
     assert report["absent"] == [42439]  # the meter this pump doesn't keep
     assert set(LOG_SET) <= set(report["pushed"])
     assert any(k.endswith(" 0x6d") for k in report["bus"]["by_address_and_command"])

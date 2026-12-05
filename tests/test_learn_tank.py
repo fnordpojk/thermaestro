@@ -18,7 +18,7 @@ from thermaestro.learn import tank as t
 from thermaestro.learn.hotwater import DEMAND, LOSS, HotWater, expected
 from thermaestro.learn.inputs import Check
 from thermaestro.learn.records import Gap, TankDay
-from thermaestro.learn.service import KEPT, _kept_proof
+from thermaestro.learn.service import BEHAVED, _still_validated
 from thermaestro.learn.validate import held_out
 from thermaestro.planner.model import Tank
 from thermaestro.planner.rules import TANK_LOSS_C_H, expected_top
@@ -206,12 +206,12 @@ def test_the_cold_water_follows_the_seasons() -> None:
 def test_a_proof_is_kept_through_a_quiet_week() -> None:
     validated = Check("dev", "hp1/auxiliary/power", "usable", "Behaved as it should.", 100.0)
     quiet = Check("dev", "hp1/auxiliary/power", "not_yet", "Not seen.", 200.0)
-    stored = _kept_proof(quiet, validated)
-    assert (stored.verdict, stored.why, stored.args) == ("usable", KEPT, {"observed": 100.0})
-    later = _kept_proof(Check("dev", "hp1/auxiliary/power", "not_yet", "x", 300.0), stored)
+    stored = _still_validated(quiet, validated)
+    assert (stored.verdict, stored.why, stored.args) == ("usable", BEHAVED, {"observed": 100.0})
+    later = _still_validated(Check("dev", "hp1/auxiliary/power", "not_yet", "x", 300.0), stored)
     assert later.args == {"observed": 100.0}  # still when it was last seen
     wrong = Check("dev", "hp1/auxiliary/power", "not_usable", "Never 0.", 300.0)
-    assert _kept_proof(wrong, stored).verdict == "not_usable"
+    assert _still_validated(wrong, stored).verdict == "not_usable"
 
 
 def test_the_rules_use_the_tank_once_it_has_validated_itself() -> None:

@@ -11,16 +11,16 @@
 - **Hot water, thermal storage:** the minimum temperature first (a block released, a charge
   started below it); a charge in the cheapest window before a deadline the tank won't make
   by itself, or at once when late. Otherwise, with shifting by price on and prices, the
-  pump's own charges are blocked while the tank's top is more than `MINIMUM_MARGIN` above its
-  minimum temperature, and released where the charge sensor is below the current mode's
-  start, so the pump charges then: in the cheapest time before the top is expected near its
-  minimum, once the tank's standing loss and draws are validated; until then, in a cheap
-  hour. Behind a gateway with no fail-safe timeout: blocked only in expensive hours while
-  the top is `HOLD_MARGIN` above its minimum temperature and no deadline is near, three
-  hours at most, then not again until it has charged. The pump starts its periodic
-  increase on its own schedule, not by the start temperature the block lowers; but a
-  blocked tank is heated through only by it, so nothing is blocked while it is off or set
-  more than `PERIODIC_MOST_DAYS` apart.
+  charges the pump starts by itself are blocked while the tank's top is more than
+  `MINIMUM_MARGIN` above its minimum temperature, and released where the charge sensor is
+  below the current mode's start, so the pump charges then: in the cheapest time before the
+  top is expected near its minimum, once the tank's standing loss and draws are validated;
+  until then, in a cheap hour. Behind a gateway with no fail-safe timeout: blocked only in
+  expensive hours while the top is `BLOCK_MARGIN` above its minimum temperature and no
+  deadline is near, three hours at most, then not again until it has charged. The pump
+  starts its periodic increase on its own schedule, not by the start temperature the block
+  lowers; but a blocked tank is heated through only by it, so nothing is blocked while it is
+  off or set more than `PERIODIC_MOST_DAYS` apart.
 - **The auxiliary heater, the pool:** as the household's policy says. The auxiliary heater
   is kept off by its stop temperature at -15 °C, no lower; a pool is steered by its start
   temperature, never switched off.
@@ -75,7 +75,7 @@ before a block for price is released (behind a gateway with no fail-safe timeout
 MINIMUM_MARGIN = 2.0
 """How close to its minimum temperature the tank's top may come before every block on it
 is released."""
-HOLD_MARGIN = 5.0
+BLOCK_MARGIN = 5.0
 """Behind a gateway with no fail-safe timeout: how far above its minimum temperature the
 tank's top must be for price to block its charges. A shower can take several degrees off
 the top in minutes, and a block left behind by a Thermaestro that stopped stays. Behind the
@@ -305,7 +305,7 @@ def _restore(setting: SettingState, why: Part, rank: int = PRICE_RANK) -> list[D
 
 def paused(sit: Situation) -> list[Decision]:
     """Control paused: every controlled setting Thermaestro changed is restored, each round, so
-    the pump runs on its own settings and a block can't keep the hot water below its minimum
+    the pump runs on its built-in control and a block can't keep the hot water below its minimum
     temperature. A one-shot setting runs its course."""
     return [
         d
@@ -665,13 +665,13 @@ def hot_water(sit: Situation) -> list[Decision]:
                 out.append(Decision(block.ref, "release", rank=1, **said(unsafe)))
             continue
         if block.failsafe:
-            out += _hold(sit, scope, tank, block, least, need, boosting, charge_s)
+            out += _storage(sit, scope, tank, block, least, need, boosting, charge_s)
         else:
-            out += _hold_capped(sit, scope, tank, block, least, need, boosting, charge_s)
+            out += _block_capped(sit, scope, tank, block, least, need, boosting, charge_s)
     return out
 
 
-def _hold_capped(
+def _block_capped(
     sit: Situation,
     scope: str,
     tank: Tank,
@@ -682,13 +682,13 @@ def _hold_capped(
     charge_s: float,
 ) -> list[Decision]:
     """Behind a gateway with no fail-safe timeout, where nothing releases the block while
-    Thermaestro is away: the pump's own charges blocked in expensive hours only, three
-    hours at most, then not again until the pump has charged."""
+    Thermaestro is away: the charges the pump starts by itself blocked in expensive hours
+    only, three hours at most, then not again until the pump has charged."""
     top = tank.top
     s = signal(sit.prices, sit.now)
     was = sit.memory.blocked.get(scope, False)
     expensive = sit.force.price and s is not None and s < (STILL_EXPENSIVE if was else EXPENSIVE)
-    safe = top is not None and (least is None or top >= least + HOLD_MARGIN)
+    safe = top is not None and (least is None or top >= least + BLOCK_MARGIN)
     near = need is not None and (need.t - sit.now).total_seconds() <= 2 * charge_s
     since = sit.memory.blocked_since.get(scope)
     long = (since is not None and sit.now - since >= BLOCK_MOST) or scope in sit.memory.spent
@@ -715,7 +715,7 @@ def _hold_capped(
     return [Decision(block.ref, "release", rank=rank, **said(part(why)))]
 
 
-def _hold(
+def _storage(
     sit: Situation,
     scope: str,
     tank: Tank,
@@ -725,12 +725,12 @@ def _hold(
     boosting: int | None,
     charge_s: float,
 ) -> list[Decision]:
-    """Thermal storage: the pump's own charges blocked, and a charge let happen where the
-    tank has room: in the cheapest time before its top is expected near its minimum
-    temperature (`charge_ahead`), or until the tank's models are validated, in a cheap hour
-    (not while away). A release restores the current mode's start, and the pump charges if
-    the charge sensor is below it: so a charge needs no boost, and the mode the household
-    picked says how full a charge makes the tank."""
+    """Thermal storage: the charges the pump starts by itself blocked, and a charge let
+    happen where the tank has room: in the cheapest time before its top is expected near its
+    minimum temperature (`charge_ahead`), or until the tank's models are validated, in a
+    cheap hour (not while away). A release restores the current mode's start, and the pump
+    charges if the charge sensor is below it: so a charge needs no boost, and the mode the
+    household picked says how full a charge makes the tank."""
     shifting = sit.force.price and price_at(sit.prices, sit.now) is not None
     top = tank.top
     # The minimum temperature's own margin only: the fail-safe timeout releases the block

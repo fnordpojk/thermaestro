@@ -521,9 +521,9 @@ class NibePlugin:
             self._spawn(self._send_event(event))
         for path, stored in list(self.blocks.items()):
             if int(stored["register"]) == register:
-                self._spawn(self._held_written(path, register, raw))
+                self._spawn(self._block_overwritten(path, register, raw))
 
-    async def _held_written(self, path: str, register: int, raw: int) -> None:
+    async def _block_overwritten(self, path: str, register: int, raw: int) -> None:
         """Another client wrote a register a block of this plugin's lowers. A value of its own
         is someone else's: the block is over, as the core releases the controlled setting on
         the same write, and its fail-safe timeout entries are disarmed, so a timeout of this
@@ -542,7 +542,7 @@ class NibePlugin:
         await self._save()
         await self._disarm(path)
         log.info(
-            "%s: another client wrote %d, so the hold is over and its entries disarmed",
+            "%s: another client wrote %d, so the block is over and its entries disarmed",
             path,
             register,
         )
@@ -684,17 +684,17 @@ class NibePlugin:
             }
             self._extracted_kwh = float(data.get("brine_kwh", 0.0))
         except (LookupError, TypeError, ValueError, AttributeError) as e:
-            log.warning("what was kept couldn't be read, so the counts start over: %s", e)
+            log.warning("what was stored couldn't be read, so the counts start over: %s", e)
         blocks = data.get("blocks", {})
-        for path, hold in blocks.items() if isinstance(blocks, dict) else ():
+        for path, block in blocks.items() if isinstance(blocks, dict) else ():
             if (
-                isinstance(hold, dict)
-                and isinstance(hold.get("register"), int)
-                and isinstance(hold.get("value"), int | float)
+                isinstance(block, dict)
+                and isinstance(block.get("register"), int)
+                and isinstance(block.get("value"), int | float)
             ):
-                self.blocks[str(path)] = dict(hold)
+                self.blocks[str(path)] = dict(block)
             else:
-                log.error("the hold kept for %s can't be read: %r", path, hold)
+                log.error("the block stored for %s can't be read: %r", path, block)
         armed = data.get("failsafe", {})
         fields = ("entry", "register", "expected", "back")
         for path, stored in armed.items() if isinstance(armed, dict) else ():

@@ -17,7 +17,7 @@ and the block is released once the plan charges it within the slot after, where 
 sensor is below the current mode's start, so the pump charges then (only with a
 shifting by price on and prices: otherwise the pump's built-in thermostat applies). Behind
 a gateway with no fail-safe timeout, as the rules: held only while the top is
-`HOLD_MARGIN` above its minimum temperature, released when the plan charges whatever the
+`BLOCK_MARGIN` above its minimum temperature, released when the plan charges whatever the
 charge sensor reads, and a block lasts three hours at most, and then not again until the
 pump has charged. Near its minimum temperature every block is released, and below it a
 charge is started, whatever the plan. Nothing is blocked while the pump's periodic increase
@@ -43,7 +43,7 @@ from typing import Any
 
 from ..planner import reasons as R
 from ..planner.model import AUXILIARY_OFF_C, PRICE_RANK, Decision, SettingState, part, said
-from ..planner.rules import HOLD_MARGIN
+from ..planner.rules import BLOCK_MARGIN
 from .problem import Plan, Problem
 
 AHEAD = 16
@@ -282,8 +282,8 @@ def _tanks(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
         rank = first.rank if first is not None else _price(now)
         charge = bool(share) and share[0] >= CHARGE_SHARE
         triggered = False
-        # A charge is started only for a deadline: for price, the pump's own charges are
-        # blocked and released, and the rooms keep the compressor meanwhile.
+        # A charge is started only for a deadline: for price, the charges the pump starts by
+        # itself are blocked and released, and the rooms keep the compressor meanwhile.
         if charge and boost is not None and not state.charging and first is not None:
             waits = None
             if not now.compressor_on and rank > URGENT:
@@ -307,7 +307,7 @@ def _tanks(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
                 out.append(Decision(block.ref, "release", rank=1, **said(state.unsafe)))
             continue
         later = next((j for j, s in enumerate(share) if s >= CHARGE_SHARE), None)
-        margin = MINIMUM_MARGIN if block.failsafe else HOLD_MARGIN
+        margin = MINIMUM_MARGIN if block.failsafe else BLOCK_MARGIN
         safe = top is not None and (minimum is None or top >= minimum + margin)
         if state.spent:
             # Blocked the longest: not again until the pump has charged.

@@ -65,7 +65,7 @@ from ..cap.messages import Described, FailsafeTriggered, ForeignWrite, Op
 from ..cap.model import ControlledSetting, Envelope, Param, Value
 from ..store import Control, Database, SettingMode, Transaction
 from .audit import AuditLog
-from .events import PUT_BACK, Events, Raise, mark
+from .events import ALL_RESTORED, Events, Raise, mark
 from .failures import failures
 from .host import PluginHost, State
 from .values import Key, Values
@@ -75,8 +75,8 @@ _SAID: ContextVar[tuple[tuple[str, dict[str, Any]], ...]] = ContextVar("said", d
 """The parts of the reason for the change being made (`planner.model.said`), each a message
 marked for translation and its values: set by `act` and `restore` for the request they run,
 and stored with its row, so each reader is told why in their own language."""
-PUTTING_BACK = mark("Putting a setting back")
-WATCHDOG = mark("The watchdog putting the settings back")
+RESTORING = mark("Restoring a setting")
+WATCHDOG = mark("The watchdog restoring the settings")
 
 DAY_S = 86_400.0
 WATCHDOG_S = 300.0
@@ -277,7 +277,7 @@ class Executor:
         self._unresolved: dict[str, float] = {}
         self._recovering: dict[str, object] = {}
         """Per controlled setting, the restore a fail-safe timeout may have made with another
-        value, while it is still to be resolved and set back (`_after_put_back`): a newer
+        value, while it is still to be resolved and set back (`_after_restore`): a newer
         change sent ends it."""
         self._sent: dict[str, float] = {}
         """When each controlled setting's latest change was sent, in this run."""
@@ -582,7 +582,7 @@ class Executor:
                     continue
                 other = self._other_device(claim)
                 if other is not None:
-                    await self._let_go(ref, other)
+                    await self._drifted(ref, other)
                     results[ref] = Result("refused", other)
                     await self._restored(ref)
                     continue
@@ -597,14 +597,14 @@ class Executor:
                         continue
                 except Exception as e:  # noqa: BLE001 - logged and raised as an event
                     # One controlled setting failing never keeps the others from being restored.
-                    failures.failed("restore", PUTTING_BACK, e, where=ref, logger=log, moment=True)
+                    failures.failed("restore", RESTORING, e, where=ref, logger=log, moment=True)
                     result = Result("dropped", f"restoring it failed: {e}")
                 if result.outcome == "unchanged":  # already as found
                     claim.active, claim.last, claim.last_t, claim.pending = False, None, None, None
                     await self._save(claim)
                 results[ref] = result
             if claim.changed and claim.drift is None:
-                await self._owe(ref, why, result.detail or result.outcome)
+                await self._retry_later(ref, why, result.detail or result.outcome)
             else:
                 await self._restored(ref)
         if results:
@@ -612,7 +612,7 @@ class Executor:
                 "core",
                 "setting.restore",
                 why=why,
-                outcome="ok" if self.put_back(results) else "failed",
+                outcome="ok" if self.all_restored(results) else "failed",
                 details={ref: r.outcome for ref, r in results.items()},
             )
         return results
@@ -638,7 +638,7 @@ class Executor:
             )
         return results
 
-    def put_back(self, refs: Collection[str]) -> bool:
+    def all_restored(self, refs: Collection[str]) -> bool:
         """Whether every one of these controlled settings is as found: none still changed by
         Thermaestro, none released instead."""
         for ref in refs:
@@ -1164,7 +1164,7 @@ class Executor:
     def _settle(self, ref: str, claim: Claim, now: Value | None, param: Param | None) -> str | None:
         """A change whose fate wasn't known, resolved by a fresh reading; why the setting was
         released (someone else changed it), or None. Released at once, so nothing writes over
-        that change before it is stored (`_told_let_go`)."""
+        that change before it is stored (`_record_drift`)."""
         assert claim.pending is not None  # noqa: S101 - the caller checks
         sent = claim.pending["params"].get("value")
         mine = _candidates(claim.pending, param, now)
@@ -1205,7 +1205,7 @@ class Executor:
         param = setting.params.get("value")
         drift = self._settle(ref, claim, reading(back, param), param)
         if drift is not None:
-            await self._told_let_go(ref, claim)
+            await self._record_drift(ref, claim)
             return drift
         await self._save(claim)
         return None
@@ -1320,7 +1320,7 @@ class Executor:
                 if since is not None and observed > since:
                     drift = self._settle(ref, claim, now, param)
                     if drift is not None:
-                        self._spawn(self._told_let_go(ref, claim))
+                        self._spawn(self._record_drift(ref, claim))
                     else:
                         self._spawn(self._save(claim))
                 continue
@@ -1329,7 +1329,7 @@ class Executor:
             if claim.last_t is not None and observed <= claim.last_t:
                 continue
             if not same(now, claim.last, param):
-                self._spawn(self._let_go(ref, f"it reads {now}, not {claim.last} as set"))
+                self._spawn(self._drifted(ref, f"it reads {now}, not {claim.last} as set"))
 
     def _on_event(self, instance: str, message: Message) -> None:
         if isinstance(message, FailsafeTriggered):
@@ -1351,7 +1351,7 @@ class Executor:
                 continue
             setting = self.setting(ref)
             if setting is not None and claim.changed and message.datapoint in setting.touches:
-                self._spawn(self._let_go(ref, f"another client wrote {message.datapoint}"))
+                self._spawn(self._drifted(ref, f"another client wrote {message.datapoint}"))
 
     async def _triggered(self, ref: str, message: FailsafeTriggered) -> None:
         """A fail-safe timeout in the controlled setting's route triggered while Thermaestro
@@ -1365,7 +1365,7 @@ class Executor:
         A restore that may have written a value of Thermaestro's own other than the
         baseline (in `put`: a baseline chosen anew and not taken, the gateway's answers lost
         or Thermaestro stopped meanwhile) is a change whose fate isn't known, until a
-        reading says which (`_after_put_back`). Which those values are is told from the
+        reading says which (`_after_restore`). Which those values are is told from the
         baseline in the controlled setting's own terms, so a report that names them waits
         for the setting's description, which its plugin may not have given yet as it
         starts."""
@@ -1404,11 +1404,11 @@ class Executor:
                         claim.pending = {"op": "set", "params": {"value": put[-1], "or": put}}
                         self._unresolved[ref] = triggered
                         token = self._recovering[ref] = object()
-                        self._spawn(self._after_put_back(ref, claim, token))
+                        self._spawn(self._after_restore(ref, claim, token))
                     await self._save(claim)
             elif claim is not None and message.outcome == "skipped" and claim.drift is None:
                 claim.drift = f"while Thermaestro was offline, it was changed to {message.found}"
-                await self._told_let_go(ref, claim)
+                await self._record_drift(ref, claim)
         args = {"setting": ref, "found": message.found}
         await self._audit.record(
             "core",
@@ -1468,7 +1468,7 @@ class Executor:
                 others = [o for o in others if not same(o, v, param)] + [v]
         return others
 
-    async def _after_put_back(self, ref: str, claim: Claim, token: object) -> None:
+    async def _after_restore(self, ref: str, claim: Claim, token: object) -> None:
         """A fail-safe timeout's restore that may have left a value of Thermaestro's own
         other than the baseline: once a fresh reading says which, the baseline is restored
         where it is that value. A baseline read means nothing is left to do, and someone
@@ -1503,14 +1503,14 @@ class Executor:
             if mine(ref):
                 self._recovering.pop(ref, None)
 
-    async def _let_go(self, ref: str, why: str) -> None:
+    async def _drifted(self, ref: str, why: str) -> None:
         claim = self.claims.get(ref)
         if claim is None or claim.drift is not None:
             return
         claim.drift = why
-        await self._told_let_go(ref, claim)
+        await self._record_drift(ref, claim)
 
-    async def _told_let_go(self, ref: str, claim: Claim) -> None:
+    async def _record_drift(self, ref: str, claim: Claim) -> None:
         """Store, log and record a released controlled setting (`claim.drift` set)."""
         await self._save(claim)
         log.warning("%s was changed by something else (%s): released", ref, claim.drift)
@@ -1569,7 +1569,7 @@ class Executor:
             up = found.up_since if found.up_since is not None else first
             other = self._other_device(claim)
             if other is not None:
-                await self._let_go(ref, other)
+                await self._drifted(ref, other)
                 return
             pending = claim.pending
             if setting.kind != "block" and setting.verify.kind == "readback":
@@ -1623,7 +1623,7 @@ class Executor:
             if not same(now, claim.last, param):
                 was = claim.last if claim.last is not None else claim.baseline
                 claim.drift = f"after a restart it reads {now}, not {was}"
-                await self._told_let_go(ref, claim)
+                await self._record_drift(ref, claim)
                 return True
             await self._save(claim)
             return False
@@ -1640,9 +1640,9 @@ class Executor:
                 try:
                     # What can't be restored now remains pending, and is tried again (`_retry`).
                     results = await self.restore("the planner stopped answering")
-                    if self.events is not None and self.put_back(results):
-                        put_back = Raise("restore.watchdog", "house", PUT_BACK)
-                        await self.events.moment("restore.watchdog", put_back)
+                    if self.events is not None and self.all_restored(results):
+                        restored = Raise("restore.watchdog", "house", ALL_RESTORED)
+                        await self.events.moment("restore.watchdog", restored)
                 except Exception as e:  # noqa: BLE001 - logged and raised as an event
                     failures.failed("watchdog", WATCHDOG, e, logger=log)
                 else:
@@ -1653,30 +1653,30 @@ class Executor:
         whatever mode they are now, and with the planner stopped too."""
         while True:
             await asyncio.sleep(self._poll_s)
-            for ref, owed in list(self._unrestored.items()):
+            for ref, unrestored in list(self._unrestored.items()):
                 claim = self.claims.get(ref)
                 if claim is None or claim.drift is not None or not claim.changed:
                     await self._restored(ref)
                     continue
                 found = self._host.instances.get(split(ref)[0])
-                if found is None or found.state is not State.UP or self._clock() < owed.due:
+                if found is None or found.state is not State.UP or self._clock() < unrestored.due:
                     continue
                 try:
-                    await self.restore(owed.why, [ref])
+                    await self.restore(unrestored.why, [ref])
                 except Exception as e:  # noqa: BLE001 - logged and raised as an event
-                    failures.failed("restore", PUTTING_BACK, e, where=ref, logger=log, moment=True)
+                    failures.failed("restore", RESTORING, e, where=ref, logger=log, moment=True)
 
     def _on_up(self, instance: str) -> None:
         """A plugin is back: what it still has to restore is tried at once."""
-        for ref, owed in self._unrestored.items():
+        for ref, unrestored in self._unrestored.items():
             if split(ref)[0] == instance:
-                owed.due = 0.0
+                unrestored.due = 0.0
 
-    async def _owe(self, ref: str, why: str, detail: str) -> None:
-        owed = self._unrestored.setdefault(ref, _Unrestored(why))
-        owed.tries += 1
-        doublings = min(owed.tries - 1, RETRY_DOUBLINGS)
-        owed.due = self._clock() + min(self._watchdog_s, RETRY_S * 2**doublings)
+    async def _retry_later(self, ref: str, why: str, detail: str) -> None:
+        unrestored = self._unrestored.setdefault(ref, _Unrestored(why))
+        unrestored.tries += 1
+        doublings = min(unrestored.tries - 1, RETRY_DOUBLINGS)
+        unrestored.due = self._clock() + min(self._watchdog_s, RETRY_S * 2**doublings)
         log.warning(
             "%s couldn't be restored to its original value (%s): it is tried again", ref, detail
         )

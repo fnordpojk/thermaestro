@@ -195,7 +195,7 @@ OCCUPANCY = {
     "disarmed": mark("Someone home: the alarm was disarmed at %(at)s."),
     "draw": mark("Someone home: hot water was drawn at %(at)s."),
     "activity": mark("Someone home: activity for half an hour from %(began)s."),
-    "start": mark("Not known yet: Thermaestro has only just started weighing the evidence."),
+    "start": mark("Not known yet: Thermaestro has only just started assessing the evidence."),
     "no_sources": mark(
         "Not known: there is no alarm, presence sensor or hot-water tank to tell it by."
     ),
@@ -230,10 +230,10 @@ def occupancy_source(name: str) -> str:
 WITHOUT = {
     "temperature": mark("Without it, heat loss and the pump's efficiency can't be planned ahead."),
     "temperature.p10": mark(
-        "Without it, the margin on firm intents comes from this house's own forecast errors only."
+        "Without it, only this house's own forecast errors show how far the forecast may miss."
     ),
     "temperature.p90": mark(
-        "Without it, the margin on firm intents comes from this house's own forecast errors only."
+        "Without it, only this house's own forecast errors show how far the forecast may miss."
     ),
     "dew_point": mark(
         "Without it or humidity, there's no defrost estimate, and indoor humidity can't be"
@@ -328,7 +328,7 @@ def own_device(kind: str) -> str:
     return i18n._(OWN_DEVICES[kind]) if kind in OWN_DEVICES else kind
 
 
-LEVERS = {
+SETTING_LABELS = {
     "heating.offset": mark("Heating offset"),
     "mode": mark("Hot-water mode"),
     "block": mark("Block its heating"),
@@ -393,7 +393,7 @@ KINDS = {
     "comfort_range": mark("Comfort"),
     "hot_water_by": mark("Hot water by"),
     "hot_water_minimum": mark("Lowest hot-water temperature"),
-    "priority_order": mark("Cost and comfort"),
+    "priority_order": mark("Priority order"),
     "auxiliary_policy": mark("The auxiliary heater"),
     "pool": mark("The pool"),
     "power_peak": mark("Power limit"),
@@ -632,7 +632,7 @@ OUTCOMES = {
 
 def setting(path: str) -> str:
     name = path.rpartition("/")[2]
-    return i18n._(LEVERS[name]) if name in LEVERS else name
+    return i18n._(SETTING_LABELS[name]) if name in SETTING_LABELS else name
 
 
 def choice(table: dict[str, str], key: str) -> str:

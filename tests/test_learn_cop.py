@@ -231,6 +231,7 @@ async def test_without_the_tanks_volume_it_says_so(tmp_path: Path) -> None:
         dhw = learnings.get(DHW, "dev:hp1")
         assert dhw is not None
         assert dhw.why == c.FEW  # the volume entered: now it waits for charges
+        assert c.FEW % dhw.args == f"0 of {c.WARM} charges or hours observed to learn from."
 
 
 def test_the_cop_is_shown_in_words() -> None:

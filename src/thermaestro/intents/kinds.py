@@ -17,7 +17,7 @@ from pydantic import JsonValue
 
 from .model import Context, Expectation, Intent, Strength, Target, Validity
 
-HANDS_OFF_MOST = timedelta(hours=48)
+PAUSE_MOST = timedelta(hours=48)
 BATH_GRACE = timedelta(hours=1)
 FIREPLACE = timedelta(hours=6)
 BOOST_MOST = timedelta(hours=4)
@@ -369,7 +369,7 @@ def away(
 
 
 def control_paused(until: datetime, *, principal: str, created: datetime) -> Intent:
-    """Thermaestro restores what it changed, and the pump runs on its own settings until
+    """Thermaestro restores what it changed, and the pump runs on its built-in control until
     `until`, at most 48 hours."""
     return _intent(
         "control_paused",
@@ -377,7 +377,7 @@ def control_paused(until: datetime, *, principal: str, created: datetime) -> Int
         principal,
         created,
         tier="control_paused",
-        validity=Validity(ends="at", at=min(until, created + HANDS_OFF_MOST)),
+        validity=Validity(ends="at", at=min(until, created + PAUSE_MOST)),
     )
 
 

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-05 03:19+0100\n"
+"POT-Creation-Date: 2026-12-05 22:17+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -687,6 +687,9 @@ msgstr ""
 msgid "Asked now"
 msgstr ""
 
+msgid "Assessing whether anyone is home"
+msgstr ""
+
 msgid "At"
 msgstr ""
 
@@ -962,7 +965,7 @@ msgstr ""
 #, python-format
 msgid ""
 "Control paused until %(until)s: Thermaestro restores what it changed, and"
-" the pump runs on its own settings."
+" the pump runs on its built-in control."
 msgstr ""
 
 msgid "Control port"
@@ -975,15 +978,6 @@ msgid "Cooler, please"
 msgstr ""
 
 msgid "Copy it now: it is shown only this once."
-msgstr ""
-
-msgid "Cost and comfort"
-msgstr ""
-
-msgid "Cost and comfort: whether to shift by price, and what gives way first"
-msgstr ""
-
-msgid "Cost stance"
 msgstr ""
 
 msgid "Counts"
@@ -1580,22 +1574,7 @@ msgstr ""
 msgid "Keep the change, and take control from there"
 msgstr ""
 
-msgid "Keeping a plugin's restart in the audit log"
-msgstr ""
-
-msgid "Keeping forecasts to score them"
-msgstr ""
-
-msgid "Keeping how often each sensor reports"
-msgstr ""
-
 msgid "Keeping the intents up to date"
-msgstr ""
-
-msgid "Keeping the round's decisions"
-msgstr ""
-
-msgid "Keeping what a plugin described"
 msgstr ""
 
 msgid "Key"
@@ -2053,7 +2032,7 @@ msgstr ""
 msgid "Not known well enough to be changed unattended on this pump."
 msgstr ""
 
-msgid "Not known yet: Thermaestro has only just started weighing the evidence."
+msgid "Not known yet: Thermaestro has only just started assessing the evidence."
 msgstr ""
 
 msgid ""
@@ -2444,6 +2423,12 @@ msgid ""
 "four weeks, and drawn dashed. The plan firms up when they are published."
 msgstr ""
 
+msgid "Priority order"
+msgstr ""
+
+msgid "Priority order: what yields first, and whether to shift by price"
+msgstr ""
+
 msgid "Protocol"
 msgstr ""
 
@@ -2463,9 +2448,6 @@ msgid "Published verification"
 msgstr ""
 
 msgid "Pump"
-msgstr ""
-
-msgid "Putting a setting back"
 msgstr ""
 
 msgid "Quantity"
@@ -2543,6 +2525,9 @@ msgstr ""
 msgid "Recorded for %(span)s; a day is needed."
 msgstr ""
 
+msgid "Recording a plugin's restart in the audit log"
+msgstr ""
+
 msgid "Refused."
 msgstr ""
 
@@ -2577,6 +2562,9 @@ msgid "Restarts"
 msgstr ""
 
 msgid "Restore value"
+msgstr ""
+
+msgid "Restoring a setting"
 msgstr ""
 
 msgid "Restoring it is recommended."
@@ -2890,6 +2878,18 @@ msgid "Stop temperature"
 msgstr ""
 
 msgid "Stop temperature, periodic increase"
+msgstr ""
+
+msgid "Storing forecasts to score them"
+msgstr ""
+
+msgid "Storing how often each sensor reports"
+msgstr ""
+
+msgid "Storing the round's decisions"
+msgstr ""
+
+msgid "Storing what a plugin described"
 msgstr ""
 
 msgid "Subscribed power"
@@ -3279,7 +3279,7 @@ msgstr ""
 msgid "The warmest a charge has made the top"
 msgstr ""
 
-msgid "The watchdog putting the settings back"
+msgid "The watchdog restoring the settings"
 msgstr ""
 
 msgid "The water"
@@ -3309,8 +3309,8 @@ msgid "Thermaestro restores it to"
 msgstr ""
 
 msgid ""
-"Thermaestro restores what it changed, and the pump runs on its own "
-"settings."
+"Thermaestro restores what it changed, and the pump runs on its built-in "
+"control."
 msgstr ""
 
 msgid ""
@@ -3500,9 +3500,6 @@ msgid "Weather"
 msgstr ""
 
 msgid "Weather entity"
-msgstr ""
-
-msgid "Weighing whether anyone is home"
 msgstr ""
 
 msgid "Well insulated"
@@ -3698,6 +3695,11 @@ msgstr ""
 msgid "Without it, heat loss and the pump's efficiency can't be planned ahead."
 msgstr ""
 
+msgid ""
+"Without it, only this house's own forecast errors show how far the "
+"forecast may miss."
+msgstr ""
+
 msgid "Without it, sun gains can't be planned ahead, only learned afterward."
 msgstr ""
 
@@ -3710,11 +3712,6 @@ msgid ""
 msgstr ""
 
 msgid "Without it, the extra heat loss in wind can't be planned ahead."
-msgstr ""
-
-msgid ""
-"Without it, the margin on firm intents comes from this house's own "
-"forecast errors only."
 msgstr ""
 
 msgid "Working out the prices"
@@ -4040,7 +4037,7 @@ msgstr ""
 msgid "contended"
 msgstr ""
 
-msgid "control is paused: the pump runs on its own settings"
+msgid "control is paused: the pump runs on its built-in control"
 msgstr ""
 
 msgid "control paused for 2 days"
@@ -4156,7 +4153,9 @@ msgstr ""
 msgid "expensive hours: the auxiliary heater kept off"
 msgstr ""
 
-msgid "expensive hours: the pump's own hot-water charges blocked"
+msgid ""
+"expensive hours: the hot-water charges the pump starts by itself are "
+"blocked"
 msgstr ""
 
 msgid "extra hot water"
@@ -4404,9 +4403,6 @@ msgid "no"
 msgstr ""
 
 msgid "no answer in time"
-msgstr ""
-
-msgid "no cost/comfort balance: the pump's built-in offset"
 msgstr ""
 
 msgid "no prices yet: comfort only, no shifting by price"
@@ -4758,12 +4754,6 @@ msgstr ""
 msgid "the auxiliary heater: %(policy)s"
 msgstr ""
 
-#, python-format
-msgid ""
-"the band is too narrow for price to move the target, which stays %(edge)s"
-" °C inside each edge"
-msgstr ""
-
 msgid "the base price"
 msgstr ""
 
@@ -4777,6 +4767,12 @@ msgid ""
 msgstr ""
 
 msgid "the climate system's supply temperature"
+msgstr ""
+
+#, python-format
+msgid ""
+"the comfort range is too narrow for price to move the target, which stays"
+" %(edge)s °C inside each edge"
 msgstr ""
 
 msgid "the compressor's draw isn't known"
@@ -4834,6 +4830,23 @@ msgstr ""
 msgid "the hot water's temperature isn't known: the pump may charge again"
 msgstr ""
 
+msgid ""
+"the hot-water charges the pump starts by itself are blocked until a cheap"
+" hour"
+msgstr ""
+
+#, python-format
+msgid ""
+"the hot-water charges the pump starts by itself are blocked; the cheapest"
+" charge before the hot water nears its minimum temperature starts at "
+"%(when)s"
+msgstr ""
+
+msgid ""
+"the hot-water charges the pump starts by itself are blocked; the hot "
+"water stays above its minimum temperature while prices are known"
+msgstr ""
+
 #, python-format
 msgid "the house at most %(kw)s kW"
 msgstr ""
@@ -4866,12 +4879,14 @@ msgid "the plan uses the auxiliary heater: as the pump has it"
 msgstr ""
 
 #, python-format
-msgid "the plan: the pump's own hot-water charges blocked; it charges at %(when)s"
+msgid ""
+"the plan: the hot-water charges the pump starts by itself are blocked; it"
+" charges at %(when)s"
 msgstr ""
 
 msgid ""
-"the plan: the pump's own hot-water charges blocked; no charge is needed "
-"before then"
+"the plan: the hot-water charges the pump starts by itself are blocked; no"
+" charge is needed before then"
 msgstr ""
 
 msgid "the pool can't be changed here: the pump's built-in pool control stays"
@@ -4918,20 +4933,6 @@ msgid "the pump's heating stop has heating off"
 msgstr ""
 
 msgid "the pump's heating stop has heating off: its built-in offset"
-msgstr ""
-
-msgid "the pump's own hot-water charges blocked until a cheap hour"
-msgstr ""
-
-#, python-format
-msgid ""
-"the pump's own hot-water charges blocked; the cheapest charge before the "
-"hot water nears its minimum temperature starts at %(when)s"
-msgstr ""
-
-msgid ""
-"the pump's own hot-water charges blocked; the hot water stays above its "
-"minimum temperature while prices are known"
 msgstr ""
 
 msgid "the pump's periodic increase is off: no block"
