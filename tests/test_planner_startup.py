@@ -252,3 +252,47 @@ async def test_a_round_waits_for_the_planning_lock_within_its_budget(
             said = await asyncio.gather(*answers)
         assert said == [[], [], []]
         assert not p._planning.locked()
+
+
+async def test_control_paused_lets_the_rules_restore_whichever_planner_drives(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the optimizer driving, what it covers would otherwise drop the rules' restores."""
+    from thermaestro.planner.model import Decision
+    from thermaestro.store import Control
+
+    ref = "pump:hp1/cs1/heating.offset"
+    restore = [Decision(ref, "restore", rank=1)]
+    monkeypatch.setattr(rules, "plan", lambda sit: restore)
+    async with await Database.open(tmp_path / "t.db") as db:
+        await db.put(Control(planner="optimizer"))
+        p = planner(db, tmp_path, cast(Any, None))
+        p.optimizer = Optimizer(db, Values(db), cast(Any, None), cast(Any, None))
+        p._resolver = cast(Any, object())
+        planned = Optimized(
+            True, decisions=[Decision(ref, "set", {"value": 2})], covered=frozenset({ref})
+        )
+
+        async def run(sit: Any, resolver: Any) -> Optimized:
+            return planned
+
+        async def nothing(*args: Any, **kwargs: Any) -> None:
+            return None
+
+        p.optimizer.run = run  # type: ignore[method-assign]
+        p._keep = nothing  # type: ignore[method-assign]
+        p._assure = nothing  # type: ignore[method-assign]
+
+        def sit(paused: datetime | None) -> Any:
+            return SimpleNamespace(
+                force=SimpleNamespace(control_paused_until=paused),
+                now=NOW,
+                budget=None,
+                zone=UTC,
+                caps=SimpleNamespace(systems=frozenset()),
+                settings={},
+            )
+
+        assert await p._decide(sit(None), slot=True) == planned.decisions  # it drives
+        assert await p._decide(sit(NOW + timedelta(hours=2)), slot=True) == restore
+        assert await p._decide(sit(NOW + timedelta(hours=2)), slot=False) == restore

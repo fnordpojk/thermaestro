@@ -52,7 +52,7 @@
 
 <section id="now">
 <h2>{{ _("Now") }}</h2>
-{% if force.control_paused_until %}<p class="notice">{{ _("Control paused until %(until)s: Thermaestro changes nothing on the pump.", until=force.control_paused_until | when) }}</p>{% endif %}
+{% if force.control_paused_until %}<p class="notice">{{ _("Control paused until %(until)s: Thermaestro restores what it changed, and the pump runs on its own settings.", until=force.control_paused_until | when) }}</p>{% endif %}
 <ul>
 {% for b in force.bounds %}
   <li>{{ names.get(b.scope, b.scope) }}:
@@ -88,7 +88,7 @@
         {% endfor %}
         {% if i.kind == "warmer" %}<li>{{ _("%(offset)s °C on whatever comfort range is in force", offset="%+g" | format(i.parameters.offset)) }}</li>{% endif %}
         {% if i.kind == "away" %}<li>{{ _("Hot water down to its lowest, and the house ready again by the return.") }}</li>{% endif %}
-        {% if i.kind == "control_paused" %}<li>{{ _("Thermaestro changes nothing on the pump.") }}</li>{% endif %}
+        {% if i.kind == "control_paused" %}<li>{{ _("Thermaestro restores what it changed, and the pump runs on its own settings.") }}</li>{% endif %}
         {% if i.kind == "fireplace" %}<li>{{ _("Another heat source is warming the house: comfort eases off.") }}</li>{% endif %}
         {% if i.kind == "boost_now" %}<li>{{ _("One hot-water charge, now.") }}</li>{% endif %}
         {% for scope, lid in (i.parameters.get("presets") or {}).items() %}<li>{{ names.get(scope, scope) }}: {{ preset_name(lid) }}</li>{% endfor %}

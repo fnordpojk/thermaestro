@@ -37,7 +37,7 @@ REWORDED: dict[str, str] = {
     "Gives way to %(what_label)s: the plan has %(room)s at %(temp)s °C at %(time)s, below its %(low)s °C": "Yields to %(what_label)s: the plan has %(room)s at %(temp)s °C at %(time)s, below its %(low)s °C",
     "Gives way to %(what_label)s: the plan has the hot water at %(temp)s °C at %(time)s, short of %(least)s °C": "Yields to %(what_label)s: the plan has the hot water at %(temp)s °C at %(time)s, short of %(least)s °C",
     "Hands off": "Control paused",
-    "Hands off until %(until)s: Thermaestro changes nothing on the pump.": "Control paused until %(until)s: Thermaestro changes nothing on the pump.",
+    "Hands off until %(until)s: Thermaestro changes nothing on the pump.": "Control paused until %(until)s: Thermaestro restores what it changed, and the pump runs on its own settings.",
     "Heating is held off by the pump's heating stop: kept as learned until it heats.": "The pump's heating stop has heating off: the learned value stays as it is until it heats.",
     "Hold its heating off": "Block its heating",
     "Hot water floor": "Hot-water minimum temperature",

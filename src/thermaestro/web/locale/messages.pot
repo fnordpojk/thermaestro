@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-30 04:11+0100\n"
+"POT-Creation-Date: 2026-12-05 03:19+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -105,20 +105,6 @@ msgstr ""
 msgid ""
 "%(lead)s for the %(temp)s °C expected in %(hours)s hours, as the floor or"
 " radiators take that long"
-msgstr ""
-
-#, python-format
-msgid ""
-"%(setting)s couldn't be restored to its original value (%(why)s): it is "
-"tried again"
-msgstr ""
-
-#, python-format
-msgid "%(setting)s was released: %(why)s"
-msgstr ""
-
-#, python-format
-msgid "%(setting)s: mode"
 msgstr ""
 
 #, python-format
@@ -276,6 +262,10 @@ msgstr[0] ""
 msgstr[1] ""
 
 #, python-format
+msgid "%(observed)s of %(least)s charges or hours observed to learn from."
+msgstr ""
+
+#, python-format
 msgid "%(offset)s °C on whatever comfort range is in force"
 msgstr ""
 
@@ -336,7 +326,17 @@ msgid "%(room)s will reach %(temp)s °C, not %(low)s °C, by %(time)s"
 msgstr ""
 
 #, python-format
-msgid "%(observed)s of %(least)s charges or hours observed to learn from."
+msgid ""
+"%(setting)s couldn't be restored to its original value (%(why)s): it is "
+"tried again"
+msgstr ""
+
+#, python-format
+msgid "%(setting)s was released: %(why)s"
+msgstr ""
+
+#, python-format
+msgid "%(setting)s: mode"
 msgstr ""
 
 #, python-format
@@ -960,7 +960,9 @@ msgid "Control paused"
 msgstr ""
 
 #, python-format
-msgid "Control paused until %(until)s: Thermaestro changes nothing on the pump."
+msgid ""
+"Control paused until %(until)s: Thermaestro restores what it changed, and"
+" the pump runs on its own settings."
 msgstr ""
 
 msgid "Control port"
@@ -3286,9 +3288,6 @@ msgstr ""
 msgid "The whole house"
 msgstr ""
 
-msgid "Thermaestro changes nothing on the pump."
-msgstr ""
-
 msgid "Thermaestro gateway (with a key)"
 msgstr ""
 
@@ -3307,6 +3306,11 @@ msgid ""
 msgstr ""
 
 msgid "Thermaestro restores it to"
+msgstr ""
+
+msgid ""
+"Thermaestro restores what it changed, and the pump runs on its own "
+"settings."
 msgstr ""
 
 msgid ""
@@ -4034,6 +4038,9 @@ msgid "connecting"
 msgstr ""
 
 msgid "contended"
+msgstr ""
+
+msgid "control is paused: the pump runs on its own settings"
 msgstr ""
 
 msgid "control paused for 2 days"

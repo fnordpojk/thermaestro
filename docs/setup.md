@@ -91,7 +91,7 @@ HTTPS is on port 8443, with a certificate the installation makes for itself. It 
 
 Plain HTTP on port 8080 sends pages and the API to HTTPS, so a password or a login cookie never crosses the network unencrypted. It still answers `/health` and `/ready`, and every request from the machine itself (the container's health check, `thermaestro status` run there). A setup that needs plain HTTP, such as a proxy in front of Thermaestro on another machine, sets `http = "serve"` in the start-up file; the login cookie is then sent over HTTP too, so the network between must be trusted. `https = false` turns HTTPS off, and plain HTTP serves everything.
 
-Everyone logs in, also on the home network. Changes under some rights (users, secrets, plugins) ask for your password again if you last entered it more than 15 minutes ago.
+Everyone logs in, also on the home network. Changes under some rights (users, secrets, plugins, switching controlled settings, and changing the pump's settings directly) ask for your password again if you last entered it more than 15 minutes ago.
 
 ## The setup pages
 
@@ -329,7 +329,7 @@ Choose NibePi's `config.json` and **Read it**. The page shows what it would make
 
 **Intents** in the menu says what applies now, lists what has been asked for, with when each ends and who asked, and takes new requests. Each one asked for folds out to show what it holds: its comfort ranges, temperatures and times, the presets it picks, how much it matters, its state and when it was asked. **Change** under it opens a form filled in with what it holds; **Save** changes it in place, checked as a new request would be. Whoever may end an intent may change it. What Thermaestro first took from how the pump runs is marked; **Keep it** makes it the household's own, as changing it does.
 
-- **Temporary** (also on the overview): warmer or cooler, until the pattern next changes, at most a day; a bath by a time; one extra charge of hot water now; a fireplace; away until a time, with a preset for each climate system; guests; control paused for up to 48 hours. Each ends by itself, and **End** ends it sooner.
+- **Temporary** (also on the overview): warmer or cooler, until the pattern next changes, at most a day; a bath by a time; one extra charge of hot water now; a fireplace; away until a time, with a preset for each climate system; guests; control paused for up to 48 hours, which restores what Thermaestro changed so the pump runs on its own settings. Each ends by itself, and **End** ends it sooner.
   - It shows once there is something to control: a climate system or a hot-water tank. After a restart, that is once the pump has been read.
   - The usual ones are buttons: **Warmer**, **Cooler**, **Extra hot water**, **Away** and **Fireplace**.
   - Anything else can be said in words, in English, Swedish or German: "a bath at 19:30", "borta till söndag", "Gäste bis morgen 18 Uhr", "lite varmare till 22", "control paused for 2 days". Thermaestro reads it with rules of its own (nothing is sent anywhere) and answers with what it understood, as a form to check and change; nothing is asked until **Ask for it**. What it can't tell, such as when you're back, is left for you to fill in, and what it doesn't understand is answered with examples.

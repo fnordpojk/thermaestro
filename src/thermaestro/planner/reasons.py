@@ -6,6 +6,8 @@ messages themselves (`HELD_BACK`)."""
 
 from .model import mark
 
+CONTROL_PAUSED = mark("control is paused: the pump runs on its own settings")
+
 # --- heating, with room sensors ------------------------------------------------------------
 
 BELOW = mark("%(room)s is %(temp)s °C, below its %(low)s °C: more heat")

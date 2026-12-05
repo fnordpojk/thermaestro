@@ -369,7 +369,8 @@ def away(
 
 
 def control_paused(until: datetime, *, principal: str, created: datetime) -> Intent:
-    """Thermaestro changes nothing on the pump until `until`, at most 48 hours."""
+    """Thermaestro restores what it changed, and the pump runs on its own settings until
+    `until`, at most 48 hours."""
     return _intent(
         "control_paused",
         "house",

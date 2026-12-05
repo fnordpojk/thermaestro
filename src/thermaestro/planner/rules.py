@@ -29,8 +29,9 @@
   room is below its comfort range or the minimum temperature needs it. A charge planned
   ahead, for the minimum or a `should` hot-water time, is planned outside quiet hours, and
   waits while the house's load and the charge would be over the power limit. Control paused
-  asks for nothing; with shifting by price off or no prices nothing moves by price; with the
-  write budget spent only ranks 1 to 3 still change a controlled setting.
+  restores everything Thermaestro changed, and asks for nothing else; with shifting by price
+  off or no prices nothing moves by price; with the write budget spent only ranks 1 to 3
+  still change a controlled setting.
 - **Price's place in the order:** what the household placed below price is met only where
   the price allows. A `should` hot-water time then gets a charge only in a cheap hour; a
   room below its comfort range isn't warmed in an expensive hour, nor one above it cooled
@@ -131,7 +132,7 @@ def plan(sit: Situation) -> list[Decision]:
     """Everything the planner asks for now, most important first. Prices not published
     yet aren't used: the rules consider only what is known."""
     if sit.force.control_paused_until is not None and sit.now < sit.force.control_paused_until:
-        return []
+        return paused(sit)
     if any(p.estimated for p in sit.prices):
         sit = replace(sit, prices=[p for p in sit.prices if not p.estimated])
     if sit.slot:
@@ -300,6 +301,18 @@ def _name(scope: str) -> str:
 
 def _restore(setting: SettingState, why: Part, rank: int = PRICE_RANK) -> list[Decision]:
     return [Decision(setting.ref, "restore", rank=rank, **said(why))] if _changed(setting) else []
+
+
+def paused(sit: Situation) -> list[Decision]:
+    """Control paused: every controlled setting Thermaestro changed is restored, each round, so
+    the pump runs on its own settings and a block can't keep the hot water below its minimum
+    temperature. A one-shot setting runs its course."""
+    return [
+        d
+        for ref, setting in sorted(sit.settings.items())
+        if setting.kind != "one_shot"
+        for d in _restore(setting, part(R.CONTROL_PAUSED), 1)
+    ]
 
 
 # --- heating ------------------------------------------------------------------------------

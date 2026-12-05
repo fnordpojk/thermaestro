@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Thermaestro 0.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-30 04:11+0100\n"
+"POT-Creation-Date: 2026-12-05 03:19+0100\n"
 "PO-Revision-Date: 2026-10-08 02:28+0200\n"
 "Last-Translator: \n"
 "Language: de\n"
@@ -106,20 +106,6 @@ msgid ""
 msgstr ""
 "%(lead)s für die %(temp)s °C, die in %(hours)s Stunden erwartet werden, da Fußboden "
 "oder Heizkörper so lange brauchen"
-
-#, python-format
-msgid "%(setting)s couldn't be restored to its original value (%(why)s): it is tried again"
-msgstr ""
-"%(setting)s konnte nicht auf seinen ursprünglichen Wert zurückgesetzt werden (%(why)s):"
-" es wird erneut versucht"
-
-#, python-format
-msgid "%(setting)s was released: %(why)s"
-msgstr "%(setting)s wurde freigegeben: %(why)s"
-
-#, python-format
-msgid "%(setting)s: mode"
-msgstr "%(setting)s: Modus"
 
 #, python-format
 msgid "%(n)s couldn't be read, so they aren't compared."
@@ -276,6 +262,10 @@ msgstr[0] "%(num)s Zapfung"
 msgstr[1] "%(num)s Zapfungen"
 
 #, python-format
+msgid "%(observed)s of %(least)s charges or hours observed to learn from."
+msgstr "%(observed)s von %(least)s Ladungen oder Stunden beobachtet, um daraus zu lernen."
+
+#, python-format
 msgid "%(offset)s °C on whatever comfort range is in force"
 msgstr "%(offset)s °C auf dem jeweils geltenden Komfortbereich"
 
@@ -340,8 +330,18 @@ msgid "%(room)s will reach %(temp)s °C, not %(low)s °C, by %(time)s"
 msgstr "%(room)s erreicht bis %(time)s %(temp)s °C, nicht %(low)s °C"
 
 #, python-format
-msgid "%(observed)s of %(least)s charges or hours observed to learn from."
-msgstr "%(observed)s von %(least)s Ladungen oder Stunden beobachtet, um daraus zu lernen."
+msgid "%(setting)s couldn't be restored to its original value (%(why)s): it is tried again"
+msgstr ""
+"%(setting)s konnte nicht auf seinen ursprünglichen Wert zurückgesetzt werden "
+"(%(why)s): es wird erneut versucht"
+
+#, python-format
+msgid "%(setting)s was released: %(why)s"
+msgstr "%(setting)s wurde freigegeben: %(why)s"
+
+#, python-format
+msgid "%(setting)s: mode"
+msgstr "%(setting)s: Modus"
 
 #, python-format
 msgid "%(start)s–%(end)s"
@@ -789,8 +789,8 @@ msgstr "Hat sich in der letzten Woche verhalten, wie es soll."
 #, python-format
 msgid "Behaved as it should when last observed, %(observed)s; not observed since."
 msgstr ""
-"Hat sich wie vorgesehen verhalten, als es zuletzt beobachtet wurde, %(observed)s; seitdem"
-" nicht beobachtet."
+"Hat sich wie vorgesehen verhalten, als es zuletzt beobachtet wurde, %(observed)s; "
+"seitdem nicht beobachtet."
 
 msgid ""
 "Bias / mean error in kelvin, with the number of comparisons. Shown once there are a "
@@ -1017,8 +1017,12 @@ msgid "Control paused"
 msgstr "Steuerung pausiert"
 
 #, python-format
-msgid "Control paused until %(until)s: Thermaestro changes nothing on the pump."
-msgstr "Steuerung pausiert bis %(until)s: Thermaestro ändert nichts an der Pumpe."
+msgid ""
+"Control paused until %(until)s: Thermaestro restores what it changed, and the pump "
+"runs on its own settings."
+msgstr ""
+"Steuerung pausiert bis %(until)s: Thermaestro stellt zurück, was es geändert hat, und"
+" die Pumpe läuft mit ihren eigenen Einstellungen."
 
 msgid "Control port"
 msgstr "Steuerport"
@@ -3530,9 +3534,6 @@ msgstr "Das Wasser"
 msgid "The whole house"
 msgstr "Das ganze Haus"
 
-msgid "Thermaestro changes nothing on the pump."
-msgstr "Thermaestro ändert nichts an der Pumpe."
-
 msgid "Thermaestro gateway (with a key)"
 msgstr "Thermaestro-Gateway (mit Schlüssel)"
 
@@ -3559,6 +3560,11 @@ msgstr ""
 
 msgid "Thermaestro restores it to"
 msgstr "Thermaestro setzt sie zurück auf"
+
+msgid "Thermaestro restores what it changed, and the pump runs on its own settings."
+msgstr ""
+"Thermaestro stellt zurück, was es geändert hat, und die Pumpe läuft mit ihren eigenen"
+" Einstellungen."
 
 msgid ""
 "Thermaestro starts from these until it has learned the house: how slowly each climate"
@@ -3719,10 +3725,12 @@ msgid "Validated"
 msgstr "Validiert"
 
 #, python-format
-msgid "Validated when last evaluated, %(observed)s; too little data since to evaluate it again."
+msgid ""
+"Validated when last evaluated, %(observed)s; too little data since to evaluate it "
+"again."
 msgstr ""
-"Validiert bei der letzten Auswertung, %(observed)s; seitdem zu wenig Daten, um sie erneut"
-" auszuwerten."
+"Validiert bei der letzten Auswertung, %(observed)s; seitdem zu wenig Daten, um sie "
+"erneut auszuwerten."
 
 msgid "Value"
 msgstr "Wert"
@@ -3927,8 +3935,8 @@ msgstr "Welcher Anbieter wofür"
 
 #, python-format
 msgid ""
-"While Thermaestro was offline, the gateway found %(setting)s changed by someone else, "
-"to %(found)s, and left it"
+"While Thermaestro was offline, the gateway found %(setting)s changed by someone else,"
+" to %(found)s, and left it"
 msgstr ""
 "Während Thermaestro offline war, fand das Gateway %(setting)s von jemand anderem auf "
 "%(found)s geändert vor und ließ es so"
@@ -3944,16 +3952,16 @@ msgid ""
 "While Thermaestro was offline, the gateway tried to restore %(setting)s, and got no "
 "answer"
 msgstr ""
-"Während Thermaestro offline war, versuchte das Gateway, %(setting)s zurückzusetzen, und"
-" bekam keine Antwort"
+"Während Thermaestro offline war, versuchte das Gateway, %(setting)s zurückzusetzen, "
+"und bekam keine Antwort"
 
 #, python-format
 msgid ""
-"While Thermaestro was offline, the gateway tried to restore %(setting)s, and the pump "
-"refused"
+"While Thermaestro was offline, the gateway tried to restore %(setting)s, and the pump"
+" refused"
 msgstr ""
-"Während Thermaestro offline war, versuchte das Gateway, %(setting)s zurückzusetzen, und"
-" die Pumpe lehnte ab"
+"Während Thermaestro offline war, versuchte das Gateway, %(setting)s zurückzusetzen, "
+"und die Pumpe lehnte ab"
 
 msgid "Who"
 msgstr "Wer"
@@ -4353,6 +4361,9 @@ msgstr "verbindet"
 
 msgid "contended"
 msgstr "belegt"
+
+msgid "control is paused: the pump runs on its own settings"
+msgstr "die Steuerung ist pausiert: die Pumpe läuft mit ihren eigenen Einstellungen"
 
 msgid "control paused for 2 days"
 msgstr "Steuerung pausiert für 2 Tage"

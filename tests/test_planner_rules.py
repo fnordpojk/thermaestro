@@ -714,12 +714,25 @@ def test_boost_now() -> None:
 # --- what holds everything back -----------------------------------------------------------
 
 
-def test_control_paused_asks_for_nothing() -> None:
+def test_control_paused_restores_what_thermaestro_changed() -> None:
+    """The pump runs on its own settings: a block left active would keep the hot water below
+    its minimum temperature for as long as control is paused."""
     control_paused = kinds.control_paused(NOW + timedelta(hours=2), principal="user:a", created=NOW)
-    assert (
-        rules.plan(situation([comfort_range(), minimum(40.0), control_paused], temp=18.0, top=30.0))
-        == []
+    intents = [comfort_range(), minimum(40.0), control_paused]
+    changed = {
+        OFFSET: SettingState(OFFSET, "setting", -10, 10, 1, current=3, baseline=0),
+        BLOCK: SettingState(BLOCK, "block", active=True, failsafe=True),
+        BOOST: SettingState(BOOST, "one_shot", active=True),  # runs its course
+    }
+    found = rules.plan(situation(intents, temp=18.0, top=30.0, settings=changed))
+    assert sorted((d.setting, d.op, d.rank) for d in found) == sorted(
+        [(OFFSET, "restore", 1), (BLOCK, "restore", 1)]
     )
+    # Between slots too, and with the day's write budget spent.
+    between = situation(intents, top=30.0, settings=changed, slot=False, budget=(50, 50))
+    assert {d.setting for d in rules.plan(between)} == {OFFSET, BLOCK}
+    # Nothing changed: nothing is asked for.
+    assert rules.plan(situation(intents, temp=18.0, top=30.0)) == []
 
 
 def test_a_spent_budget_leaves_only_the_top_ranks() -> None:

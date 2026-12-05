@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Thermaestro 0.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-30 04:11+0100\n"
+"POT-Creation-Date: 2026-12-05 03:19+0100\n"
 "PO-Revision-Date: 2026-10-08 02:28+0200\n"
 "Last-Translator: \n"
 "Language: sv\n"
@@ -104,20 +104,6 @@ msgid ""
 msgstr ""
 "%(lead)s för de %(temp)s °C som väntas om %(hours)s timmar, eftersom golvet eller "
 "radiatorerna tar så lång tid"
-
-#, python-format
-msgid "%(setting)s couldn't be restored to its original value (%(why)s): it is tried again"
-msgstr ""
-"%(setting)s kunde inte återställas till sitt ursprungliga värde (%(why)s): det görs nya"
-" försök"
-
-#, python-format
-msgid "%(setting)s was released: %(why)s"
-msgstr "%(setting)s släpptes: %(why)s"
-
-#, python-format
-msgid "%(setting)s: mode"
-msgstr "%(setting)s: läge"
 
 #, python-format
 msgid "%(n)s couldn't be read, so they aren't compared."
@@ -272,6 +258,10 @@ msgstr[0] "%(num)s tappning"
 msgstr[1] "%(num)s tappningar"
 
 #, python-format
+msgid "%(observed)s of %(least)s charges or hours observed to learn from."
+msgstr "%(observed)s av %(least)s laddningar eller timmar observerade att lära av."
+
+#, python-format
 msgid "%(offset)s °C on whatever comfort range is in force"
 msgstr "%(offset)s °C på det komfortintervall som gäller"
 
@@ -336,8 +326,18 @@ msgid "%(room)s will reach %(temp)s °C, not %(low)s °C, by %(time)s"
 msgstr "%(room)s når %(temp)s °C, inte %(low)s °C, till kl. %(time)s"
 
 #, python-format
-msgid "%(observed)s of %(least)s charges or hours observed to learn from."
-msgstr "%(observed)s av %(least)s laddningar eller timmar observerade att lära av."
+msgid "%(setting)s couldn't be restored to its original value (%(why)s): it is tried again"
+msgstr ""
+"%(setting)s kunde inte återställas till sitt ursprungliga värde (%(why)s): det görs "
+"nya försök"
+
+#, python-format
+msgid "%(setting)s was released: %(why)s"
+msgstr "%(setting)s släpptes: %(why)s"
+
+#, python-format
+msgid "%(setting)s: mode"
+msgstr "%(setting)s: läge"
 
 #, python-format
 msgid "%(start)s–%(end)s"
@@ -776,8 +776,8 @@ msgstr "Betedde sig som det ska under den senaste veckan."
 #, python-format
 msgid "Behaved as it should when last observed, %(observed)s; not observed since."
 msgstr ""
-"Betedde sig som det ska när det senast observerades, %(observed)s; inte observerat sedan "
-"dess."
+"Betedde sig som det ska när det senast observerades, %(observed)s; inte observerat "
+"sedan dess."
 
 msgid ""
 "Bias / mean error in kelvin, with the number of comparisons. Shown once there are a "
@@ -1001,8 +1001,12 @@ msgid "Control paused"
 msgstr "Styrning pausad"
 
 #, python-format
-msgid "Control paused until %(until)s: Thermaestro changes nothing on the pump."
-msgstr "Styrning pausad till %(until)s: Thermaestro ändrar ingenting på pumpen."
+msgid ""
+"Control paused until %(until)s: Thermaestro restores what it changed, and the pump "
+"runs on its own settings."
+msgstr ""
+"Styrning pausad till %(until)s: Thermaestro återställer det den ändrat, och pumpen "
+"går på sina egna inställningar."
 
 msgid "Control port"
 msgstr "Kontrollport"
@@ -3472,9 +3476,6 @@ msgstr "Vattnet"
 msgid "The whole house"
 msgstr "Hela huset"
 
-msgid "Thermaestro changes nothing on the pump."
-msgstr "Thermaestro ändrar ingenting på pumpen."
-
 msgid "Thermaestro gateway (with a key)"
 msgstr "Thermaestros gateway (med nyckel)"
 
@@ -3501,6 +3502,9 @@ msgstr ""
 
 msgid "Thermaestro restores it to"
 msgstr "Thermaestro återställer den till"
+
+msgid "Thermaestro restores what it changed, and the pump runs on its own settings."
+msgstr "Thermaestro återställer det den ändrat, och pumpen går på sina egna inställningar."
 
 msgid ""
 "Thermaestro starts from these until it has learned the house: how slowly each climate"
@@ -3659,10 +3663,12 @@ msgid "Validated"
 msgstr "Validerad"
 
 #, python-format
-msgid "Validated when last evaluated, %(observed)s; too little data since to evaluate it again."
+msgid ""
+"Validated when last evaluated, %(observed)s; too little data since to evaluate it "
+"again."
 msgstr ""
-"Validerad när den senast utvärderades, %(observed)s; för lite data sedan dess för att "
-"utvärdera den igen."
+"Validerad när den senast utvärderades, %(observed)s; för lite data sedan dess för att"
+" utvärdera den igen."
 
 msgid "Value"
 msgstr "Värde"
@@ -3861,8 +3867,8 @@ msgstr "Vilken leverantör för vad"
 
 #, python-format
 msgid ""
-"While Thermaestro was offline, the gateway found %(setting)s changed by someone else, "
-"to %(found)s, and left it"
+"While Thermaestro was offline, the gateway found %(setting)s changed by someone else,"
+" to %(found)s, and left it"
 msgstr ""
 "Medan Thermaestro var offline fann gatewayen %(setting)s ändrad av någon annan, till "
 "%(found)s, och lät den vara"
@@ -3870,21 +3876,21 @@ msgstr ""
 #, python-format
 msgid "While Thermaestro was offline, the gateway restored %(setting)s to its original value"
 msgstr ""
-"Medan Thermaestro var offline återställde gatewayen %(setting)s till sitt ursprungliga "
-"värde"
+"Medan Thermaestro var offline återställde gatewayen %(setting)s till sitt "
+"ursprungliga värde"
 
 #, python-format
 msgid ""
 "While Thermaestro was offline, the gateway tried to restore %(setting)s, and got no "
 "answer"
 msgstr ""
-"Medan Thermaestro var offline försökte gatewayen återställa %(setting)s, men fick inget"
-" svar"
+"Medan Thermaestro var offline försökte gatewayen återställa %(setting)s, men fick "
+"inget svar"
 
 #, python-format
 msgid ""
-"While Thermaestro was offline, the gateway tried to restore %(setting)s, and the pump "
-"refused"
+"While Thermaestro was offline, the gateway tried to restore %(setting)s, and the pump"
+" refused"
 msgstr ""
 "Medan Thermaestro var offline försökte gatewayen återställa %(setting)s, och pumpen "
 "vägrade"
@@ -4269,6 +4275,9 @@ msgstr "ansluter"
 
 msgid "contended"
 msgstr "upptagen"
+
+msgid "control is paused: the pump runs on its own settings"
+msgstr "styrningen är pausad: pumpen går på sina egna inställningar"
 
 msgid "control paused for 2 days"
 msgstr "styrning pausad i 2 dagar"

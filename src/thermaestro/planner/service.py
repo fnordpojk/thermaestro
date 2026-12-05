@@ -483,7 +483,13 @@ class Planner:
             theirs = await self.optimizer.between(sit)
         if sit.budget is not None and sit.budget[0] >= sit.budget[1]:
             theirs = [d for d in theirs if d.rank <= rules.WEAR_RANK]
-        driving = control.planner == "optimizer" and optimized is not None and optimized.ok
+        # Control paused: the rules restore everything, whichever planner drives.
+        driving = (
+            control.planner == "optimizer"
+            and optimized is not None
+            and optimized.ok
+            and not control_paused
+        )
         chosen = ruled
         if driving and optimized is not None:
             chosen = [d for d in ruled if d.setting not in optimized.covered] + theirs
