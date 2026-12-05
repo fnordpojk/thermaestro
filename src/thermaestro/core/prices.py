@@ -53,6 +53,8 @@ SLOT = timedelta(minutes=15)
 CARRY = timedelta(days=7)
 """How far back a split total's last adders are looked for."""
 EXPECTED_ROLES = ("energy.spot", "tax.energy", "grid.transfer")
+STANDS_IN = {"grid.transfer": ("grid.tou",)}
+"""An expected role another gives instead: a grid fee by time of day is the grid fee."""
 CHECK_RELATIVE = 0.01
 CHECK_ABSOLUTE = 0.001
 """A check differs where the stack and the series are further apart than 1 % of the
@@ -219,7 +221,11 @@ def check(
             problems.append(f"VAT would be charged on {id}, which already includes it")
     if len(units) > 1:
         problems.append(f"the layers are in different units: {', '.join(sorted(units))}")
-    left_out = [role for role in EXPECTED_ROLES if role not in counted]
+    left_out = [
+        role
+        for role in EXPECTED_ROLES
+        if role not in counted and not any(other in counted for other in STANDS_IN.get(role, ()))
+    ]
     warnings = [
         f"no layer for {role}: each kWh is priced too low, for the plan as for the bill"
         for role in left_out

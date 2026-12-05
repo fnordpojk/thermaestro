@@ -106,6 +106,9 @@ async def test_a_time_of_use_rule_is_a_layer_of_the_stack(db: Database) -> None:
     by_hour = {s.start.astimezone(STOCKHOLM).hour: s.total for s in stack.slots}
     assert by_hour[3] == pytest.approx(1.25 * (0.59016 + 0.10))
     assert by_hour[8] == pytest.approx(1.25 * (0.59016 + 0.50))
+    # It is the grid fee: only the energy tax is missing.
+    assert stack.left_out == ["tax.energy"]
+    assert not any("grid.transfer" in w for w in stack.warnings)
 
 
 async def test_a_rule_layer_that_cant_be_used_is_refused(db: Database) -> None:
