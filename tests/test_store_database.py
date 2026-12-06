@@ -1205,7 +1205,8 @@ async def test_the_house_model_is_three_lags_and_its_rooms_the_median(tmp_path: 
     """Migration 48: a stored house model (and its validated copy) is its single fit as one
     of `fits`; a stored day's room is its climate system's rooms' median, from the 15-minute
     means where no raw is kept and the raw after, an unusable room left out and the rest of
-    the day as stored; a fit outside a house's range is said in today's words."""
+    the day as stored; an hour with no samples left to work it out from keeps its room as
+    stored; a fit outside a house's range is said in today's words."""
     path = tmp_path / "thermaestro.db"
     async with await Database.open(path):
         pass
@@ -1232,6 +1233,13 @@ async def test_the_house_model_is_three_lags_and_its_rooms_the_median(tmp_path: 
                 "wind": 2.0,
                 "skip": "airing",
             },
+        ],
+    }
+    later = t0 + 3 * 86_400
+    unread: dict[str, Any] = {
+        "day": "2026-09-26",
+        "hours": [
+            {"t": later, "room": 21.5, "outdoor": 0.0, "sun": 0.0, "wind": 1.0, "skip": None}
         ],
     }
     rooms = {
@@ -1282,6 +1290,11 @@ async def test_the_house_model_is_three_lags_and_its_rooms_the_median(tmp_path: 
             "INSERT INTO learn_events (scope, kind, t, body) VALUES (?, 'house_day', ?, ?)",
             (system, t0, json.dumps(day)),
         )
+        # Days later, beyond every sample kept: no median to work out, so the room as stored.
+        raw.execute(
+            "INSERT INTO learn_events (scope, kind, t, body) VALUES (?, 'house_day', ?, ?)",
+            (system, later, json.dumps(unread)),
+        )
         model = {
             "name": "house.model",
             "scope": system,
@@ -1314,11 +1327,14 @@ async def test_the_house_model_is_three_lags_and_its_rooms_the_median(tmp_path: 
         async with await Database.open(path) as db:
 
             def read(t: Transaction) -> tuple[Any, ...]:
-                stored = t.execute("SELECT body FROM learn_events").fetchone()[0]
+                stored = [b for (b,) in t.execute("SELECT body FROM learn_events ORDER BY t")]
                 learned = dict(t.execute("SELECT key, body FROM learned"))
-                return json.loads(stored), {k: json.loads(v) for k, v in learned.items()}
+                return [json.loads(b) for b in stored], {
+                    k: json.loads(v) for k, v in learned.items()
+                }
 
-            stored, learned = await db.run(read)
+            (stored, kept), learned = await db.run(read)
+            assert kept == unread
         # The first hour: a 20, b 22, d 30 (c unusable, e another system's): 22. The second:
         # a's raw 25, b 22, d 30: 25.
         assert [x["room"] for x in stored["hours"]] == [22.0, 25.0]

@@ -640,8 +640,9 @@ def rooms_by_median(connection: sqlite3.Connection) -> None:
     """Database migration 48: each stored day's room as `_day` takes it now, the median of
     its climate system's rooms, from the history: the raw samples where they are kept, the
     15-minute means before. The rest of each day stays as stored, the sun and the wind as
-    forecast then among it. A room whose input check says it isn't usable is left out, as
-    `_inputs` leaves it out."""
+    forecast then among it, and so does an hour's room where no sample is left to work the
+    median out from. A room whose input check says it isn't usable is left out, as `_inputs`
+    leaves it out."""
     rooms_of: dict[str, list[str]] = {}
     for id, body in connection.execute("SELECT id, body FROM config WHERE kind = 'room'"):
         scope = json.loads(body).get("climate_system")
@@ -706,7 +707,11 @@ def rooms_by_median(connection: sqlite3.Connection) -> None:
             got = intervals(found, start, end, 3600, hold_s=HOLD["room"], coverage=0.95)
             means.append([i.mean if i is not None else None for i in got])
         for i, hour in enumerate(hours):
-            hour["room"] = _round(median_room([m[i] for m in means]))
+            # Where nothing kept is left to work the median out from (the history pruned, or
+            # no room with a sensor), the room stays as stored: the mean beats no hour at all.
+            median = median_room([m[i] for m in means])
+            if median is not None:
+                hour["room"] = _round(median)
         connection.execute(
             "UPDATE learn_events SET body = ? WHERE scope = ? AND kind = ? AND t = ?",
             (json.dumps(day), scope, records.HOUSE_DAY.name, start),

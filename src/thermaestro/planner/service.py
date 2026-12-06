@@ -26,6 +26,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal
 from zoneinfo import ZoneInfo
 
@@ -246,6 +247,8 @@ class Planner:
         """What the price stack last left out."""
         self._task: asyncio.Task[None] | None = None
         self._evaluating: asyncio.Future[Any] | None = None
+        self._after_asking: Callable[[], Awaitable[None]] | None = None
+        """Work a round does once its decisions are asked: a paused slot's plan."""
         self._situation_settings: dict[str, SettingState] = {}
         self._recent: dict[str, deque[tuple[float, float]]] = {}
         self._grid = GridLimits(db, values)
@@ -381,6 +384,9 @@ class Planner:
         plan = Plan(sit.now, decisions)
         for decision in decisions:
             plan.asked.append(await self._ask(decision, sit.now))
+        after, self._after_asking = self._after_asking, None
+        if after is not None:
+            await after()
         await self._follow_up(sit.now)
         self.plan = plan
         await self.keep_memory(sit.now.timestamp())
@@ -455,54 +461,80 @@ class Planner:
         control_paused = (
             sit.force.control_paused_until is not None and sit.now < sit.force.control_paused_until
         )
+        if control_paused:
+            # The rules restore everything, whichever planner drives, and the restores are
+            # asked first: the optimizer's plan, made at a slot for the record, comes after
+            # them (`after_asking`), not ahead of them with its solve and evaluation.
+            if slot:
+                self._after_asking = partial(self._paused_slot, sit, ruled, control.planner)
+            return ruled
         optimized: Optimized | None = None
         theirs: list[Decision] = []
         if slot:
             if self._resolver is not None:
-                # The plan's budget includes waiting for the lock an answer may hold.
-                try:
-                    async with asyncio.timeout(optimizing.PLAN_BUDGET_S):
-                        async with self._planning:
-                            optimized = await self.optimizer.run(sit, self._resolver)
-                except TimeoutError:
-                    log.warning(
-                        "the plan, waiting included, took over %s s: the rules drive",
-                        optimizing.PLAN_BUDGET_S,
-                    )
-                    optimized = self.optimizer.last = Optimized(False, OVER)
-                self.optimized = optimized
-                theirs = [] if control_paused else optimized.decisions
-                try:
-                    await self._assure(optimized, sit)
-                except Exception as e:  # noqa: BLE001 - logged and raised as an event
-                    failures.failed("planning.assure", EVALUATING, e, logger=log)
-                else:
-                    failures.worked("planning.assure")
-        elif self.optimizer.last is not None and self.optimizer.last.ok and not control_paused:
+                optimized = await self._optimize(sit, self.optimizer, self._resolver)
+                theirs = optimized.decisions
+        elif self.optimizer.last is not None and self.optimizer.last.ok:
             optimized = self.optimizer.last
             theirs = await self.optimizer.between(sit)
         if sit.budget is not None and sit.budget[0] >= sit.budget[1]:
             theirs = [d for d in theirs if d.rank <= rules.WEAR_RANK]
-        # Control paused: the rules restore everything, whichever planner drives.
-        driving = (
-            control.planner == "optimizer"
-            and optimized is not None
-            and optimized.ok
-            and not control_paused
-        )
+        driving = control.planner == "optimizer" and optimized is not None and optimized.ok
         chosen = ruled
         if driving and optimized is not None:
             chosen = [d for d in ruled if d.setting not in optimized.covered] + theirs
             chosen.sort(key=lambda d: d.rank)
             self._follow(sit, optimized.covered, theirs)
         if slot:
-            try:
-                await self._keep(sit, ruled, theirs, optimized, control.planner)
-            except Exception as e:  # noqa: BLE001 - logged and raised as an event
-                failures.failed("planning.keep", STORING, e, logger=log)
-            else:
-                failures.worked("planning.keep")
+            await self._keep_slot(sit, ruled, theirs, optimized, control.planner)
         return chosen
+
+    async def _optimize(
+        self, sit: Situation, optimizer: Optimizer, resolver: Resolver
+    ) -> Optimized:
+        """The optimizer's plan for a slot, within its budget, and how each intent stands in
+        it. The budget includes waiting for the lock an answer may hold."""
+        try:
+            async with asyncio.timeout(optimizing.PLAN_BUDGET_S):
+                async with self._planning:
+                    optimized = await optimizer.run(sit, resolver)
+        except TimeoutError:
+            log.warning(
+                "the plan, waiting included, took over %s s: the rules drive",
+                optimizing.PLAN_BUDGET_S,
+            )
+            optimized = optimizer.last = Optimized(False, OVER)
+        self.optimized = optimized
+        try:
+            await self._assure(optimized, sit)
+        except Exception as e:  # noqa: BLE001 - logged and raised as an event
+            failures.failed("planning.assure", EVALUATING, e, logger=log)
+        else:
+            failures.worked("planning.assure")
+        return optimized
+
+    async def _keep_slot(
+        self,
+        sit: Situation,
+        ruled: list[Decision],
+        theirs: list[Decision],
+        optimized: Optimized | None,
+        planner: str,
+    ) -> None:
+        try:
+            await self._keep(sit, ruled, theirs, optimized, planner)
+        except Exception as e:  # noqa: BLE001 - logged and raised as an event
+            failures.failed("planning.keep", STORING, e, logger=log)
+        else:
+            failures.worked("planning.keep")
+
+    async def _paused_slot(self, sit: Situation, ruled: list[Decision], planner: str) -> None:
+        """A slot while control is paused, once the rules' restores are asked: the optimizer
+        plans for the record (the Plan page, how each intent stands), and drives nothing."""
+        optimized = None
+        if self.optimizer is not None and self._resolver is not None:
+            optimized = await self._optimize(sit, self.optimizer, self._resolver)
+        await self._keep_slot(sit, ruled, [], optimized, planner)
 
     async def _assure(self, optimized: Optimized, sit: Situation) -> None:
         """How each intent stands in the optimizer's plan, stored as its state and notified
