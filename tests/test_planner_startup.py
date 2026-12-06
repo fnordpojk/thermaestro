@@ -240,8 +240,8 @@ async def test_a_round_waits_for_the_planning_lock_within_its_budget(
         )
         async with p._planning:  # held, as an answer being planned holds it
             async with asyncio.timeout(1):
-                chosen = await p._decide(sit, slot=True)
-        assert chosen == ruled
+                chosen, after = await p._decide(sit, slot=True)
+        assert (chosen, after) == (ruled, None)
         assert p.optimized is not None
         assert (p.optimized.ok, p.optimized.why) == (False, optimizing.OVER)
         # Answers stuck gathering, queued for the lock: each gives up within its budget.
@@ -293,20 +293,21 @@ async def test_control_paused_lets_the_rules_restore_whichever_planner_drives(
                 settings={},
             )
 
-        assert await p._decide(sit(None), slot=True) == planned.decisions  # it drives
-        assert await p._decide(sit(NOW + timedelta(hours=2)), slot=True) == restore
-        assert p._after_asking is not None  # the plan for the record, once they are asked
-        p._after_asking = None
-        assert await p._decide(sit(NOW + timedelta(hours=2)), slot=False) == restore
-        assert p._after_asking is None  # between slots, no plan
+        assert await p._decide(sit(None), slot=True) == (planned.decisions, None)  # it drives
+        chosen, after = await p._decide(sit(NOW + timedelta(hours=2)), slot=True)
+        assert chosen == restore
+        assert after is not None  # the plan for the record, once they are asked
+        assert await p._decide(sit(NOW + timedelta(hours=2)), slot=False) == (restore, None)
 
 
 async def test_a_paused_round_asks_its_restores_before_the_plan(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Control paused: the rules' restores are asked first, and only then is the optimizer's
-    plan made and its intents evaluated, for the record; not ahead of the restores, with a
-    budget of their own each."""
+    plan made and its intents evaluated, for the record, stored with the rules as the
+    planner that drove; not ahead of the restores, with a budget of their own each. A
+    round that fails asking them takes its plan with it: the next round's plan, made
+    once the pause is over, is the last."""
     from thermaestro.intents import Calendar, Capabilities, Resolver
     from thermaestro.planner.model import Decision, Situation
     from thermaestro.store import Control
@@ -315,43 +316,53 @@ async def test_a_paused_round_asks_its_restores_before_the_plan(
     restore = [Decision(ref, "restore", rank=1)]
     monkeypatch.setattr(rules, "plan", lambda sit: restore)
     order: list[str] = []
-    force = Resolver([], {}, Calendar("UTC")).in_force(NOW)
-    force.control_paused_until = NOW + timedelta(hours=2)
-    paused = Situation(
-        now=NOW,
-        zone=UTC,
-        force=force,
-        ahead={},
-        deadlines=[],
-        caps=Capabilities(),
-        prices=[],
-        rooms=[],
-        tanks={},
-        settings={},
-    )
+
+    def situation(at: datetime, paused: bool) -> Situation:
+        force = Resolver([], {}, Calendar("UTC")).in_force(at)
+        force.control_paused_until = at + timedelta(minutes=1) if paused else None
+        return Situation(
+            now=at,
+            zone=UTC,
+            force=force,
+            ahead={},
+            deadlines=[],
+            caps=Capabilities(),
+            prices=[],
+            rooms=[],
+            tanks={},
+            settings={},
+        )
+
     async with await Database.open(tmp_path / "t.db") as db:
         await db.put(Control(planner="optimizer"))
         p = planner(db, tmp_path, cast(Any, SimpleNamespace(instances={})))
         p.optimizer = Optimizer(db, Values(db), cast(Any, None), cast(Any, None))
         p._resolver = cast(Any, object())
-        planned = Optimized(True, decisions=[Decision(ref, "activate")], covered=frozenset({ref}))
+        plans = {
+            NOW: Optimized(True, decisions=[Decision(ref, "activate")], covered=frozenset({ref})),
+            NOW + timedelta(minutes=1): Optimized(True, decisions=[], covered=frozenset({ref})),
+        }
+        now = NOW
+        paused = True
+        failing = False
 
         async def gathered() -> Situation:
-            return paused
+            return situation(now, paused)
 
-        async def run(sit: Any, resolver: Any) -> Optimized:
-            order.append("solve")
-            return planned
+        async def run(sit: Situation, resolver: Any) -> Optimized:
+            order.append(f"solve {sit.now:%H:%M}")
+            return plans[sit.now]
 
         async def assure(optimized: Optimized, sit: Any) -> None:
             order.append("evaluate")
 
         async def ask(decision: Decision, now: datetime) -> Any:
+            if failing:
+                raise RuntimeError("the restore failed")
             order.append(f"ask {decision.op}")
 
-        async def kept(sit: Any, ruled: Any, theirs: Any, optimized: Any, planner: Any) -> None:
-            assert (ruled, theirs, optimized) == (restore, [], planned)
-            order.append("keep")
+        async def kept(sit: Any, ruled: Any, theirs: Any, optimized: Any, chosen: str) -> None:
+            order.append(f"keep, {chosen} driving")
 
         async def nothing(*args: Any, **kwargs: Any) -> None:
             return None
@@ -365,6 +376,14 @@ async def test_a_paused_round_asks_its_restores_before_the_plan(
         p._follow_up = nothing  # type: ignore[method-assign]
         plan = await p.round()
         assert plan.decisions == restore
-        assert order == ["ask restore", "solve", "evaluate", "keep"]
-        assert p.optimized is planned
-        assert p._after_asking is None
+        assert order == ["ask restore", "solve 00:20", "evaluate", "keep, rules driving"]
+        assert p.optimized is plans[NOW]
+        # A paused round that fails asking its restore; then the pause is over.
+        order.clear()
+        failing = True
+        with pytest.raises(RuntimeError):
+            await p.round()
+        failing, paused, now = False, False, NOW + timedelta(minutes=1)
+        await p.round()
+        assert order == ["solve 00:21", "evaluate", "keep, optimizer driving"]
+        assert p.optimized is plans[now]

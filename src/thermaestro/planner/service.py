@@ -247,8 +247,6 @@ class Planner:
         """What the price stack last left out."""
         self._task: asyncio.Task[None] | None = None
         self._evaluating: asyncio.Future[Any] | None = None
-        self._after_asking: Callable[[], Awaitable[None]] | None = None
-        """Work a round does once its decisions are asked: a paused slot's plan."""
         self._situation_settings: dict[str, SettingState] = {}
         self._recent: dict[str, deque[tuple[float, float]]] = {}
         self._grid = GridLimits(db, values)
@@ -376,7 +374,7 @@ class Planner:
                 self._minimums[scope] = minimum.low
                 near = tank.top is not None and tank.top <= minimum.low + rules.MINIMUM_MARGIN
                 self._near[scope] = near
-        decisions = await self._decide(sit, slot)
+        decisions, after = await self._decide(sit, slot)
         self._situation_settings = sit.settings
         if slot:
             self.memory.last_round = sit.now
@@ -384,9 +382,8 @@ class Planner:
         plan = Plan(sit.now, decisions)
         for decision in decisions:
             plan.asked.append(await self._ask(decision, sit.now))
-        after, self._after_asking = self._after_asking, None
         if after is not None:
-            await after()
+            await after()  # this round's own: a round that failed asking takes it with it
         await self._follow_up(sit.now)
         self.plan = plan
         await self.keep_memory(sit.now.timestamp())
@@ -448,14 +445,17 @@ class Planner:
             "" if fresh else ", without its price holds",
         )
 
-    async def _decide(self, sit: Situation, slot: bool) -> list[Decision]:
+    async def _decide(
+        self, sit: Situation, slot: bool
+    ) -> tuple[list[Decision], Callable[[], Awaitable[None]] | None]:
         """Both planners plan; the one the household chose drives. The optimizer drives
         only the controlled settings whose intents it could plan; the rules the rest, and
         everything when a solve fails. At a slot's start, both planners' decisions are
-        stored."""
+        stored. With them, what the round does once it has asked them, if anything: a
+        paused slot's plan."""
         ruled = rules.plan(sit)
         if self.optimizer is None:
-            return ruled
+            return ruled, None
         control = await self._db.get(Control) or Control()
         self.chosen = control.planner
         control_paused = (
@@ -464,10 +464,8 @@ class Planner:
         if control_paused:
             # The rules restore everything, whichever planner drives, and the restores are
             # asked first: the optimizer's plan, made at a slot for the record, comes after
-            # them (`after_asking`), not ahead of them with its solve and evaluation.
-            if slot:
-                self._after_asking = partial(self._paused_slot, sit, ruled, control.planner)
-            return ruled
+            # them, not ahead of them with its solve and evaluation.
+            return ruled, partial(self._paused_slot, sit, ruled) if slot else None
         optimized: Optimized | None = None
         theirs: list[Decision] = []
         if slot:
@@ -487,7 +485,7 @@ class Planner:
             self._follow(sit, optimized.covered, theirs)
         if slot:
             await self._keep_slot(sit, ruled, theirs, optimized, control.planner)
-        return chosen
+        return chosen, None
 
     async def _optimize(
         self, sit: Situation, optimizer: Optimizer, resolver: Resolver
@@ -528,13 +526,14 @@ class Planner:
         else:
             failures.worked("planning.keep")
 
-    async def _paused_slot(self, sit: Situation, ruled: list[Decision], planner: str) -> None:
+    async def _paused_slot(self, sit: Situation, ruled: list[Decision]) -> None:
         """A slot while control is paused, once the rules' restores are asked: the optimizer
-        plans for the record (the Plan page, how each intent stands), and drives nothing."""
+        plans for the record (the Plan page, how each intent stands), and drives nothing.
+        Stored with the rules as the planner that drove, whichever the household chose."""
         optimized = None
         if self.optimizer is not None and self._resolver is not None:
             optimized = await self._optimize(sit, self.optimizer, self._resolver)
-        await self._keep_slot(sit, ruled, [], optimized, planner)
+        await self._keep_slot(sit, ruled, [], optimized, "rules")
 
     async def _assure(self, optimized: Optimized, sit: Situation) -> None:
         """How each intent stands in the optimizer's plan, stored as its state and notified
