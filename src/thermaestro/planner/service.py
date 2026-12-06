@@ -317,8 +317,13 @@ class Planner:
         if due:
             full = slot != self._last_slot or open_ids != self._last_intents or retanked
             planned = await self.round(slot=full)
-            self._last_slot, self._last_intents = slot, open_ids
-            self._last_demand = demand if isinstance(demand, str) else None
+            if planned is not None:
+                # Planned: not again until something changes. Not planned (the plugins still
+                # coming up), the next check tries again, so the first round, and with it the
+                # heartbeat that takes control of a block left active, comes as soon as they
+                # are up, not at the next slot, after the watchdog has released the block.
+                self._last_slot, self._last_intents = slot, open_ids
+                self._last_demand = demand if isinstance(demand, str) else None
         else:
             await self._follow_up(now)
         if self.situation is not None:
@@ -347,9 +352,10 @@ class Planner:
             for unit, info in self.optimizer._units().items()
         ]
 
-    async def round(self, *, slot: bool = True) -> Plan:
+    async def round(self, *, slot: bool = True) -> Plan | None:
         """Gather, decide, ask; the whole of one plan. `slot`: everything is planned, as at
-        the start of a slot; else hot water only."""
+        the start of a slot; else hot water only. None while the plugins are still coming
+        up: nothing was planned."""
         if not self._memory_restored:
             await self.restore_memory(clock.time())
         if self._began is None:
@@ -358,7 +364,7 @@ class Planner:
         if not self._ready():
             # The plugins are still coming up: deciding, evaluating or reporting now would go
             # by an empty or partial house (rooms not yet read, a pump not yet described).
-            return Plan(clock.now(), [])
+            return None
         sit = replace(await self.gather(), slot=slot)
         await self._observe(sit)
         if self._watch is not None:

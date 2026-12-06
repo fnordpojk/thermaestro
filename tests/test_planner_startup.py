@@ -44,8 +44,7 @@ async def test_a_round_waits_for_the_plugins(tmp_path: Path) -> None:
     host = cast(Any, SimpleNamespace(instances={"pump": starting}))
     async with await Database.open(tmp_path / "t.db") as db:
         p = planner(db, tmp_path, host)
-        plan = await p.round()
-        assert plan.decisions == []
+        assert await p.round() is None  # nothing planned
         assert p.situation is None  # nothing kept from an empty house
         starting.state = State.UP  # up, but not described yet
         assert not p._ready()
@@ -57,6 +56,60 @@ async def test_a_round_waits_for_the_plugins(tmp_path: Path) -> None:
             clock.time() - service.READY_S - 1
         )  # waited long enough: plans with what there is
         assert p._ready()
+
+
+async def test_the_first_round_comes_once_the_plugins_are_up_not_at_the_next_slot(
+    tmp_path: Path,
+) -> None:
+    """A check before the plugins are up plans nothing, and doesn't count its slot as
+    planned: the next check, once they are, plans in the same slot. Waiting for the next
+    slot would leave a block left active unclaimed past the watchdog, which releases it."""
+    from thermaestro.planner.service import Plan
+
+    async with await Database.open(tmp_path / "t.db") as db:
+        p = planner(db, tmp_path, cast(Any, SimpleNamespace(instances={})))
+        rounds: list[bool] = []
+        ready = False
+        managed: list[set[str]] = []
+
+        async def none() -> list[Any]:
+            return []
+
+        async def round(*, slot: bool = True) -> Plan | None:
+            rounds.append(slot)
+            if not ready:
+                return None
+            p.situation = cast(
+                Any, SimpleNamespace(tanks={"pump:hp1/dhw": None}, now=NOW, zone=UTC)
+            )
+            return Plan(NOW, [])
+
+        async def nothing(*args: Any, **kwargs: Any) -> None:
+            return None
+
+        p._intents = cast(Any, SimpleNamespace(all=none))
+        p._house = cast(
+            Any, SimpleNamespace(capabilities=SimpleNamespace(tanks=frozenset({"pump:hp1/dhw"})))
+        )
+        p._executor = cast(
+            Any,
+            SimpleNamespace(
+                manages=lambda refs, observed: managed.append(refs), heartbeat=lambda: None
+            ),
+        )
+        p.round = round  # type: ignore[method-assign]
+        p._follow_up = nothing  # type: ignore[method-assign]
+        p.summaries = cast(Any, SimpleNamespace(due=nothing))
+        fixed = SimpleNamespace(monotonic=lambda: 0.0, time=lambda: NOW.timestamp())
+        with clock.simulated(cast(Any, fixed)):
+            assert await p.check() is None  # the plugins still coming up
+            assert managed == []
+            ready = True
+            assert await p.check() is not None  # the same slot: planned now
+            assert rounds == [True, True]
+            assert managed == [{"pump:hp1/dhw/block"}]
+            assert await p.check() is None  # planned: not again within the slot
+            assert rounds == [True, True]
 
 
 async def test_an_open_plugin_missing_event_stays_open_after_a_restart(tmp_path: Path) -> None:
@@ -375,6 +428,7 @@ async def test_a_paused_round_asks_its_restores_before_the_plan(
         p._keep = kept  # type: ignore[method-assign]
         p._follow_up = nothing  # type: ignore[method-assign]
         plan = await p.round()
+        assert plan is not None
         assert plan.decisions == restore
         assert order == ["ask restore", "solve 00:20", "evaluate", "keep, rules driving"]
         assert p.optimized is plans[NOW]
