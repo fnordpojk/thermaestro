@@ -1,12 +1,15 @@
 """The rules: what to ask of each controlled setting now, and why, from what is in force.
 
 - **Heating with room sensors:** a PI loop on the curve offset per climate system, steering
-  the room furthest below its target. The target sits mid-range; with shifting by price on
-  it moves across the whole comfort range, to its top in the cheapest hours and its bottom
-  in the most expensive. A comfort range that rises later is aimed for one response time
-  early; one that falls is kept until it does. An old reading counts less, a stale one not
-  at all. Behind a gateway with no fail-safe timeout, never more than three steps from the
-  household's own offset (the controlled setting's range says so).
+  by the median of the rooms' distances from their targets; a room below its low edge pulls
+  the heat up by how far below it is. A room below its range never gets less heat, nor one
+  above it more, unless the household placed comfort after price. The target sits
+  mid-range; with shifting by price on it moves across the whole comfort range, to its top
+  in the cheapest hours and its bottom in the most expensive. A comfort range that rises
+  later is aimed for one response time early; one that falls is kept until it does. An old
+  reading counts less, a stale one not at all. Behind a gateway with no fail-safe timeout,
+  never more than three steps from the household's own offset (the controlled setting's
+  range says so, and the write path holds every change to it).
 - **Heating without:** the offset raised in the cheapest hours and cut in the most expensive, at
   most the household's bound, ranked so it nets out over the window.
 - **Hot water, thermal storage:** the minimum temperature first (a block released, a charge
@@ -355,6 +358,28 @@ def _response_h(sit: Situation, system: str) -> float:
     return RESPONSE_H.get(emitter, RESPONSE_H["unknown"])
 
 
+Steered = tuple[float, RoomReading, float, float, float, float]
+"""A room as the loop sees it: how far below its target it is, the room, its temperature,
+its comfort range's edges, its target."""
+
+
+def _steered_by(found: list[Steered]) -> Steered:
+    """What the loop steers by: the median of the rooms' distances from their targets, so no
+    one room, kept differently or with its sensor in a cold spot, drives the house. A room
+    below its own low edge pulls the heat up by how far below that edge it is, where that is
+    more than the median: the edges are the guarantees, and at the edge the median takes
+    over again. The room named is the one steered for: the one furthest below its low edge,
+    else the one nearest the median. With one room, its own distance from its target."""
+    below = [f for f in found if f[2] < f[3]]
+    median = statistics.median(f[0] for f in found)
+    if below:
+        coldest = max(below, key=lambda f: f[3] - f[2])
+        return (max(median, coldest[3] - coldest[2]), *coldest[1:])
+    # Nearest the median; between two as near, the one further below its target.
+    nearest = min(found, key=lambda f: (abs(f[0] - median), -f[0]))
+    return (median, *nearest[1:])
+
+
 def _steer(
     sit: Situation, system: str, setting: SettingState, rooms: list[RoomReading]
 ) -> list[Decision]:
@@ -365,7 +390,7 @@ def _steer(
     half = max(WINDOW, timedelta(hours=response))
     s = signal(sit.prices, sit.now, half)
     lean = s if sit.force.price and s is not None else 0.0
-    worst: tuple[float, RoomReading, float, float, float, float] | None = None
+    found: list[tuple[float, RoomReading, float, float, float, float]] = []
     for room in live:
         if room.airing:
             continue  # not chased: it comes back once the window is shut
@@ -377,12 +402,10 @@ def _steer(
         low = max(low, ahead_low) if ahead_low is not None else low
         high = max(high, ahead_high) if ahead_high is not None else high
         target = (low + high) / 2 + max(0.0, high - low) / 2 * lean
-        error = target - room.temp
-        if worst is None or error > worst[0]:
-            worst = (error, room, room.temp, low, high, target)
-    if worst is None:
+        found.append((target - room.temp, room, room.temp, low, high, target))
+    if not found:
         return []  # nothing to steer by: as it is
-    error, room, temp, low, high, target = worst
+    error, room, temp, low, high, target = _steered_by(found)
     memory: Memory = sit.memory
     dt = 0.0
     if memory.last_round is not None:
@@ -408,6 +431,13 @@ def _steer(
     current = _number(setting.current, base)
     below = temp < low
     if low <= temp <= high and abs(raw - current) < DEADBAND * (setting.step or 1.0):
+        value = current
+    # A comfort edge that outranks price is never moved away from: a room below its range
+    # isn't given less heat, even where the expensive hour's target is the edge itself, nor
+    # one above it more.
+    out_low = below and value < current and not _yields(sit, "comfort_low")
+    out_high = temp > high and value > current and not _yields(sit, "comfort_high")
+    if out_low or out_high:
         value = current
     held_back = None
     if value > current and not below:

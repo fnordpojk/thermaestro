@@ -575,6 +575,54 @@ def test_a_comfort_range_below_price_isnt_kept_in_an_expensive_hour() -> None:
     assert yielded.rank == 3  # price's place in that order
 
 
+def rooms(sit: Situation, temps: dict[str, float]) -> Situation:
+    """`sit` with these rooms instead, each in the climate system's comfort range."""
+    return replace(
+        sit, rooms=[RoomReading(f"room:{n}", CS, t, 60.0, 3600.0) for n, t in temps.items()]
+    )
+
+
+def test_one_cold_room_inside_its_range_doesnt_drive_the_house() -> None:
+    """The loop steers by the median of the rooms' distances from their targets: a room
+    inside its range but below its target (a sensor in a cold spot) doesn't raise the heat
+    for a house whose other rooms sit at or above theirs. The day preset is 20.5 to 22: the
+    target, with no price, 21.25."""
+    sit = rooms(
+        situation([comfort_range()]), {"stairs": 20.6, "hall": 21.25, "office": 21.5, "den": 22.0}
+    )
+    found = offset(rules.plan(sit))
+    assert value(found) <= 0  # the stairs alone, 0.65 below its target, would have raised it
+    assert found.reason.startswith("keeping hall near")
+
+
+def test_a_room_below_its_low_edge_pulls_the_heat_up_on_its_own() -> None:
+    """A room below its own low edge drives the heat, ranked as the low edge: the edges are
+    the guarantees, whatever the median."""
+    sit = rooms(situation([comfort_range()]), {"stairs": 19.5, "hall": 21.25, "office": 21.5})
+    found = offset(rules.plan(sit))
+    assert value(found) > 0
+    assert found.rank == 2  # the low edge's rank
+    assert found.reason.startswith("stairs is 19.5 °C, below its 20.5 °C")
+
+
+def test_a_room_outside_its_range_is_never_moved_further_out() -> None:
+    """With comfort before price, a room below its range is never given less heat, even in
+    the most expensive hour, whose target is the low edge itself; nor one above it more in
+    the cheapest. Placed after price, comfort yields to it (`..._isnt_kept_in_...`)."""
+    raised = {OFFSET: SettingState(OFFSET, "setting", -10, 10, 1, current=1, baseline=0)}
+    cold = situation(
+        [comfort_range(), price_on()], temp=20.1, price=prices(cheap_now=False), settings=raised
+    )
+    kept = offset(rules.plan(cold))
+    assert value(kept) >= 1  # 0.4 below the edge it aims for: 0 by itself, from +1
+    assert kept.reason.startswith("living is 20.1 °C, below its 20.5 °C")
+    lowered = {OFFSET: SettingState(OFFSET, "setting", -10, 10, 1, current=-1, baseline=0)}
+    warm = situation(
+        [comfort_range(), price_on()], temp=22.4, price=prices(cheap_now=True), settings=lowered
+    )
+    assert value(offset(rules.plan(warm))) <= -1  # 0.4 above the edge it aims for: from -1
+
+
 def test_price_moves_the_target_across_the_whole_comfort_range() -> None:
     """In the cheapest hour the target is the comfort range's top, in the most expensive
     its bottom: no margin kept from the edges."""
