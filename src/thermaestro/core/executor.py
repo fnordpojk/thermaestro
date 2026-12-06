@@ -90,6 +90,14 @@ KEEP_ACTS_DAYS = 400
 HOLD_SLACK_S = 60.0
 """A change asked at the next slot may come a little short of the hold, by however long
 the last write took on its way: the hold is one change per slot, not to the second."""
+OFFSET_REACH = 3.0
+"""How far from its restore value a heating offset may be left behind, in steps: a few
+degrees of water. Further needs the fail-safe timeout in its route, armed to restore it,
+when it is written."""
+BEYOND_REACH = (
+    f"more than {OFFSET_REACH:g} steps from its restore value, with no fail-safe timeout in its"
+    " route to restore it"
+)
 RETRY_S = 10.0
 """How long a controlled setting that couldn't be restored waits to be tried again; each try
 that fails doubles it, up to the watchdog's period. Its plugin coming back tries it at once."""
@@ -688,6 +696,10 @@ class Executor:
             claim, refusal = await self._claim(ref, setting, mode)
         if refusal is not None or claim is None:
             return await self._record(ref, op, params, who, why, mode, Result("refused", refusal))
+        if self._beyond_reach(setting, op, params, claim) and not self.guarded(ref):
+            # In Shadow too: it decides as Active would.
+            unguarded = Result("refused", BEYOND_REACH)
+            return await self._record(ref, op, params, who, why, mode, unguarded)
         if claim.mode != mode:
             if _owing(claim):  # what it was found at is still to be restored
                 refused = Result("refused", "it isn't restored yet")
@@ -938,6 +950,21 @@ class Executor:
             return self._fits(setting, params, claim)
         return None
 
+    @staticmethod
+    def _beyond_reach(
+        setting: ControlledSetting, op: Op, params: dict[str, Value], claim: Claim | None
+    ) -> bool:
+        """Whether a heating offset's change is further from its restore value than may be
+        left behind: made only with the fail-safe timeout in its route armed for it."""
+        if op != "set" or setting.path.rpartition("/")[2] != "heating.offset" or claim is None:
+            return False
+        value, baseline = params.get("value"), claim.baseline
+        if isinstance(value, bool) or isinstance(baseline, bool):
+            return False
+        if not isinstance(value, int | float) or not isinstance(baseline, int | float):
+            return False
+        return abs(value - baseline) > OFFSET_REACH + 1e-9
+
     def _limits(
         self,
         setting: ControlledSetting,
@@ -1060,15 +1087,25 @@ class Executor:
         link = found.link if found is not None and found.state is State.UP else None
         if link is None:
             return Result("dropped", "its plugin isn't running")
-        # With a setting's change, what a fail-safe timeout in its route would restore.
+        # With a setting's change, what a fail-safe timeout in its route would restore; and,
+        # for a value that can't be left behind, that it is armed, checked again now, as the
+        # route may have lost it since the change was decided.
         claim = self.claims.get(ref)
         baseline = claim.baseline if op == "set" and claim is not None else None
+        required = self._beyond_reach(setting, op, params, claim)
+        if required and not self.guarded(ref):
+            return Result("dropped", BEYOND_REACH)
         self._writing.add(ref)
         try:
             final = None
             try:
                 async for fate in link.act(
-                    path, op, params, timeout=self._act_timeout_s, baseline=baseline
+                    path,
+                    op,
+                    params,
+                    timeout=self._act_timeout_s,
+                    baseline=baseline,
+                    failsafe_required=required,
                 ):
                     final = fate
             except TimeoutError:

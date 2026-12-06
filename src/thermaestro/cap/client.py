@@ -154,12 +154,18 @@ class Link:
         *,
         timeout: float = TIMEOUT_S,
         baseline: Value | None = None,
+        failsafe_required: bool = False,
     ) -> AsyncIterator[Fate]:
         """Each fate the plugin reports, up to and including a final one. `timeout` is
         the longest wait for the next. `baseline`: with `set`, the setting as found, for a
-        fail-safe timeout in the route."""
+        fail-safe timeout in the route; `failsafe_required`, made only with it armed."""
         message = Act(
-            id=self.next_id(), setting=setting, op=op, params=dict(params or {}), baseline=baseline
+            id=self.next_id(),
+            setting=setting,
+            op=op,
+            params=dict(params or {}),
+            baseline=baseline,
+            failsafe_required=failsafe_required,
         )
         async for fate in self._fates(message, "act", timeout):
             yield fate

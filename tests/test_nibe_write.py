@@ -661,6 +661,57 @@ async def test_a_change_the_failsafe_isnt_armed_for_isnt_made(
     assert signed(stocked.registers[47011]) == -4
 
 
+async def required(link: Link, baseline: Value | None = -4) -> Fate:
+    """The final fate of a change the core asks to be made only with the fail-safe timeout
+    armed for it (`failsafe_required`): the offset to +3, found at -4."""
+    fates = [
+        f
+        async for f in link.act(
+            "hp1/cs1/heating.offset",
+            "set",
+            {"value": 3},
+            timeout=20,
+            baseline=baseline,
+            failsafe_required=True,
+        )
+    ]
+    return fates[-1]
+
+
+async def test_a_change_that_needs_the_failsafe_isnt_made_on_plain_nibegw(
+    stocked: SimPump, gateway: Gateway
+) -> None:
+    async with served(plugin(gateway)) as link:
+        fate = await required(link)
+        unknown = await required(link, baseline=None)  # nothing to restore it to
+    for found in (fate, unknown):
+        assert (found.stage, found.detail) == (
+            "dropped",
+            "hp1/cs1/heating.offset: no fail-safe timeout is armed to restore it",
+        )
+    assert 47011 not in [r for r, _ in stocked.taken_writes]
+
+
+async def test_a_change_that_needs_the_failsafe_isnt_made_once_its_grant_is_gone(
+    stocked: SimPump, gateway_with_psk: Gateway, tmp_path: Path
+) -> None:
+    """A gateway whose fail-safe timeout is no longer granted: dropped, nothing written. With
+    the grant, armed and made."""
+    p = await over_the_protocol(gateway_with_psk, tmp_path)
+    async with served(p) as link:
+        client = p._transport
+        assert isinstance(client, TgwClient)
+        granted = client.failsafe
+        assert granted is not None
+        client.failsafe = None  # the grant gone, as after a session that didn't give it
+        assert (await required(link)).stage == "dropped"
+        assert 47011 not in [r for r, _ in stocked.taken_writes]
+        client.failsafe = granted
+        assert (await required(link)).stage == "device_accepted"
+        assert [register for register, _, _ in armed(gateway_with_psk)] == [47011]
+    assert signed(stocked.registers[47011]) == 3
+
+
 async def test_a_report_outlives_a_stop_before_the_core_was_notified(
     stocked: SimPump, gateway_with_psk: Gateway, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1706,7 +1757,7 @@ async def test_the_executor_active_and_restoring(
 
     async def started(core: Core) -> None:
         requests: list[tuple[str, str, Op, dict[str, Value]]] = [
-            ("offset", "cs1/heating.offset", "set", {"value": 2}),
+            ("offset", "cs1/heating.offset", "set", {"value": -1}),  # 3 steps from its -4
             ("block", "dhw/block", "activate", {}),
             ("smart", "dhw/mode", "set", {"value": "smart"}),
             ("eco", "dhw/mode", "set", {"value": "eco"}),
@@ -1765,7 +1816,7 @@ async def test_shadow_sends_nothing(stocked: SimPump, gateway: Gateway, tmp_path
 
     async def started(core: Core) -> None:
         requests: list[tuple[str, Op, dict[str, Value]]] = [
-            ("cs1/heating.offset", "set", {"value": 2}),
+            ("cs1/heating.offset", "set", {"value": -1}),  # 3 steps from its -4
             ("dhw/block", "activate", {}),
             ("dhw/mode", "set", {"value": "eco"}),
             ("auxiliary/stop_temp", "set", {"value": -20}),

@@ -32,7 +32,7 @@ from .model import (
 )
 
 PROTOCOL = "thermaestro-cap"
-VERSION = "0.14"
+VERSION = "0.15"
 """0.2 added the capability register: `Described.provider` and the forecast fields of
 `SeriesInfo`, announced by the `forecast` feature. 0.3 added `write`, a person's change of
 one of the device's built-in settings, which a plugin offers with the `write` feature. 0.4
@@ -49,9 +49,10 @@ older peers still talked to newer ones. 0.11 renamed what was a lever to a setti
 fail-safe timeout's names: a transport's `deadman` to `failsafe`, the message `deadman.fired`
 to `failsafe.triggered` and its `fired` to `triggered`. 0.13 renamed the node kind `addition`
 to `auxiliary`, and its points and settings with it (`auxiliary/power`, `auxiliary.stop_temp`).
-0.14 renamed the fail-safe timeout's outcome `put_back` to `restored`.
-Since 0.11 each version renamed what the one before it sends, so a peer talks only to one of
-the same version, and the other is told so at `hello`."""
+0.14 renamed the fail-safe timeout's outcome `put_back` to `restored`. 0.15 added an act's
+`failsafe_required`: a change made only with the fail-safe timeout armed for it.
+Since 0.11 each version renamed what the one before it sends, or required what it may not
+send, so a peer talks only to one of the same version, and the other is told so at `hello`."""
 FEATURES = ("subscribe", "forecast", "write", "notify")
 """What this side of the protocol understands."""
 
@@ -155,6 +156,10 @@ class Act(Model):
     baseline: Value | None = None
     """With `set`, the setting's value as Thermaestro found it: what a route's fail-safe
     timeout restores should the core go offline (protocol 0.7)."""
+    failsafe_required: bool = False
+    """With `set`: made only with the route's fail-safe timeout armed to restore `baseline`,
+    and dropped otherwise, also where the route no longer has one (protocol 0.15). The core
+    asks it for a value the house can't live with if it is left behind."""
 
 
 class Write(Model):

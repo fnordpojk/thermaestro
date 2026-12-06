@@ -1299,7 +1299,9 @@ class NibePlugin:
         kind, op = spec.setting.kind, request.op
         if kind == "setting" and op == "set":
             value = _register_value(spec, request.params.get("value"))
-            return await self._set(spec, value, request.baseline)
+            return await self._set(
+                spec, value, request.baseline, required=request.failsafe_required
+            )
         if kind == "setting" and op == "baseline":
             return await self._rebase(spec, request.params.get("value"))
         if kind == "one_shot" and op == "start" and spec.start is not None:
@@ -1407,18 +1409,27 @@ class NibePlugin:
         return outcome
 
     async def _set(
-        self, spec: profile.Spec, value: float | int, baseline: object | None
+        self,
+        spec: profile.Spec,
+        value: float | int,
+        baseline: object | None,
+        *,
+        required: bool = False,
     ) -> WriteOutcome:
         """A setting's change. With a fail-safe timeout in the route and the setting's
         original value given, armed before it is written, so a timeout right after the write
         is covered, and not written where it can't be armed; restored to its original value,
-        disarmed."""
+        disarmed. `required`: written only armed, also where the route has no fail-safe
+        timeout (any more): a value the house can't live with if it is left behind."""
         written = self._encoded(spec.register, value)
         back = None
         if baseline is not None:
             with contextlib.suppress(Refused):
                 back = self._encoded(spec.register, _register_value(spec, baseline))
+        unprotected = Refused(f"{spec.path}: no fail-safe timeout is armed to restore it")
         if spec.register is None or written is None or back is None:
+            if required:
+                raise unprotected
             return await self._write(spec, spec.register, value)
         if written == back:
             outcome = await self._write(spec, spec.register, value)
@@ -1426,6 +1437,8 @@ class NibePlugin:
                 await self._disarm(spec.path)
             return outcome
         armed = await self._arm(spec.path, spec.register, written, back)
+        if armed is None and required:
+            raise unprotected  # the route has no fail-safe timeout now: nothing is written
         try:
             outcome = await self._write(spec, spec.register, value)
         except Refused:

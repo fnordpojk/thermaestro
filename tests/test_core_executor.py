@@ -827,6 +827,42 @@ async def test_a_baseline_chosen_anew_reaches_the_failsafe(tmp_path: Path) -> No
         assert r.executor.claims[OFFSET].baseline == 1
 
 
+async def test_an_offset_beyond_three_steps_is_made_only_with_the_failsafe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A heating offset further than three steps from its restore value is refused where no
+    fail-safe timeout in its route restores it, and asked of the plugin as needing it armed
+    where one does. A route that loses it between deciding and writing writes nothing."""
+    import settingfake
+
+    heating = settingfake.SETTINGS[0].model_copy(update={"path": "hp1/cs1/heating.offset"})
+    monkeypatch.setattr(settingfake, "SETTINGS", (heating, *settingfake.SETTINGS[1:]))
+    ref = "dev:hp1/cs1/heating.offset"
+    (tmp_path / "plain").mkdir()
+    async with rig(tmp_path / "plain", {ref: "control"}) as r:  # found at -4
+        far = await r.executor.act(ref, "set", {"value": 0}, who="planner")
+        assert (far.outcome, far.detail) == ("refused", executor_module.BEYOND_REACH)
+        assert r.device.acts == []
+        near = await r.executor.act(ref, "set", {"value": -1}, who="planner")
+        assert near.outcome == "verified"
+        assert [a.failsafe_required for a in r.device.acts] == [False]
+    (tmp_path / "covered").mkdir()
+    async with rig(tmp_path / "covered", {ref: "control"}, covered()) as r:
+        far = await r.executor.act(ref, "set", {"value": 2}, who="planner")
+        assert far.outcome == "verified"
+        assert [(a.params, a.baseline, a.failsafe_required) for a in r.device.acts] == [
+            ({"value": 2}, -4, True)
+        ]
+        # The route's fail-safe timeout gone once the change is decided, before it is sent.
+        r.clock[0] += 3600  # past the shortest time between two changes
+        checks = iter([True, False])
+        monkeypatch.setattr(r.executor, "guarded", lambda ref: next(checks))
+        gone = await r.executor.act(ref, "set", {"value": 3}, who="planner")
+        assert (gone.outcome, gone.detail) == ("dropped", executor_module.BEYOND_REACH)
+        assert len(r.device.acts) == 1  # nothing sent
+        assert r.device.registers["x.fake.offset"] == 2
+
+
 async def test_another_clients_write_lets_go_of_a_hold(tmp_path: Path) -> None:
     async with rig(tmp_path, {BLOCK: "control"}) as r:
         await r.executor.act(BLOCK, "activate", who="planner")
