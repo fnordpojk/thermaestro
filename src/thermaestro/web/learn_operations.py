@@ -11,6 +11,7 @@ from ..core.executor import split
 from ..learn import Learned, NotLearned, mark
 from ..learn.cop import carnot
 from ..learn.hotwater import DEMAND
+from ..learn.house import HouseModel
 from ..learn.offers import DISMISSED_S, Offer, offers
 from ..learn.records import TankDay
 from ..learn.tank import Demand
@@ -376,11 +377,11 @@ def _shown(x: Learned) -> str:
             return i18n._(DRAWS_APART_RECENT if value.get("by_class") else DRAWS_TOGETHER_RECENT)
         return i18n._(DRAWS_APART if value.get("by_class") else DRAWS_TOGETHER)
     if x.name == "house.household" and isinstance(value, dict):
-        held = value.get("alpha", 0.0) + value.get("beta", 0.0)
+        settled = HouseModel.from_value(value).settled
         return i18n._(
             HOUSEHOLD_SHOWN,
             error=i18n.number(value.get("error", 0.0), 2),
-            warmer=i18n.number(value.get("eta", 0.0) / held if held > 0 else 0.0, 1),
+            warmer=i18n.number(settled or 0.0, 1),
         )
     if x.name == "pump.response" and isinstance(value, dict):
         return i18n._(

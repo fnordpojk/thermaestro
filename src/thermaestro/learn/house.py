@@ -19,13 +19,15 @@ it can be worked out each hour; nothing about it is guessed.
 What comes out:
 - the house's time constant, `1 / (r · beta)` hours: how long, with no heat, it takes to lose
   most of a degree above the outdoor temperature. A reasonably insulated house: tens of
-  hours. Outside 3 to 500 hours it isn't a house's, and isn't claimed;
+  hours. Outside 3 to 500 hours it isn't a house's, so the fit is kept within them;
 - the system's response, `lag`.
 
 **Fitted** to follow the room six hours ahead, from every other hour, over the hours that
-can be used: the room, the outdoor temperature and the water known; no fireplace, no
-airing, heating not stopped by the pump's heating stop. The lag is the one that follows
-best.
+can be used: the room (the median of the climate system's rooms), the outdoor temperature
+and the water known; no fireplace, no airing, heating not stopped by the pump's heating
+stop. **The model is three lags** (`HouseModel`): the fit that follows best, and the best
+fits at the next two lags, their predictions averaged. A climate system takes its heat in
+over hours, not at one delay, and three follow it better than any one of them.
 
 **Can it be told apart?** While the water simply follows the outdoor temperature (as the
 pump's curve makes it), what heating gives and what the house loses rise and fall
@@ -48,6 +50,7 @@ import math
 import statistics
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from typing import Any
 
 from .model import mark
 from .validate import LEAST, MARGIN, Verdict, held_out, unevaluated
@@ -75,7 +78,9 @@ better: in six or seven dimensions it settles before it is at the best."""
 REFINED = 2
 """The lags searched on so: those that followed best at the first search."""
 TAU_H = (3.0, 500.0)
-"""A house's time constant lies within these, hours."""
+"""A house's time constant lies within these, hours: a fit is searched for only within them."""
+LAGS_USED = 3
+"""The lags whose predictions the model averages: the best and the next two."""
 INPUTS_MOVED = 1.0
 """How far the heating water or the outdoor temperature must change over the six hours, °C,
 for an hour to be compared in the validation. Where neither did, the room staying where it was
@@ -90,7 +95,7 @@ TOGETHER = mark(
     "The heating has followed the weather so closely that what it gives and what the house"
     " loses can't be told apart yet."
 )
-IMPLAUSIBLE = mark("The fit gives a time constant of %(tau)s hours, which isn't a house's.")
+NO_HOUSE = mark("No fit keeps a time constant of 3 to 500 hours, which a house's lies within.")
 
 AWAY_LEAST = 12
 """Usable hours with time away that internal heat gains need to be learned at all: with
@@ -243,6 +248,52 @@ class Fit:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class HouseModel:
+    """The house as learned: the fit that follows best, then the best fits at the next lags
+    (`LAGS_USED` in all), their predictions averaged."""
+
+    fits: tuple[Fit, ...]
+    rows: int = 0
+    """Hours the model followed."""
+    error: float = 0.0
+    """Its mean miss six hours ahead, °C."""
+
+    @property
+    def best(self) -> Fit:
+        return self.fits[0]
+
+    @property
+    def lag(self) -> int:
+        """The system's response: the best fit's lag."""
+        return self.best.lag
+
+    @property
+    def longest_lag(self) -> int:
+        """The most hours of water any of its fits looks back over."""
+        return max(f.lag for f in self.fits)
+
+    @property
+    def tau_h(self) -> float | None:
+        return self.best.tau_h
+
+    @property
+    def household(self) -> bool:
+        return self.best.household
+
+    @property
+    def settled(self) -> float | None:
+        return self.best.settled
+
+    def as_value(self) -> dict[str, Any]:
+        return {"fits": [f.as_value() for f in self.fits], "error": round(self.error, 4)}
+
+    @classmethod
+    def from_value(cls, value: dict[str, Any]) -> "HouseModel":
+        fits = tuple(Fit.from_value(f) for f in value["fits"])
+        return cls(fits, 0, float(value.get("error", 0.0)))
+
+
 def lagged(hours: Sequence[Hour], k: int, lag: int) -> float | None:
     """The water's mean over the `lag` hours to `k`, where at least half are known."""
     window = [h.water for h in hours[max(0, k - lag + 1) : k + 1] if h.water is not None]
@@ -256,8 +307,16 @@ def usable(hours: Sequence[Hour], k: int) -> bool:
     return not h.skip and h.room is not None and h.outdoor is not None
 
 
-def simulate(hours: Sequence[Hour], k: int, f: Fit, ahead: int = AHEAD) -> float | None:
-    """The room `ahead` hours after `k`, from the room at `k` and the measured inputs."""
+def simulate(hours: Sequence[Hour], k: int, model: HouseModel, ahead: int = AHEAD) -> float | None:
+    """The room `ahead` hours after `k` as the model has it: the mean of what its fits
+    predict, those that can."""
+    found = [p for f in model.fits if (p := follow(hours, k, f, ahead)) is not None]
+    return sum(found) / len(found) if found else None
+
+
+def follow(hours: Sequence[Hour], k: int, f: Fit, ahead: int = AHEAD) -> float | None:
+    """The room `ahead` hours after `k` by one fit, from the room at `k` and the measured
+    inputs."""
     if not usable(hours, k):
         return None
     water = lagged(hours, k, f.lag)
@@ -282,10 +341,10 @@ def _starts(hours: Sequence[Hour], every: int = 2) -> list[int]:
     return [k for k in range(0, len(hours) - AHEAD, every) if usable(hours, k + AHEAD)]
 
 
-def _error(hours: Sequence[Hour], f: Fit, starts: Sequence[int]) -> tuple[float, int]:
+def _error(hours: Sequence[Hour], f: Fit | HouseModel, starts: Sequence[int]) -> tuple[float, int]:
     misses = []
     for k in starts:
-        found = simulate(hours, k, f)
+        found = simulate(hours, k, f) if isinstance(f, HouseModel) else follow(hours, k, f)
         then = hours[k + AHEAD].room
         if found is not None and then is not None:
             misses.append(abs(found - then))
@@ -341,8 +400,9 @@ def _fit_lag(
     begin: Fit | None = None,
     searches: int = 1,
 ) -> Fit | None:
-    """The best fit at `lag`: searched from `begin` where given, and begun again from where
-    each search stopped, at most `searches` times."""
+    """The best fit at `lag` with a time constant a house's could have (`TAU_H`): searched
+    from `begin` where given, and begun again from where each search stopped, at most
+    `searches` times."""
     has_sun = any(h.sun for h in hours)
     has_wind = any(h.wind for h in hours)
 
@@ -352,6 +412,9 @@ def _fit_lag(
         if min(alpha, beta, r, eta) < 0 or (has_sun and sigma < 0) or (has_wind and omega < 0):
             return None
         if alpha + beta >= 0.9 or r > 1:
+            return None
+        rate = r * beta
+        if rate <= 1e-9 or not TAU_H[0] <= 1 / rate <= TAU_H[1]:
             return None
         return Fit(
             alpha,
@@ -407,7 +470,7 @@ def told_apart(hours: Sequence[Hour]) -> float:
     return abs(statistics.correlation(x, y))
 
 
-Found = tuple[Fit | None, str | None, dict[str, float | int | str]]
+Found = tuple[HouseModel | None, str | None, dict[str, float | int | str]]
 
 
 def labeled(hours: Sequence[Hour]) -> list[Hour]:
@@ -423,8 +486,8 @@ def away_hours(hours: Sequence[Hour]) -> int:
 
 
 def fit(hours: Sequence[Hour], household: bool = False) -> Found:
-    """The best fit over the lags, or None and why. With `household`, internal heat gains
-    are a term, learned only with time away among the hours (`labeled` first)."""
+    """The model over the lags, or None and why. With `household`, internal heat gains are a
+    term, learned only with time away among the hours (`labeled` first)."""
     if household and (away := away_hours(hours)) < AWAY_LEAST:
         return None, NO_AWAY, {"hours": away, "least": AWAY_LEAST}
     rooms = [h.room for h in hours if not h.skip and h.room is not None]
@@ -444,24 +507,27 @@ def fit(hours: Sequence[Hour], household: bool = False) -> Found:
         return None, TOGETHER, {}
     tried = [f for lag in LAGS if (f := _fit_lag(hours, lag, starts, household)) and f.rows]
     if not tried:
-        return None, FEW, {"hours": len(starts) * 2, "least": LEAST_HOURS}
+        return None, NO_HOUSE, {}
     # The lags that followed best, searched on from where they stopped.
     tried.sort(key=lambda f: f.error)
     for f in tried[:REFINED]:
         again = _fit_lag(hours, f.lag, starts, household, f, SEARCHES)
         if again is not None and again.rows:
             tried.append(again)
-    best = min(tried, key=lambda f: f.error)
-    tau = best.tau_h
-    if tau is None or not TAU_H[0] <= tau <= TAU_H[1]:
-        return None, IMPLAUSIBLE, {"tau": round(tau) if tau is not None else 0}
-    settled = best.settled
+    # Each lag's best, the best lag first.
+    by_lag: dict[int, Fit] = {}
+    for f in sorted(tried, key=lambda f: f.error):
+        by_lag.setdefault(f.lag, f)
+    fits = tuple(by_lag.values())[:LAGS_USED]
+    settled = fits[0].settled
     if settled is not None and settled > HOUSEHOLD_MOST_C:
         return None, IMPLAUSIBLE_HOUSEHOLD, {"settled": round(settled, 1)}
-    return best, None, {}
+    model = HouseModel(fits)
+    error, rows = _error(hours, model, starts)
+    return replace(model, rows=rows, error=error), None, {}
 
 
-Evaluated = tuple[Fit | None, Verdict | None, str | None, dict[str, float | int | str]]
+Evaluated = tuple[HouseModel | None, Verdict | None, str | None, dict[str, float | int | str]]
 
 
 def inputs_moved(window: Sequence[Hour]) -> bool:
@@ -479,7 +545,7 @@ def evaluate(hours: Sequence[Hour], test_from: float) -> Evaluated:
     return _evaluated(hours, test_from)[0]
 
 
-def _evaluated(hours: Sequence[Hour], test_from: float) -> tuple[Evaluated, Fit | None]:
+def _evaluated(hours: Sequence[Hour], test_from: float) -> tuple[Evaluated, HouseModel | None]:
     """`evaluate`, and the fit it tested."""
     train = [h for h in hours if h.t < test_from]
     trained, why, args = fit(train)
@@ -527,8 +593,8 @@ def _versus(
     hours: Sequence[Hour],
     known: Sequence[Hour],
     test_from: float,
-    challenger: Fit,
-    current: Fit | None,
+    challenger: HouseModel,
+    current: HouseModel | None,
 ) -> Verdict:
     rows: list[tuple[float, float | None, float, float, bool]] = []
     """Each held-out comparison: the household's, the model as it is, the guess, what the

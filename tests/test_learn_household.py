@@ -68,8 +68,8 @@ def test_the_households_heat_is_found_again() -> None:
     assert fit is not None
     assert fit.household
     assert fit.settled == pytest.approx(1.0, rel=0.2)
-    assert fit.as_value()["eta"] == pytest.approx(fit.eta, abs=1e-5)
-    assert "eta" not in h.fit(household())[0].as_value()  # type: ignore[union-attr]
+    assert fit.as_value()["fits"][0]["eta"] == pytest.approx(fit.best.eta, abs=1e-5)
+    assert "eta" not in h.fit(household())[0].as_value()["fits"][0]  # type: ignore[union-attr]
 
 
 def test_with_someone_always_home_it_isnt_learned() -> None:
@@ -85,7 +85,7 @@ def test_hours_whose_occupancy_isnt_known_are_left_out() -> None:
     known = h.labeled(hours)
     assert known[50].skip == "unknown"
     assert [x.skip for i, x in enumerate(known) if i != 50] == [None] * (len(hours) - 1)
-    assert h.simulate(known, 46, h.Fit(0.3, 0.1, 0.0, 0.0, 0.0, 0.25, 3, 0, 0.0)) is None
+    assert h.follow(known, 46, h.Fit(0.3, 0.1, 0.0, 0.0, 0.0, 0.25, 3, 0, 0.0)) is None
 
 
 # --- evaluating it against the model as it is ----------------------------------------------
@@ -214,7 +214,7 @@ async def test_the_learner_keeps_the_households_model_beside_the_other(
     assert found is not None
     assert (found.state, found.why) == ("validated", h.OVER), found.args
     assert isinstance(found.value, dict)
-    assert "eta" in found.value
+    assert "eta" in h.HouseModel.from_value(found.value).best.as_value()
     model = learnings.get(MODEL, SCOPE)
     assert model is not None
     assert isinstance(model.value, dict)
@@ -287,8 +287,8 @@ async def test_the_replay_reports_the_house_by_whether_anyone_was_home(
         usable=lambda key: True,
     )
     evaluated = Conditions(db, cast(Any, learning), cast(Any, None), cast(Any, None))
-    as_is = h.Fit(0.3, 0.1, 0.02, 0.0, 0.7, 0.25, 3, 0, 0.0)
-    theirs = h.Fit(0.3, 0.1, 0.02, 0.0, 0.5, 0.25, 3, 0, 0.0, 0.4, True)
+    as_is = h.HouseModel((h.Fit(0.3, 0.1, 0.02, 0.0, 0.7, 0.25, 3, 0, 0.0),))
+    theirs = h.HouseModel((h.Fit(0.3, 0.1, 0.02, 0.0, 0.5, 0.25, 3, 0, 0.0, 0.4, True),))
     days = sorted({datetime.fromtimestamp(x.t, UTC).date() for x in hours})[1:]
     for d in days:
         evaluated._house[d] = {SCOPE: (as_is, theirs)}
@@ -340,8 +340,8 @@ async def test_the_household_model_is_planned_with_once_validated(
 ) -> None:
     """Learned but not validated, the model as it is is planned with; validated, it is."""
     learnings = Learnings(db, AuditLog(tmp_path / "audit"))
-    as_is = h.Fit(0.3, 0.1, 0.02, 0.0, 0.5, 0.25, 3, 0, 0.1).as_value()
-    theirs = h.Fit(0.3, 0.1, 0.02, 0.0, 0.1, 0.25, 3, 0, 0.1, 0.4, True).as_value()
+    as_is = h.HouseModel((h.Fit(0.3, 0.1, 0.02, 0.0, 0.5, 0.25, 3, 0, 0.1),)).as_value()
+    theirs = h.HouseModel((h.Fit(0.3, 0.1, 0.02, 0.0, 0.1, 0.25, 3, 0, 0.1, 0.4, True),)).as_value()
     await learnings.put(
         Learned(name=MODEL, scope=SCOPE, kind="model", value=as_is, state="validated")
     )
@@ -354,5 +354,5 @@ async def test_the_household_model_is_planned_with_once_validated(
         Learned(name=HOUSEHOLD, scope=SCOPE, kind="model", value=theirs, state="validated")
     )
     assert opt.house_model(SCOPE) == theirs
-    assert h.Fit.from_value(theirs).household
-    assert not h.Fit.from_value(as_is).household
+    assert h.HouseModel.from_value(theirs).household
+    assert not h.HouseModel.from_value(as_is).household

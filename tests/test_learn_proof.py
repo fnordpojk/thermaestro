@@ -174,8 +174,8 @@ async def test_freezing_keeps_what_was_validated_in_use(tmp_path: Path) -> None:
         scope, now = "dev:hp1/cs1", 2_000_000_000.0
         old_fit = house.Fit(0.2, 0.1, 0.01, 0.0, 0.0, 0.25, 4, 100, 0.1)
         new_fit = house.Fit(0.2, 0.1, 0.01, 0.0, 0.0, 0.125, 8, 110, 0.1)
-        previous = {MODEL: old_fit.as_value(), TAU: 40.0, RESPONSE: 4.0}
-        newer = {MODEL: new_fit.as_value(), TAU: 80.0, RESPONSE: 8.0}
+        previous = {MODEL: house.HouseModel((old_fit,)).as_value(), TAU: 40.0, RESPONSE: 4.0}
+        newer = {MODEL: house.HouseModel((new_fit,)).as_value(), TAU: 80.0, RESPONSE: 8.0}
         for name, value in previous.items():
             await learnings.put(
                 Learned(

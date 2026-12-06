@@ -40,7 +40,7 @@ from ..learn.energy import DRAW, STARTS
 from ..learn.forecast import correction
 from ..learn.heating import HOUSEHOLD, MODEL, WATER
 from ..learn.hotwater import CEILING
-from ..learn.house import Fit
+from ..learn.house import HouseModel
 from ..learn.model import mark
 from ..learn.occupied import Expected, asked_away
 from ..learn.pool import POOL
@@ -595,18 +595,19 @@ class Optimizer:
         temps = {
             r.scope: await self._room_mean(r.scope, sit.now.timestamp(), r.temp) for r in rooms
         }
-        mean = statistics.mean(temps.values())
+        # The rooms' median, as the house model is learned on.
+        middle = statistics.median(temps.values())
         if preview:
             drift = self.drift.get(system, 0.0)
         else:
-            drift = self._came_out(system, sit.now.timestamp(), mean)
-        fit = Fit.from_value(model)
+            drift = self._came_out(system, sit.now.timestamp(), middle)
+        house = HouseModel.from_value(model)
         curve = Water.from_value(water)
         # Not beyond what the house was learned on, a step past it at most: lowered further,
         # the pump stops heating altogether, which the learned curve doesn't know either.
         lowest = max(setting.low if setting.low is not None else -10.0, curve.low - BEYOND)
         highest = min(setting.high if setting.high is not None else 10.0, curve.high + BEYOND)
-        margin = min(MARGIN_MOST, max(MARGIN_LEAST, MARGIN_ERRORS * fit.error))
+        margin = min(MARGIN_MOST, max(MARGIN_LEAST, MARGIN_ERRORS * house.error))
         comfort_ranges: dict[str, list[ComfortRange]] = {r.scope: [] for r in rooms}
         lows: dict[str, list[float | None]] = {r.scope: [] for r in rooms}
         whose: dict[str, list[tuple[str, ...]]] = {r.scope: [] for r in rooms}
@@ -626,27 +627,27 @@ class Optimizer:
                 system, r.name, tuple(lows[r.scope]), tuple(whose[r.scope]), reach
             )
         current = rules._number(setting.current, rules._number(setting.baseline))
-        before = await self._water_before(system, sit.now.timestamp(), fit.lag)
+        before = await self._water_before(system, sit.now.timestamp(), house.longest_lag)
         return (
             System(
                 system,
-                fit,
+                house,
                 curve,
                 float(k),
                 min(lowest, current),
                 max(highest, current),
                 current,
-                mean,
+                middle,
                 before,
                 tuple(
-                    Room(r.scope, temps[r.scope] - mean, tuple(comfort_ranges[r.scope]), r.name)
+                    Room(r.scope, temps[r.scope] - middle, tuple(comfort_ranges[r.scope]), r.name)
                     for r in rooms
                 ),
                 float(share),
                 draw,
                 float(stored) if isinstance(stored, int | float) else 0.0,
                 drift,
-                self._home_ahead(resolver, starts, sit.now) if fit.household else (),
+                self._home_ahead(resolver, starts, sit.now) if house.household else (),
                 tuple(fireplace),
             ),
             "",

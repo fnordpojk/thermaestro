@@ -31,12 +31,12 @@ from thermaestro.store import Database, Room, Sensor
 START = datetime(2026, 1, 12, tzinfo=UTC).timestamp()
 
 
-def known(hours: int = 240, lag: int = 3, seed: int = 1) -> list[h.Hour]:
+def known(hours: int = 240, lag: int = 3, seed: int = 1, beta: float = 0.1) -> list[h.Hour]:
     """A house that is the model itself: alpha 0.3, beta 0.1, r 0.25 (a time constant of 40
     hours), sun and gains, the water's effect lagging `lag` hours, and the water varied
     by hand, as price shifting would."""
     rng = random.Random(seed)
-    truth = h.Fit(0.3, 0.1, 0.02, 0.0, 0.5, 0.25, lag, 0, 0.0)
+    truth = h.Fit(0.3, beta, 0.02, 0.0, 0.5, 0.25, lag, 0, 0.0)
     out: list[h.Hour] = []
     mass = 21.0
     room = 21.0
@@ -60,6 +60,50 @@ def test_a_known_house_is_found_again() -> None:
     assert fit is not None
     assert fit.lag == 3
     assert fit.tau_h == pytest.approx(40, rel=0.15)
+
+
+def test_the_model_is_three_lags_and_predicts_their_mean() -> None:
+    """The best fit first, then the best fits at two other lags; what the model predicts is
+    the mean of what they predict, and each keeps a time constant a house's could have."""
+    hours = known()
+    model, why, _ = h.fit(hours)
+    assert model is not None, why
+    lags = [f.lag for f in model.fits]
+    assert len(lags) == h.LAGS_USED == len(set(lags))
+    assert model.lag == lags[0] == 3
+    assert model.best.error <= min(f.error for f in model.fits[1:])
+    assert model.longest_lag == max(lags)
+    for f in model.fits:
+        assert f.tau_h is not None
+        assert h.TAU_H[0] <= f.tau_h <= h.TAU_H[1]
+    k = 120
+    each = [h.follow(hours, k, f) for f in model.fits]
+    assert all(p is not None for p in each)
+    assert h.simulate(hours, k, model) == pytest.approx(sum(each) / len(each))  # type: ignore[arg-type]
+    assert h.HouseModel.from_value(model.as_value()).fits == tuple(
+        h.Fit.from_value(f.as_value()) for f in model.fits
+    )
+
+
+def test_a_fit_is_searched_for_only_within_a_houses_time_constant() -> None:
+    """A house that loses its heat over 800 hours: no fit outside 3 to 500 hours is given,
+    only one within them, or none and why."""
+    model, why, _ = h.fit(known(beta=0.005))
+    if model is None:
+        assert why == h.NO_HOUSE
+    else:
+        for f in model.fits:
+            assert f.tau_h is not None
+            assert h.TAU_H[0] <= f.tau_h <= h.TAU_H[1]
+
+
+def test_a_climate_systems_room_is_its_rooms_median() -> None:
+    """One room kept warmer, or with its sensor in a cold spot, doesn't pull it."""
+    from thermaestro.learn.heating import median_room
+
+    assert median_room([20.0, 20.5, 26.0]) == 20.5
+    assert median_room([20.0, None, 21.0]) == 20.5
+    assert median_room([None, None]) is None
 
 
 def test_a_known_house_proves_itself() -> None:
@@ -309,9 +353,12 @@ async def test_the_house_is_read_day_by_day_and_kept(tmp_path: Path) -> None:
     )
     host = cast(Any, node(instances={"dev": node(described=described)}))
     rows: list[tuple[Key, Sample]] = []
+    # Three rooms: the office a little warmer than the living room, the attic far warmer.
+    # The climate system's room is their median, the office's, not pulled by the attic.
+    off = {"living": 0.0, "office": 0.3, "attic": 5.0}
     for x in hours:
         for key, value in (
-            (Key(SITE, "room.living/temperature"), x.room),
+            *((Key(SITE, f"room.{id}/temperature"), (x.room or 0.0) + d) for id, d in off.items()),
             (Key(SITE, "outdoor/temperature"), x.outdoor),
             (Key("dev", "hp1/cs1/supply.temp"), x.water),
         ):
@@ -319,8 +366,9 @@ async def test_the_house_is_read_day_by_day_and_kept(tmp_path: Path) -> None:
                 rows.append((key, Sample(x.t + m * 60, value, None, "good")))
     end = hours[-1].t + 3600
     async with await Database.open(tmp_path / "t.db") as db:
-        await db.put(Room(name="Living room", climate_system="dev:hp1/cs1"), "living")
-        await db.put(Sensor(name="Living", source="mqtt", topic="l/t", room="living"), "living")
+        for id in off:
+            await db.put(Room(name=id, climate_system="dev:hp1/cs1"), id)
+            await db.put(Sensor(name=id, source="mqtt", topic=f"{id}/t", room=id), id)
         await db.run(
             lambda t: t.executemany(
                 "INSERT INTO history (instance, point, t, value, text, quality)"
@@ -346,6 +394,11 @@ async def test_the_house_is_read_day_by_day_and_kept(tmp_path: Path) -> None:
         assert curve.why == pump.FEW  # no heating offset or compressor read here
         days = await records.read(db, "dev:hp1/cs1", records.HOUSE_DAY)
         assert len(days) >= 11
+        living = {x.t: x.room for x in hours}
+        stored = [(x.t, x.room) for _, day in days for x in day.hours if x.room is not None]
+        assert stored
+        for t, room in stored:
+            assert room == pytest.approx((living[t] or 0.0) + 0.3, abs=0.01)
         await heating.run(end)
         assert len(await records.read(db, "dev:hp1/cs1", records.HOUSE_DAY)) == len(days)
 

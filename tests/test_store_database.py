@@ -3,9 +3,11 @@ import sqlite3
 import stat
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from thermaestro.learn.house import NO_HOUSE
 from thermaestro.learn.store import SET_ASIDE, STILL_VALIDATED
 from thermaestro.planner import reasons as R
 from thermaestro.store import (
@@ -43,6 +45,10 @@ STORED = 45
 """The migration that named the planner's memory's time `stored`: below it, `kept`."""
 REWORDED = 46
 """The migration that reworded the messages still in the replaced words."""
+RETAINED = 47
+"""The migration that renamed the last stored values in the replaced words."""
+HOUSE = 48
+"""The migration that made the house model three lags and its rooms the median."""
 
 
 def back(raw: sqlite3.Connection, version: int) -> None:
@@ -1144,7 +1150,7 @@ async def test_the_last_stored_values_in_the_replaced_words_are_renamed(tmp_path
         "4": {"path": "hp1/dhw/block", "outcome": "skipped", "t": "y"},
     }
     with closing(sqlite3.connect(path, autocommit=True)) as raw:
-        back(raw, VERSION - 1)
+        back(raw, RETAINED - 1)
         raw.execute(
             "INSERT INTO acts (t, setting, op, params, who, why, mode, outcome) VALUES"
             " (1, ?, 'set', '{}', 'planner', 'w', 'control', 'not_kept'),"
@@ -1166,7 +1172,7 @@ async def test_the_last_stored_values_in_the_replaced_words_are_renamed(tmp_path
         )
     for _ in range(2):
         with closing(sqlite3.connect(path, autocommit=True)) as raw:
-            back(raw, VERSION - 1)
+            back(raw, RETAINED - 1)
         async with await Database.open(path) as db:
             assert db.renamed["not_kept"] == "not_retained"
 
@@ -1193,6 +1199,136 @@ async def test_the_last_stored_values_in_the_replaced_words_are_renamed(tmp_path
             },
             "blocks": {},
         }
+
+
+async def test_the_house_model_is_three_lags_and_its_rooms_the_median(tmp_path: Path) -> None:
+    """Migration 48: a stored house model (and its validated copy) is its single fit as one
+    of `fits`; a stored day's room is its climate system's rooms' median, from the 15-minute
+    means where no raw is kept and the raw after, an unusable room left out and the rest of
+    the day as stored; a fit outside a house's range is said in today's words."""
+    path = tmp_path / "thermaestro.db"
+    async with await Database.open(path):
+        pass
+    system, t0 = "pump:hp1/cs1", 1_790_000_000.0
+    one = {
+        "alpha": 0.3,
+        "beta": 0.1,
+        "sigma": 0.0,
+        "omega": 0.0,
+        "gamma": 0.0,
+        "r": 0.2,
+        "lag": 3.0,
+        "error": 0.21,
+    }
+    day: dict[str, Any] = {
+        "day": "2026-09-23",
+        "hours": [
+            {"t": t0, "room": 24.0, "outdoor": 1.0, "sun": 120.0, "wind": 3.0, "skip": None},
+            {
+                "t": t0 + 3600,
+                "room": 23.0,
+                "outdoor": 2.0,
+                "sun": 80.0,
+                "wind": 2.0,
+                "skip": "airing",
+            },
+        ],
+    }
+    rooms = {
+        "a": (system, 20.0),
+        "b": (system, 22.0),
+        "c": (system, 40.0),
+        "d": (system, 30.0),
+        "e": ("pump:hp1/cs2", 10.0),
+    }
+    with closing(sqlite3.connect(path, autocommit=True)) as raw:
+        back(raw, HOUSE - 1)
+        for id, (scope, temp) in rooms.items():
+            raw.execute(
+                "INSERT INTO config (kind, id, body, updated) VALUES ('room', ?, ?, 1)",
+                (id, json.dumps({"name": id, "climate_system": scope})),
+            )
+            raw.execute(
+                "INSERT INTO config (kind, id, body, updated) VALUES ('sensor', ?, ?, 1)",
+                (f"s-{id}", json.dumps({"name": id, "source": "mqtt", "topic": id, "room": id})),
+            )
+            raw.executemany(
+                "INSERT INTO history_15m (instance, point, slot, min, mean, max, last, n)"
+                " VALUES ('site', ?, ?, ?, ?, ?, ?, 1)",
+                [
+                    (
+                        f"room.{id}/temperature",
+                        t0 + 900 * j,
+                        temp,
+                        temp + (1.5 if j >= 4 else 0),
+                        temp,
+                        temp,
+                    )
+                    for j in range(8)
+                ],
+            )
+        # Room a's raw history begins with the second hour: its 15-minute means stand in
+        # only before.
+        raw.execute(
+            "INSERT INTO history (instance, point, t, value, text, quality)"
+            " VALUES ('site', 'room.a/temperature', ?, 25.0, NULL, 'good')",
+            (t0 + 3600,),
+        )
+        raw.execute(
+            "INSERT INTO input_checks (instance, point, verdict, why, args, checked)"
+            " VALUES ('site', 'room.c/temperature', 'not_usable', 'w', '{}', 1)"
+        )
+        raw.execute(
+            "INSERT INTO learn_events (scope, kind, t, body) VALUES (?, 'house_day', ?, ?)",
+            (system, t0, json.dumps(day)),
+        )
+        model = {
+            "name": "house.model",
+            "scope": system,
+            "kind": "model",
+            "value": one,
+            "validated": one,
+            "state": "validated",
+            "why": "w",
+            "args": {},
+        }
+        far = {
+            "name": "house.household",
+            "scope": system,
+            "kind": "model",
+            "value": None,
+            "state": "learning",
+            "args": {"tau": 700},
+            "why": "The fit gives a time constant of %(tau)s hours, which isn't a house's.",
+        }
+        raw.executemany(
+            "INSERT INTO learned (key, body, updated) VALUES (?, ?, 1)",
+            [
+                (f"house.model@{system}", json.dumps(model)),
+                (f"house.household@{system}", json.dumps(far)),
+            ],
+        )
+    for _ in range(2):
+        with closing(sqlite3.connect(path, autocommit=True)) as raw:
+            back(raw, HOUSE - 1)
+        async with await Database.open(path) as db:
+
+            def read(t: Transaction) -> tuple[Any, ...]:
+                stored = t.execute("SELECT body FROM learn_events").fetchone()[0]
+                learned = dict(t.execute("SELECT key, body FROM learned"))
+                return json.loads(stored), {k: json.loads(v) for k, v in learned.items()}
+
+            stored, learned = await db.run(read)
+        # The first hour: a 20, b 22, d 30 (c unusable, e another system's): 22. The second:
+        # a's raw 25, b 22, d 30: 25.
+        assert [x["room"] for x in stored["hours"]] == [22.0, 25.0]
+        assert [{k: v for k, v in x.items() if k != "room"} for x in stored["hours"]] == [
+            {k: v for k, v in x.items() if k != "room"} for x in day["hours"]
+        ]
+        house = learned[f"house.model@{system}"]
+        assert house["value"] == house["validated"] == {"fits": [one], "error": 0.21}
+        household = learned[f"house.household@{system}"]
+        assert (household["why"], household["args"]) == (NO_HOUSE, {})
 
 
 async def test_what_the_migrations_renamed_is_known_once(tmp_path: Path) -> None:

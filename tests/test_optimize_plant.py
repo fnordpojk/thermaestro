@@ -44,7 +44,7 @@ def test_the_plan_comes_true_in_the_simulated_house() -> None:
     last = observed.hours[-1]
     system = System(
         scope="pump:hp1/cs1",
-        fit=fit,
+        model=fit,
         water=water,
         emitters_kw_k=k,
         offset_low=-10,

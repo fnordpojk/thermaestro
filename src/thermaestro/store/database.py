@@ -392,7 +392,37 @@ what failed, the planners' reasons, and the priority order's name; and the value
 COP's reason names, which was still stored as `seen` after migration 45."""
 
 
-MIGRATIONS: tuple[str, ...] = (
+HOUSE_MODELS = ("house.model", "house.household")
+"""The learned values that hold a house model."""
+
+
+def _house_by_median(connection: sqlite3.Connection) -> None:
+    """Migration 48: a learned house model is three lags' fits (`fits`), so a stored one is
+    its single fit, until the learner fits it again; a stored day's room is the rooms' median
+    (`learn.heating.rooms_by_median`); and a fit that left the house's range is no longer
+    said so, as none can now."""
+    from ..learn.heating import rooms_by_median
+    from ..learn.house import NO_HOUSE
+
+    names = ", ".join(_quoted(n) for n in HOUSE_MODELS)
+    for path in ("$.value", "$.validated"):
+        connection.execute(
+            f"UPDATE learned SET body = json_set(body, '{path}', json_object("  # noqa: S608
+            f"'fits', json_array(json(json_extract(body, '{path}'))),"
+            f" 'error', coalesce(json_extract(body, '{path}.error'), 0.0)))"
+            f" WHERE json_extract(body, '$.name') IN ({names})"
+            f" AND json_type(body, '{path}') = 'object'"
+            f" AND json_type(body, '{path}.fits') IS NULL"
+        )
+    connection.execute(
+        "UPDATE learned SET body = json_set(body, '$.why', ?, '$.args', json('{}'))"
+        " WHERE json_extract(body, '$.why') = ?",
+        (NO_HOUSE, "The fit gives a time constant of %(tau)s hours, which isn't a house's."),
+    )
+    rooms_by_median(connection)
+
+
+MIGRATIONS: tuple[str | Callable[[sqlite3.Connection], None], ...] = (
     # 1: settings, one JSON document per kind and id
     """
     CREATE TABLE settings (
@@ -1008,6 +1038,8 @@ MIGRATIONS: tuple[str, ...] = (
         WHERE json_extract(item.value, '$.outcome') = 'put_back'
       );
     """,
+    # 48: the house model is three lags' fits, and a stored day's room the rooms' median
+    _house_by_median,
 )
 VERSION = len(MIGRATIONS)
 
@@ -1210,11 +1242,17 @@ def _migrate(connection: sqlite3.Connection, path: Path) -> None:
         )
     for version in range(current + 1, VERSION + 1):
         log.info("migrating %s to schema version %d", path, version)
+        step = MIGRATIONS[version - 1]
         try:
-            connection.executescript(
-                f"BEGIN IMMEDIATE;\n{MIGRATIONS[version - 1]}\n"
-                f"PRAGMA user_version = {version};\nCOMMIT;"
-            )
+            if isinstance(step, str):
+                connection.executescript(
+                    f"BEGIN IMMEDIATE;\n{step}\nPRAGMA user_version = {version};\nCOMMIT;"
+                )
+            else:
+                connection.execute("BEGIN IMMEDIATE")
+                step(connection)
+                connection.execute(f"PRAGMA user_version = {version}")
+                connection.execute("COMMIT")
         except BaseException:
             if connection.in_transaction:
                 connection.execute("ROLLBACK")

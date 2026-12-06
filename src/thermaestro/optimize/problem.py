@@ -7,7 +7,7 @@ model was learned; the compressor's time, the tanks and the pools by the slot.
 
 from dataclasses import dataclass, field
 
-from ..learn.house import Fit
+from ..learn.house import HouseModel
 from ..learn.pump import Water
 
 SLOT_H = 0.25
@@ -48,7 +48,7 @@ class ComfortRange:
 class Room:
     scope: str
     off: float
-    """How far it sits from its climate system's rooms' mean, now: kept so."""
+    """How far it sits from its climate system's rooms' median, now: kept so."""
     comfort_ranges: tuple[ComfortRange, ...]
     """Per hour of the horizon."""
     name: str = ""
@@ -59,16 +59,16 @@ class System:
     """A climate system with its house model learned."""
 
     scope: str
-    fit: Fit
+    model: HouseModel
     water: Water
     emitters_kw_k: float
     offset_low: float
     offset_high: float
     offset_now: float
     room: float
-    """Its rooms' mean now."""
+    """Its rooms' median now, as the house model is learned on."""
     water_before: tuple[float, ...]
-    """The water in the hours before this one, oldest first, for the model's lag."""
+    """The water in the hours before this one, oldest first, for the model's longest lag."""
     rooms: tuple[Room, ...]
     share: float
     """Its COP as a share of the ideal."""

@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from thermaestro.learn.cop import carnot
-from thermaestro.learn.house import Fit, Hour
+from thermaestro.learn.house import Fit, Hour, HouseModel
 from thermaestro.learn.pump import Water
 from thermaestro.optimize import (
     Auxiliary,
@@ -43,7 +43,7 @@ def hourly(prices: list[float], **kw: Any) -> tuple[Slot, ...]:
 def system(hours: int, low: float = 20.5, high: float = 22.0, room: float = 21.0) -> System:
     return System(
         scope="pump:hp1/cs1",
-        fit=FIT,
+        model=HouseModel((FIT,)),
         water=WATER,
         emitters_kw_k=0.3,
         offset_low=-10,
@@ -328,7 +328,7 @@ def test_the_households_heat_follows_who_is_expected_home() -> None:
     hours = 12
     fit = replace(FIT, eta=0.2, household=True)
     home = (1.0,) * 3 + (0.0,) * 5 + (1.0,) * 4
-    s = replace(system(hours), fit=fit, home=home)
+    s = replace(system(hours), model=HouseModel((fit,)), home=home)
     found = plan(Problem(hourly([0.5] * hours), systems=(s,), price=True))
     assert found.ok, found.why
     planned = found.systems["pump:hp1/cs1"]
@@ -344,6 +344,25 @@ def test_the_households_heat_follows_who_is_expected_home() -> None:
     out = sum(planned.heat_kw)
     stayed = sum(everyone.systems["pump:hp1/cs1"].heat_kw)
     assert out > stayed + 0.1  # their heat, made up by the pump while they are out
+
+
+def test_the_rooms_planned_are_the_mean_of_the_fits_rooms() -> None:
+    """A model of several lags' fits: each follows its own rooms and mass, and the rooms
+    planned are their mean, as the model predicts them. With the offset held, the plan's
+    rooms are the mean of those each fit plans alone."""
+    hours = 8
+    slow = replace(FIT, alpha=0.2, lag=3, r=0.1)  # pulled less by the water, and slower
+    held = replace(system(hours), offset_low=0, offset_high=0, water_before=(28.0,) * 3)
+
+    def rooms(*fits: Fit) -> list[float]:
+        s = replace(held, model=HouseModel(fits))
+        found = plan(Problem(hourly([0.5] * hours), systems=(s,), price=True))
+        assert found.ok, found.why
+        return list(found.systems["pump:hp1/cs1"].room)
+
+    alone, other, both = rooms(FIT), rooms(slow), rooms(FIT, slow)
+    assert max(abs(a - b) for a, b in zip(alone, other, strict=True)) > 0.05  # they differ
+    assert both == pytest.approx([(a + b) / 2 for a, b in zip(alone, other, strict=True)], abs=1e-6)
 
 
 def test_cheap_hours_store_heat_in_the_house_and_expensive_ones_use_it() -> None:

@@ -225,7 +225,7 @@ def test_a_pool_heats_when_the_plan_heats_it() -> None:
 
 
 def test_a_room_outside_its_comfort_range_is_never_stepped_away_from() -> None:
-    from thermaestro.learn.house import Fit
+    from thermaestro.learn.house import Fit, HouseModel
     from thermaestro.learn.pump import Water
     from thermaestro.optimize import Room, System
     from thermaestro.optimize.problem import SystemPlan
@@ -233,7 +233,7 @@ def test_a_room_outside_its_comfort_range_is_never_stepped_away_from() -> None:
     fit = Fit(0.3, 0.1, 0.0, 0.0, 0.0, 0.2, 1, 0, 0.1)
     system = System(
         "pump:hp1/cs1",
-        fit,
+        HouseModel((fit,), 0, 0.1),
         Water(28.0, -0.5, 2.0, 2.0, 0),
         0.3,
         -10,

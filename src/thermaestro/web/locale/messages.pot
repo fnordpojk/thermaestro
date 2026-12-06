@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-05 22:17+0100\n"
+"POT-Creation-Date: 2026-12-06 02:30+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1932,6 +1932,11 @@ msgstr ""
 msgid "No decisions in shadow in this period."
 msgstr ""
 
+msgid ""
+"No fit keeps a time constant of 3 to 500 hours, which a house's lies "
+"within."
+msgstr ""
+
 msgid "No forecast yet: choose a main provider under Setup."
 msgstr ""
 
@@ -2992,10 +2997,6 @@ msgid ""
 msgstr ""
 
 msgid "The events"
-msgstr ""
-
-#, python-format
-msgid "The fit gives a time constant of %(tau)s hours, which isn't a house's."
 msgstr ""
 
 #, python-format

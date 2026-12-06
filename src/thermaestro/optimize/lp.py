@@ -6,13 +6,15 @@ compressor heats each climate system, charges each tank and heats each pool (tog
 most the whole slot: it serves one at a time); and the auxiliary heater's kW per hour.
 
 **How the house follows** is the learned two-part model (`learn.house`), hour by hour: the
-rooms pulled toward the water (its mean over the system's lag) and the outdoor
-temperature, the building's mass following the rooms; with internal heat gains where the
-model has it, by who is expected home each hour. The water follows the offset by the
-learned curve (`learn.pump.Water`), keeping a share of where it was an hour before, and
-gives the house `K · (water - room)` kW, `K` the emitters' learned output; the compressor
-and the auxiliary heater must give that heat. The offset rises at most a step an hour:
-faster, the pump's degree minutes run deep and its auxiliary heater starts. Where the
+rooms pulled toward the water (its mean over the fit's lag) and the outdoor temperature,
+the building's mass following the rooms; with internal heat gains where the model has it,
+by who is expected home each hour. The model is three lags' fits: each follows its own
+rooms and mass, and the rooms planned (their median, as learned) are the fits' mean. The
+water follows the offset by the learned curve (`learn.pump.Water`), keeping a share of
+where it was an hour before, and gives the house `K · (water - room)` kW, `K` the emitters'
+learned output; the compressor and the auxiliary heater must give that heat. The offset
+rises at most a step an hour: faster, the pump's degree minutes run deep and its auxiliary
+heater starts. Where the
 auxiliary heater is the pump's built-in one, not planned, it gives what the compressor
 can't, as the pump's deep degree minutes start it then: below its stop, and at most half
 its power, as the pump steps it up only as they deepen.
@@ -143,21 +145,24 @@ def _build(p: Problem, supply: dict[str, list[float]]) -> _Built:
     calm: list[int] = []
 
     for s in p.systems:
-        f = s.fit
-        lag = max(1, int(f.lag))
-        f = replace(f, gamma=f.gamma + s.drift)
         home = [s.home[h] if h < len(s.home) else 1.0 for h in range(hours)]
         here = Hour(p.slots[0].t, s.room, outdoor[0], None, sun[0], wind[0], home=home[0])
         now_water = s.water.water(outdoor[0], s.offset_now)
         before = list(s.water_before) or [now_water]
-        lagged_now = sum(before[-lag:]) / len(before[-lag:])
-        mass0 = f.mass(s.room, here, lagged_now)
-        if mass0 is None:
+        # Each of the model's fits that can place the building's mass now, with the drift.
+        placed = []
+        for fit in s.model.fits:
+            f = replace(fit, gamma=fit.gamma + s.drift)
+            lag = max(1, int(f.lag))
+            mass0 = f.mass(s.room, here, sum(before[-lag:]) / len(before[-lag:]))
+            if mass0 is not None:
+                placed.append((f, lag, mass0))
+        if not placed:
             built.why = f"{s.scope}: the house model can't place the building's mass"
             continue
+        f = placed[0][0]
         offset = [g.var(s.offset_low, s.offset_high, f"{s.scope} offset {h}") for h in range(hours)]
         room = [g.var(-INF, INF, f"{s.scope} room {h}") for h in range(hours)]
-        mass = [g.var(-INF, INF, f"{s.scope} mass {h}") for h in range(hours)]
         water = [g.var(-INF, INF, f"{s.scope} water {h}") for h in range(hours)]
         built.offset[s.scope] = offset
         built.room[s.scope] = room
@@ -201,23 +206,35 @@ def _build(p: Problem, supply: dict[str, list[float]]) -> _Built:
                 else:
                     g.row({offset[h]: 1.0, offset[h - 1]: -1.0, raised: -1.0}, -INF, 0.0)
                 add(QUIET, raised, 1.0)
-        for h in range(hours):
-            if h == 0:
-                g.equal({mass[0]: 1.0}, mass0 + f.r * (s.room - mass0))
-            else:
-                g.equal({mass[h]: 1.0, mass[h - 1]: -(1 - f.r), room[h - 1]: -f.r}, 0.0)
-            pull = f.beta + f.omega * wind[h] / 10
-            keep = 1 - f.alpha - pull
-            # The water's mean over the lag: planned hours, and before them what was.
-            coefs: dict[int, float] = {room[h]: 1.0, mass[h]: -keep}
-            const = pull * outdoor[h] + f.sigma * sun[h] / 100 + f.gamma + f.eta * home[h]
-            for i in range(h - lag + 1, h + 1):
-                if i >= 0:
-                    coefs[water[i]] = coefs.get(water[i], 0.0) - f.alpha / lag
+        # Each fit follows its own room and mass, as it was evaluated; the planned room is
+        # their mean, as the model predicts it.
+        rooms_by_fit = []
+        for n, (fi, lag, mass0) in enumerate(placed):
+            own = [g.var(-INF, INF, f"{s.scope} room {n} {h}") for h in range(hours)]
+            mass = [g.var(-INF, INF, f"{s.scope} mass {n} {h}") for h in range(hours)]
+            for h in range(hours):
+                if h == 0:
+                    g.equal({mass[0]: 1.0}, mass0 + fi.r * (s.room - mass0))
                 else:
-                    known = before[i] if -i <= len(before) else before[0]
-                    const += f.alpha * known / lag
-            g.equal(coefs, const)
+                    g.equal({mass[h]: 1.0, mass[h - 1]: -(1 - fi.r), own[h - 1]: -fi.r}, 0.0)
+                pull = fi.beta + fi.omega * wind[h] / 10
+                keep = 1 - fi.alpha - pull
+                # The water's mean over the lag: planned hours, and before them what was.
+                coefs: dict[int, float] = {own[h]: 1.0, mass[h]: -keep}
+                const = pull * outdoor[h] + fi.sigma * sun[h] / 100 + fi.gamma + fi.eta * home[h]
+                for i in range(h - lag + 1, h + 1):
+                    if i >= 0:
+                        coefs[water[i]] = coefs.get(water[i], 0.0) - fi.alpha / lag
+                    else:
+                        known = before[i] if -i <= len(before) else before[0]
+                        const += fi.alpha * known / lag
+                g.equal(coefs, const)
+            rooms_by_fit.append(own)
+        for h in range(hours):
+            mean = {room[h]: 1.0}
+            for own in rooms_by_fit:
+                mean[own[h]] = -1.0 / len(rooms_by_fit)
+            g.equal(mean, 0.0)
         # The heat the water gives, and who gives it.
         k = s.emitters_kw_k
         xs = [g.var(0.0, 1.0, f"{s.scope} share {j}") for j in range(slots)]

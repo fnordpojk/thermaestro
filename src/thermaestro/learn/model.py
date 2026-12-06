@@ -11,7 +11,7 @@ The household can start a value over, or pin a number it knows better. A pinned 
 used instead of what was learned, and learning continues alongside it.
 """
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -24,8 +24,9 @@ State = Literal["starting", "learning", "validated", "frozen", "rejected"]
 
 Kind = Literal["observed", "model"]
 
-Number = float | dict[str, float]
-"""A value: one number, or a few named ones (when a pump's periodic increase was observed)."""
+Number = float | dict[str, float] | dict[str, Any]
+"""A value: one number, a few named ones (when a pump's periodic increase was observed), or
+named ones holding more (a house model's fits, `learn.house.HouseModel`)."""
 
 
 class Learned(BaseModel):

@@ -67,7 +67,9 @@ class Conditions:
         self._learning = learning
         self._intents = intents
         self._occupancy = occupancy
-        self._house: dict[date, dict[str, tuple[house.Fit | None, house.Fit | None]]] = {}
+        self._house: dict[
+            date, dict[str, tuple[house.HouseModel | None, house.HouseModel | None]]
+        ] = {}
         """Per day, per climate system: the house model and the one with internal heat gains,
         as at its start."""
         self._tank: dict[date, dict[str, tuple[float, ...]]] = {}
@@ -76,13 +78,15 @@ class Conditions:
     async def before(self, day: date) -> None:
         """What was learned by `day`'s start, stored to evaluate it once it is over."""
         learnings = self._learning.learnings
-        fits: dict[str, tuple[house.Fit | None, house.Fit | None]] = {}
+        fits: dict[str, tuple[house.HouseModel | None, house.HouseModel | None]] = {}
         for keys in await self._learning.heating.systems():
             found = []
             for name in (MODEL, HOUSEHOLD):
                 learned = learnings.get(name, keys.scope)
                 value = learned.value if learned is not None else None
-                found.append(house.Fit.from_value(value) if isinstance(value, dict) else None)
+                found.append(
+                    house.HouseModel.from_value(value) if isinstance(value, dict) else None
+                )
             fits[keys.scope] = (found[0], found[1])
         self._house[day] = fits
         calendar, _ = await house_days(self._db)

@@ -1,6 +1,6 @@
 """The house's learning, per climate system, day by day.
 
-Once a day is over, its hours are read and stored as events: the rooms' mean temperature
+Once a day is over, its hours are read and stored as events: the rooms' median temperature
 (the rooms with a sensor in the climate system), the outdoor temperature (the outdoor
 reference, else, hour by hour, the pump's built-in sensor), the water (the mean of the
 system's supply and return), the sun and the wind as forecast for the house, and why an
@@ -20,6 +20,8 @@ of its rooms are usable (the input checks).
 import asyncio
 import json
 import logging
+import sqlite3
+import statistics
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta, tzinfo
@@ -272,7 +274,7 @@ class Heating:
             return [i.mean if i is not None else None for i in found]
 
         room_means = [await hourly(k, HOLD["room"]) for k in rooms]
-        room = [_mean([r[i] for r in room_means]) for i in range(count)]
+        room = [median_room([r[i] for r in room_means]) for i in range(count)]
         # The first that has the hour: the outdoor reference, else the pump's built-in sensor.
         outdoors = [await hourly(k, HOLD["outdoor"]) for k in outdoor]
         out = [next((o[i] for o in outdoors if o[i] is not None), None) for i in range(count)]
@@ -627,9 +629,88 @@ def _unit(name: str) -> str | None:
     return "h" if name in (TAU, RESPONSE) else None
 
 
-def _mean(values: list[float | None]) -> float | None:
+def median_room(values: list[float | None]) -> float | None:
+    """The climate system's room temperature in an hour: the median of its rooms' (those
+    known), so one room kept differently, or with its sensor in a cold spot, doesn't pull it."""
     known = [v for v in values if v is not None]
-    return sum(known) / len(known) if known else None
+    return statistics.median(known) if known else None
+
+
+def rooms_by_median(connection: sqlite3.Connection) -> None:
+    """Database migration 48: each stored day's room as `_day` takes it now, the median of
+    its climate system's rooms, from the history: the raw samples where they are kept, the
+    15-minute means before. The rest of each day stays as stored, the sun and the wind as
+    forecast then among it. A room whose input check says it isn't usable is left out, as
+    `_inputs` leaves it out."""
+    rooms_of: dict[str, list[str]] = {}
+    for id, body in connection.execute("SELECT id, body FROM config WHERE kind = 'room'"):
+        scope = json.loads(body).get("climate_system")
+        if scope:
+            rooms_of.setdefault(scope, []).append(id)
+    sensed = set()
+    for (body,) in connection.execute("SELECT body FROM config WHERE kind = 'sensor'"):
+        sensor = json.loads(body)
+        if sensor.get("room") and sensor.get("quantity", "temperature") == "temperature":
+            sensed.add(sensor["room"])
+    unusable = {
+        point
+        for point, verdict in connection.execute(
+            "SELECT point, verdict FROM input_checks WHERE instance = ?", (SITE,)
+        )
+        if verdict == "not_usable"
+    }
+
+    def samples(point: str, start: float, end: float) -> list[Sample]:
+        first = connection.execute(
+            "SELECT MIN(t) FROM history WHERE instance = ? AND point = ?", (SITE, point)
+        ).fetchone()[0]
+        until = end if first is None else min(end, max(start, first))
+        made = [
+            Sample(slot, mean, None, "good")
+            for slot, mean in connection.execute(
+                "SELECT slot, mean FROM history_15m WHERE instance = ? AND point = ?"
+                " AND slot >= ? AND slot < ? ORDER BY slot",
+                (SITE, point, start, until),
+            )
+            if mean is not None
+        ]
+        raw = [
+            Sample(t, value, text, quality)
+            for t, value, text, quality in connection.execute(
+                "SELECT t, value, text, quality FROM history WHERE instance = ? AND point = ?"
+                " AND t >= ? AND t < ? ORDER BY t",
+                (SITE, point, until, end),
+            )
+        ]
+        return made + raw
+
+    days = list(
+        connection.execute(
+            "SELECT scope, t, body FROM learn_events WHERE kind = ?", (records.HOUSE_DAY.name,)
+        )
+    )
+    for scope, start, body in days:
+        day = json.loads(body)
+        hours = day.get("hours") or []
+        if not hours:
+            continue
+        points = [
+            point
+            for id in sorted(rooms_of.get(scope, []))
+            if id in sensed and (point := f"room.{id}/temperature") not in unusable
+        ]
+        end = start + len(hours) * 3600
+        means = []
+        for point in points:
+            found = samples(point, start - HOLD["room"], end)
+            got = intervals(found, start, end, 3600, hold_s=HOLD["room"], coverage=0.95)
+            means.append([i.mean if i is not None else None for i in got])
+        for i, hour in enumerate(hours):
+            hour["room"] = _round(median_room([m[i] for m in means]))
+        connection.execute(
+            "UPDATE learn_events SET body = ? WHERE scope = ? AND kind = ? AND t = ?",
+            (json.dumps(day), scope, records.HOUSE_DAY.name, start),
+        )
 
 
 def _drops(samples: list[Sample]) -> list[float]:

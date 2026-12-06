@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Thermaestro 0.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-05 22:17+0100\n"
+"POT-Creation-Date: 2026-12-06 02:30+0100\n"
 "PO-Revision-Date: 2026-10-08 02:28+0200\n"
 "Last-Translator: \n"
 "Language: sv\n"
@@ -2037,6 +2037,9 @@ msgstr ""
 msgid "No decisions in shadow in this period."
 msgstr "Inga beslut i skugga under den här perioden."
 
+msgid "No fit keeps a time constant of 3 to 500 hours, which a house's lies within."
+msgstr "Ingen anpassning ger en tidskonstant på 3 till 500 timmar, som ett hus har."
+
 msgid "No forecast yet: choose a main provider under Setup."
 msgstr "Ingen prognos än: välj en huvudleverantör under Inställningar."
 
@@ -3149,10 +3152,6 @@ msgstr ""
 
 msgid "The events"
 msgstr "Händelserna"
-
-#, python-format
-msgid "The fit gives a time constant of %(tau)s hours, which isn't a house's."
-msgstr "Anpassningen ger en tidskonstant på %(tau)s timmar, vilket inte är ett hus."
 
 #, python-format
 msgid ""
