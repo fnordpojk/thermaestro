@@ -2,10 +2,11 @@
 
 - **Heating with room sensors:** a PI loop on the curve offset per climate system, steering
   the room furthest below its target. The target sits mid-range; with shifting by price on
-  it moves toward the comfort range's top in cheap hours and its bottom in expensive ones.
-  A comfort range that rises later is aimed for one response time early; one that falls is
-  kept until it does. An old reading counts less, a stale one not at all. Never more than
-  three steps from the household's own offset (the controlled setting's range says so).
+  it moves across the whole comfort range, to its top in the cheapest hours and its bottom
+  in the most expensive. A comfort range that rises later is aimed for one response time
+  early; one that falls is kept until it does. An old reading counts less, a stale one not
+  at all. Behind a gateway with no fail-safe timeout, never more than three steps from the
+  household's own offset (the controlled setting's range says so).
 - **Heating without:** the offset raised in the cheapest hours and cut in the most expensive, at
   most the household's bound, ranked so it nets out over the window.
 - **Hot water, thermal storage:** the minimum temperature first (a block released, a charge
@@ -104,9 +105,6 @@ KP = {
     "unknown": 1.0,
 }
 """Offset steps per °C a room is off its target, by emitter: a slow slab gets less."""
-EDGE_MARGIN = 0.25
-"""How far inside the comfort range price may move a room's target: never to the edge
-itself, but near it, so that a comfort range of 2 °C leaves price ±0.75 °C."""
 DEADBAND = 0.75
 """How far, in steps, the loop must want the offset from where it is before it changes it
 within the comfort range: less would flip it back and forth."""
@@ -378,8 +376,7 @@ def _steer(
         ahead_low, ahead_high = sit.ahead.get(room.scope, (None, None))
         low = max(low, ahead_low) if ahead_low is not None else low
         high = max(high, ahead_high) if ahead_high is not None else high
-        reach = max(0.0, (high - low) / 2 - EDGE_MARGIN)
-        target = (low + high) / 2 + reach * lean
+        target = (low + high) / 2 + max(0.0, high - low) / 2 * lean
         error = target - room.temp
         if worst is None or error > worst[0]:
             worst = (error, room, room.temp, low, high, target)

@@ -677,9 +677,7 @@ async def test_now_says_how_far_price_may_move_the_target(tmp_path: Path) -> Non
     async with site(tmp_path) as (_, services, client):
         await login(client, "admin")
         assert services.intents is not None
-        await form(
-            client, "/intents", "/presets/new", name="Narrow", scope=CS, low="19", high="19,5"
-        )
+        await form(client, "/intents", "/presets/new", name="Narrow", scope=CS, low="19", high="19")
         await form(
             client,
             "/intents",
@@ -690,12 +688,17 @@ async def test_now_says_how_far_price_may_move_the_target(tmp_path: Path) -> Non
         )
         await form(client, "/intents", "/intents", kind="priority_order", price="on")
         page = (await client.get("/intents")).text
-        assert "the comfort range is too narrow for price to move the target" in page
+        assert "the comfort range is a single temperature, so price" in page
+        await form(
+            client, "/intents", "/presets/narrow", name="Narrow", scope=CS, low="19", high="19,5"
+        )
+        page = (await client.get("/intents")).text
+        assert "price may move the target up to 0.25 °C either way" in page  # to the edges
         await form(
             client, "/intents", "/presets/narrow", name="Narrow", scope=CS, low="19", high="21"
         )
         page = (await client.get("/intents")).text
-        assert "price may move the target up to 0.75 °C either way" in page  # 1 - 0.25
+        assert "price may move the target up to 1" in page
 
 
 async def test_coming_from_nibepi(tmp_path: Path) -> None:

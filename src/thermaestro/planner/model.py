@@ -22,7 +22,9 @@ PRICE_RANK = 8
 place in the order in force (`InForce.rank("price")`)."""
 OFFSET_REACH = 3.0
 """How far from the household's own heating offset (what Thermaestro restores it to) either
-planner moves it: left there by a Thermaestro that stopped, it is a few degrees of water."""
+planner moves it behind a gateway with no fail-safe timeout: left there by a Thermaestro
+that stopped, it is a few degrees of water. Behind the fail-safe timeout the gateway
+restores it, and the setting's own range is the only limit."""
 AUXILIARY_OFF_C = -15.0
 """The auxiliary heater's stop temperature the planners set to keep it off, and no lower:
 left there by a Thermaestro that stopped, it still lets the auxiliary heater help in real

@@ -563,14 +563,26 @@ def test_a_should_time_below_price_is_met_only_where_the_price_allows() -> None:
 
 def test_a_comfort_range_below_price_isnt_kept_in_an_expensive_hour() -> None:
     expensive = prices(cheap_now=False)
-    kept = offset(rules.plan(situation([comfort_range(), price_on()], temp=20.0, price=expensive)))
-    assert value(kept) > 0  # below its 20.5: more heat, whatever the price
+    # A degree below its 20.5, the edge the expensive hour aims for: more heat, whatever
+    # the price.
+    kept = offset(rules.plan(situation([comfort_range(), price_on()], temp=19.5, price=expensive)))
+    assert value(kept) > 0
     yielded = offset(
-        rules.plan(situation([comfort_range(), price_first()], temp=20.0, price=expensive))
+        rules.plan(situation([comfort_range(), price_first()], temp=19.5, price=expensive))
     )
     assert value(yielded) == 0
     assert yielded.reason.endswith("comes after price: not warmed in an expensive hour")
     assert yielded.rank == 3  # price's place in that order
+
+
+def test_price_moves_the_target_across_the_whole_comfort_range() -> None:
+    """In the cheapest hour the target is the comfort range's top, in the most expensive
+    its bottom: no margin kept from the edges."""
+    for cheap, edge in ((True, 22.0), (False, 20.5)):
+        found = offset(
+            rules.plan(situation([comfort_range(), price_on()], price=prices(cheap_now=cheap)))
+        )
+        assert [args["target"] for _, args in found.said] == [edge]
 
 
 def test_planned_ahead_a_charge_with_little_time_left_starts_now() -> None:

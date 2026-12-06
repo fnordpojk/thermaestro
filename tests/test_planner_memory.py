@@ -189,10 +189,11 @@ async def test_an_ordinary_charge_isnt_taken_for_the_periodic_increase(tmp_path:
         assert p.memory.periodic == {TANK: NOW + timedelta(hours=1)}
 
 
-async def test_the_offset_stays_within_three_steps_of_the_households(tmp_path: Path) -> None:
-    """Both planners see the offset's range as the household's own offset, what it is
-    restored to, give or take three steps, within the setting's own: a value left behind is a few
-    degrees of water."""
+async def test_the_offset_stays_within_three_steps_behind_plain_nibegw(tmp_path: Path) -> None:
+    """Behind a gateway with no fail-safe timeout, both planners see the offset's range as
+    the household's own offset, what it is restored to, give or take three steps, within the
+    setting's own: a value left behind is a few degrees of water. Behind the fail-safe
+    timeout, the gateway restores it, and the setting's own range is the only limit."""
     from types import SimpleNamespace
 
     from settingfake import SETTINGS
@@ -223,6 +224,10 @@ async def test_the_offset_stays_within_three_steps_of_the_households(tmp_path: P
         p._executor = cast(Any, SimpleNamespace(claims={ref: claimed}))
         found = p._setting_state("dev", ref, offset, Control())
         assert (found.low, found.high, found.current) == (-7, -1, -6)
+        assert not found.failsafe
+        found = p._setting_state("dev", ref, offset, Control(), failsafe=True)
+        assert (found.low, found.high, found.current) == (-10, 10, -6)
+        assert found.failsafe
         other = SETTINGS[0]  # not a heating offset: its own range
         found = p._setting_state("dev", "dev:hp1/offset", other, Control())
         assert (found.low, found.high) == (-10, 10)

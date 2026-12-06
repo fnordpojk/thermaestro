@@ -109,7 +109,7 @@
     <div class="box-note">
       <h4>Fail-safe</h4>
       <p>When Thermaestro stops, loses a room sensor or trips its watchdog, it restores the settings to their original values, or to values you chose. Behind a gateway with a fail-safe timeout, a stop leaves the hot-water block active, so a restart doesn't start a charge in an expensive hour; the gateway restores it if Thermaestro stays offline. A setting it can't reach is tried again until it can, and a change cut off by a crash or a power cut is checked on the next start. Missing prices only stop the moving of heat to cheaper hours. Every change is read back; a value the pump doesn't keep is reported, not retried forever, and a change someone else makes is reported, never fought.</p>
-      <p>A pump keeps its settings while Thermaestro is stopped, so Thermaestro only sets values a house can live with if they are left behind: the heating offset within three steps of the household's own, the hot-water block never below 35 °C without the fail-safe timeout, the auxiliary heater kept off only while the mean outdoor temperature is above −15 °C, and a pool never switched off. The documentation says how to restore each by hand.</p>
+      <p>A pump keeps its settings while Thermaestro is stopped, so Thermaestro only sets values a house can live with if they are left behind: without the fail-safe timeout, the heating offset within three steps of the household's own and the hot-water block never below 35 °C; the auxiliary heater kept off only while the mean outdoor temperature is above −15 °C, and a pool never switched off. The documentation says how to restore each by hand.</p>
       <p>Behind a gateway that speaks Thermaestro's protocol, with a key, there is also a fail-safe timeout: after 15 minutes without hearing from Thermaestro, the gateway restores each setting to its original value, unless someone changed it meanwhile, and notifies Thermaestro of what it did. Without one, hot water is blocked three hours at most.</p>
     </div>
   </div>
@@ -178,7 +178,7 @@
         </div>
         <div class="feat">
           <div class="ico"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 8 V4.5 L5 2 L8 4.5 V8 Z"/><path d="M3.5 7 H6.5 V5.5 H3.5 Z"/></svg></div>
-          <p><strong>A reasonably insulated house is storage.</strong> Within each comfort range, price moves a room's target toward the warm edge in cheap hours and the cool edge in expensive ones, with shifting by price on. How fast the house loses heat, how long its heating takes to show, and what its radiators or floor store are learned from the rooms, the water and the weather. The optimizer heats ahead only where the price difference pays for the extra heat lost.</p>
+          <p><strong>A reasonably insulated house is storage.</strong> Within each comfort range, price moves a room's target across the whole range, to the warm edge in the cheapest hours and the cool edge in the most expensive, with shifting by price on. How fast the house loses heat, how long its heating takes to show, and what its radiators or floor store are learned from the rooms, the water and the weather. The optimizer heats ahead only where the price difference pays for the extra heat lost.</p>
         </div>
         <div class="feat">
           <div class="ico"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 7 H8 M2 5 Q4 3 6 5 T8 5"/></svg></div>
@@ -348,7 +348,7 @@
       <div>
         <h3>Next</h3>
         <ul>
-          <li>The learned models' validation, hot water planned ahead of its minimum temperature, then the heating offset in Active mode, decided by cost within the comfort ranges.</li>
+          <li>The heating offset, decided by cost across the comfort ranges: a week in Shadow, then Active mode.</li>
         </ul>
       </div>
       <div>

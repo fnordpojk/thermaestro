@@ -945,15 +945,20 @@ class Planner:
                 claim = self._executor.claims.get(ref)
                 if claim is not None and claim.drift is not None:
                     continue
-                state = self._setting_state(instance_id, ref, setting, control)
                 failsafe = (
                     setting.kind in ("setting", "block") and setting.path.split("/")[0] in covered
                 )
-                out[ref] = replace(state, failsafe=failsafe, unmet=self._executor.unmet(ref))
+                state = self._setting_state(instance_id, ref, setting, control, failsafe)
+                out[ref] = replace(state, unmet=self._executor.unmet(ref))
         return out
 
     def _setting_state(
-        self, instance: str, ref: str, setting: ControlledSetting, control: Control
+        self,
+        instance: str,
+        ref: str,
+        setting: ControlledSetting,
+        control: Control,
+        failsafe: bool = False,
     ) -> SettingState:
         limits = assume(setting).ranges.get("value")
         device: Value | None = None
@@ -977,8 +982,10 @@ class Planner:
             if isinstance(baseline, int | float) and not isinstance(baseline, bool)
             else None
         )
-        if setting.path.rpartition("/")[2] == "heating.offset" and around is not None:
-            # Left behind by a Thermaestro that stopped, an offset stays near the household's.
+        offset = setting.path.rpartition("/")[2] == "heating.offset"
+        if offset and around is not None and not failsafe:
+            # Left behind by a Thermaestro that stopped, with nothing to restore it, an offset
+            # stays near the household's.
             low = around - OFFSET_REACH if low is None else max(low, around - OFFSET_REACH)
             high = around + OFFSET_REACH if high is None else min(high, around + OFFSET_REACH)
         return SettingState(
@@ -991,6 +998,7 @@ class Planner:
             baseline=baseline,
             active=claim.active if claim is not None else False,
             hold_until=hold_until,
+            failsafe=failsafe,
         )
 
     def _heating(self) -> bool:

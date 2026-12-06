@@ -14,7 +14,6 @@ from starlette.datastructures import FormData
 
 from ..auth import AccountError
 from ..intents.resolve import PRIORITY_ORDER
-from ..planner.rules import EDGE_MARGIN
 from .app import action, caller, local_path, services
 from .operations import Caller
 from .pages import _message, back, render
@@ -251,7 +250,7 @@ async def _intents_page(
     order = list(force["order"])
     after_price = [i18n._(RANKS[k]) for k in order[order.index("price") + 1 :]]
     reach = {
-        b["scope"]: max(0.0, (b["high"] - b["low"]) / 2 - EDGE_MARGIN)
+        b["scope"]: max(0.0, (b["high"] - b["low"]) / 2)
         for b in force["bounds"]
         if b["target"] == "room_temp" and b["low"] is not None and b["high"] is not None
     }
@@ -270,7 +269,6 @@ async def _intents_page(
         ranks=RANKS,
         policies=POLICIES,
         states=STATES,
-        edge=EDGE_MARGIN,
         rows={"pattern": PATTERN_ROWS, "deadlines": DEADLINE_ROWS, "spans": SPAN_ROWS},
         **{"answer": None, "error": None, **extra},
     )
