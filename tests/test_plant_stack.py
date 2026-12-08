@@ -208,7 +208,8 @@ def test_an_offline_planner_has_everything_restored(tmp_path: Path) -> None:
         async with running(sim):
             found = signed(sim.plant.registers[47011], 8)
             sim.executor.heartbeat()
-            await sim.act("cs1/heating.offset", "set", {"value": 3})
+            # Within three steps of where it was found: further, a plain route refuses it.
+            await sim.act("cs1/heating.offset", "set", {"value": found + 2})
             await sim.advance(20 * 60)  # no check-in for 20 minutes
             assert signed(sim.plant.registers[47011], 8) == found
 
