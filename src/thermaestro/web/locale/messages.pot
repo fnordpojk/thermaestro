@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-08 23:10+0100\n"
+"POT-Creation-Date: 2026-12-08 23:36+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -294,7 +294,15 @@ msgid "%(room)s is %(temp)s °C, above its %(high)s °C: less heat"
 msgstr ""
 
 #, python-format
+msgid "%(room)s is %(temp)s °C, above its %(high)s °C: the heat isn't raised"
+msgstr ""
+
+#, python-format
 msgid "%(room)s is %(temp)s °C, below its %(low)s °C: more heat"
+msgstr ""
+
+#, python-format
+msgid "%(room)s is %(temp)s °C, below its %(low)s °C: the heat isn't lowered"
 msgstr ""
 
 #, python-format

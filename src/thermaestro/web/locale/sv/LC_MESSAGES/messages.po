@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Thermaestro 0.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-08 23:10+0100\n"
+"POT-Creation-Date: 2026-12-08 23:36+0100\n"
 "PO-Revision-Date: 2026-10-08 02:28+0200\n"
 "Last-Translator: \n"
 "Language: sv\n"
@@ -290,8 +290,16 @@ msgid "%(room)s is %(temp)s °C, above its %(high)s °C: less heat"
 msgstr "%(room)s är %(temp)s °C, över sina %(high)s °C: mindre värme"
 
 #, python-format
+msgid "%(room)s is %(temp)s °C, above its %(high)s °C: the heat isn't raised"
+msgstr "%(room)s är %(temp)s °C, över sina %(high)s °C: värmen höjs inte"
+
+#, python-format
 msgid "%(room)s is %(temp)s °C, below its %(low)s °C: more heat"
 msgstr "%(room)s är %(temp)s °C, under sina %(low)s °C: mer värme"
+
+#, python-format
+msgid "%(room)s is %(temp)s °C, below its %(low)s °C: the heat isn't lowered"
+msgstr "%(room)s är %(temp)s °C, under sina %(low)s °C: värmen sänks inte"
 
 #, python-format
 msgid ""

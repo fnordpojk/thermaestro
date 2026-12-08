@@ -12,6 +12,8 @@ CONTROL_PAUSED = mark("control is paused: the pump runs on its built-in control"
 
 BELOW = mark("%(room)s is %(temp)s °C, below its %(low)s °C: more heat")
 ABOVE = mark("%(room)s is %(temp)s °C, above its %(high)s °C: less heat")
+BELOW_HELD = mark("%(room)s is %(temp)s °C, below its %(low)s °C: the heat isn't lowered")
+ABOVE_HELD = mark("%(room)s is %(temp)s °C, above its %(high)s °C: the heat isn't raised")
 CHEAP_WARMING = mark(
     "cheap hours: warming %(room)s toward %(target)s °C, high in its comfort range"
 )

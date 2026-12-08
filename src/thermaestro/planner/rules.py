@@ -2,8 +2,9 @@
 
 - **Heating with room sensors:** a PI loop on the curve offset per climate system, steering
   by the median of the rooms' distances from their targets; a room below its low edge pulls
-  the heat up by how far below it is. A room below its range never gets less heat, nor one
-  above it more, unless the household placed comfort after price. The target sits
+  the heat up by how far below it is. No room below its range ever gets less heat, nor one
+  above it more, unless the household placed comfort after price; with rooms on both sides,
+  the edge placed first decides. The target sits
   mid-range; with shifting by price on it moves across the whole comfort range, to its top
   in the cheapest hours and its bottom in the most expensive. A comfort range that rises
   later is aimed for one response time early; one that falls is kept until it does. An old
@@ -435,11 +436,19 @@ def _steer(
         value = current
     # A comfort edge that outranks price is never moved away from: a room below its range
     # isn't given less heat, even where the expensive hour's target is the edge itself, nor
-    # one above it more.
+    # one above it more. Every room counts, not only the one steered by: the median may sit
+    # inside the range while a room is above it. With one room below its range and another
+    # above, the edge the household placed first decides.
+    hottest = max(found, key=lambda f: f[2] - f[4])
+    hot = hottest[2] > hottest[4]
+    cold_first = below and sit.force.rank("comfort_low") < sit.force.rank("comfort_high")
     out_low = below and value < current and not _yields(sit, "comfort_low")
-    out_high = temp > high and value > current and not _yields(sit, "comfort_high")
+    out_high = hot and value > current and not _yields(sit, "comfort_high") and not cold_first
     if out_low or out_high:
         value = current
+    if out_high and temp <= high:  # held for another room, above its range: said for it
+        _, room, temp, low, high, target = hottest
+        below = False
     held_back = None
     if value > current and not below:
         if system in sit.force.fireplace or "house" in sit.force.fireplace:
@@ -464,11 +473,11 @@ def _steer(
     elif below:
         rank = sit.force.rank("comfort_low")
         shown = math.floor(temp * 10) / 10  # never shown as at the edge it is below
-        why = part(R.BELOW, room=name, temp=shown, low=low)
+        why = part(R.BELOW_HELD if out_low else R.BELOW, room=name, temp=shown, low=low)
     elif temp > high:
         rank = sit.force.rank("comfort_high")
         shown = math.ceil(temp * 10) / 10
-        why = part(R.ABOVE, room=name, temp=shown, high=high)
+        why = part(R.ABOVE_HELD if out_high else R.ABOVE, room=name, temp=shown, high=high)
     elif lean > 0.25:
         rank = _price(sit)
         why = part(R.CHEAP_WARMING, room=name, target=target)

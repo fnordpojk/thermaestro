@@ -615,12 +615,46 @@ def test_a_room_outside_its_range_is_never_moved_further_out() -> None:
     )
     kept = offset(rules.plan(cold))
     assert value(kept) >= 1  # 0.4 below the edge it aims for: 0 by itself, from +1
-    assert kept.reason.startswith("living is 20.1 °C, below its 20.5 °C")
+    assert kept.reason == "living is 20.1 °C, below its 20.5 °C: the heat isn't lowered"
     lowered = {OFFSET: SettingState(OFFSET, "setting", -10, 10, 1, current=-1, baseline=0)}
     warm = situation(
         [comfort_range(), price_on()], temp=22.4, price=prices(cheap_now=True), settings=lowered
     )
     assert value(offset(rules.plan(warm))) <= -1  # 0.4 above the edge it aims for: from -1
+
+
+def test_a_room_above_its_range_holds_the_heat_whatever_the_median() -> None:
+    """In the cheapest hour two rooms just inside the range would raise the heat, steered by
+    their median; a third above its range keeps it where it is, and the reason names it."""
+    cheap = prices(cheap_now=True)
+    sit = rooms(
+        situation([comfort_range(), price_on()], price=cheap),
+        {"hall": 20.6, "office": 20.7, "den": 22.4},
+    )
+    held = offset(rules.plan(sit))
+    assert value(held) == 0
+    assert held.reason == "den is 22.4 °C, above its 22 °C: the heat isn't raised"
+    assert held.rank == PRIORITY_ORDER.index("comfort_high") + 2
+    # Without the den, the median raises it: the guard, not the target, held it.
+    alone = rooms(situation([comfort_range(), price_on()], price=cheap), {"hall": 20.6})
+    assert value(offset(rules.plan(alone))) > 0
+
+
+def test_with_rooms_on_both_sides_of_the_range_the_edge_placed_first_decides() -> None:
+    """One room below its range, another above: by default the low edge comes first, so the
+    heat goes up; with the high edge placed first, it stays."""
+    temps = {"hall": 19.5, "den": 22.4}
+    raised = offset(rules.plan(rooms(situation([comfort_range(), price_on()]), temps)))
+    assert value(raised) > 0
+    assert raised.reason.startswith("hall is 19.5 °C, below its 20.5 °C")
+    order = [o for o in PRIORITY_ORDER if o != "comfort_high"]
+    order.insert(order.index("comfort_low"), "comfort_high")
+    high_first = kinds.priority_order(
+        order=tuple(order), price=True, principal="user:a", created=BEFORE
+    )
+    held = offset(rules.plan(rooms(situation([comfort_range(), high_first]), temps)))
+    assert value(held) == 0
+    assert held.reason == "den is 22.4 °C, above its 22 °C: the heat isn't raised"
 
 
 def test_price_moves_the_target_across_the_whole_comfort_range() -> None:
