@@ -438,15 +438,16 @@ def _steer(
     # isn't given less heat, even where the expensive hour's target is the edge itself, nor
     # one above it more. Every room counts, not only the one steered by: the median may sit
     # inside the range while a room is above it. With one room below its range and another
-    # above, the edge the household placed first decides.
+    # above, the edge the household placed first decides, both ways.
     hottest = max(found, key=lambda f: f[2] - f[4])
     hot = hottest[2] > hottest[4]
-    cold_first = below and sit.force.rank("comfort_low") < sit.force.rank("comfort_high")
-    out_low = below and value < current and not _yields(sit, "comfort_low")
+    low_first = sit.force.rank("comfort_low") < sit.force.rank("comfort_high")
+    cold_first, hot_first = below and hot and low_first, below and hot and not low_first
+    out_low = below and value < current and not _yields(sit, "comfort_low") and not hot_first
     out_high = hot and value > current and not _yields(sit, "comfort_high") and not cold_first
     if out_low or out_high:
         value = current
-    if out_high and temp <= high:  # held for another room, above its range: said for it
+    if (out_high or hot_first) and temp <= high:  # the room above its range decides: said for it
         _, room, temp, low, high, target = hottest
         below = False
     held_back = None

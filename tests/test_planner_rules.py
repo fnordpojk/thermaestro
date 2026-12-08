@@ -642,7 +642,8 @@ def test_a_room_above_its_range_holds_the_heat_whatever_the_median() -> None:
 
 def test_with_rooms_on_both_sides_of_the_range_the_edge_placed_first_decides() -> None:
     """One room below its range, another above: by default the low edge comes first, so the
-    heat goes up; with the high edge placed first, it stays."""
+    heat goes up and isn't lowered; with the high edge placed first, it isn't raised and may
+    be lowered."""
     temps = {"hall": 19.5, "den": 22.4}
     raised = offset(rules.plan(rooms(situation([comfort_range(), price_on()]), temps)))
     assert value(raised) > 0
@@ -655,6 +656,22 @@ def test_with_rooms_on_both_sides_of_the_range_the_edge_placed_first_decides() -
     held = offset(rules.plan(rooms(situation([comfort_range(), high_first]), temps)))
     assert value(held) == 0
     assert held.reason == "den is 22.4 °C, above its 22 °C: the heat isn't raised"
+    # Both ways: from +2, the loop lowers it. The low edge first, the cold room holds it; the
+    # high edge first, it doesn't.
+    temps = {"hall": 20.4, "den": 22.4}
+    plus_two = {OFFSET: SettingState(OFFSET, "setting", -10, 10, 1, current=2, baseline=0)}
+    kept = offset(
+        rules.plan(rooms(situation([comfort_range(), price_on()], settings=plus_two), temps))
+    )
+    assert value(kept) == 2
+    assert kept.reason.startswith("hall is ")
+    assert kept.reason.endswith(", below its 20.5 °C: the heat isn't lowered")
+    lowered = offset(
+        rules.plan(rooms(situation([comfort_range(), high_first], settings=plus_two), temps))
+    )
+    assert value(lowered) < 2
+    assert lowered.reason == "den is 22.4 °C, above its 22 °C: less heat"
+    assert lowered.rank == order.index("comfort_high") + 2
 
 
 def test_price_moves_the_target_across_the_whole_comfort_range() -> None:
