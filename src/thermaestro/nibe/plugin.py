@@ -1357,11 +1357,19 @@ class NibePlugin:
         self.failsafe_restored.pop(spec.path, None)
         await self._save()  # before the write: a crash right after it still knows
         written, back = self._encoded(register, activated), self._encoded(register, restore_value)
+        # A start lower than plain NibeGW's is safe only while the gateway can restore it:
+        # written only armed, and only in the session it was armed in.
+        required = spec.starts is not None and activated != profile.block_start(False)
+        client = self._failsafe_client()
+        session = client.session if client is not None else None
         armed = None
         try:
             if written is not None and back is not None and written != back:
                 armed = await self._arm(spec.path, register, written, back)
-            outcome = await self._write(spec, register, activated)
+            if armed is None and required:
+                raise Refused(f"{spec.path}: no fail-safe timeout is armed to restore it")
+            tied = session if armed is not None else None
+            outcome = await self._write(spec, register, activated, session=tied)
         except Refused:
             if not still:
                 self.blocks.pop(spec.path, None)

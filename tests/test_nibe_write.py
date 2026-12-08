@@ -754,6 +754,58 @@ async def test_a_protected_write_isnt_retried_in_another_session(
     assert signed(stocked.registers[47011]) == 3
 
 
+@pytest.mark.parametrize("lost", ["before_arming", "on_retry"])
+async def test_the_blocks_low_start_is_written_only_armed_and_in_its_session(
+    stocked: SimPump,
+    gateway_with_psk: Gateway,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    lost: str,
+) -> None:
+    """The block's start below plain NibeGW's is safe only while the gateway can restore it.
+    The fail-safe timeout's grant gone between choosing it and arming, or the write dropped
+    as the gateway shuts down and the next session without the grant: nothing is written.
+    With the grant back, the block is activated, armed."""
+    p = await over_the_protocol(gateway_with_psk, tmp_path)
+    async with served(p) as link:
+        client = p._transport
+        assert isinstance(client, TgwClient)
+        granted = client.failsafe
+        if lost == "before_arming":
+            arm = p._arm
+
+            async def grant_gone(*args: Any) -> tuple[int, bool] | None:
+                client.failsafe = None  # the grant gone, the start already chosen
+                return await arm(*args)
+
+            monkeypatch.setattr(p, "_arm", grant_gone)
+        else:
+            run = client._run
+
+            async def shutting_down(
+                token: int, frame: bytes, deadline: float, session: int | None = None
+            ) -> tgw._Request:
+                if token == gateway_nibe.WRITE_TOKEN and client.failsafe is not None:
+                    loop = asyncio.get_running_loop()
+                    request = tgw._Request(0, token, frame, loop.create_future())
+                    request.final.set_result(tgw._Final(dropped=DropReason.SHUTDOWN))
+                    client.session += 1  # the next session, without the grant
+                    client.failsafe = None
+                    return request
+                return await run(token, frame, deadline, session)
+
+            monkeypatch.setattr(client, "_run", shutting_down)
+        fate = await act(link, "dhw/block", "activate")
+        assert fate.stage == "dropped"
+        assert 47044 not in [r for r, _ in stocked.taken_writes]
+        assert p.blocks == {}
+        monkeypatch.undo()
+        client.failsafe = granted
+        assert (await act(link, "dhw/block", "activate")).stage == "device_accepted"
+        assert armed(gateway_with_psk) == [(47044, TIMED, 450)]
+    assert stocked.registers[47044] == TIMED
+
+
 async def test_a_report_outlives_a_stop_before_the_core_was_notified(
     stocked: SimPump, gateway_with_psk: Gateway, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
