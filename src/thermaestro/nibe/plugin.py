@@ -1436,11 +1436,16 @@ class NibePlugin:
             if outcome.result is WriteResult.ACCEPTED:
                 await self._disarm(spec.path)
             return outcome
+        # Taken before arming: what is armed in this session is written in it alone, never
+        # retried in another, which may not restore it.
+        client = self._failsafe_client()
+        session = client.session if client is not None else None
         armed = await self._arm(spec.path, spec.register, written, back)
         if armed is None and required:
             raise unprotected  # the route has no fail-safe timeout now: nothing is written
         try:
-            outcome = await self._write(spec, spec.register, value)
+            tied = session if armed is not None else None
+            outcome = await self._write(spec, spec.register, value, session=tied)
         except Refused:
             await self._settled(spec.path, armed, WriteResult.NOT_TAKEN)
             raise
@@ -1968,10 +1973,16 @@ class NibePlugin:
         return decoded.value
 
     async def _write(
-        self, spec: profile.Spec, register: int | None, value: float | int
+        self,
+        spec: profile.Spec,
+        register: int | None,
+        value: float | int,
+        *,
+        session: int | None = None,
     ) -> WriteOutcome:
         """Write one of the controlled setting's own registers; never one outside it, nor one
-        that is never written."""
+        that is never written. `session`: the gateway session its restore was armed in, the
+        only one it is sent in."""
         model, _ = self._pump()
         if register is None or f"x.nibe.{register}" not in spec.setting.touches:
             raise Refused(f"register {register} isn't one {spec.path} changes")
@@ -1981,17 +1992,24 @@ class NibePlugin:
             raw = encode(model.register(register), value)
         except EncodeError as e:
             raise Refused(str(e)) from None
-        return await self._send_write(register, raw)
+        return await self._send_write(register, raw, session=session)
 
-    async def _send_write(self, register: int, raw: int) -> WriteOutcome:
-        if self._transport is None:
+    async def _send_write(
+        self, register: int, raw: int, *, session: int | None = None
+    ) -> WriteOutcome:
+        transport = self._transport
+        if transport is None:
             raise Refused("not connected")
+        if session is not None and not isinstance(transport, TgwClient):
+            raise Refused("the route its restore was armed in is gone")
         frame = nibe.write_request(register, raw)
         self.writes_sent += 1
         self._mine[frame] += 1
         # Stored a while: a gateway may still send a request whose fate was unknown.
         asyncio.get_running_loop().call_later(2 * WRITE_TIMEOUT_S, self._forget, frame)
-        return await self._transport.write(register, raw, timeout=WRITE_TIMEOUT_S)
+        if session is not None and isinstance(transport, TgwClient):
+            return await transport.write(register, raw, timeout=WRITE_TIMEOUT_S, session=session)
+        return await transport.write(register, raw, timeout=WRITE_TIMEOUT_S)
 
     def _forget(self, frame: bytes) -> None:
         self._mine[frame] -= 1

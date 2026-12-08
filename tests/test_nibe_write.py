@@ -15,9 +15,10 @@ from typing import Any
 import pytest
 from simpump import TEST_PSK, OtherClient, SimPump
 from test_nibe_plugin import FAST_PLAIN, FAST_TGW, PUMP, config, until
+from thermaestro_gateway import nibe as gateway_nibe
 from thermaestro_gateway.failsafe import Client as FailsafeClient
 from thermaestro_gateway.failsafe import Outcome
-from thermaestro_gateway.protocol import Arm, Armed, ArmRefusal, ArmResult, Request
+from thermaestro_gateway.protocol import Arm, Armed, ArmRefusal, ArmResult, DropReason, Request
 from thermaestro_gateway.server import Config, Gateway, now_us
 
 from thermaestro import clock
@@ -36,6 +37,7 @@ from thermaestro.nibe.probe import PSK_NAME
 from thermaestro.nibe.rig import Options
 from thermaestro.nibe.rig import run as rig_run
 from thermaestro.nibe.rig.bench import Bench
+from thermaestro.nibe.transport import tgw
 from thermaestro.nibe.transport.base import WriteOutcome, WriteResult
 from thermaestro.nibe.transport.tgw import TgwClient
 from thermaestro.store import Control, Database, Layout, NibeGateway, Plugin, SecretStore
@@ -597,7 +599,7 @@ async def test_a_change_cut_off_before_its_write_is_still_restored(
             assert armed(gateway_with_psk) == [(47011, 5, 0xFFFF_FFFC)]
             reached = asyncio.Event()
 
-            async def cut_off(register: int, raw: int) -> WriteOutcome:
+            async def cut_off(register: int, raw: int, session: int | None = None) -> WriteOutcome:
                 reached.set()
                 await asyncio.Event().wait()  # Thermaestro stops here
                 raise AssertionError
@@ -712,6 +714,46 @@ async def test_a_change_that_needs_the_failsafe_isnt_made_once_its_grant_is_gone
     assert signed(stocked.registers[47011]) == 3
 
 
+async def test_a_protected_write_isnt_retried_in_another_session(
+    stocked: SimPump, gateway_with_psk: Gateway, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The gateway confirms the arm, then drops the write as it shuts down, and the next
+    session comes up without the fail-safe timeout: the retry isn't sent there, so nothing
+    is written where nothing would restore it. Armed in a session that lasts, it is made."""
+    p = await over_the_protocol(gateway_with_psk, tmp_path)
+    async with served(p) as link:
+        client = p._transport
+        assert isinstance(client, TgwClient)
+        granted, first = client.failsafe, client.session
+        run = client._run
+        tied: list[int | None] = []
+
+        async def shutting_down(
+            token: int, frame: bytes, deadline: float, session: int | None = None
+        ) -> tgw._Request:
+            if token == gateway_nibe.WRITE_TOKEN and not tied:
+                tied.append(session)
+                loop = asyncio.get_running_loop()
+                request = tgw._Request(0, token, frame, loop.create_future())
+                request.final.set_result(tgw._Final(dropped=DropReason.SHUTDOWN))
+                client.session += 1  # the next session, without the grant
+                client.failsafe = None
+                return request
+            return await run(token, frame, deadline, session)
+
+        monkeypatch.setattr(client, "_run", shutting_down)
+        fate = await required(link)
+        assert tied == [first]
+        assert (fate.stage, fate.detail) == (
+            "dropped",
+            "the session its restore was armed in ended",
+        )
+        assert 47011 not in [r for r, _ in stocked.taken_writes]
+        client.failsafe = granted
+        assert (await required(link)).stage == "device_accepted"
+    assert signed(stocked.registers[47011]) == 3
+
+
 async def test_a_report_outlives_a_stop_before_the_core_was_notified(
     stocked: SimPump, gateway_with_psk: Gateway, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -822,7 +864,7 @@ async def test_what_was_kept_and_cant_be_read_is_left_out(
     assert any("the counts start over" in s for s in said)
 
 
-async def uncertain(register: int, raw: int) -> WriteOutcome:
+async def uncertain(register: int, raw: int, session: int | None = None) -> WriteOutcome:
     """A write whose outcome isn't known, and that didn't reach the pump."""
     return WriteOutcome(register, raw, WriteResult.UNKNOWN, "no answer", clock.monotonic(), ())
 
@@ -1158,7 +1200,7 @@ async def test_a_change_armed_but_not_sent_is_disarmed(
     can't restore over a value someone sets later."""
     p = await over_the_protocol(gateway_with_psk, tmp_path)
 
-    async def not_connected(register: int, raw: int) -> WriteOutcome:
+    async def not_connected(register: int, raw: int, session: int | None = None) -> WriteOutcome:
         raise plugin_module.Refused("not connected")
 
     async with served(p) as link:

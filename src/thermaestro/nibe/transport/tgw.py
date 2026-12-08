@@ -177,6 +177,10 @@ class _SessionDown(Exception):
     pass
 
 
+class _SessionEnded(_SessionDown):
+    """The session a write was tied to is no longer the one up."""
+
+
 class _Socket(asyncio.DatagramProtocol):
     def __init__(self, client: "TgwClient") -> None:
         self.client = client
@@ -246,6 +250,8 @@ class TgwClient:
         self._last_event_id = 0
         self.failsafe: FailsafeGrant | None = None
         """The fail-safe timeout granted to this session; None without one."""
+        self.session = 0
+        """Counts the sessions: a write tied to one (`write`) is sent in no other."""
         self._armed: dict[int, asyncio.Future[p.Armed]] = {}
         self.triggered: dict[int, p.Triggered] = {}
         """TRIGGERED reports not yet acknowledged, by entry."""
@@ -393,6 +399,7 @@ class TgwClient:
         self._reports_in = asyncio.Event()
         if self.failsafe is None or self.failsafe.triggered == 0:
             self._reports_in.set()
+        self.session += 1
         self._up.set()
         log.info(
             "gateway session with %s:%s, boot %08x", self.host, self.control_port, self.boot_id
@@ -491,7 +498,11 @@ class TgwClient:
 
     # --- writes --------------------------------------------------------------------------
 
-    async def write(self, register: int, value: int, *, timeout: float = 30.0) -> WriteOutcome:
+    async def write(
+        self, register: int, value: int, *, timeout: float = 30.0, session: int | None = None
+    ) -> WriteOutcome:
+        """`session`: sent only in that session (`self.session`), also when retried: a write
+        whose restore was armed there is never sent where nothing may restore it."""
         deadline = clock.monotonic() + timeout
         frame = nibe.write_request(register, value)
         previous: list[StageEvent] = []
@@ -504,7 +515,10 @@ class TgwClient:
 
         while True:
             try:
-                current = await self._run(nibe.WRITE_TOKEN, frame, deadline)
+                current = await self._run(nibe.WRITE_TOKEN, frame, deadline, session)
+            except _SessionEnded:
+                why = "the session its restore was armed in ended"
+                return outcome(WriteResult.NOT_TAKEN, why, None)
             except _SessionDown:
                 return outcome(WriteResult.NOT_TAKEN, "no session with the gateway", None)
             if not current.final.done():
@@ -562,10 +576,15 @@ class TgwClient:
 
     # --- requests ------------------------------------------------------------------------
 
-    async def _run(self, token: int, frame: bytes, deadline: float) -> _Request:
-        """Send a REQUEST, and return it once it has a final result, or at the deadline."""
+    async def _run(
+        self, token: int, frame: bytes, deadline: float, session: int | None = None
+    ) -> _Request:
+        """Send a REQUEST, and return it once it has a final result, or at the deadline.
+        `session`: only in that one; raises _SessionEnded once it isn't the one up."""
         await self._session(deadline)
         async with self._slots[token]:
+            if session is not None and (self.session != session or not self._up.is_set()):
+                raise _SessionEnded  # checked right before sending: nothing awaits between
             request = _Request(
                 self._new_id(), token, frame, asyncio.get_running_loop().create_future()
             )
