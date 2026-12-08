@@ -15,11 +15,12 @@
 - **Hot water, thermal storage:** the minimum temperature first (a block released, a charge
   started below it); a charge in the cheapest window before a deadline the tank won't make
   by itself, or at once when late. Otherwise, with shifting by price on and prices, the
-  charges the pump starts by itself are blocked while the tank's top is more than
-  `MINIMUM_MARGIN` above its minimum temperature, and released where the charge sensor is
-  below the current mode's start, so the pump charges then: in the cheapest time before the
-  top is expected near its minimum, once the tank's standing loss and draws are validated;
-  until then, in a cheap hour. Behind a gateway with no fail-safe timeout: blocked only in
+  charges the pump starts by itself are blocked while the tank is more than `MINIMUM_MARGIN`
+  above its minimum temperature, and released where the charge sensor is below the current
+  mode's start, so the pump charges then: in the cheapest time before the top is expected
+  near its minimum, once the tank's standing loss and draws are validated; until then, in a
+  cheap hour, the tank judged by the mean of its top and its charge sensor, not the top
+  alone. Behind a gateway with no fail-safe timeout: blocked only in
   expensive hours while the top is `BLOCK_MARGIN` above its minimum temperature and no
   deadline is near, three hours at most, then not again until it has charged. The pump
   starts its periodic increase on its own schedule, not by the start temperature the block
@@ -759,15 +760,18 @@ def _storage(
     charges if the charge sensor is below it: so a charge needs no boost, and the mode the
     household picked says how full a charge makes the tank."""
     shifting = sit.force.price and price_at(sit.prices, sit.now) is not None
-    top = tank.top
-    # The minimum temperature's own margin only: the fail-safe timeout releases the block
-    # if Thermaestro stops, so no wider one is needed.
-    safe = top is not None and (least is None or top > least + MINIMUM_MARGIN)
+    ahead = charge_ahead(sit, tank, least, charge_s)
+    # Planned ahead, the top is projected with the household's expected draws. Until then,
+    # the tank is judged by the mean of its top and its charge sensor: a tank warm only at
+    # the top has little left to give. The minimum temperature's own margin only: the
+    # fail-safe timeout releases the block if Thermaestro stops, so no wider one is needed.
+    top, low = tank.top, tank.charge if ahead is None else None
+    stored = top if top is None or low is None else (top + low) / 2
+    safe = stored is not None and (least is None or stored > least + MINIMUM_MARGIN)
     near = need is not None and (need.t - sit.now).total_seconds() <= 2 * charge_s
     since = sit.memory.blocked_since.get(scope)
     room = tank.charge is not None and tank.start is not None and tank.charge < tank.start
     draw = sit.charge_kw if sit.charge_kw is not None else BOOST_KW
-    ahead = charge_ahead(sit, tank, least, charge_s)
     if ahead is None:
         timely = bool(in_low_price(sit.prices, sit.now)) and not sit.away
     else:
@@ -792,7 +796,12 @@ def _storage(
     if near or boosting is not None:
         why, rank = part(R.RELEASE_DEADLINE), boosting if boosting is not None else _price(sit)
     elif shifting and not safe:
-        why = part(R.RELEASE_UNKNOWN) if top is None else part(R.RELEASE_NEAR_MINIMUM, top=top)
+        if top is None:
+            why = part(R.RELEASE_UNKNOWN)
+        elif low is None:
+            why = part(R.RELEASE_NEAR_MINIMUM, top=top)
+        else:
+            why = part(R.RELEASE_LOW_DOWN, top=top, low=low)
         rank = 1
     elif cheap:
         if ahead is None or ahead[0] is None:

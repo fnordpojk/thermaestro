@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Thermaestro 0.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-06 22:43+0100\n"
+"POT-Creation-Date: 2026-12-08 23:10+0100\n"
 "PO-Revision-Date: 2026-10-08 02:28+0200\n"
 "Last-Translator: \n"
 "Language: de\n"
@@ -5133,6 +5133,14 @@ msgstr "die des Gateways oder die eigene einer Pumpe der S-Serie"
 
 msgid "the heating"
 msgstr "die Heizung"
+
+#, python-format
+msgid ""
+"the hot water is %(top)s °C at the top and %(low)s °C lower down, near its minimum "
+"temperature: the pump may charge again"
+msgstr ""
+"das Warmwasser hat oben %(top)s °C und weiter unten %(low)s °C, nahe seiner "
+"Mindesttemperatur: die Pumpe darf wieder laden"
 
 #, python-format
 msgid "the hot water is %(top)s °C, near its minimum temperature of %(least)s °C"

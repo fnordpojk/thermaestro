@@ -113,6 +113,10 @@ RELEASE_UNKNOWN = mark("the hot water's temperature isn't known: the pump may ch
 RELEASE_NEAR_MINIMUM = mark(
     "the hot water is %(top)s °C, near its minimum temperature: the pump may charge again"
 )
+RELEASE_LOW_DOWN = mark(
+    "the hot water is %(top)s °C at the top and %(low)s °C lower down, near its minimum "
+    "temperature: the pump may charge again"
+)
 RELEASE_NO_SHIFTING = mark("no shifting by price now: the pump may charge again")
 
 # --- the auxiliary heater -------------------------------------------------------------------

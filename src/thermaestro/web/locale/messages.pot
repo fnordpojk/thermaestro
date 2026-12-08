@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-06 22:43+0100\n"
+"POT-Creation-Date: 2026-12-08 23:10+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -4806,6 +4806,12 @@ msgid "the gateway's, or an S-series pump's own"
 msgstr ""
 
 msgid "the heating"
+msgstr ""
+
+#, python-format
+msgid ""
+"the hot water is %(top)s °C at the top and %(low)s °C lower down, near "
+"its minimum temperature: the pump may charge again"
 msgstr ""
 
 #, python-format

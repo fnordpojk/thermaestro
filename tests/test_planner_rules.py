@@ -653,6 +653,22 @@ def test_planned_ahead_a_tank_that_stays_warm_keeps_its_block() -> None:
     assert block(rules.plan(blocked_warm)) == []  # a cheap hour alone doesn't charge it
 
 
+def test_until_the_tank_is_learned_it_is_judged_by_more_than_its_top() -> None:
+    """Without the tank's models, a top well above the minimum over a charge sensor below it
+    has little left to give: the mean of the two, 42 °C, is within the minimum's margin, so
+    the block is released at once, as protection, and not taken again. Planned ahead, the top
+    is projected with the expected draws instead."""
+    intents = [minimum(40.0), price_on()]
+    cold_below = rules.plan(situation(intents, top=44.5, charge=39.5, settings=blocked()))
+    assert block(cold_below) == [("release", 1)]
+    assert reason(cold_below).startswith("the hot water is 44.5 °C at the top and 39.5 °C lower")
+    assert block(rules.plan(situation(intents, top=44.5, charge=39.5, settings=free()))) == []
+    warmer = situation(intents, top=44.5, charge=40.5, settings=free())  # a mean of 42.5
+    assert block(rules.plan(warmer)) == [("activate", PRICE_RANK)]
+    ahead = learned(situation(intents, top=44.5, charge=39.5, settings=free()), draws=0.0)
+    assert block(rules.plan(ahead)) == [("activate", PRICE_RANK)]
+
+
 def test_planned_ahead_away_still_charges_to_keep_the_minimum() -> None:
     intents = [minimum(40.0), price_on()]
     sit = learned(situation(intents, charge=42.0, settings=blocked(), away=True))
