@@ -92,7 +92,8 @@ charges to be blocked at all: the block lowers the tank's minimum, so the increa
 often enough to heat it through."""
 DEADLINE_MARGIN = 1.0
 TANK_LOSS_C_H = 0.5
-"""How fast the tank's top is assumed to cool, until it is learned."""
+"""How fast the tank's top is assumed to cool, until it is learned: what the learned loss is
+tested against (the learner's `LOSS_GUESS_C_H`)."""
 TANK_ROOM_C = 20.0
 """Where a tank stands, about, as the learned standing loss is reckoned."""
 CHARGE_S = 3600.0

@@ -19,7 +19,6 @@ from thermaestro.learn.hotwater import DEMAND, LOSS, HotWater, expected
 from thermaestro.learn.inputs import Check
 from thermaestro.learn.records import Gap, TankDay
 from thermaestro.learn.service import BEHAVED, _still_validated
-from thermaestro.learn.validate import held_out
 from thermaestro.planner.model import Tank
 from thermaestro.planner.rules import TANK_LOSS_C_H, expected_top
 from thermaestro.store import Database
@@ -66,7 +65,7 @@ def test_the_standing_loss_is_found() -> None:
     k = t.loss_rate(t.steps(top, low, found, series["top"][0].t, end, step=3600))
     assert k is not None
     # The plant: 1.5 W/K over 180 l of water, about 0.0072 an hour; the room is 18 °C.
-    assert k == pytest.approx(scenario.tank.loss_w_k * 3600 / (180 * 4186), rel=0.5)
+    assert k == pytest.approx(scenario.tank.loss_w_k * 3600 / (180 * 4186), rel=0.1)
 
 
 def _hours(fall: Any, n: int, start: int = 0) -> list[tuple[float, float, float, float]]:
@@ -86,28 +85,38 @@ def _small_draws(i: int) -> float:
     return ((i * 37) % 11) / 40
 
 
-def test_the_standing_loss_is_tested_against_a_guess_built_the_same_way() -> None:
+def test_the_small_falls_of_most_hours_are_counted_in_the_loss() -> None:
     def fall(i: int, height: float) -> float:
         return 0.02 * height + _small_draws(i)
 
-    train, test = _hours(fall, 200), _hours(fall, 48, start=200)
-    verdict = t.evaluate_loss(train, test)
-    assert verdict is not None
-    assert verdict.validated, verdict
-    # Against the median fall, as it was tested before, a loss this real couldn't pass.
-    median = sorted(m0 - m1 for _, _, m0, m1 in train)[len(train) // 2]
-    k = t.loss_rate(train) or 0.0
-    before = held_out(
-        [k * ((m0 + m1) / 2 - t.ROOM_C) for _, _, m0, m1 in test],
-        [median] * len(test),
-        [m0 - m1 for _, _, m0, m1 in test],
-    )
-    assert not before.validated
+    hours = _hours(fall, 200)
+    k = t.loss_rate(hours) or 0.0
+    predicted = sum(k * ((m0 + m1) / 2 - t.ROOM_C) for _, _, m0, m1 in hours)
+    fell = sum(m0 - m1 for _, _, m0, m1 in hours)
+    # The quietest hours alone would leave out a tenth of a degree an hour: the tank would be
+    # expected to last longer than it does.
+    assert abs(predicted - fell) / len(hours) < 0.03
 
 
-def test_a_fall_the_tanks_height_doesnt_explain_isnt_validated() -> None:
+def test_the_standing_loss_is_tested_against_the_planners_guess() -> None:
+    assert t.LOSS_GUESS_C_H == TANK_LOSS_C_H
+
+    def by_height(i: int, height: float) -> float:
+        return 0.02 * height + _small_draws(i)
+
+    def steady(i: int, height: float) -> float:
+        return 0.8 + _small_draws(i)
+
+    for fall in (by_height, steady):
+        verdict = t.evaluate_loss(_hours(fall, 200), _hours(fall, 48, start=200))
+        assert verdict is not None
+        # A steady fall the guess misses is still predicted better by what was learned.
+        assert verdict.validated, (fall.__name__, verdict)
+
+
+def test_a_tank_that_cools_as_the_planner_guesses_isnt_validated() -> None:
     def fall(i: int, height: float) -> float:
-        return 0.6 + _small_draws(i)
+        return t.LOSS_GUESS_C_H + _small_draws(i) - 0.125
 
     verdict = t.evaluate_loss(_hours(fall, 200), _hours(fall, 48, start=200))
     assert verdict is not None

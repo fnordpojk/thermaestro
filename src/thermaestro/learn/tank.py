@@ -9,8 +9,9 @@ volume is known; the planner works in these degrees directly.
   pump starts, the water from the bottom of the tank plunges it by tens of degrees), so
   nothing else is read then.
 - **Standing loss:** `k` per hour, times how far the tank's mean is above the room it
-  stands in. From the slowest hours outside charges: a draw only adds to a fall, so a
-  low share of the hours shows the loss alone.
+  stands in. From the typical (median) hour outside charges: the small falls the taps make
+  in most hours are part of what the tank loses between charges, and the larger falls of
+  draws, in a few of the hours, barely move it.
 - **Draws:** a fall faster than the standing loss, by more than the tank's own quiet
   noise. A draw that makes the pump start a charge counts up to the charge's start: that
   fall is the draw. A draw is booked to the hour with most of its fall.
@@ -40,8 +41,9 @@ SETTLE_S = 900.0
 CHARGE_LEAST_S = 600.0
 ROOM_C = 20.0
 """Where a tank stands, about: what its standing loss is reckoned against."""
-LOSS_SHARE = 0.25
-"""The share of the quiet hours whose fall is taken as the standing loss alone."""
+LOSS_GUESS_C_H = 0.5
+"""How fast the planner assumes a tank cools until its standing loss is validated: what the
+learned loss is tested against (the planner's `TANK_LOSS_C_H`)."""
 LOSS_LEAST = 24
 """How many quiet hours the standing loss needs."""
 OPEN_LEAST = 0.3
@@ -183,7 +185,8 @@ def steps(
 
 
 def loss_rate(hours: Sequence[tuple[float, float, float, float]]) -> float | None:
-    """`k`, per hour, from quiet hours: the fall over the mean's height above the room."""
+    """`k`, per hour, from the hours outside charges: the median fall over the mean's height
+    above the room."""
     rates = []
     for t0, t1, m0, m1 in hours:
         above = (m0 + m1) / 2 - ROOM_C
@@ -191,35 +194,19 @@ def loss_rate(hours: Sequence[tuple[float, float, float, float]]) -> float | Non
             rates.append((m0 - m1) / ((t1 - t0) / 3600) / above)
     if len(rates) < LOSS_LEAST:
         return None
-    rates.sort()
-    return max(0.0, rates[int(LOSS_SHARE * (len(rates) - 1))])
-
-
-def flat_rate(hours: Sequence[tuple[float, float, float, float]]) -> float | None:
-    """What the standing loss is tested against: a guess built as `loss_rate` is, the same
-    share of the same quiet hours' falls, but in °C an hour whatever the tank's height."""
-    rates = sorted(
-        (m0 - m1) / ((t1 - t0) / 3600)
-        for t0, t1, m0, m1 in hours
-        if (m0 + m1) / 2 - ROOM_C > 5 and t1 - t0 >= 0.9 * 3600
-    )
-    if len(rates) < LOSS_LEAST:
-        return None
-    return max(0.0, rates[int(LOSS_SHARE * (len(rates) - 1))])
+    return max(0.0, statistics.median(rates))
 
 
 def evaluate_loss(
     train: Sequence[tuple[float, float, float, float]],
     test: Sequence[tuple[float, float, float, float]],
 ) -> Verdict | None:
-    """The standing loss fitted on `train` and tested on `test`'s quiet hours against a flat
-    guess built the same way (`flat_rate`): the tank's height above the room must explain
-    the falls better than a constant does. The median fall can't be the guess: no constant
-    misses less on average, and the loss is a low share of the falls by design. Each hour
-    counts for its length, as one a charge cut short is shorter. None until both can be
-    worked out."""
-    k, flat = loss_rate(train), flat_rate(train)
-    if k is None or flat is None or not test:
+    """The standing loss fitted on `train` and tested on `test`'s quiet hours against what
+    the planner assumes without it (`LOSS_GUESS_C_H`): it is used only where it predicts the
+    falls better. Each hour counts for its length, as one a charge cut short is shorter.
+    None until it can be worked out."""
+    k = loss_rate(train)
+    if k is None or not test:
         return None
     falls = sorted(m0 - m1 for _, _, m0, m1 in train)
     typical = falls[len(falls) // 2]
@@ -229,7 +216,8 @@ def evaluate_loss(
     predicted = [
         k * ((m0 + m1) / 2 - ROOM_C) * n for (_, _, m0, m1), n in zip(quiet, length, strict=True)
     ]
-    return held_out(predicted, [flat * n for n in length], [m0 - m1 for _, _, m0, m1 in quiet])
+    guess = [LOSS_GUESS_C_H * n for n in length]
+    return held_out(predicted, guess, [m0 - m1 for _, _, m0, m1 in quiet])
 
 
 def excess(step: tuple[float, float, float, float], k: float) -> float:
