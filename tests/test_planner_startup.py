@@ -12,7 +12,7 @@ from typing import Any, cast
 import pytest
 
 from thermaestro import clock
-from thermaestro.core import AuditLog, State, Values
+from thermaestro.core import AuditLog, Key, State, Values
 from thermaestro.core.events import Events, Raise
 from thermaestro.core.failures import PREFIX, attached_for_tests
 from thermaestro.optimize import Problem, Slot
@@ -26,7 +26,7 @@ NOW = datetime(2026, 10, 16, 0, 20, tzinfo=UTC)
 
 
 class House:
-    capabilities = None
+    capabilities = SimpleNamespace(tanks=frozenset())
 
     async def refresh(self) -> None:
         return None
@@ -40,15 +40,35 @@ def planner(db: Database, tmp_path: Path, host: Any, **kw: Any) -> Planner:
 
 
 async def test_a_round_waits_for_the_plugins(tmp_path: Path) -> None:
+    """Up, described, and the readings the plan rests on come: the tank's top, the point the
+    offset is read back by, and the one its precondition reads. A top not yet read would
+    release the hot water's block as protection."""
     starting = SimpleNamespace(state=State.STARTING, described=None)
     host = cast(Any, SimpleNamespace(instances={"pump": starting}))
+    offset = SimpleNamespace(
+        path="hp1/cs1/heating.offset",
+        unavailable=None,
+        verify=SimpleNamespace(kind="readback", point="hp1/cs1/x.nibe.47011"),
+        preconditions=SimpleNamespace(value=("hp1/cs1/x.nibe.47394 == 0",)),
+    )
     async with await Database.open(tmp_path / "t.db") as db:
         p = planner(db, tmp_path, host)
+        cast(Any, p._house).capabilities = SimpleNamespace(tanks=frozenset({"pump:hp1/dhw"}))
         assert await p.round() is None  # nothing planned
         assert p.situation is None  # nothing kept from an empty house
         starting.state = State.UP  # up, but not described yet
         assert not p._ready()
-        starting.described = object()
+        starting.described = SimpleNamespace(settings=[offset])
+        assert not p._ready()  # nothing read yet
+        good = cast(Any, SimpleNamespace(quality="good"))
+        for point in ("hp1/dhw/temp.top", "hp1/cs1/x.nibe.47011"):
+            p._values.latest[Key("pump", point)] = good
+        assert not p._ready()  # the precondition's point not yet
+        p._values.latest[Key("pump", "hp1/cs1/x.nibe.47394")] = cast(
+            Any, SimpleNamespace(quality="unknown")
+        )
+        assert not p._ready()
+        p._values.latest[Key("pump", "hp1/cs1/x.nibe.47394")] = good
         assert p._ready()
         starting.state = State.STARTING
         assert p._began is not None
