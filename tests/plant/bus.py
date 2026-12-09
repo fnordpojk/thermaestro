@@ -60,7 +60,7 @@ class SimBus:
         self.pump = pump
         self.failsafe = failsafe
         """Whether it promises a fail-safe timeout, as a gateway that has one: nothing is armed
-        here, only described so."""
+        here, only described so (the harness takes each arm as confirmed)."""
         self.take_s = take_s
         self.answer_s = answer_s
         self.log_set_s = log_set_s

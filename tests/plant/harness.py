@@ -205,10 +205,10 @@ class Sim:
             self._tasks.append(asyncio.create_task(every(60.0, lambda: self.values.flush())))
         audit = AuditLog(self.path / "audit")
         self.values = Values(self.db)
-        bus, plant = self.bus, Caught(self)
+        bus, plant, failsafe = self.bus, Caught(self), self.failsafe
 
         def nibe(context: Any) -> NibePlugin:
-            return NibePlugin(
+            plugin = NibePlugin(
                 NibeGateway.model_validate(dict(context.config)),
                 connect_fn=bus.connect,
                 state=context.state,
@@ -216,6 +216,9 @@ class Sim:
                 health_interval_s=60.0,
                 identify_timeout_s=120.0,
             )
+            if failsafe:
+                plugin._arm = _described_arm  # type: ignore[method-assign]
+            return plugin
 
         self.host = PluginHost(
             db=self.db,
@@ -349,6 +352,14 @@ class Sim:
                 pump_kwh=round(p.pump_kwh, 4),
             )
         self.trace.append(row)
+
+
+async def _described_arm(
+    path: str, register: int, written: int, back: int
+) -> tuple[int, bool] | None:
+    """The bus's fail-safe timeout is described, not run: each arm is taken as confirmed, as
+    a gateway that has one confirms it, so what needs it armed is written."""
+    return 0, False
 
 
 @contextlib.asynccontextmanager
