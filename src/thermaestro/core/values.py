@@ -15,6 +15,10 @@ Means are over time, not over samples: a value counts for as long as it held, un
 next sample, for at most `HELD_MAX_S`. A sensor that reports every few minutes while the
 temperature moves and once in hours while it doesn't would otherwise pull the mean toward
 the moving stretches.
+
+A plugin may send a state (a compressor running, a demand on hot water) only when it
+changes. Whether it still held hours later is told by the plugin being heard from in
+between, on any of its points (`heard`).
 """
 
 import asyncio
@@ -39,6 +43,8 @@ DAY_S = 86_400.0
 HELD_MAX_S = 12 * 3600.0
 """How long a value counts for with nothing after it: a reading stops counting after
 twelve hours, however slowly its sensor reports."""
+QUIET_MAX_S = 3600.0
+"""How long a plugin may send nothing and still be taken as connected (`heard`)."""
 
 Row = tuple[float, float | None, str]
 """A sample as the history stores it: when, its number, its quality."""
@@ -154,6 +160,23 @@ class Values:
                 (key.instance, key.point, start, end),
             )
             return [Sample(*row) for row in rows]
+
+        return await self._db.run(read)
+
+    async def heard(self, instance: str, start: float, end: float) -> list[tuple[float, float]]:
+        """When a plugin instance was heard from in [start, end): the stretches in which
+        no two of its samples, of any point, are more than `QUIET_MAX_S` apart. A silence
+        ends a stretch at the last sample before it; the last stretch runs on to `end`
+        where its last sample is within `QUIET_MAX_S` of it."""
+
+        def read(t: Transaction) -> list[tuple[float, float]]:
+            # Each hour's first and last: no silence inside an hour is longer than one.
+            rows = t.execute(
+                "SELECT CAST(t / ? AS INTEGER) AS part, MIN(t), MAX(t) FROM history"
+                " WHERE instance = ? AND t >= ? AND t < ? GROUP BY part ORDER BY part",
+                (QUIET_MAX_S, instance, start, end),
+            )
+            return stretches(((first, last) for _, first, last in rows), end)
 
         return await self._db.run(read)
 
@@ -290,6 +313,21 @@ def _insert(t: Transaction, rows: Iterable[tuple[Key, Sample]]) -> None:
         " VALUES (?, ?, ?, ?, ?, ?)",
         [(k.instance, k.point, s.t, s.value, s.text, s.quality) for k, s in rows],
     )
+
+
+def stretches(parts: Iterable[tuple[float, float]], end: float) -> list[tuple[float, float]]:
+    """The stretches heard from, from each part's first and last sample in time order (an
+    hour's, or a single sample's): two parts further apart than `QUIET_MAX_S` are two
+    stretches. The last runs on to `end` where it is that close to it."""
+    out: list[tuple[float, float]] = []
+    for first, last in parts:
+        if out and first - out[-1][1] <= QUIET_MAX_S:
+            out[-1] = (out[-1][0], last)
+        else:
+            out.append((first, last))
+    if out and end - out[-1][1] <= QUIET_MAX_S:
+        out[-1] = (out[-1][0], max(out[-1][1], end))
+    return out
 
 
 def _held(rows: Iterable[Row], end: float) -> Iterator[tuple[float, float, float]]:

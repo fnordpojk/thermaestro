@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, tzinfo
 
 from ..core.values import Sample
-from .inputs import HOLD_S, spans
+from .inputs import HOLD_S, States, spans
 from .validate import Verdict, held_out
 
 STEP_S = 900.0
@@ -142,7 +142,7 @@ class Series:
         return s.value
 
 
-def charges(demand: Sequence[Sample], end: float, top: Series) -> list[Charge]:
+def charges(demand: States, end: float, top: Series) -> list[Charge]:
     found = []
     for t0, t1 in spans(demand, end, lambda s: s.text == "dhw"):
         if t1 - t0 >= CHARGE_LEAST_S:

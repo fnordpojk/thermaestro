@@ -26,6 +26,7 @@ from ..core.values import Key, Values
 from ..intents.calendar import Calendar
 from ..store import Climate, Database, Home, Location, Transaction
 from . import drawn, occupied, records, tank, water
+from .inputs import states
 from .model import Learned, State, mark
 from .records import (
     CHARGE,
@@ -224,7 +225,7 @@ class HotWater:
             gap = [records.row(TANK_DAY, start, Gap(day=day, skipped="gap"))]
             await self._db.run(lambda t: records.keep(t, keys.scope, gap))
             return
-        demand = await self._values.history(keys.demand, since - 3600, end + 3600)
+        demand = await states(self._values, keys.demand, since, end + 3600)
         found = tank.charges(demand, end + 3600, top)
         hours = tank.steps(top, low, found, since, end, step=3600)
         k = tank.loss_rate(hours) or 0.0
@@ -314,7 +315,7 @@ class HotWater:
         since = now - LOSS_DAYS * 86_400
         top = tank.Series(await self._values.history(keys.top, since, now))
         low = tank.Series(await self._values.history(keys.low, since, now))
-        demand = await self._values.history(keys.demand, since - 3600, now)
+        demand = await states(self._values, keys.demand, since, now)
         found = tank.charges(demand, now, top)
         hours = tank.steps(top, low, found, since, now, step=3600)
         split = now - LOSS_TEST_S

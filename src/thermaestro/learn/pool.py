@@ -28,7 +28,7 @@ from ..store import Database
 from . import records
 from .hotwater import house as house_days
 from .hygiene import intervals
-from .inputs import intersect, seconds, spans
+from .inputs import intersect, seconds, spans, states
 from .model import Learned, State, mark
 from .pump import _solve
 from .records import PoolDay, PoolHour
@@ -241,8 +241,8 @@ class Pools:
 
         pool = await hourly(keys.temp, 3600.0)
         out = await hourly(outdoor, 3 * 3600.0)
-        demand = await self._values.history(keys.demand, start - 3600, end)
-        ran = await self._values.history(compressor, start - 3600, end)
+        demand = await states(self._values, keys.demand, start, end)
+        ran = await states(self._values, compressor, start, end)
         heated = intersect(
             spans(ran, end, lambda s: s.text == "running"),
             spans(demand, end, lambda s: s.text == "pool"),

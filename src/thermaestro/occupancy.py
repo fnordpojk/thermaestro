@@ -277,6 +277,7 @@ class Occupancy:
         pause over an hour in the last two (as the history holds them, so a replay evaluates
         them as it was then)."""
         from .learn import tank
+        from .learn.inputs import states
 
         assert self._hot_water is not None  # noqa: S101 - checked by the caller
         tanks = list(self._hot_water.tanks())
@@ -292,7 +293,7 @@ class Occupancy:
             for series in (top, low):
                 if not tank.covers(series.samples, now - 2 * 3600, now):
                     return SourceState(False, "the tank isn't read")
-            demand = await self._values.history(keys.demand, since - 3600, now)
+            demand = await states(self._values, keys.demand, since, now)
             charges = tank.charges(demand, now, top)
             quarters = tank.steps(top, low, charges, since, now)
             last = self._last_draw.get(keys.scope, self._started)
@@ -307,6 +308,7 @@ class Occupancy:
         daily learner finds them: again every `MEASURE_EVERY_S`, as they change slowly."""
         from .learn import tank
         from .learn.hotwater import LOSS
+        from .learn.inputs import states
 
         stored = self._measured.get(keys.scope)
         if stored is not None and now - stored[0] < MEASURE_EVERY_S:
@@ -314,7 +316,7 @@ class Occupancy:
         since = now - DRAWS_LOOK_S
         top = tank.Series(await self._values.history(keys.top, since, now))
         low = tank.Series(await self._values.history(keys.low, since, now))
-        demand = await self._values.history(keys.demand, since - 3600, now)
+        demand = await states(self._values, keys.demand, since, now)
         charges = tank.charges(demand, now, top)
         learned = self._learnings.used(LOSS, keys.scope) if self._learnings else None
         k = float(learned) if isinstance(learned, int | float) else None

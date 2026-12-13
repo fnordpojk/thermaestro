@@ -39,7 +39,7 @@ from ..store import Database, Home, Room, Sensor, Transaction
 from . import house, occupied, pump, records
 from .hotwater import house as house_days
 from .hygiene import intervals
-from .inputs import intersect, seconds, spans
+from .inputs import intersect, seconds, spans, states
 from .model import Learned, State, mark
 from .records import HouseDay, HouseHour
 from .store import Learnings
@@ -341,9 +341,9 @@ class Heating:
         if keys.demand is None or keys.compressor is None:
             return [None] * count
         end = start + count * 3600
-        demand = await self._values.history(keys.demand, start - 3600, end)
-        compressor = await self._values.history(keys.compressor, start - 3600, end)
-        if not demand or not compressor:
+        demand = await states(self._values, keys.demand, start, end)
+        compressor = await states(self._values, keys.compressor, start, end)
+        if not demand.samples or not compressor.samples:
             return [None] * count
         heating = intersect(
             spans(compressor, end, lambda s: s.text == "running"),

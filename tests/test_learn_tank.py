@@ -16,7 +16,7 @@ from thermaestro.core.values import Key, Sample
 from thermaestro.learn import Learned, Learnings, water
 from thermaestro.learn import tank as t
 from thermaestro.learn.hotwater import DEMAND, LOSS, HotWater, expected
-from thermaestro.learn.inputs import Check
+from thermaestro.learn.inputs import Check, States
 from thermaestro.learn.records import Gap, TankDay
 from thermaestro.learn.service import BEHAVED, _still_validated
 from thermaestro.planner.model import Tank
@@ -47,10 +47,15 @@ def truth(scenario: Any, day: date) -> list[tuple[datetime, float]]:
     return [(start + timedelta(hours=d.hour), d.liters) for d in scenario.draws]
 
 
+def heard(samples: list[Sample], end: float) -> States:
+    """The samples, their plugin heard from throughout."""
+    return States(samples, [(samples[0].t, end)])
+
+
 def read(scenario: Any, series: dict[str, list[Sample]], day: date) -> t.Day:
     top, low = t.Series(series["top"]), t.Series(series["low"])
     start, end = t.bounds(day, UTC_ZONE)
-    found = t.charges(series["demand"], end + 3600, top)
+    found = t.charges(heard(series["demand"], end + 3600), end + 3600, top)
     hours = t.steps(top, low, found, start - 7 * 86_400, end, step=3600)
     k = t.loss_rate(hours) or 0.0
     quarters = t.steps(top, low, found, start - 7 * 86_400, end)
@@ -61,7 +66,7 @@ def test_the_standing_loss_is_found() -> None:
     scenario, series = recorded()
     top, low = t.Series(series["top"]), t.Series(series["low"])
     end = series["top"][-1].t
-    found = t.charges(series["demand"], end, top)
+    found = t.charges(heard(series["demand"], end), end, top)
     k = t.loss_rate(t.steps(top, low, found, series["top"][0].t, end, step=3600))
     assert k is not None
     # The plant: 1.5 W/K over 180 l of water, about 0.0072 an hour; the room is 18 °C.

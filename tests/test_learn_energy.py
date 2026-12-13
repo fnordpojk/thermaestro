@@ -18,6 +18,7 @@ from thermaestro.core.values import Key, Sample
 from thermaestro.learn import Learnings, records
 from thermaestro.learn import electric as e
 from thermaestro.learn.energy import DRAW, STARTS, Energy, charge_kw
+from thermaestro.learn.inputs import States
 from thermaestro.learn.records import CompressorDay
 from thermaestro.learn.tank import Series
 from thermaestro.store import Database
@@ -54,10 +55,15 @@ def recorded(seed: int = SEED, days: int = DAYS) -> tuple[dict[str, list[Sample]
     return out, {"drawn": drawn, "starts": starts, "end": plant.t}
 
 
+def heard(samples: list[Sample], end: float) -> States:
+    """The samples, their plugin heard from throughout."""
+    return States(samples, [(samples[0].t, end)])
+
+
 def found_steps() -> list[e.Step]:
     series, _ = recorded()
     end = series["state"][-1].t
-    ran = e.runs(series["state"], end)
+    ran = e.runs(heard(series["state"], end), end)
     return e.steps(ran, Series(series["meter"]), series["demand"], factor=0.001)
 
 
@@ -80,7 +86,7 @@ def test_the_draw_proves_itself_against_the_guess() -> None:
 def test_the_starts_are_counted() -> None:
     series, truth = recorded()
     end = series["state"][-1].t
-    ran = e.runs(series["state"], end)
+    ran = e.runs(heard(series["state"], end), end)
     start = series["state"][0].t + 3600
     assert e.starts(ran, start, end) == sum(1 for t in truth["starts"] if start <= t < end)
 

@@ -39,6 +39,7 @@ from ..intents.model import TEMPORARY
 from ..learn import Learnings
 from ..learn.electric import counter_kwh, runs, starts
 from ..learn.energy import DRAW
+from ..learn.inputs import states
 from ..learn.meters import pump_meters
 from ..learn.tank import Series
 from ..store import Database, PriceLayer
@@ -303,8 +304,8 @@ class Summaries:
         for pump in self._pumps():
             if pump.compressor is None:
                 continue
-            samples = await self._values.history(pump.compressor, t0 - 3600, t1)
-            found = (found or 0) + starts(runs(samples, t1), t0, t1)
+            compressor = await states(self._values, pump.compressor, t0, t1)
+            found = (found or 0) + starts(runs(compressor, t1), t0, t1)
         return found
 
 

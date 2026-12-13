@@ -11,20 +11,24 @@ from typing import Any, cast
 import pytest
 
 from thermaestro.core import AuditLog, Values
-from thermaestro.core.values import Key, Sample
+from thermaestro.core.values import QUIET_MAX_S, Key, Sample, stretches
 from thermaestro.learn import Learned, Learning, Learnings, NotLearned
 from thermaestro.learn.hygiene import fingerprint, intervals, limited, without_jumps
 from thermaestro.learn.inputs import (
     Context,
     Expect,
     Recorded,
+    States,
     draws_with_compressor,
     evaluate,
     follows_demand,
     runs_and_stops,
+    spans,
+    states,
     warmer_when_heating,
     warms_in_charges,
 )
+from thermaestro.learn.tank import Series, charges
 from thermaestro.learn.validate import held_out
 from thermaestro.planner import Planner
 from thermaestro.store import Database
@@ -193,6 +197,9 @@ class Stored(Recorded):
 
     async def get(self, key: Key) -> list[Sample]:
         return self._found.get(key, [])
+
+    async def heard(self, instance: str) -> list[tuple[float, float]]:
+        return [(START, END)]
 
 
 POINT = Key("dev", "hp1/x")
@@ -428,3 +435,76 @@ def test_a_charges_loss_is_added_as_known_when_evaluated() -> None:
     assert rise(stored, 0.05) == 11.0
     old = COP_CHARGE.read(body + '"rise_c": 10.5}')  # kept before: its loss already in
     assert rise(old, 0.05) == 10.5
+
+
+# --- states, held while their plugin is heard from -------------------------------------------
+
+
+def dhw(x: Sample) -> bool:
+    return x.text == "dhw"
+
+
+def test_the_stretches_a_plugin_was_heard_from() -> None:
+    q = QUIET_MAX_S
+    assert stretches([], END) == []
+    parts = [(0.0, 100.0), (100.0 + q, 200.0 + q), (201.0 + 2 * q, 300.0 + 2 * q)]
+    # Parts as far apart as the limit join, further apart they don't; the last runs on to
+    # an end close by.
+    found = stretches(parts, 310.0 + 2 * q)
+    assert found == [(0.0, 200.0 + q), (201.0 + 2 * q, 310.0 + 2 * q)]
+    assert stretches([(0.0, 100.0)], 101.0 + q) == [(0.0, 100.0)]  # the end too far on
+    assert stretches([(0.0, 100.0)], 50.0) == [(0.0, 100.0)]  # an end before cuts nothing
+
+
+def test_a_state_holds_while_its_plugin_is_heard_from() -> None:
+    demand = [s(0.0, None, "dhw"), s(6420.0, None, "idle")]
+    # A charge of 107 minutes, the plugin heard from throughout: whole.
+    assert spans(States(demand, [(0.0, 3 * H)]), 3 * H, dhw) == [(0.0, 6420.0)]
+    # Silent from 40 minutes in: the charge ends at the last sign of life.
+    silent = States(demand, [(0.0, 2400.0), (6420.0, 3 * H)])
+    assert spans(silent, 3 * H, dhw) == [(0.0, 2400.0)]
+    assert spans(silent, 3 * H, lambda x: x.text == "idle") == [(6420.0, 3 * H)]
+    assert spans(States(demand, [(10.0, 3 * H)]), 3 * H, dhw) == []  # not heard from then
+    assert spans(States(demand, [(0.0, 3 * H)]), H, dhw) == [(0.0, H)]  # cut at the end
+    assert spans(States(demand, [(0.0, 3 * H)]), -5.0, dhw) == []  # an end before it
+
+
+async def test_a_charge_is_read_whole_while_the_pump_is_heard_from(tmp_path: Path) -> None:
+    """The demand is stored only when it changes. A charge started two hours before the
+    stretch read is in force at its start; one that Thermaestro was down through ends at
+    the last sample before, though another plugin was heard from meanwhile."""
+    top = Key("dev", "hp1/dhw/temp.top")
+    outdoor = Key("site", "outdoor/temperature")
+    start = END - DAY
+    rows = [
+        (DEMAND, s(start - 2 * H, None, "dhw")),
+        (DEMAND, s(start + H, None, "idle")),
+        (DEMAND, s(start + 4 * H, None, "dhw")),
+        (DEMAND, s(start + 6.5 * H, None, "idle")),
+    ]
+    t = start - 3 * H
+    while t < start + 8 * H:
+        down = start + 4.5 * H < t < start + 6.5 * H
+        rows.append((outdoor, s(t, 1.0)) if down else (top, s(t, 40.0 + (t - start) / H)))
+        t += 60
+    async with await Database.open(tmp_path / "t.db") as db:
+        await db.run(
+            lambda c: c.executemany(
+                "INSERT INTO history (instance, point, t, value, text, quality)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                [(k.instance, k.point, x.t, x.value, x.text, x.quality) for k, x in rows],
+            )
+        )
+        values = Values(db)
+        heard = await values.heard("dev", start - 3 * H, start + 8 * H)
+        assert heard == [(start - 3 * H, start + 4.5 * H), (start + 6.5 * H, start + 8 * H)]
+        found = await states(values, DEMAND, start, start + 8 * H)
+        assert found.samples[0].t == start - 2 * H  # the state in force at the start
+        assert found.heard == [(start - 2 * H, start + 4.5 * H), (start + 6.5 * H, start + 8 * H)]
+        tops = Series(await values.history(top, start - 3 * H, start + 8 * H))
+        read = charges(found, start + 8 * H, tops)
+        assert [(c.start, c.end) for c in read] == [
+            (start - 2 * H, start + H),
+            (start + 4 * H, start + 4.5 * H),
+        ]
+        assert read[0].top1 == pytest.approx(41.0)  # read at the charge's end

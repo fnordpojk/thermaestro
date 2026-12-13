@@ -26,7 +26,7 @@ from functools import partial
 from typing import Literal
 
 from ..core.values import Sample
-from .inputs import Span, spans
+from .inputs import Span, States, spans
 from .model import mark
 from .tank import Series
 from .validate import Verdict, held_out, unevaluated
@@ -60,7 +60,7 @@ class Step:
     kw: float
 
 
-def runs(compressor: Sequence[Sample], end: float) -> list[Span]:
+def runs(compressor: States, end: float) -> list[Span]:
     """When the compressor ran."""
     return spans(compressor, end, lambda s: s.text == "running")
 
@@ -246,9 +246,7 @@ def starts(ran: Sequence[Span], start: float, end: float) -> int:
     return sum(1 for t0, _ in ran if start <= t0 < end)
 
 
-def run_seconds(
-    ran: Sequence[Span], demand: Sequence[Sample], start: float, end: float
-) -> dict[str, float]:
+def run_seconds(ran: Sequence[Span], demand: States, start: float, end: float) -> dict[str, float]:
     """How long the compressor ran for each purpose between `start` and `end`."""
     out: dict[str, float] = {}
     for purpose in PURPOSES:

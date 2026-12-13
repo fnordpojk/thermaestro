@@ -19,7 +19,14 @@ from thermaestro.core.values import Key, Sample
 from thermaestro.learn import Learnings
 from thermaestro.learn import electric as e
 from thermaestro.learn.energy import DRAW, PUMP_ENERGY, Energy
-from thermaestro.learn.inputs import Context, Recorded, counts_with_compressor, intersect, spans
+from thermaestro.learn.inputs import (
+    Context,
+    Recorded,
+    States,
+    counts_with_compressor,
+    intersect,
+    spans,
+)
 from thermaestro.learn.tank import Series
 from thermaestro.store import Database, Sensor
 
@@ -54,11 +61,16 @@ def recorded(seed: int = SEED, days: int = DAYS) -> tuple[dict[str, list[Sample]
     return out, {"drawn": drawn, "end": plant.t, "kwh": pulses / PER_KWH}
 
 
+def heard(samples: list[Sample], end: float) -> States:
+    """The samples, their plugin heard from throughout."""
+    return States(samples, [(samples[0].t, end)])
+
+
 def serving(series: dict[str, list[Sample]]) -> dict[str, list[tuple[float, float]]]:
     end = series["state"][-1].t
-    ran = e.runs(series["state"], end)
+    ran = e.runs(heard(series["state"], end), end)
     return {
-        p: intersect(ran, spans(series["demand"], end, partial(_serves, p)))
+        p: intersect(ran, spans(heard(series["demand"], end), end, partial(_serves, p)))
         for p in ("heating", "dhw")
     }
 
@@ -85,7 +97,7 @@ def test_the_draw_from_the_pumps_own_meter() -> None:
     series, truth = recorded()
     counter = Series(series["meter"])
     end = series["state"][-1].t
-    stood = spans(series["state"], end, lambda s: s.text == "stopped")
+    stood = spans(heard(series["state"], end), end, lambda s: s.text == "stopped")
     standby = e.standby_kw(stood, counter)
     assert standby == pytest.approx(0.0, abs=0.01)  # the plant draws nothing standing
     runs = e.meter_runs(serving(series), counter, standby or 0.0)
@@ -108,10 +120,14 @@ async def test_the_meter_is_checked_against_the_compressor(tmp_path: Path) -> No
         async def get(self, key: Key) -> list[Sample]:
             return found.get(key, [])
 
+        async def heard(self, instance: str) -> list[tuple[float, float]]:
+            return [(self.start, self.end)]
+
     context = Context(compressor=STATE)
-    assert await counts_with_compressor(series["meter"], Stored(), context) is None  # usable
+    usable = await counts_with_compressor(METER, series["meter"], Stored(), context)
+    assert usable is None
     flat = [Sample(s.t, 12.0, None, "good") for s in series["meter"]]
-    evaluated = await counts_with_compressor(flat, Stored(), context)
+    evaluated = await counts_with_compressor(METER, flat, Stored(), context)
     assert evaluated is not None
     assert evaluated[0] == "not_usable"
 

@@ -27,7 +27,7 @@ from ..core.values import Key, Values
 from ..store import Database, Transaction
 from . import electric, records, tank
 from .hotwater import house
-from .inputs import intersect, spans
+from .inputs import intersect, spans, states
 from .meters import pump_meters
 from .model import Learned, State, mark
 from .records import CompressorDay, Gap, PowerRun, PowerStep
@@ -181,18 +181,24 @@ class Energy:
             gap = [records.row(records.COMPRESSOR_DAY, start, Gap(day=day, skipped="gap"))]
             await self._db.run(lambda t: records.keep(t, keys.scope, gap))
             return
-        compressor = await self._values.history(state, since, until)
-        demand = await self._values.history(keys.demand, since, until)
+        compressor = await states(self._values, state, since, until)
+        demand = await states(self._values, keys.demand, since, until)
         auxiliary: list[tuple[float, float]] = []
         if keys.auxiliary is not None and self._usable(keys.auxiliary):
-            samples = await self._values.history(keys.auxiliary, since, until)
-            auxiliary = spans(samples, until, lambda s: bool(s.value))
+            ran_aux = await states(self._values, keys.auxiliary, since, until)
+            auxiliary = spans(ran_aux, until, lambda s: bool(s.value))
         ran = electric.runs(compressor, until)
         observed: list[electric.Step] = []
         if found is not None:
             power = tank.Series(await self._values.history(found[0], since, until))
             observed = electric.steps(
-                ran, power, demand, factor=found[1], auxiliary=auxiliary, start=start, end=end
+                ran,
+                power,
+                demand.samples,
+                factor=found[1],
+                auxiliary=auxiliary,
+                start=start,
+                end=end,
             )
         body = CompressorDay(
             day=day,

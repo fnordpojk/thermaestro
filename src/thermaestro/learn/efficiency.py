@@ -35,7 +35,7 @@ from . import cop, records, tank
 from .electric import counter_kwh
 from .energy import DRAW
 from .hotwater import LOSS, house
-from .inputs import Span, intersect, seconds, spans
+from .inputs import Span, intersect, seconds, spans, states
 from .meters import pump_meters
 from .model import Learned, State, mark
 from .records import CopCharge, CopDay, CopRun
@@ -217,8 +217,9 @@ class Efficiency:
             if keys.meter is not None and self._usable(keys.meter)
             else None
         )
-        demand = await history(keys.demand)
-        ran = spans(await history(keys.compressor), until, lambda s: s.text == "running")
+        demand = await states(self._values, keys.demand, since, until)
+        compressor = await states(self._values, keys.compressor, since, until)
+        ran = spans(compressor, until, lambda s: s.text == "running")
         on_dhw = intersect(ran, spans(demand, until, lambda s: s.text == "dhw"))
         on_heat = intersect(ran, spans(demand, until, lambda s: s.text == "heating"))
         draws = await self._draws(keys.tank, since, until) if keys.tank else []
