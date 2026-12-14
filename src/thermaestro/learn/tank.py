@@ -40,6 +40,9 @@ from .validate import Verdict, held_out
 
 STEP_S = 900.0
 SETTLE_S = 900.0
+FRESH_S = 600.0
+"""How soon a sensor still reporting has a reading stored: twice the value store's heartbeat
+(`Values.heartbeat_s`), which stores a value unchanged at least that often."""
 CHARGE_LEAST_S = 600.0
 ROOM_C = 20.0
 """Where a tank stands, about: what its standing loss is reckoned against."""
@@ -140,6 +143,16 @@ class Series:
         self.samples = list(samples)
         self._times = [s.t for s in self.samples]
 
+    def first(self, t0: float, t1: float) -> float | None:
+        """The first good reading taken from `t0` to `t1`: one taken then, not held."""
+        i = bisect.bisect_left(self._times, t0)
+        for s in self.samples[i:]:
+            if s.t > t1:
+                break
+            if s.quality == "good" and s.value is not None:
+                return s.value
+        return None
+
     def at(self, t: float) -> float | None:
         """The good reading in force at `t`, if it is at most `HOLD_S` old."""
         i = bisect.bisect_right(self._times, t) - 1
@@ -172,9 +185,19 @@ def charges(demand: States, end: float, top: Series) -> list[Charge]:
 
 def unsettled(found: Sequence[Charge], before: float, until: float) -> bool:
     """Whether a charge begun before `before` was still under way where its stretch was
-    read to (`until`), or ended less than `SETTLE_S` before it: the tank it left isn't
-    read yet."""
-    return any(c.start < before and (not c.ended or c.end + SETTLE_S > until) for c in found)
+    read to (`until`), or ended too shortly before it for the settled tank to have been
+    read (`SETTLE_S`, then `FRESH_S`)."""
+    return any(
+        c.start < before and (not c.ended or c.end + SETTLE_S + FRESH_S > until) for c in found
+    )
+
+
+def settled_mean(top: Series, low: Series, settled: float) -> float | None:
+    """The mean of the two sensors once the tank has settled: each one's first reading
+    within `FRESH_S` after `settled`. None where either sent none then: a reading held from
+    before is the tank still settling."""
+    a, b = top.first(settled, settled + FRESH_S), low.first(settled, settled + FRESH_S)
+    return None if a is None or b is None else (a + b) / 2
 
 
 def _busy(t: float, found: Sequence[Charge]) -> bool:

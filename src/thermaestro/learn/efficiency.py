@@ -203,7 +203,7 @@ class Efficiency:
     async def _read(self, keys: PumpKeys, day: date, zone: Any, now: float) -> bool:
         """A day read and stored; False where its tank has a charge begun in it still under
         way or settling, as the hot water's learner waits for it too (`tank.CHARGE_WAIT_S`):
-        the rise is read once the tank has settled."""
+        the rise is read from readings taken once the tank has settled."""
         start, end = tank.bounds(day, zone)
         since, until = start - 3600, min(now, end + tank.CHARGE_WAIT_S)
 
@@ -235,11 +235,13 @@ class Efficiency:
         rows = [records.row(records.COP_DAY, start, CopDay(day=day))]
         for c in found:
             settled = c.end + tank.SETTLE_S
-            if not start <= c.start < end or not c.stopped or settled > until:
-                continue  # its stop, or the tank it left, wasn't observed
+            if not start <= c.start < end or not c.stopped:
+                continue  # its stop wasn't observed
             if any(d0 < settled and c.start - tank.SETTLE_S < d1 for d0, d1 in draws):
                 continue  # a draw would hide part of what the charge made
-            before, after = tank._mean(top, low, c.start - 60), tank._mean(top, low, settled)
+            # The tank it left, from readings taken once it settled: none, and it isn't known.
+            before = tank._mean(top, low, c.start - 60)
+            after = tank.settled_mean(top, low, settled)
             stretch = intersect(on_dhw, [(c.start, c.end)])
             run = _run(c.start, stretch, low, source, returning, counter)
             if before is None or after is None or run is None:
