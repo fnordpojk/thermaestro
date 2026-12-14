@@ -20,7 +20,7 @@ from thermaestro.planner import Planner, rules, service
 from thermaestro.planner import optimizer as optimizing
 from thermaestro.planner.optimizer import Optimized, Optimizer
 from thermaestro.planner.watch import DOWN, MISSING_S, Watch
-from thermaestro.store import Database
+from thermaestro.store import Control, Database
 
 NOW = datetime(2026, 10, 16, 0, 20, tzinfo=UTC)
 
@@ -52,30 +52,67 @@ async def test_a_round_waits_for_the_plugins(tmp_path: Path) -> None:
         preconditions=SimpleNamespace(value=("hp1/cs1/x.nibe.47394 == 0",)),
     )
     async with await Database.open(tmp_path / "t.db") as db:
+        await db.put(Control(settings={"pump:hp1/cs1/heating.offset": "shadow"}))
         p = planner(db, tmp_path, host)
         cast(Any, p._house).capabilities = SimpleNamespace(tanks=frozenset({"pump:hp1/dhw"}))
         assert await p.round() is None  # nothing planned
         assert p.situation is None  # nothing kept from an empty house
         starting.state = State.UP  # up, but not described yet
-        assert not p._ready()
+        assert not await p._ready()
         starting.described = SimpleNamespace(settings=[offset])
-        assert not p._ready()  # nothing read yet
+        assert not await p._ready()  # nothing read yet
         good = cast(Any, SimpleNamespace(quality="good"))
         for point in ("hp1/dhw/temp.top", "hp1/cs1/x.nibe.47011"):
             p._values.latest[Key("pump", point)] = good
-        assert not p._ready()  # the precondition's point not yet
+        assert not await p._ready()  # the precondition's point not yet
         p._values.latest[Key("pump", "hp1/cs1/x.nibe.47394")] = cast(
             Any, SimpleNamespace(quality="unknown")
         )
-        assert not p._ready()
+        assert not await p._ready()
         p._values.latest[Key("pump", "hp1/cs1/x.nibe.47394")] = good
-        assert p._ready()
+        assert await p._ready()
         starting.state = State.STARTING
         assert p._began is not None
         p._began = (
             clock.time() - service.READY_S - 1
         )  # waited long enough: plans with what there is
-        assert p._ready()
+        assert await p._ready()
+
+
+async def test_a_round_doesnt_wait_for_a_setting_that_is_off(tmp_path: Path) -> None:
+    """A setting that is Off isn't in the round: the points it is read back by and its
+    preconditions read aren't waited for, so the first round comes once the hot water's are
+    read, not `READY_S` later, near the watchdog releasing a block left active."""
+    offset = SimpleNamespace(
+        path="hp1/cs1/heating.offset",
+        unavailable=None,
+        verify=SimpleNamespace(kind="readback", point="hp1/cs1/x.nibe.47011"),
+        preconditions=SimpleNamespace(value=("hp1/cs1/x.nibe.47394 == 0",)),
+    )
+    block = SimpleNamespace(
+        path="hp1/dhw/block",
+        unavailable=None,
+        verify=SimpleNamespace(kind="readback", point="hp1/dhw/x.nibe.47044"),
+        preconditions=SimpleNamespace(value=()),
+    )
+    up = SimpleNamespace(state=State.UP, described=SimpleNamespace(settings=[offset, block]))
+    host = cast(Any, SimpleNamespace(instances={"pump": up}))
+    async with await Database.open(tmp_path / "t.db") as db:
+        await db.put(Control(settings={"pump:hp1/dhw/block": "control"}))
+        p = planner(db, tmp_path, host)
+        p._began = clock.time()
+        good = cast(Any, SimpleNamespace(quality="good"))
+        p._values.latest[Key("pump", "hp1/dhw/temp.top")] = good
+        cast(Any, p._house).capabilities = SimpleNamespace(tanks=frozenset({"pump:hp1/dhw"}))
+        assert not await p._ready()  # the block's readback not yet
+        p._values.latest[Key("pump", "hp1/dhw/x.nibe.47044")] = good
+        assert await p._ready()  # the offset's readback and precondition never came
+        await db.put(
+            Control(
+                settings={"pump:hp1/dhw/block": "control", "pump:hp1/cs1/heating.offset": "shadow"}
+            )
+        )
+        assert not await p._ready()  # in Shadow, it is in the round: waited for
 
 
 async def test_the_first_round_comes_once_the_plugins_are_up_not_at_the_next_slot(
@@ -332,7 +369,6 @@ async def test_control_paused_lets_the_rules_restore_whichever_planner_drives(
 ) -> None:
     """With the optimizer driving, what it covers would otherwise drop the rules' restores."""
     from thermaestro.planner.model import Decision
-    from thermaestro.store import Control
 
     ref = "pump:hp1/cs1/heating.offset"
     restore = [Decision(ref, "restore", rank=1)]
@@ -383,7 +419,6 @@ async def test_a_paused_round_asks_its_restores_before_the_plan(
     once the pause is over, is the last."""
     from thermaestro.intents import Calendar, Capabilities, Resolver
     from thermaestro.planner.model import Decision, Situation
-    from thermaestro.store import Control
 
     ref = "pump:hp1/dhw/block"
     restore = [Decision(ref, "restore", rank=1)]

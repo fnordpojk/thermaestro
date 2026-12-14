@@ -409,11 +409,14 @@ async def test_a_learner_failing_stops_none_after_it(tmp_path: Path) -> None:
         learning = Learning(db, Values(db), host, AuditLog(tmp_path / "audit"))
         await learning.load()
         ran: list[str] = []
+        moments: list[float | None] = []
 
         async def broken(now: float | None = None) -> None:
+            moments.append(now)
             raise RuntimeError("a learner broke")
 
         async def heard(now: float | None = None) -> None:
+            moments.append(now)
             ran.append("forecasts")
 
         learning.hot_water.run = broken  # type: ignore[method-assign]
@@ -421,6 +424,9 @@ async def test_a_learner_failing_stops_none_after_it(tmp_path: Path) -> None:
         with pytest.raises(ExceptionGroup) as failed:
             await learning.learn()
         assert ran == ["forecasts"]
+        # All as at one moment: a day the tank waits on, the COP waits on too.
+        assert moments[0] is not None
+        assert moments == [moments[0]] * 2
         assert [str(e) for e in failed.value.exceptions] == ["a learner broke"]
 
 

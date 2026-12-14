@@ -155,8 +155,10 @@ class Learning:
         """What the inputs allow: the tanks', the houses', the compressors' and the pools'
         days not yet read, the COP and the emitters' output from them, and how far the
         forecasts miss. One learner failing stops none after it: the failures are raised
-        together once all have run."""
+        together once all have run. All read as at one moment, so the COP's days are those
+        the tanks' were: a day one waits on, the other does too."""
         failed: list[Exception] = []
+        now = clock.time()
         async with self._lock:
             for learner in (
                 self.hot_water,
@@ -168,7 +170,7 @@ class Learning:
                 self.forecasts,
             ):
                 try:
-                    await learner.run()
+                    await learner.run(now)
                 except Exception as e:  # noqa: BLE001 - raised below, with the others'
                     failed.append(e)
         if failed:

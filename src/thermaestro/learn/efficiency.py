@@ -1,6 +1,7 @@
 """The compressor's COP, learned day by day from what is recorded.
 
-Once a day is over (and an hour more), its hot-water charges with no draw nearby and its
+Once a day is over (and an hour more; longer while a charge begun in it is still under way,
+as for the tank, `tank.CHARGE_WAIT_S`), its hot-water charges with no draw nearby and its
 hours of heating are read: how long the compressor ran on each, the water it made, the
 brine in and the brine's drop, and for a charge the tank's rise. They are stored as events,
 so what is learned from them can be worked out again as the draw and the brine are.
@@ -172,8 +173,9 @@ class Efficiency:
         if first is None:
             return
         day = tank.first_day(first, await self._last_day(keys.scope), zone)
-        while tank.bounds(day, zone)[1] <= now - 3600:
-            await self._read(keys, day, zone)
+        while tank.bounds(day, zone)[1] <= now - tank.READ_AFTER_S:
+            if not await self._read(keys, day, zone, now):
+                break  # a charge begun in it still under way: read once it has ended
             day += timedelta(days=1)
         await self._evaluate(keys, rated, now, heating_start, dhw_start)
 
@@ -197,9 +199,11 @@ class Efficiency:
             and self._usable(keys.low)
         )
 
-    async def _read(self, keys: PumpKeys, day: date, zone: Any) -> None:
+    async def _read(self, keys: PumpKeys, day: date, zone: Any, now: float) -> bool:
+        """A day read and stored; False where its tank has a charge begun in it still under
+        way, as the hot water's learner waits for it too (`tank.CHARGE_WAIT_S`)."""
         start, end = tank.bounds(day, zone)
-        since, until = start - 3600, end + 3600
+        since, until = start - 3600, min(now, end + tank.CHARGE_WAIT_S)
 
         async def history(key: Key) -> list[Sample]:
             return await self._values.history(key, since, until)
@@ -218,13 +222,16 @@ class Efficiency:
             else None
         )
         demand = await states(self._values, keys.demand, since, until)
+        found = tank.charges(demand, until, top)
+        if charged and until < end + tank.CHARGE_WAIT_S and tank.under_way(found, end):
+            return False
         compressor = await states(self._values, keys.compressor, since, until)
         ran = spans(compressor, until, lambda s: s.text == "running")
         on_dhw = intersect(ran, spans(demand, until, lambda s: s.text == "dhw"))
         on_heat = intersect(ran, spans(demand, until, lambda s: s.text == "heating"))
         draws = await self._draws(keys.tank, since, until) if keys.tank else []
         rows = [records.row(records.COP_DAY, start, CopDay(day=day))]
-        for c in tank.charges(demand, until, top):
+        for c in found:
             if not start <= c.start < end:
                 continue
             settled = c.end + tank.SETTLE_S
@@ -255,6 +262,7 @@ class Efficiency:
                     rows.append(records.row(records.COP_HOUR, t, _body(run)))
                 t += 3600
         await self._db.run(lambda tr: records.keep(tr, keys.scope, rows))
+        return True
 
     async def _evaluate(
         self,

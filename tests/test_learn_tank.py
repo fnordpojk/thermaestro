@@ -496,6 +496,84 @@ async def test_the_ceiling_tells_the_periodic_increase_by_its_own_stop(tmp_path:
         assert found.value == 55.6
 
 
+async def _read_days(
+    tmp_path: Path, changes: list[tuple[float, str]], nows: list[float]
+) -> list[tuple[int, list[tuple[float, float, float | None]]]]:
+    """A day of the tank, a reading a minute from just before 2026-01-13 to the 14th's
+    noon, the demand as `changes` (hours from the 13th's midnight); the learner run at each
+    of `nows` (hours from it). After each: the days stored, and each charge's start, end
+    and top at its end. The top is 50 °C, rising a degree every 25 minutes while charging."""
+    from thermaestro.learn import records
+
+    day0 = t.bounds(date(2026, 1, 13), UTC_ZONE)[0]
+    h = 3600.0
+    node = SimpleNamespace
+    described = node(
+        nodes=[node(path="hp1", kind="unit"), node(path="hp1/dhw", kind="dhw_tank")],
+        points=[],
+    )
+    host = cast(Any, node(instances={"dev": node(described=described)}))
+    rows: list[tuple[str, float, float | None, str | None]] = [
+        ("hp1/demand", day0 + at * h, None, text) for at, text in changes
+    ]
+    top, now = 50.0, day0 - 60
+    while now < day0 + 36 * h:
+        before = [x for at, x in changes if day0 + at * h <= now]
+        top += 1 / 25 if before and before[-1] == "dhw" else 0.0
+        rows += [("hp1/dhw/temp.top", now, round(top, 2), None)]
+        rows += [("hp1/dhw/temp.charge", now, 45.0, None)]
+        now += 60
+    out = []
+    tmp_path.mkdir(exist_ok=True)
+    async with await Database.open(tmp_path / "t.db") as db:
+        await db.run(
+            lambda tr: tr.executemany(
+                "INSERT INTO history (instance, point, t, value, text, quality)"
+                " VALUES ('dev', ?, ?, ?, ?, 'good')",
+                rows,
+            )
+        )
+        learnings = Learnings(db, AuditLog(tmp_path / "audit"))
+        await learnings.load()
+        hot = HotWater(db, Values(db), host, learnings, lambda key: True)
+        for at in nows:
+            await hot.run(day0 + at * h)
+            days = await hot.days("dev:hp1/dhw", 0.0)
+            found = await records.read(db, "dev:hp1/dhw", records.CHARGE, 0.0)
+            out.append(
+                (len(days), [((s - day0) / h, (c.end - day0) / h, c.top1) for s, c in found])
+            )
+    return out
+
+
+async def test_a_charge_across_midnight_is_read_once_it_has_ended(tmp_path: Path) -> None:
+    """A charge from 23:40 to 01:20: an hour after the day, still under way, so the day
+    waits; read once the charge has ended, it is whole, with the top it reached."""
+    changes = [(-0.5, "idle"), (23 + 40 / 60, "dhw"), (25 + 20 / 60, "idle")]
+    first, second = await _read_days(tmp_path, changes, [25 + 5 / 60, 26])
+    assert first == (0, [])  # the 13th not read yet
+    days, charged = second
+    assert days == 1
+    [(start, end, top1)] = charged
+    assert (start, end) == pytest.approx((23 + 40 / 60, 25 + 20 / 60))
+    assert top1 == pytest.approx(50.0 + 100 / 25, abs=0.1)  # 100 minutes of charging
+
+
+async def test_a_day_waits_only_on_a_charge_begun_in_it_and_not_forever(tmp_path: Path) -> None:
+    """A charge begun after midnight doesn't hold the day before back. One that never ends,
+    as a stuck demand would show, holds it back only `CHARGE_WAIT_S`: then the day is read
+    with the charge as far as it went."""
+    after = [(-0.5, "idle"), (24.5, "dhw")]
+    [(days, charged)] = await _read_days(tmp_path / "a", after, [25 + 5 / 60])
+    assert (days, charged) == (1, [])
+    stuck = [(-0.5, "idle"), (23.0, "dhw")]
+    waited, read = await _read_days(tmp_path / "b", stuck, [24 + 11.9, 24 + 12.1])
+    assert waited == (0, [])
+    assert read[0] == 1
+    [(start, end, _)] = read[1]
+    assert (start, end) == pytest.approx((23.0, 36.0))
+
+
 def test_the_week_is_evaluated_by_the_hours_around_a_draw() -> None:
     """A shower the week puts at 07 that comes at 06 or 08 is missed hour by hour, but is
     where the plan needs it: drawn by 09."""

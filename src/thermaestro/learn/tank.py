@@ -62,6 +62,9 @@ class Charge:
     end: float
     top0: float | None
     top1: float | None
+    ended: bool = True
+    """False for one still under way where the stretch read ends: its end is that of the
+    stretch, not the charge's."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,8 +149,14 @@ def charges(demand: States, end: float, top: Series) -> list[Charge]:
     found = []
     for t0, t1 in spans(demand, end, lambda s: s.text == "dhw"):
         if t1 - t0 >= CHARGE_LEAST_S:
-            found.append(Charge(t0, t1, top.at(t0 - 1), top.at(t1)))
+            found.append(Charge(t0, t1, top.at(t0 - 1), top.at(t1), ended=t1 < end))
     return found
+
+
+def under_way(found: Sequence[Charge], before: float) -> bool:
+    """Whether a charge begun before `before` was still under way where its stretch was
+    read to."""
+    return any(not c.ended and c.start < before for c in found)
 
 
 def _busy(t: float, found: Sequence[Charge]) -> bool:
@@ -273,6 +282,10 @@ COVER_GAP_S = 3600.0
 READ_AFTER_S = 3600.0
 """A day is read this long after it ends, so a charge or draw across midnight is observed: what
 happened in it is known only from then."""
+CHARGE_WAIT_S = 12 * 3600.0
+"""A charge begun in a day and still under way an hour after it is waited for to end, up to
+this long after the day: then the day is read with the charge as far as it has gone. Less
+than a day, so the day is still known by the next midnight (`learn.occupied`)."""
 
 
 def first_day(first: float, done: date | None, zone: tzinfo) -> date:

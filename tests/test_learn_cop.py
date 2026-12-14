@@ -486,6 +486,58 @@ def test_the_heat_from_the_ground_is_added_up_minute_by_minute() -> None:
     assert _extracted(backwards, [(start, start + 600)]) == pytest.approx(3.0 * 9 / 60)
 
 
+async def test_a_day_waits_for_a_charge_across_midnight_as_the_tanks_does(
+    tmp_path: Path,
+) -> None:
+    """A charge from 23:40 to 01:20: at 01:05 the day isn't read, so its charge isn't kept
+    cut at the hour; at 02:00 it is."""
+    from datetime import date
+
+    from thermaestro.core.values import Key
+    from thermaestro.learn import tank
+    from thermaestro.learn.efficiency import PumpKeys
+
+    day = date(2026, 1, 13)
+    day0, h = tank.bounds(day, UTC)[0], 3600.0
+    rows: list[tuple[str, float, float | None, str | None]] = [
+        (POINTS["demand"], day0 + at * h, None, text)
+        for at, text in ((-0.5, "idle"), (23 + 40 / 60, "dhw"), (25 + 20 / 60, "idle"))
+    ]
+    t = day0 - 60
+    while t < day0 + 27 * h:
+        rows += [(POINTS["top"], t, 50.0, None), (POINTS["low"], t, 45.0, None)]
+        t += 60
+    keys = PumpKeys(
+        scope="dev:hp1",
+        tank="dev:hp1/dhw",
+        compressor=Key("dev", POINTS["state"]),
+        demand=Key("dev", POINTS["demand"]),
+        top=Key("dev", POINTS["top"]),
+        low=Key("dev", POINTS["low"]),
+        brine_in=None,
+        brine_out=None,
+        supply=None,
+        liters=None,
+        rating=None,
+        compressor_ref="dev:hp1/compressor.ep14",
+    )
+    async with await Database.open(tmp_path / "t.db") as db:
+        await db.run(
+            lambda tr: tr.executemany(
+                "INSERT INTO history (instance, point, t, value, text, quality)"
+                " VALUES ('dev', ?, ?, ?, ?, 'good')",
+                rows,
+            )
+        )
+        learnings = Learnings(db, AuditLog(tmp_path / "audit"))
+        await learnings.load()
+        efficiency = Efficiency(db, Values(db), host(None), learnings, lambda key: True)
+        assert not await efficiency._read(keys, day, UTC, day0 + (25 + 5 / 60) * h)
+        assert await records.read(db, "dev:hp1", records.COP_DAY) == []
+        assert await efficiency._read(keys, day, UTC, day0 + 26 * h)
+        assert len(await records.read(db, "dev:hp1", records.COP_DAY)) == 1
+
+
 def test_a_charge_a_draw_ran_into_is_left_out() -> None:
     """A heat pump gives at least the heat of its electricity: a charge whose tank warmed by
     less had hot water drawn while it ran, which the tank's sensors can't tell from it."""

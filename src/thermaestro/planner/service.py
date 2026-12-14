@@ -361,7 +361,7 @@ class Planner:
         if self._began is None:
             self._began = clock.time()
         await self._house.refresh()
-        if not self._ready():
+        if not await self._ready():
             # The plugins are still coming up: deciding, evaluating or reporting now would go
             # by an empty or partial house (rooms not yet read, a pump not yet described).
             return None
@@ -395,7 +395,7 @@ class Planner:
         await self.keep_memory(sit.now.timestamp())
         return plan
 
-    def _ready(self) -> bool:
+    async def _ready(self) -> bool:
         """Whether the house is known well enough to plan and evaluate: every plugin has come
         up and described itself, or failed and is being started again (a plugin truly
         missing is notified as such), and the readings the plan rests on have come
@@ -410,11 +410,13 @@ class Planner:
                 return False
             if instance.state is State.UP and instance.described is None:
                 return False
-        return all(self._known(key) for key in self._rests_on())
+        control = await self._db.get(Control) or Control()
+        return all(self._known(key) for key in self._rests_on(control))
 
-    def _rests_on(self) -> list[Key]:
+    def _rests_on(self, control: Control) -> list[Key]:
         """The readings a round rests on: each tank's top, and for each planned setting of a
-        plugin that is up, the point it is read back by and those its preconditions read."""
+        plugin that is up, in Shadow or Active, the point it is read back by and those its
+        preconditions read. A setting that is Off isn't in the round (`_settings`)."""
         keys = []
         for scope in sorted(self._house.capabilities.tanks):
             instance_id, path = split(scope)
@@ -425,6 +427,8 @@ class Planner:
                 continue
             for setting in instance.described.settings:
                 if setting.path.rpartition("/")[2] not in PLANNED or setting.unavailable:
+                    continue
+                if control.settings.get(f"{instance_id}:{setting.path}", "off") == "off":
                     continue
                 if setting.verify.kind == "readback" and setting.verify.point is not None:
                     keys.append(Key(instance_id, setting.verify.point))

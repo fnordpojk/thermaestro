@@ -1,9 +1,10 @@
 """The tank's learning, day by day, from what is recorded.
 
-Once a day is over (and an hour more, so a charge or draw across midnight is observed), it is
-read: its charges and draws are stored as events, the week's demand is evaluated against it
-and then learns from it, and the standing loss, the ceiling and the validations are worked out
-again. Alongside the week, what is drawn by kind of day (home, away, a departure, a return) is
+Once a day is over (and an hour more, so a charge or draw across midnight is observed; longer
+while a charge begun in it is still under way, `tank.CHARGE_WAIT_S`), it is read: its charges
+and draws are stored as events, the week's demand is evaluated against it and then learns
+from it, and the standing loss, the ceiling and the validations are worked out again.
+Alongside the week, what is drawn by kind of day (home, away, a departure, a return) is
 evaluated (`learn.drawn`), and planned with instead once it has beaten it. Days still in the
 raw history (two weeks) that were never read are read in order, so a new install learns
 from what it has recorded so far.
@@ -158,7 +159,8 @@ class HotWater:
         day = tank.first_day(first, await self._last_day(keys.scope), zone)
         end = now - tank.READ_AFTER_S
         while tank.bounds(day, zone)[1] <= end:
-            await self._read(keys, day, calendar, season)
+            if not await self._read(keys, day, calendar, season, now):
+                break  # a charge begun in it still under way: read once it has ended
             day += timedelta(days=1)
         await self._evaluate(keys, now)
         await self._by_kind(keys, calendar, now)
@@ -212,21 +214,31 @@ class HotWater:
         )
 
     async def _read(
-        self, keys: TankKeys, day: date, calendar: Calendar, season: Callable[[date], float]
-    ) -> None:
+        self,
+        keys: TankKeys,
+        day: date,
+        calendar: Calendar,
+        season: Callable[[date], float],
+        now: float,
+    ) -> bool:
+        """A day read and stored; False where a charge begun in it is still under way, so
+        its end and the top it reached aren't known yet (`tank.CHARGE_WAIT_S`)."""
         zone = calendar.zone
         start, end = tank.bounds(day, zone)
         since = end - LOSS_DAYS * 86_400
-        top = tank.Series(await self._values.history(keys.top, since, end + 3600))
-        low = tank.Series(await self._values.history(keys.low, since, end + 3600))
+        until = min(now, end + tank.CHARGE_WAIT_S)
+        top = tank.Series(await self._values.history(keys.top, since, until))
+        low = tank.Series(await self._values.history(keys.low, since, until))
         if not (tank.covers(top.samples, start, end) and tank.covers(low.samples, start, end)):
             # Thermaestro or the pump's connection was down: what was drawn isn't known,
             # which isn't the same as nothing drawn. Marked read, learned from nothing.
             gap = [records.row(TANK_DAY, start, Gap(day=day, skipped="gap"))]
             await self._db.run(lambda t: records.keep(t, keys.scope, gap))
-            return
-        demand = await states(self._values, keys.demand, since, end + 3600)
-        found = tank.charges(demand, end + 3600, top)
+            return True
+        demand = await states(self._values, keys.demand, since, until)
+        found = tank.charges(demand, until, top)
+        if until < end + tank.CHARGE_WAIT_S and tank.under_way(found, end):
+            return False
         hours = tank.steps(top, low, found, since, end, step=3600)
         k = tank.loss_rate(hours) or 0.0
         quarters = tank.steps(top, low, found, since, end)
@@ -288,6 +300,7 @@ class HotWater:
             ),
         ]
         await self._db.run(lambda t: records.keep(t, keys.scope, rows))
+        return True
 
     async def _evaluate(self, keys: TankKeys, now: float) -> None:
         """The demand's validation from the days stored; the standing loss fitted and
