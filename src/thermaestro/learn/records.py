@@ -78,6 +78,9 @@ class ChargeObserved(Record):
     end: float
     top0: float | None
     top1: float | None
+    stopped: bool = True
+    """Whether its stop was observed (`tank.Charge.stopped`): where not, `end` and `top1` are
+    where the readings broke off. Stored from 2026-12-14."""
 
 
 class OfferDismissed(Record):

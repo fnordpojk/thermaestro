@@ -484,6 +484,13 @@ async def test_the_ceiling_tells_the_periodic_increase_by_its_own_stop(tmp_path:
                         now - 3600,
                         json_.dumps({"end": now - 3600 + 1800, "top0": 45.0, "top1": 60.2}),
                     ),  # periodic
+                    (
+                        keys.scope,
+                        now - 1800,
+                        json_.dumps(
+                            {"end": now - 900, "top0": 45.0, "top1": 57.0, "stopped": False}
+                        ),
+                    ),  # its stop not observed: where its readings broke off
                 ],
             )
 
@@ -497,12 +504,16 @@ async def test_the_ceiling_tells_the_periodic_increase_by_its_own_stop(tmp_path:
 
 
 async def _read_days(
-    tmp_path: Path, changes: list[tuple[float, str]], nows: list[float]
-) -> list[tuple[int, list[tuple[float, float, float | None]]]]:
+    tmp_path: Path,
+    changes: list[tuple[float, str]],
+    nows: list[float],
+    cut: tuple[float, float] | None = None,
+) -> list[tuple[int, list[tuple[float, float, float | None, bool]]]]:
     """A day of the tank, a reading a minute from just before 2026-01-13 to the 14th's
-    noon, the demand as `changes` (hours from the 13th's midnight); the learner run at each
-    of `nows` (hours from it). After each: the days stored, and each charge's start, end
-    and top at its end. The top is 50 °C, rising a degree every 25 minutes while charging."""
+    noon except within `cut`, the demand as `changes` (hours from the 13th's midnight); the
+    learner run at each of `nows` (hours from it). After each: the days stored, and each
+    charge's start, end, top at its end and whether its stop was observed. The top is 50 °C,
+    rising a degree every 25 minutes while charging."""
     from thermaestro.learn import records
 
     day0 = t.bounds(date(2026, 1, 13), UTC_ZONE)[0]
@@ -513,15 +524,20 @@ async def _read_days(
         points=[],
     )
     host = cast(Any, node(instances={"dev": node(described=described)}))
+
+    def kept(at: float) -> bool:
+        return cut is None or not cut[0] <= at < cut[1]
+
     rows: list[tuple[str, float, float | None, str | None]] = [
-        ("hp1/demand", day0 + at * h, None, text) for at, text in changes
+        ("hp1/demand", day0 + at * h, None, text) for at, text in changes if kept(at)
     ]
     top, now = 50.0, day0 - 60
     while now < day0 + 36 * h:
         before = [x for at, x in changes if day0 + at * h <= now]
         top += 1 / 25 if before and before[-1] == "dhw" else 0.0
-        rows += [("hp1/dhw/temp.top", now, round(top, 2), None)]
-        rows += [("hp1/dhw/temp.charge", now, 45.0, None)]
+        if kept((now - day0) / h):
+            rows += [("hp1/dhw/temp.top", now, round(top, 2), None)]
+            rows += [("hp1/dhw/temp.charge", now, 45.0, None)]
         now += 60
     out = []
     tmp_path.mkdir(exist_ok=True)
@@ -540,23 +556,53 @@ async def _read_days(
             await hot.run(day0 + at * h)
             days = await hot.days("dev:hp1/dhw", 0.0)
             found = await records.read(db, "dev:hp1/dhw", records.CHARGE, 0.0)
-            out.append(
-                (len(days), [((s - day0) / h, (c.end - day0) / h, c.top1) for s, c in found])
-            )
+            charged = [((s - day0) / h, (c.end - day0) / h, c.top1, c.stopped) for s, c in found]
+            out.append((len(days), charged))
     return out
 
 
 async def test_a_charge_across_midnight_is_read_once_it_has_ended(tmp_path: Path) -> None:
     """A charge from 23:40 to 01:20: an hour after the day, still under way, so the day
-    waits; read once the charge has ended, it is whole, with the top it reached."""
+    waits; and at 01:25, while the tank settles. Read once it has, the charge is whole,
+    with the top it reached."""
     changes = [(-0.5, "idle"), (23 + 40 / 60, "dhw"), (25 + 20 / 60, "idle")]
-    first, second = await _read_days(tmp_path, changes, [25 + 5 / 60, 26])
+    first, settling, read = await _read_days(tmp_path, changes, [25 + 5 / 60, 25 + 25 / 60, 26])
     assert first == (0, [])  # the 13th not read yet
-    days, charged = second
+    assert settling == (0, [])
+    days, charged = read
     assert days == 1
-    [(start, end, top1)] = charged
+    [(start, end, top1, stopped)] = charged
     assert (start, end) == pytest.approx((23 + 40 / 60, 25 + 20 / 60))
     assert top1 == pytest.approx(50.0 + 100 / 25, abs=0.1)  # 100 minutes of charging
+    assert stopped
+
+
+async def test_a_charge_whose_readings_broke_off_is_kept_as_not_stopped(tmp_path: Path) -> None:
+    """The readings break off at 01:00 while a charge runs and come back at 03:00, the
+    demand idle by then: the day is read, the charge kept to where its readings stopped,
+    marked as its stop not observed (so the ceiling isn't taken from it)."""
+    changes = [(-0.5, "idle"), (23 + 40 / 60, "dhw"), (25 + 20 / 60, "idle"), (27.0, "idle")]
+    [(days, charged)] = await _read_days(tmp_path, changes, [28.0], cut=(25.0, 27.0))
+    assert days == 1
+    [(start, end, _, stopped)] = charged
+    assert (start, end) == pytest.approx((23 + 40 / 60, 25.0), abs=2 / 60)
+    assert not stopped
+
+
+def test_a_charge_stops_at_a_good_reading_of_another_demand() -> None:
+    """A charge's stop is observed only where a good reading says the demand went elsewhere:
+    not a reading gone bad, not the end of what was read, and not the last reading before
+    its plugin fell silent."""
+
+    def stopped(*after: Sample, heard: float = 5000.0) -> list[bool]:
+        demand = States([Sample(0.0, None, "dhw", "good"), *after], [(0.0, heard)])
+        return [c.stopped for c in t.charges(demand, 5000.0, t.Series([]))]
+
+    assert stopped(Sample(1200.0, None, "heating", "good")) == [True]
+    assert stopped(Sample(1200.0, None, "heating", "bad")) == [False]
+    assert stopped(Sample(1200.0, None, "dhw", "good")) == [False]  # still on: to the end
+    assert stopped() == [False]
+    assert stopped(Sample(1200.0, None, "dhw", "good"), heard=1200.0) == [False]
 
 
 async def test_a_day_waits_only_on_a_charge_begun_in_it_and_not_forever(tmp_path: Path) -> None:
@@ -570,8 +616,9 @@ async def test_a_day_waits_only_on_a_charge_begun_in_it_and_not_forever(tmp_path
     waited, read = await _read_days(tmp_path / "b", stuck, [24 + 11.9, 24 + 12.1])
     assert waited == (0, [])
     assert read[0] == 1
-    [(start, end, _)] = read[1]
+    [(start, end, _, stopped)] = read[1]
     assert (start, end) == pytest.approx((23.0, 36.0))
+    assert not stopped  # read as far as it went, not to where it stopped
 
 
 def test_the_week_is_evaluated_by_the_hours_around_a_draw() -> None:

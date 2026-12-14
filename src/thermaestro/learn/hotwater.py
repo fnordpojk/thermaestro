@@ -1,9 +1,10 @@
 """The tank's learning, day by day, from what is recorded.
 
 Once a day is over (and an hour more, so a charge or draw across midnight is observed; longer
-while a charge begun in it is still under way, `tank.CHARGE_WAIT_S`), it is read: its charges
-and draws are stored as events, the week's demand is evaluated against it and then learns
-from it, and the standing loss, the ceiling and the validations are worked out again.
+while a charge begun in it is still under way or settling, `tank.CHARGE_WAIT_S`), it is
+read: its charges and draws are stored as events, the week's demand is evaluated against it
+and then learns from it, and the standing loss, the ceiling and the validations are worked
+out again.
 Alongside the week, what is drawn by kind of day (home, away, a departure, a return) is
 evaluated (`learn.drawn`), and planned with instead once it has beaten it. Days still in the
 raw history (two weeks) that were never read are read in order, so a new install learns
@@ -221,8 +222,8 @@ class HotWater:
         season: Callable[[date], float],
         now: float,
     ) -> bool:
-        """A day read and stored; False where a charge begun in it is still under way, so
-        its end and the top it reached aren't known yet (`tank.CHARGE_WAIT_S`)."""
+        """A day read and stored; False where a charge begun in it is still under way or
+        settling, so its end and the tank it left aren't known yet (`tank.CHARGE_WAIT_S`)."""
         zone = calendar.zone
         start, end = tank.bounds(day, zone)
         since = end - LOSS_DAYS * 86_400
@@ -237,7 +238,7 @@ class HotWater:
             return True
         demand = await states(self._values, keys.demand, since, until)
         found = tank.charges(demand, until, top)
-        if until < end + tank.CHARGE_WAIT_S and tank.under_way(found, end):
+        if until < end + tank.CHARGE_WAIT_S and tank.unsettled(found, end, until):
             return False
         hours = tank.steps(top, low, found, since, end, step=3600)
         k = tank.loss_rate(hours) or 0.0
@@ -295,7 +296,11 @@ class HotWater:
                 for d in read.draws
             ),
             *(
-                records.row(CHARGE, c.start, ChargeObserved(end=c.end, top0=c.top0, top1=c.top1))
+                records.row(
+                    CHARGE,
+                    c.start,
+                    ChargeObserved(end=c.end, top0=c.top0, top1=c.top1, stopped=c.stopped),
+                )
                 for c in read.charges
             ),
         ]
@@ -366,10 +371,14 @@ class HotWater:
         periodic_c = await self._stop(keys.periodic) if keys.periodic is not None else None
         bar = periodic_c if periodic_c is not None else await self._stop(keys.stop)
         found = await records.read(self._db, keys.scope, CHARGE, now - KEEP_S)
+        # A charge whose stop wasn't observed ended where its readings broke off, not where
+        # the compressor left it.
         ends = [
             c.top1
             for _, c in found
-            if c.top1 is not None and (bar is None or c.top1 < bar + tank.PERIODIC_ABOVE)
+            if c.stopped
+            and c.top1 is not None
+            and (bar is None or c.top1 < bar + tank.PERIODIC_ABOVE)
         ]
         if not ends:
             return

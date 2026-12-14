@@ -1,10 +1,11 @@
 """The compressor's COP, learned day by day from what is recorded.
 
-Once a day is over (and an hour more; longer while a charge begun in it is still under way,
-as for the tank, `tank.CHARGE_WAIT_S`), its hot-water charges with no draw nearby and its
-hours of heating are read: how long the compressor ran on each, the water it made, the
-brine in and the brine's drop, and for a charge the tank's rise. They are stored as events,
-so what is learned from them can be worked out again as the draw and the brine are.
+Once a day is over (and an hour more; longer while a charge begun in it is still under way
+or settling, as for the tank, `tank.CHARGE_WAIT_S`), its hot-water charges with no draw
+nearby and an observed stop, and its hours of heating, are read: how long the compressor ran
+on each, the water it made, the brine in and the brine's drop, and for a charge the tank's
+rise. They are stored as events, so what is learned from them can be worked out again as
+the draw and the brine are.
 
 Where a brine flow was entered for the pump, its plugin's estimate of the heat taken from
 the ground is read for each hour of heating, and the brine's heat per kelvin is taken from
@@ -201,7 +202,8 @@ class Efficiency:
 
     async def _read(self, keys: PumpKeys, day: date, zone: Any, now: float) -> bool:
         """A day read and stored; False where its tank has a charge begun in it still under
-        way, as the hot water's learner waits for it too (`tank.CHARGE_WAIT_S`)."""
+        way or settling, as the hot water's learner waits for it too (`tank.CHARGE_WAIT_S`):
+        the rise is read once the tank has settled."""
         start, end = tank.bounds(day, zone)
         since, until = start - 3600, min(now, end + tank.CHARGE_WAIT_S)
 
@@ -223,7 +225,7 @@ class Efficiency:
         )
         demand = await states(self._values, keys.demand, since, until)
         found = tank.charges(demand, until, top)
-        if charged and until < end + tank.CHARGE_WAIT_S and tank.under_way(found, end):
+        if charged and until < end + tank.CHARGE_WAIT_S and tank.unsettled(found, end, until):
             return False
         compressor = await states(self._values, keys.compressor, since, until)
         ran = spans(compressor, until, lambda s: s.text == "running")
@@ -232,9 +234,9 @@ class Efficiency:
         draws = await self._draws(keys.tank, since, until) if keys.tank else []
         rows = [records.row(records.COP_DAY, start, CopDay(day=day))]
         for c in found:
-            if not start <= c.start < end:
-                continue
             settled = c.end + tank.SETTLE_S
+            if not start <= c.start < end or not c.stopped or settled > until:
+                continue  # its stop, or the tank it left, wasn't observed
             if any(d0 < settled and c.start - tank.SETTLE_S < d1 for d0, d1 in draws):
                 continue  # a draw would hide part of what the charge made
             before, after = tank._mean(top, low, c.start - 60), tank._mean(top, low, settled)

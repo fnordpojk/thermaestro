@@ -486,11 +486,17 @@ def test_the_heat_from_the_ground_is_added_up_minute_by_minute() -> None:
     assert _extracted(backwards, [(start, start + 600)]) == pytest.approx(3.0 * 9 / 60)
 
 
-async def test_a_day_waits_for_a_charge_across_midnight_as_the_tanks_does(
+async def _charge_days(
     tmp_path: Path,
-) -> None:
-    """A charge from 23:40 to 01:20: at 01:05 the day isn't read, so its charge isn't kept
-    cut at the hour; at 02:00 it is."""
+    changes: list[tuple[float, str]],
+    nows: list[float],
+    cut: tuple[float, float] | None = None,
+) -> list[tuple[bool, int, list[float]]]:
+    """2026-01-13 read for the COP at each of `nows` (hours from its midnight), the demand
+    as `changes`, a reading a minute of every point except within `cut`. The compressor runs
+    while the demand is on hot water. The top is 50 °C throughout; the charge sensor 45 °C,
+    40 °C while charging, and from a charge's end back up over 15 minutes to 46 °C. After
+    each: whether the day was read, the days stored, and the charges' rises."""
     from datetime import date
 
     from thermaestro.core.values import Key
@@ -499,14 +505,29 @@ async def test_a_day_waits_for_a_charge_across_midnight_as_the_tanks_does(
 
     day = date(2026, 1, 13)
     day0, h = tank.bounds(day, UTC)[0], 3600.0
-    rows: list[tuple[str, float, float | None, str | None]] = [
-        (POINTS["demand"], day0 + at * h, None, text)
-        for at, text in ((-0.5, "idle"), (23 + 40 / 60, "dhw"), (25 + 20 / 60, "idle"))
-    ]
-    t = day0 - 60
-    while t < day0 + 27 * h:
-        rows += [(POINTS["top"], t, 50.0, None), (POINTS["low"], t, 45.0, None)]
+    rows: list[tuple[str, float, float | None, str | None]] = []
+    low, stopped_at, t = 45.0, None, day0 - 60
+    while t < day0 + 40 * h:
+        before = [x for at, x in changes if day0 + at * h <= t]
+        state = before[-1] if before else "idle"
+        if state == "dhw":
+            low, stopped_at = 40.0, None
+        elif low < 45.0 or stopped_at is not None:
+            stopped_at = t if stopped_at is None else stopped_at
+            low = min(46.0, 40.0 + 6.0 * (t - stopped_at) / tank.SETTLE_S)
+        if cut is None or not day0 + cut[0] * h <= t < day0 + cut[1] * h:
+            rows += [
+                (POINTS["top"], t, 50.0, None),
+                (POINTS["low"], t, round(low, 3), None),
+                (POINTS["brine_in"], t, 5.0, None),
+                (POINTS["state"], t, None, "running" if state == "dhw" else "stopped"),
+            ]
         t += 60
+    rows += [
+        (POINTS["demand"], day0 + at * h, None, text)
+        for at, text in [(-0.5, "idle"), *changes]
+        if cut is None or not cut[0] <= at < cut[1]
+    ]
     keys = PumpKeys(
         scope="dev:hp1",
         tank="dev:hp1/dhw",
@@ -514,13 +535,15 @@ async def test_a_day_waits_for_a_charge_across_midnight_as_the_tanks_does(
         demand=Key("dev", POINTS["demand"]),
         top=Key("dev", POINTS["top"]),
         low=Key("dev", POINTS["low"]),
-        brine_in=None,
+        brine_in=Key("dev", POINTS["brine_in"]),
         brine_out=None,
         supply=None,
         liters=None,
         rating=None,
         compressor_ref="dev:hp1/compressor.ep14",
     )
+    out = []
+    tmp_path.mkdir(exist_ok=True)
     async with await Database.open(tmp_path / "t.db") as db:
         await db.run(
             lambda tr: tr.executemany(
@@ -532,10 +555,41 @@ async def test_a_day_waits_for_a_charge_across_midnight_as_the_tanks_does(
         learnings = Learnings(db, AuditLog(tmp_path / "audit"))
         await learnings.load()
         efficiency = Efficiency(db, Values(db), host(None), learnings, lambda key: True)
-        assert not await efficiency._read(keys, day, UTC, day0 + (25 + 5 / 60) * h)
-        assert await records.read(db, "dev:hp1", records.COP_DAY) == []
-        assert await efficiency._read(keys, day, UTC, day0 + 26 * h)
-        assert len(await records.read(db, "dev:hp1", records.COP_DAY)) == 1
+        for at in nows:
+            read = await efficiency._read(keys, day, UTC, day0 + at * h)
+            days = await records.read(db, "dev:hp1", records.COP_DAY)
+            rises = [c.rise_c for _, c in await records.read(db, "dev:hp1", records.COP_CHARGE)]
+            out.append((read, len(days), rises))
+    return out
+
+
+async def test_a_day_waits_for_a_charge_across_midnight_as_the_tanks_does(
+    tmp_path: Path,
+) -> None:
+    """A charge from 23:40 to 01:20: at 01:05 the day isn't read, so its charge isn't kept
+    cut at the hour; nor at 01:25, before the tank has settled, so its rise isn't read off a
+    charge sensor still climbing; at 01:40 it is, the rise from the settled tank."""
+    changes = [(23 + 40 / 60, "dhw"), (25 + 20 / 60, "idle")]
+    running, settling, read = await _charge_days(
+        tmp_path, changes, [25 + 5 / 60, 25 + 25 / 60, 25 + 40 / 60]
+    )
+    assert running == (False, 0, [])
+    assert settling == (False, 0, [])
+    assert read[:2] == (True, 1)
+    assert read[2] == pytest.approx([0.5])  # (50 + 45) / 2 to (50 + 46) / 2
+
+
+async def test_a_charge_whose_stop_wasnt_observed_isnt_learned_from(tmp_path: Path) -> None:
+    """The readings break off at 01:00 while a charge runs, and come back at 03:00, the
+    demand idle by then: the day is read, but the charge's end and the tank it left aren't
+    known, so there is no rise. Nor for one stopped just before the wait ends, the tank not
+    settled by then."""
+    changes = [(23 + 40 / 60, "dhw"), (25 + 20 / 60, "idle"), (27.0, "idle")]
+    [broken] = await _charge_days(tmp_path / "a", changes, [28.0], cut=(25.0, 27.0))
+    assert broken == (True, 1, [])
+    late = [(23.0, "dhw"), (35 + 55 / 60, "idle")]
+    [cut_short] = await _charge_days(tmp_path / "b", late, [36.5])
+    assert cut_short == (True, 1, [])
 
 
 def test_a_charge_a_draw_ran_into_is_left_out() -> None:

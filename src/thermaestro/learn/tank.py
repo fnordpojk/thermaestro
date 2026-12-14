@@ -7,7 +7,9 @@ volume is known; the planner works in these degrees directly.
 - **Charges:** the demand on hot water for ten minutes or more. During a charge, and for
   15 minutes after, the charge sensor shows the charge, not the tank (when the charge
   pump starts, the water from the bottom of the tank plunges it by tens of degrees), so
-  nothing else is read then.
+  nothing else is read then. A charge whose stop wasn't observed (the readings broke off
+  while it ran) is kept as one, but where it ended and how warm it left the tank aren't
+  learned from.
 - **Standing loss:** `k` per hour, times how far the tank's mean is above the room it
   stands in. From the typical (median) hour outside charges: the small falls the taps make
   in most hours are part of what the tank loses between charges, and the larger falls of
@@ -65,6 +67,10 @@ class Charge:
     ended: bool = True
     """False for one still under way where the stretch read ends: its end is that of the
     stretch, not the charge's."""
+    stopped: bool = True
+    """Whether its stop was observed: a good reading of another demand at its end. Not for
+    one cut short by a silence of its plugin or by the end of the stretch read: its end and
+    the top there are where the readings stop, not where the charge did."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,16 +153,28 @@ class Series:
 
 def charges(demand: States, end: float, top: Series) -> list[Charge]:
     found = []
+    times = [s.t for s in demand.samples]
     for t0, t1 in spans(demand, end, lambda s: s.text == "dhw"):
         if t1 - t0 >= CHARGE_LEAST_S:
-            found.append(Charge(t0, t1, top.at(t0 - 1), top.at(t1), ended=t1 < end))
+            i = bisect.bisect_left(times, t1)
+            after = demand.samples[i] if i < len(times) else None
+            stopped = (
+                after is not None
+                and after.t == t1
+                and after.quality == "good"
+                and after.text != "dhw"  # the last heard before a silence
+            )
+            found.append(
+                Charge(t0, t1, top.at(t0 - 1), top.at(t1), ended=t1 < end, stopped=stopped)
+            )
     return found
 
 
-def under_way(found: Sequence[Charge], before: float) -> bool:
+def unsettled(found: Sequence[Charge], before: float, until: float) -> bool:
     """Whether a charge begun before `before` was still under way where its stretch was
-    read to."""
-    return any(not c.ended and c.start < before for c in found)
+    read to (`until`), or ended less than `SETTLE_S` before it: the tank it left isn't
+    read yet."""
+    return any(c.start < before and (not c.ended or c.end + SETTLE_S > until) for c in found)
 
 
 def _busy(t: float, found: Sequence[Charge]) -> bool:
@@ -283,8 +301,9 @@ READ_AFTER_S = 3600.0
 """A day is read this long after it ends, so a charge or draw across midnight is observed: what
 happened in it is known only from then."""
 CHARGE_WAIT_S = 12 * 3600.0
-"""A charge begun in a day and still under way an hour after it is waited for to end, up to
-this long after the day: then the day is read with the charge as far as it has gone. Less
+"""A charge begun in a day and still under way an hour after it is waited for to end and the
+tank to settle (`SETTLE_S`), up to this long after the day: then the day is read with the
+charge as far as it has gone, its stop not observed. Less
 than a day, so the day is still known by the next midnight (`learn.occupied`)."""
 
 
