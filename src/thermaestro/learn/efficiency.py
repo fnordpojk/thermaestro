@@ -21,6 +21,7 @@ emitters give.
 """
 
 import logging
+import math
 import statistics
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
@@ -239,9 +240,12 @@ class Efficiency:
                 continue  # its stop wasn't observed
             if any(d0 < settled and c.start - tank.SETTLE_S < d1 for d0, d1 in draws):
                 continue  # a draw would hide part of what the charge made
-            # The tank it left, from readings taken once it settled: none, and it isn't known.
+            # The tank it left, from readings taken once it settled and before the next charge
+            # or a draw: none, and it isn't known.
+            nexts = [o.start for o in found if o.start > c.start]
+            nexts += [d0 for d0, _ in draws if d0 >= settled]
             before = tank._mean(top, low, c.start - 60)
-            after = tank.settled_mean(top, low, settled)
+            after = tank.settled_mean(top, low, settled, min(nexts, default=math.inf))
             stretch = intersect(on_dhw, [(c.start, c.end)])
             run = _run(c.start, stretch, low, source, returning, counter)
             if before is None or after is None or run is None:

@@ -492,13 +492,15 @@ async def _charge_days(
     nows: list[float],
     cut: tuple[float, float] | None = None,
     quiet: tuple[float, float] | None = None,
+    drawn: tuple[float, float] | None = None,
 ) -> list[tuple[bool, int, list[float]]]:
     """2026-01-13 read for the COP at each of `nows` (hours from its midnight), the demand
     as `changes`, a reading a minute of every point except within `cut`, and of the tank's
-    two sensors except within `quiet` too. The compressor runs while the demand is on hot
-    water. The top is 50 °C throughout; the charge sensor 45 °C, 40 °C while charging, and
-    from a charge's end back up over 15 minutes to 46 °C. After each: whether the day was
-    read, the days stored, and the charges' rises."""
+    two sensors except within `quiet` too; a draw as the tank's learner would have stored
+    it, where `drawn`. The compressor runs while the demand is on hot water. The top is
+    50 °C throughout; the charge sensor 45 °C, 40 °C while charging, and from a charge's end
+    back up over 15 minutes to 46 °C. After each: whether the day was read, the days stored,
+    and the charges' rises."""
     from datetime import date
 
     from thermaestro.core.values import Key
@@ -554,6 +556,12 @@ async def _charge_days(
                 rows,
             )
         )
+        if drawn is not None:
+            d0, d1 = day0 + drawn[0] * h, day0 + drawn[1] * h
+            draw = records.DrawObserved(start=d0, end=d1, size=2.0)
+            await db.run(
+                lambda tr: records.keep(tr, "dev:hp1/dhw", [records.row(records.DRAW, d0, draw)])
+            )
         learnings = Learnings(db, AuditLog(tmp_path / "audit"))
         await learnings.load()
         efficiency = Efficiency(db, Values(db), host(None), learnings, lambda key: True)
@@ -590,6 +598,26 @@ async def test_a_rise_is_read_only_from_readings_taken_once_settled(tmp_path: Pa
     changes = [(23 + 40 / 60, "dhw"), (25 + 20 / 60, "idle")]
     [quiet] = await _charge_days(tmp_path, changes, [28.0], quiet=(25 + 24 / 60, 27.0))
     assert quiet == (True, 1, [])
+
+
+async def test_a_rise_isnt_read_after_the_next_charge_or_a_draw_began(tmp_path: Path) -> None:
+    """The charge stops at 01:20; the tank's sensors are quiet from 01:24 and next report at
+    01:41, inside the ten minutes after it settled. Undisturbed, that reading is the rise.
+    With a second charge or a draw from 01:36, it is theirs, not this charge's: no rise."""
+    changes = [(23 + 40 / 60, "dhw"), (25 + 20 / 60, "idle")]
+    gap = (25 + 24 / 60, 25 + 41 / 60)
+    [alone] = await _charge_days(tmp_path / "a", changes, [28.0], quiet=gap)
+    assert alone[:2] == (True, 1)
+    assert alone[2] == pytest.approx([0.5])
+    again = [*changes, (25 + 36 / 60, "dhw"), (26.5, "idle")]
+    [charged] = await _charge_days(tmp_path / "b", again, [28.0], quiet=gap)
+    assert charged == (True, 1, [])
+    drawn = (25 + 36 / 60, 25 + 50 / 60)
+    [tapped] = await _charge_days(tmp_path / "c", changes, [28.0], quiet=gap, drawn=drawn)
+    assert tapped == (True, 1, [])
+    earlier = (22.0, 22.25)  # long before the charge: nothing to do with its rise
+    [before] = await _charge_days(tmp_path / "d", changes, [28.0], quiet=gap, drawn=earlier)
+    assert before[2] == pytest.approx([0.5])
 
 
 async def test_a_charge_whose_stop_wasnt_observed_isnt_learned_from(tmp_path: Path) -> None:

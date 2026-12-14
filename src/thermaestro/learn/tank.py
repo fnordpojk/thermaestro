@@ -144,10 +144,10 @@ class Series:
         self._times = [s.t for s in self.samples]
 
     def first(self, t0: float, t1: float) -> float | None:
-        """The first good reading taken from `t0` to `t1`: one taken then, not held."""
+        """The first good reading taken from `t0` and before `t1`: one taken then, not held."""
         i = bisect.bisect_left(self._times, t0)
         for s in self.samples[i:]:
-            if s.t > t1:
+            if s.t >= t1:
                 break
             if s.quality == "good" and s.value is not None:
                 return s.value
@@ -192,11 +192,13 @@ def unsettled(found: Sequence[Charge], before: float, until: float) -> bool:
     )
 
 
-def settled_mean(top: Series, low: Series, settled: float) -> float | None:
+def settled_mean(top: Series, low: Series, settled: float, stop: float) -> float | None:
     """The mean of the two sensors once the tank has settled: each one's first reading
-    within `FRESH_S` after `settled`. None where either sent none then: a reading held from
-    before is the tank still settling."""
-    a, b = top.first(settled, settled + FRESH_S), low.first(settled, settled + FRESH_S)
+    within `FRESH_S` after `settled`, and before `stop` (what comes next: another charge, a
+    draw). None where either sent none then: a reading held from before is the tank still
+    settling, and one after `stop` is something else's."""
+    end = min(settled + FRESH_S, stop)
+    a, b = top.first(settled, end), low.first(settled, end)
     return None if a is None or b is None else (a + b) / 2
 
 

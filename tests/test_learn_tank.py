@@ -590,7 +590,8 @@ async def test_a_charge_whose_readings_broke_off_is_kept_as_not_stopped(tmp_path
 
 
 def test_the_first_reading_is_one_taken_in_the_stretch() -> None:
-    """A reading taken in the stretch, the first good one; never one held from before it."""
+    """A reading taken in the stretch, the first good one; never one held from before it,
+    nor one taken at its end, where what comes next has begun."""
     series = t.Series(
         [
             Sample(0.0, 40.0, None, "good"),
@@ -599,7 +600,8 @@ def test_the_first_reading_is_one_taken_in_the_stretch() -> None:
         ]
     )
     assert series.first(50.0, 300.0) == 42.0  # not 40, held; not 41, bad
-    assert series.first(200.0, 200.0) == 42.0
+    assert series.first(200.0, 201.0) == 42.0
+    assert series.first(50.0, 200.0) is None
     assert series.first(50.0, 150.0) is None
     assert series.first(250.0, 900.0) is None
 
