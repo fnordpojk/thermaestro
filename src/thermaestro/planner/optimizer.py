@@ -20,7 +20,7 @@ import asyncio
 import logging
 import math
 import statistics
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -41,6 +41,7 @@ from ..learn.forecast import correction
 from ..learn.heating import HOUSEHOLD, MODEL, WATER
 from ..learn.hotwater import CEILING
 from ..learn.house import HouseModel
+from ..learn.inputs import States, states
 from ..learn.model import mark
 from ..learn.occupied import Expected, asked_away
 from ..learn.pool import POOL
@@ -128,23 +129,24 @@ def retrieved(future: "asyncio.Future[Any]") -> None:
 
 
 def held_mean(
-    samples: Sequence[Sample],
+    found: States,
     start: float,
     end: float,
     of: Callable[[Sample], float | None] = _numeric,
 ) -> float | None:
-    """The mean from `start` to `end`, each good reading held until the next reading: what
-    is stored is a point's changes, and a mean of those would weight a reading by how often the
-    point moved, not by how long it held. A reading that isn't good ends the one before it,
-    as the supply's does while a charge takes the water: what the water was then isn't
-    known, and the heating's water before it doesn't stand for it."""
-    rows = [(s.t, of(s) if s.quality == "good" else None) for s in samples]
+    """The mean from `start` to `end`, each good reading held until the next reading while
+    its plugin is heard from: what is stored is a point's changes, and a mean of those would
+    weight a reading by how often the point moved, not by how long it held. A silence ends a
+    reading at the plugin's last sample before it. A reading that isn't good ends the one
+    before it, as the supply's does while a charge takes the water: what the water was then
+    isn't known, and the heating's water before it doesn't stand for it."""
+    rows = [(s.t, of(s) if s.quality == "good" else None) for s in found.samples]
     total = held = 0.0
     for i, (t, value) in enumerate(rows):
         if value is None:
             continue
         until = rows[i + 1][0] if i + 1 < len(rows) else end
-        span = min(until, end) - max(t, start)
+        span = min(until, found.silent(t), end) - max(t, start)
         if span > 0:
             total += value * span
             held += span
@@ -707,7 +709,7 @@ class Optimizer:
         self, key: Key, start: float, end: float, of: Callable[[Sample], float | None] = _numeric
     ) -> float | None:
         """A point's mean from `start` to `end` (`held_mean`)."""
-        return held_mean(await self._values.history(key, start - 3600, end), start, end, of)
+        return held_mean(await states(self._values, key, start, end), start, end, of)
 
     def _came_out(self, system: str, now: float, room: float) -> float:
         """How the rooms came out against what the plan an hour ago expected for now: a

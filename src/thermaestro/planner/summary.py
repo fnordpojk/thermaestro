@@ -208,10 +208,8 @@ class Summaries:
         found: list[str | None] = []
         for pump in self._pumps():
             instance, path = split(pump.unit)
-            demand = await self._values.history(
-                Key(instance, f"{path}/demand"), slots[0] - 3600, end
-            )
-            if not demand:
+            demand = await states(self._values, Key(instance, f"{path}/demand"), slots[0], end)
+            if not demand.samples:
                 dhw_out = None
             meter = meters.get(pump.unit)
             if meter is not None:
@@ -233,9 +231,9 @@ class Summaries:
             found.append(basis)
             heating = float(draws.get("heating") or 0.0)
             dhw = float(draws.get("dhw") or heating)
-            ran = await self._values.history(pump.compressor, slots[0] - 3600, end)
-            added = await self._values.history(
-                Key(instance, f"{path}/auxiliary/power"), slots[0] - 3600, end
+            ran = await states(self._values, pump.compressor, slots[0], end)
+            added = await states(
+                self._values, Key(instance, f"{path}/auxiliary/power"), slots[0], end
             )
             for i, s in enumerate(slots):
                 running = held_mean(ran, s, s + SLOT_S, _running) or 0.0

@@ -71,6 +71,14 @@ class States:
     samples: list[Sample]
     heard: list[Span]
 
+    def silent(self, t: float) -> float:
+        """When the plugin fell silent after `t`: the end of the stretch heard from that
+        `t` is in; `t` itself where it is in none."""
+        for h0, h1 in self.heard:
+            if h0 <= t <= h1:
+                return h1
+        return t
+
 
 async def states(values: Values, key: Key, start: float, end: float) -> States:
     """A point's samples until `end`, from the one in force at `start` (looked for as far as
@@ -270,16 +278,13 @@ async def runs_and_stops(
 def spans(found: States, end: float, holds: Callable[[Sample], bool]) -> list[Span]:
     """When `holds` was true of the reading in force: each reading lasts until the next,
     while its plugin is heard from. A silence ends it at the plugin's last sample before."""
-    samples, heard = found.samples, found.heard
-    starts = [h0 for h0, _ in heard]
+    samples = found.samples
     out: list[Span] = []
     for i, s in enumerate(samples):
         if s.quality != "good" or not holds(s):
             continue
         until = samples[i + 1].t if i + 1 < len(samples) else end
-        j = bisect.bisect_right(starts, s.t) - 1
-        silent = heard[j][1] if j >= 0 else s.t
-        t1 = min(until, silent, end)
+        t1 = min(until, found.silent(s.t), end)
         if t1 <= s.t:
             continue
         if out and out[-1][1] >= s.t:
