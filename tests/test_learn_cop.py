@@ -493,14 +493,16 @@ async def _charge_days(
     cut: tuple[float, float] | None = None,
     quiet: tuple[float, float] | None = None,
     drawn: tuple[float, float] | None = None,
+    passed_over: bool = False,
 ) -> list[tuple[bool, int, list[float]]]:
     """2026-01-13 read for the COP at each of `nows` (hours from its midnight), the demand
-    as `changes`, a reading a minute of every point except within `cut`, and of the tank's
-    two sensors except within `quiet` too; a draw as the tank's learner would have stored
-    it, where `drawn`. The compressor runs while the demand is on hot water. The top is
-    50 °C throughout; the charge sensor 45 °C, 40 °C while charging, and from a charge's end
-    back up over 15 minutes to 46 °C. After each: whether the day was read, the days stored,
-    and the charges' rises."""
+    as `changes` ("?" a reading that isn't good), a reading a minute of every point except
+    within `cut`, and of the tank's two sensors except within `quiet` too; a draw as the
+    tank's learner would have stored it, where `drawn`, and the day passed over by it, where
+    `passed_over`. The compressor runs while the demand is on hot water. The top is 50 °C
+    throughout; the charge sensor 45 °C, 40 °C while charging, and from a charge's end back
+    up over 15 minutes to 46 °C. After each: whether the day was read, the days stored, and
+    the charges' rises."""
     from datetime import date
 
     from thermaestro.core.values import Key
@@ -527,10 +529,11 @@ async def _charge_days(
                 (POINTS["state"], t, None, "running" if state == "dhw" else "stopped"),
             ]
         t += 60
-    rows += [
-        (POINTS["demand"], day0 + at * h, None, text)
+    demands = [
+        (POINTS["demand"], day0 + at * h, None, None if text == "?" else text, quality)
         for at, text in [(-0.5, "idle"), *changes]
         if cut is None or not cut[0] <= at < cut[1]
+        for quality in ["unknown" if text == "?" else "good"]
     ]
     keys = PumpKeys(
         scope="dev:hp1",
@@ -556,6 +559,20 @@ async def _charge_days(
                 rows,
             )
         )
+        await db.run(
+            lambda tr: tr.executemany(
+                "INSERT INTO history (instance, point, t, value, text, quality)"
+                " VALUES ('dev', ?, ?, ?, ?, ?)",
+                demands,
+            )
+        )
+        if passed_over:
+            gap = records.Gap(day=day, skipped="gap")
+            await db.run(
+                lambda tr: records.keep(
+                    tr, "dev:hp1/dhw", [records.row(records.TANK_DAY, day0, gap)]
+                )
+            )
         if drawn is not None:
             d0, d1 = day0 + drawn[0] * h, day0 + drawn[1] * h
             draw = records.DrawObserved(start=d0, end=d1, size=2.0)
@@ -577,9 +594,10 @@ async def test_a_day_waits_for_a_charge_across_midnight_as_the_tanks_does(
     tmp_path: Path,
 ) -> None:
     """A charge from 23:40 to 01:20: at 01:05 the day isn't read, so its charge isn't kept
-    cut at the hour; nor at 01:25, before the tank has settled, so its rise isn't read off a
-    charge sensor still climbing; nor at 01:40, as a sensor still reporting may not have
-    sent a reading since; at 01:50 it is, the rise from the settled tank."""
+    cut at the hour; nor at 01:25, before the tank has settled; nor at 01:40, as a sensor
+    still reporting may not have sent a reading since. At 01:50 it is, but with no rise:
+    the tank settled after midnight, where the day's draws weren't looked for (the next
+    day's are found once it is read)."""
     changes = [(23 + 40 / 60, "dhw"), (25 + 20 / 60, "idle")]
     running, settling, fresh, read = await _charge_days(
         tmp_path, changes, [25 + 5 / 60, 25 + 25 / 60, 25 + 40 / 60, 25 + 50 / 60]
@@ -587,49 +605,67 @@ async def test_a_day_waits_for_a_charge_across_midnight_as_the_tanks_does(
     assert running == (False, 0, [])
     assert settling == (False, 0, [])
     assert fresh == (False, 0, [])
+    assert read == (True, 1, [])
+
+
+EVENING = [(17 + 40 / 60, "dhw"), (19 + 20 / 60, "idle")]
+"""A charge from 17:40 to 19:20: settled at 19:35, its day read after midnight."""
+
+
+async def test_a_rise_is_read_from_the_settled_tank(tmp_path: Path) -> None:
+    [read] = await _charge_days(tmp_path, EVENING, [26.0])
     assert read[:2] == (True, 1)
     assert read[2] == pytest.approx([0.5])  # (50 + 45) / 2 to (50 + 46) / 2
 
 
 async def test_a_rise_is_read_only_from_readings_taken_once_settled(tmp_path: Path) -> None:
-    """The charge stops at 01:20 and both of the tank's sensors fall quiet at 01:24, back at
-    03:00: what they held from before is the tank still settling, and what they send hours
-    later isn't the tank the charge left, so the day is read with no rise."""
-    changes = [(23 + 40 / 60, "dhw"), (25 + 20 / 60, "idle")]
-    [quiet] = await _charge_days(tmp_path, changes, [28.0], quiet=(25 + 24 / 60, 27.0))
+    """Both of the tank's sensors fall quiet at 19:24, back at 21:00: what they held from
+    before is the tank still settling, and what they send hours later isn't the tank the
+    charge left, so the day is read with no rise."""
+    [quiet] = await _charge_days(tmp_path, EVENING, [26.0], quiet=(19 + 24 / 60, 21.0))
     assert quiet == (True, 1, [])
 
 
 async def test_a_rise_isnt_read_after_the_next_charge_or_a_draw_began(tmp_path: Path) -> None:
-    """The charge stops at 01:20; the tank's sensors are quiet from 01:24 and next report at
-    01:41, inside the ten minutes after it settled. Undisturbed, that reading is the rise.
-    With a second charge or a draw from 01:36, it is theirs, not this charge's: no rise."""
-    changes = [(23 + 40 / 60, "dhw"), (25 + 20 / 60, "idle")]
-    gap = (25 + 24 / 60, 25 + 41 / 60)
-    [alone] = await _charge_days(tmp_path / "a", changes, [28.0], quiet=gap)
+    """The tank's sensors are quiet from 19:24 and next report at 19:41, inside the ten
+    minutes after it settled. Undisturbed, that reading is the rise. With a second charge or
+    a draw from 19:36, it is theirs, not this charge's: no rise."""
+    gap = (19 + 24 / 60, 19 + 41 / 60)
+    [alone] = await _charge_days(tmp_path / "a", EVENING, [26.0], quiet=gap)
     assert alone[:2] == (True, 1)
     assert alone[2] == pytest.approx([0.5])
-    again = [*changes, (25 + 36 / 60, "dhw"), (26.5, "idle")]
-    [charged] = await _charge_days(tmp_path / "b", again, [28.0], quiet=gap)
+    # The second runs to 23:55 and settles after midnight, so it gives no rise of its own.
+    again = [*EVENING, (19 + 36 / 60, "dhw"), (23 + 55 / 60, "idle")]
+    [charged] = await _charge_days(tmp_path / "b", again, [26.0], quiet=gap)
     assert charged == (True, 1, [])
-    drawn = (25 + 36 / 60, 25 + 50 / 60)
-    [tapped] = await _charge_days(tmp_path / "c", changes, [28.0], quiet=gap, drawn=drawn)
+    drawn = (19 + 36 / 60, 19 + 50 / 60)
+    [tapped] = await _charge_days(tmp_path / "c", EVENING, [26.0], quiet=gap, drawn=drawn)
     assert tapped == (True, 1, [])
-    earlier = (22.0, 22.25)  # long before the charge: nothing to do with its rise
-    [before] = await _charge_days(tmp_path / "d", changes, [28.0], quiet=gap, drawn=earlier)
+    earlier = (16.0, 16.25)  # long before the charge: nothing to do with its rise
+    [before] = await _charge_days(tmp_path / "d", EVENING, [26.0], quiet=gap, drawn=earlier)
     assert before[2] == pytest.approx([0.5])
 
 
+async def test_no_rise_is_read_where_draws_werent_looked_for(tmp_path: Path) -> None:
+    """The tank's learner passed the day over for a gap in its readings, so it found no
+    draws in it: one could have come just after the charge, and the rise isn't read."""
+    [read] = await _charge_days(tmp_path, EVENING, [26.0], passed_over=True)
+    assert read == (True, 1, [])
+
+
 async def test_a_charge_whose_stop_wasnt_observed_isnt_learned_from(tmp_path: Path) -> None:
-    """The readings break off at 01:00 while a charge runs, and come back at 03:00, the
-    demand idle by then: the day is read, but the charge's end and the tank it left aren't
-    known, so there is no rise. Nor for one stopped just before the wait ends, the tank not
-    settled by then."""
-    changes = [(23 + 40 / 60, "dhw"), (25 + 20 / 60, "idle"), (27.0, "idle")]
-    [broken] = await _charge_days(tmp_path / "a", changes, [28.0], cut=(25.0, 27.0))
-    assert broken == (True, 1, [])
+    """The readings break off at 19:00 while a charge runs, and come back at 21:00, the
+    demand idle by then; or the demand's reading at its end isn't good: either way the
+    charge's end and the tank it left aren't known, so there is no rise. Nor for one stopped
+    just before the 12-hour wait ends, the tank not settled by then."""
+    broken = [*EVENING, (21.0, "idle")]
+    [cut] = await _charge_days(tmp_path / "a", broken, [26.0], cut=(19.0, 21.0))
+    assert cut == (True, 1, [])
+    unknown = [(17 + 40 / 60, "dhw"), (19 + 20 / 60, "?")]
+    [bad] = await _charge_days(tmp_path / "b", unknown, [26.0])
+    assert bad == (True, 1, [])
     late = [(23.0, "dhw"), (35 + 55 / 60, "idle")]
-    [cut_short] = await _charge_days(tmp_path / "b", late, [36.5])
+    [cut_short] = await _charge_days(tmp_path / "c", late, [36.5])
     assert cut_short == (True, 1, [])
 
 

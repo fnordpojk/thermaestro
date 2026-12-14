@@ -606,6 +606,42 @@ def test_the_first_reading_is_one_taken_in_the_stretch() -> None:
     assert series.first(250.0, 900.0) is None
 
 
+def _minutes(start: float, end: float, low: Any) -> tuple[t.Series, t.Series]:
+    """A top at 50 °C and a charge sensor at `low(t)`, a reading a minute."""
+    times = [start + 60 * i for i in range(int((end - start) // 60))]
+    top = t.Series([Sample(x, 50.0, None, "good") for x in times])
+    return top, t.Series([Sample(x, low(x), None, "good") for x in times])
+
+
+def test_a_draw_just_after_a_charge_has_settled_is_found() -> None:
+    """A charge stops at 18:20 and the tank has settled at 18:35. A draw at 18:36 takes the
+    charge sensor from 45 to 35 °C: the quarter from 18:30 is read from 18:35, so the draw
+    is found there, not lost in a quarter skipped whole."""
+    day = date(2026, 1, 13)
+    day0 = t.bounds(day, UTC_ZONE)[0]
+    h = 3600.0
+    top, low = _minutes(day0, day0 + 24 * h, lambda x: 35.0 if x >= day0 + 18.6 * h else 45.0)
+    charge = t.Charge(day0 + 18 * h, day0 + (18 + 20 / 60) * h, 50.0, 50.0)
+    read = t.read_day(day, UTC_ZONE, top, low, [charge], 0.0, 0.3, 1.0)
+    assert [(d.start - day0) / h for d in read.draws] == pytest.approx([18 + 35 / 60])
+
+
+def test_draws_are_looked_for_from_the_settling_up_to_a_break() -> None:
+    """From when the tank settled after a charge, the quarters the draws are found in run on
+    to the end asked for, or to where the readings stop for longer than they hold."""
+    h = 3600.0
+    top, low = _minutes(0.0, 4 * h, lambda x: 45.0)
+    charge = t.Charge(0.0, 600.0, 50.0, 50.0)
+    assert t.examined(top, low, [charge], 1500.0, 3 * h) == 3 * h
+    assert t.examined(top, low, [charge], 1500.0, 1700.0) == 1700.0
+    assert t.examined(top, low, [charge], 2 * h, 1.5 * h) == 1.5 * h  # nothing: none past
+    broken = t.Series([*top.samples, Sample(9 * h, 50.0, None, "good")])
+    broken_low = t.Series([*low.samples, Sample(9 * h, 45.0, None, "good")])
+    reach = t.examined(broken, broken_low, [charge], 1500.0, 10 * h)
+    # The last reading at 03:59 holds an hour, to 04:59: the last whole quarter ends 04:45.
+    assert reach == pytest.approx(4.75 * h)
+
+
 def test_a_charge_stops_at_a_good_reading_of_another_demand() -> None:
     """A charge's stop is observed only where a good reading says the demand went elsewhere:
     not a reading gone bad, not the end of what was read, and not the last reading before

@@ -218,22 +218,41 @@ def steps(
     start: float,
     end: float,
     step: float = STEP_S,
+    *,
+    from_settled: bool = False,
 ) -> list[tuple[float, float, float, float]]:
     """The quarters outside charges, each `(t0, t1, mean at t0, mean at t1)`. A quarter a
-    charge starts in ends at the charge's start, read just before it."""
+    charge starts in ends at the charge's start, read just before it. `from_settled`: a
+    quarter the tank settles in after a charge begins once it has, so a draw just after
+    settling is looked for too."""
     out = []
     t = start - start % step
     while t < end:
         t1 = t + step
-        if not _busy(t, found):
-            cut = next((c.start for c in found if t < c.start < t1), None)
+        begin = t
+        if from_settled:
+            begin = max([t, *(c.end + SETTLE_S for c in found if c.start <= t < c.end + SETTLE_S)])
+        if begin < t1 and not _busy(begin, found):
+            cut = next((c.start for c in found if begin < c.start < t1), None)
             stop = t1 if cut is None else cut
-            m0 = _mean(top, low, t)
+            m0 = _mean(top, low, begin)
             m1 = _mean(top, low, stop - 1 if cut is not None else stop)
-            if m0 is not None and m1 is not None and not _busy(stop - 1, found) and stop > t:
-                out.append((t, stop, m0, m1))
+            if m0 is not None and m1 is not None and not _busy(stop - 1, found) and stop > begin:
+                out.append((begin, stop, m0, m1))
         t = t1
     return out
+
+
+def examined(top: Series, low: Series, found: Sequence[Charge], start: float, end: float) -> float:
+    """How far from `start`, up to `end`, draws were looked for without a break: the end of
+    the quarters read from `start` on (`steps`, `from_settled`), as the day's draws are
+    found: `start` itself where none begins there, and never past `end`."""
+    reach = start
+    for t0, t1, _, _ in steps(top, low, found, start, end, from_settled=True):
+        if t0 > reach:
+            break
+        reach = t1
+    return min(reach, end)
 
 
 def loss_rate(hours: Sequence[tuple[float, float, float, float]]) -> float | None:
@@ -382,7 +401,7 @@ def read_day(
 ) -> Day:
     """One local day: its charges and draws, and what was drawn hour by hour."""
     start, end = bounds(day, zone)
-    quarters = steps(top, low, found, start - 2 * 3600, end)
+    quarters = steps(top, low, found, start - 2 * 3600, end, from_settled=True)
     observed = [d for d in draws(quarters, k, opens) if start <= d.at < end]
     in_day = tuple(c for c in found if start <= c.start < end)
     return Day(day, tuple(observed), in_day, hourly(observed, day, zone, scale))

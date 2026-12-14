@@ -21,7 +21,6 @@ emitters give.
 """
 
 import logging
-import math
 import statistics
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
@@ -41,7 +40,7 @@ from .hotwater import LOSS, house
 from .inputs import Span, intersect, seconds, spans, states
 from .meters import pump_meters
 from .model import Learned, State, mark
-from .records import CopCharge, CopDay, CopRun
+from .records import CopCharge, CopDay, CopRun, Gap
 from .store import Learnings
 
 log = logging.getLogger(__name__)
@@ -233,6 +232,9 @@ class Efficiency:
         on_dhw = intersect(ran, spans(demand, until, lambda s: s.text == "dhw"))
         on_heat = intersect(ran, spans(demand, until, lambda s: s.text == "heating"))
         draws = await self._draws(keys.tank, since, until) if keys.tank else []
+        # Draws are known only where the tank's learner looked for them: up to the day's end
+        # (the next day's are found once it is read), and not on a day it passed over.
+        looked = keys.tank is not None and not await self._passed_over(keys.tank, start)
         rows = [records.row(records.COP_DAY, start, CopDay(day=day))]
         for c in found:
             settled = c.end + tank.SETTLE_S
@@ -240,12 +242,13 @@ class Efficiency:
                 continue  # its stop wasn't observed
             if any(d0 < settled and c.start - tank.SETTLE_S < d1 for d0, d1 in draws):
                 continue  # a draw would hide part of what the charge made
-            # The tank it left, from readings taken once it settled and before the next charge
-            # or a draw: none, and it isn't known.
-            nexts = [o.start for o in found if o.start > c.start]
-            nexts += [d0 for d0, _ in draws if d0 >= settled]
+            # The tank it left, from readings taken once it settled, where a draw would have
+            # been found (which ends at the next charge), and before any found: none, and it
+            # isn't known.
+            nexts = [d0 for d0, _ in draws if d0 >= settled]
+            nexts += [tank.examined(top, low, found, settled, end) if looked else settled]
             before = tank._mean(top, low, c.start - 60)
-            after = tank.settled_mean(top, low, settled, min(nexts, default=math.inf))
+            after = tank.settled_mean(top, low, settled, min(nexts))
             stretch = intersect(on_dhw, [(c.start, c.end)])
             run = _run(c.start, stretch, low, source, returning, counter)
             if before is None or after is None or run is None:
@@ -413,6 +416,12 @@ class Efficiency:
         found = self._learnings.get(LOSS, tank_scope) if tank_scope else None
         value = found.value if found is not None else None
         return float(value) if isinstance(value, int | float) else 0.0
+
+    async def _passed_over(self, tank_scope: str, start: float) -> bool:
+        """Whether the tank's learner passed over the day beginning at `start` for a gap in its
+        readings, and so found no draws in it."""
+        found = await records.read(self._db, tank_scope, records.TANK_DAY, start)
+        return any(t == start and isinstance(d, Gap) for t, d in found)
 
     async def _draws(self, tank_scope: str, since: float, until: float) -> list[Span]:
         found = await records.read(self._db, tank_scope, records.DRAW, since - 3600)
