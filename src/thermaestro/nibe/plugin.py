@@ -32,7 +32,7 @@ import os
 import re
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
@@ -157,6 +157,10 @@ class Sample:
     wall: datetime
     """When it was read by the wall clock: the time its values say they were observed,
     the same each time they are sent."""
+    taken: float | None = None
+    """When the pump took the request it answers (monotonic seconds; a push: when it came);
+    None where the route didn't see that. An answer can come after a write's 0x6C and
+    still carry the value from before it: what was read since a write is told by this."""
 
 
 class NotIdentified(Exception):
@@ -237,7 +241,12 @@ class NibePlugin:
         self._save_lock = asyncio.Lock()
         self.blocks: dict[str, dict[str, Any]] = {}
         """Per block activated: the register written and the value to restore (and for the
-        hot-water block, the mode it was activated in). Stored across restarts."""
+        hot-water block, the mode it was activated in). Stored across restarts. A release
+        the pump accepted is `released` until a reading of the register taken since says
+        what the pump has: the block is over, or still in place and released again."""
+        self._released: dict[str, float] = {}
+        """Per block `released` in this run, when the pump accepted its release (monotonic
+        seconds). One released before a restart is settled by any reading since."""
         self.failsafe_restored: dict[str, dict[str, Any]] = {}
         """Per block the gateway's fail-safe timeout restored in this run, the block it
         ended: a release asked before the core heard of it finds nothing left to do."""
@@ -490,7 +499,8 @@ class NibePlugin:
                 if register == 0xFFFF:
                     continue  # an empty slot
                 self.pushed.add(register)
-                self._store(register, (int.from_bytes(payload[i + 2 : i + 4], "little"), 0))
+                word = int.from_bytes(payload[i + 2 : i + 4], "little")
+                self._store(register, (word, 0), observed.t)
         elif telegram.is_token and telegram.command == nibe.WRITE_TOKEN:
             self._observed_write(observed)
 
@@ -539,6 +549,7 @@ class NibePlugin:
         if any(w is not None and self._same_word(register, w, raw) for w in own):
             return
         self.blocks.pop(path, None)
+        self._released.pop(path, None)
         await self._save()
         await self._disarm(path)
         log.info(
@@ -561,7 +572,7 @@ class NibePlugin:
                     self._refused.add(register)
                 return None
         first, second = words(reading.data)
-        self._store(register, (first, second))
+        self._store(register, (first, second), reading.t_taken)
         following = register + 1
         if (
             self.family.answers_carry_next
@@ -571,7 +582,8 @@ class NibePlugin:
         ):
             size = self.model.register(following).size
             if size is not None and size.bits <= 16:
-                self._store(following, (second, 0))  # the answer carries the next one too
+                # The answer carries the next one too.
+                self._store(following, (second, 0), reading.t_taken)
         return first, second
 
     async def _tried(self, register: int, tries: int) -> tuple[int, int] | None:
@@ -593,7 +605,7 @@ class NibePlugin:
         decoded = decode(self.model.register(register), *words_, high_word_first=True)
         return decoded.value
 
-    def _store(self, register: int, words_: tuple[int, int]) -> None:
+    def _store(self, register: int, words_: tuple[int, int], taken: float | None) -> None:
         now = clock.monotonic()
         self._watch_meters(register, words_, now)
         if register == self.family.prio:
@@ -609,8 +621,11 @@ class NibePlugin:
                 self._returned = None
             elif before in elsewhere:
                 self._returned = now
-        self._samples[register] = Sample(words_, now, _now())
+        sample = Sample(words_, now, _now(), taken)
+        self._samples[register] = sample
         self._decoded = None
+        if any(stored.get("released") for stored in self.blocks.values()):
+            self._settle(register, sample)
         if self.armed:
             self._learn_word(register, words_[0])
         if register in (self.family.brine_in, self.family.brine_out, self.family.brine_pump_speed):
@@ -917,6 +932,10 @@ class NibePlugin:
                 else:
                     continue
                 for register in registers:
+                    sample = self._samples.get(register)
+                    taken = None if sample is None else sample.taken
+                    if derived is not None and taken is not None and taken > after:
+                        continue  # read since: what is worked out from it is as fresh
                     if register in self.pushed:
                         await self._wait_for(register, after)
                     else:
@@ -1304,7 +1323,9 @@ class NibePlugin:
 
     async def _write_register(self, request: Write, send: Send) -> None:
         """A person's change of one of the pump's built-in settings: any writable register
-        but the word order, and none a block of this plugin's has activated."""
+        but the word order, and none a block of this plugin's has activated. One whose
+        release isn't confirmed yet is theirs once the pump may have their value: the block
+        is over, so it is never released again over it."""
         try:
             register = self._writable(request.point)
             await send(Fate(id=request.id, stage="queued", t=_now()))
@@ -1318,6 +1339,11 @@ class NibePlugin:
             log.info("write %s not sent: %s", request.point, e)
             await send(Fate(id=request.id, stage="dropped", t=_now(), detail=str(e)))
             return
+        if outcome.result in (WriteResult.ACCEPTED, WriteResult.UNKNOWN):
+            for path, stored in list(self.blocks.items()):
+                if stored.get("released") and int(stored["register"]) == register:
+                    self._block_over(path)
+                    log.info("%s: a person wrote %d, so the block is over", path, register)
         await self._report(request.id, f"write {request.point}", outcome, send)
 
     def _writable(self, point: str) -> int:
@@ -1328,7 +1354,7 @@ class NibePlugin:
         if register == self.family.word_swap:
             raise Refused("the word order other clients decode by is never written")
         for path, stored in self.blocks.items():
-            if int(stored["register"]) == register:
+            if int(stored["register"]) == register and not stored.get("released"):
                 raise Refused(f"{path} has it now")
         return register
 
@@ -1386,16 +1412,26 @@ class NibePlugin:
             raise Refused(f"{spec.path} has nothing to activate")
         stored = self.blocks.get(spec.path)
         if stored is not None and stored["register"] != register:
-            # Still activated on another mode's start (its release went astray): that one is
-            # restored first, or it would stay lowered with nothing to undo it.
-            if _same(await self._fresh(int(stored["register"])), activated):
+            # Still activated on another mode's start (its release went astray, or isn't
+            # confirmed yet): that one is restored first, and read again, or it would stay
+            # lowered with nothing to undo it.
+            old = int(stored["register"])
+            if self._in_place(spec.path, stored, await self._fresh(old)):
                 outcome = await self._release(spec)
                 if outcome.result is not WriteResult.ACCEPTED:
                     return outcome
+                now = await self._fresh(old)
+                if self._in_place(spec.path, stored, now):
+                    raise Refused(f"the pump accepted restoring {old}, but it still reads {now:g}")
             self.blocks.pop(spec.path, None)
+            await self._disarm(spec.path)
             stored = None
         now = await self._fresh(register)
-        still = stored is not None and stored["register"] == register and _same(now, activated)
+        still = (
+            stored is not None
+            and stored["register"] == register
+            and self._in_place(spec.path, stored, now)
+        )
         if stored is not None and still:
             restore_value = stored["value"]  # activated before, and still: what was found then
         elif spec.starts is not None and now <= activated:
@@ -1405,6 +1441,7 @@ class NibePlugin:
         else:
             restore_value = now
         self.blocks[spec.path] = {"register": register, "value": restore_value, **extra}
+        self._released.pop(spec.path, None)  # activated again: no longer released
         self.failsafe_restored.pop(spec.path, None)
         await self._save()  # before the write: a crash right after it still knows
         written, back = self._encoded(register, activated), self._encoded(register, restore_value)
@@ -1450,6 +1487,7 @@ class NibePlugin:
         if spec.retired and _same(await self._fresh(int(stored["register"])), stored["value"]):
             # Someone restored it meanwhile: nothing left to write, nor to write over.
             self.blocks.pop(spec.path, None)
+            self._released.pop(spec.path, None)
             await self._save()
             await self._disarm(spec.path)
             return WriteOutcome(
@@ -1460,24 +1498,55 @@ class NibePlugin:
                 clock.monotonic(),
                 (),
             )
-        register = int(stored["register"])
-        outcome = await self._write(spec, register, stored["value"])
-        if outcome.result is WriteResult.ACCEPTED and spec.starts is not None:
-            # Accepted isn't applied: a block the pump still has stays this plugin's, so it
-            # can be released again, and it isn't counted as released.
-            with contextlib.suppress(Refused):
-                now = await self._fresh(register)
-                if _lowered(now, stored):
-                    return replace(
-                        outcome,
-                        result=WriteResult.NOT_TAKEN,
-                        why=f"accepted, but the start still reads {now:g}",
-                    )
-        if outcome.result is WriteResult.ACCEPTED:
-            self.blocks.pop(spec.path, None)
+        outcome = await self._write(spec, int(stored["register"]), stored["value"])
+        if outcome.result in (WriteResult.ACCEPTED, WriteResult.UNKNOWN):
+            # Accepted isn't applied, and an unknown fate may be either: the block stays this
+            # plugin's, and its fail-safe timeout armed, until a reading the pump takes after
+            # this says it is over (`_settle`).
+            answered = outcome.t_result
+            self.blocks[spec.path] = {**stored, "released": True}
+            self._released[spec.path] = clock.monotonic() if answered is None else answered
             await self._save()
-            await self._disarm(spec.path)
         return outcome
+
+    def _in_place(self, path: str, stored: dict[str, Any], value: float | int) -> bool:
+        """Whether a block's register reads as the block left it."""
+        spec = self._specs().get(path)
+        if spec is not None and spec.starts is None:
+            return spec.active is not None and _same(value, spec.active)
+        return _lowered(value, stored)
+
+    def _settle(self, register: int, sample: Sample) -> None:
+        """A reading of a register a released block lowered. Taken by the pump after the
+        release's answer came, it says whether the block is over. Over, the block and its
+        fail-safe timeout entries are forgotten at once, so none armed after this is taken
+        with them; only the gateway's disarming waits. Still in place, it is kept: its `held`
+        point says so, and the core releases it again."""
+        for path, stored in list(self.blocks.items()):
+            if not stored.get("released") or int(stored["register"]) != register:
+                continue
+            since = self._released.get(path)  # none in this run: every reading is since
+            if sample.taken is None or (since is not None and sample.taken <= since):
+                continue
+            value = self._snapshot().values.get(register)
+            if value is None or self._in_place(path, stored, value):
+                continue
+            self._block_over(path)
+            log.info("%s: the pump reads %s, so the block's release took", path, value)
+
+    def _block_over(self, path: str) -> None:
+        """A block that is over: it and its fail-safe timeout entries go now, the gateway's
+        disarming after."""
+        self.blocks.pop(path, None)
+        self._released.pop(path, None)
+        gone = self.armed.pop(path, None)
+        self._spawn(self._forgotten(gone or []))
+
+    async def _forgotten(self, gone: list[dict[str, int]]) -> None:
+        await self._save()
+        if gone:
+            async with self._failsafe_lock:
+                await self._retire(self._failsafe_client(), [k["entry"] for k in gone])
 
     async def _set(
         self,
@@ -1926,6 +1995,7 @@ class NibePlugin:
         if outcome in ("restored", "skipped"):
             self.armed.pop(path, None)
             ended = self.blocks.pop(path, None)
+            self._released.pop(path, None)
             if ended is not None and outcome == "restored":
                 self.failsafe_restored[path] = ended
             self.disarming.update(k["entry"] for k in others)
@@ -2329,7 +2399,7 @@ def _same(a: float | int, b: float | int) -> bool:
 def _lowered(start: float | int, stored: dict[str, Any]) -> bool:
     """Whether a start under a stored block reads as the block left it: a block's start,
     behind either route (it may have changed since), and not the one its release restores,
-    which may be a block's start too."""
+    which may be a block's start too: then a block whose write didn't take isn't in place."""
     starts = (profile.block_start(True), profile.block_start(False))
     return not _same(start, stored["value"]) and any(_same(start, s) for s in starts)
 

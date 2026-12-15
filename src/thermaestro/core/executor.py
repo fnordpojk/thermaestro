@@ -282,6 +282,11 @@ class Executor:
         self._locks: dict[str, asyncio.Lock] = {}
         self._generation: dict[str, int] = {}
         self._writing: set[str] = set()
+        self._written: dict[str, float] = {}
+        """When each setting's last write came back, whatever became of it: a reading taken
+        since says what it left on the device."""
+        self._began = self._clock()
+        """Before any write of this run, a reading taken since says what the device has."""
         self._beat: float | None = None
         self.last_heartbeat: float | None = None
         """When the planner last sent its heartbeat."""
@@ -765,6 +770,7 @@ class Executor:
         self._sent[ref] = self._clock()
         await self._save(claim)
         result = await self._send(ref, setting, op, params)
+        self._written[ref] = self._clock()
         unknown = result.outcome in ("lost", "timeout") or (
             result.outcome == "unverifiable" and result.detail == GONE
         )
@@ -1297,7 +1303,9 @@ class Executor:
         self, ref: str, setting: ControlledSetting, asked: bool | None = None
     ) -> None:
         """A block as Thermaestro has it, checked against a reading of its `held` point taken
-        now. Where they disagree, the device's state is taken. Right after a write whose fate
+        since its last write came back, or, with none in this run, since the start: one the
+        plugin took since serves, so a round adds no traffic. Where they disagree, the
+        device's state is taken. Right after a write whose fate
         wasn't known (`asked`: what it asked for), a reading that agrees with the write only
         settles that; any other disagreement means the block didn't take, or was undone or
         left in place by something else, and is recorded and raised, so the planner decides
@@ -1312,7 +1320,7 @@ class Executor:
             or setting.kind != "block"
         ):
             return
-        back = await self._read_point(ref, setting.held, self._clock())
+        back = await self._read_point(ref, setting.held, self._written.get(ref, self._began))
         if back is None or not isinstance(back.value, bool):
             return
         held = back.value

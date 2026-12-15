@@ -165,9 +165,8 @@ def test_a_block_the_pump_didnt_take_is_activated_again(tmp_path: Path) -> None:
 
 
 def test_a_block_the_pump_kept_after_its_release_is_released_again(tmp_path: Path) -> None:
-    """The pump says it took the release and keeps the block's start: the plugin reads it
-    back, so the block stays Thermaestro's, active, and its next release restores the start.
-    Where its fate isn't known and the pump has the start back, the release took."""
+    """The pump says it took the release and keeps the block's start: the plugin keeps the
+    block, so before the next round it reads as in place, and the release is sent again."""
     s = scenario().set({47050: 0})
 
     async def body() -> None:
@@ -177,16 +176,30 @@ def test_a_block_the_pump_kept_after_its_release_is_released_again(tmp_path: Pat
             await sim.act("dhw/block", "activate")
             sim.bus.unapplied[47044] = "accepted"
             kept = await sim.act("dhw/block", "release")
-            assert (kept.outcome, kept.detail) == (
-                "dropped",
-                "accepted, but the start still reads 35",
-            )
+            assert kept.outcome == "awaiting_effect"  # the pump said it took it
             assert sim.plant.registers[47044] == s16(35.0)
+            await sim.executor.confirm_blocks()
             assert sim.executor.claims[ref].active
-            released = await sim.act("dhw/block", "release")
-            assert released.outcome == "awaiting_effect"
+            assert lapsed(tmp_path) == [("activated", "released")]
+            again = await sim.act("dhw/block", "release")  # a release never waits
+            assert again.outcome == "awaiting_effect"
             assert sim.plant.registers[47044] == s16(45.0)
-            await sim.advance(900)
+            await sim.executor.confirm_blocks()
+            assert not sim.executor.claims[ref].active
+            assert len(lapsed(tmp_path)) == 1
+
+    run(s, body)
+
+
+def test_a_release_whose_answer_was_lost_is_read_at_once(tmp_path: Path) -> None:
+    """Its fate isn't known and the pump has the start back: the release took, and nothing
+    is recorded but the write."""
+    s = scenario().set({47050: 0})
+
+    async def body() -> None:
+        sim = Sim(s, tmp_path, settings={"dhw/block": "control"})
+        ref = "pump:hp1/dhw/block"
+        async with running(sim):
             activated = await sim.act("dhw/block", "activate")
             assert activated.outcome == "awaiting_effect"
             # As if the pump took the release whose answer was lost.

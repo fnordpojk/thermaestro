@@ -1398,7 +1398,9 @@ async def test_the_hot_water_block(stocked: SimPump, gateway: Gateway) -> None:
         assert p.blocks == {"hp1/dhw/block": {"register": 47044, "value": 45.0, "mode": 1}}
         assert (await act(link, "dhw/block", "release")).stage == "device_accepted"
         assert stocked.registers[47044] == 450
-        assert p.blocks == {}
+        # Accepted isn't applied: kept until the pump's next reading says it is over.
+        assert p.blocks["hp1/dhw/block"]["released"]
+        await until(lambda: p.blocks == {})
         # A start already as low as the block's: what to restore isn't known.
         stocked.registers[47045] = 350
         stocked.registers[47041] = 0
@@ -1415,16 +1417,20 @@ async def test_the_hot_water_block(stocked: SimPump, gateway: Gateway) -> None:
     assert [r for r, _ in stocked.taken_writes] == [47044, 47044]
 
 
-async def test_whether_the_block_is_in_place(stocked: SimPump, gateway: Gateway) -> None:
+async def test_whether_the_block_is_in_place(
+    stocked: SimPump, gateway: Gateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """`dhw/x.nibe.block.held`: true while the current mode's start reads the block's, under a
     block of this plugin's on that start; not on another mode's start, nor in Smart Control,
-    nor once someone puts the start back. Asked after a time, read anew from the pump."""
+    nor once someone puts the start back. Asked after a time, read anew from the pump; asked
+    after one its readings are already newer than, answered from them."""
     p = plugin(gateway)
     point = "hp1/dhw/x.nibe.block.held"
 
     def held() -> object:
         return p.envelope(point).value
 
+    began = datetime.now(UTC)
     async with served(p) as link:
         await until(lambda: held() is False)
         assert point in {pt.path for pt in p.describe().points}
@@ -1438,6 +1444,27 @@ async def test_whether_the_block_is_in_place(stocked: SimPump, gateway: Gateway)
             stocked.registers[47041] = 1
             await until(lambda: held() is True)
         stocked.registers[47045] = 420
+        # An answer stored now to a request taken before is no reading since: the start is
+        # asked for anew. Unanswered meanwhile, so no poll stores one taken since.
+        stocked.lost[47044] = 1000
+        asked = datetime.now(UTC)
+        p._store(47044, (450, 0), clock.monotonic() - 5.0)
+        anew: list[int] = []
+        read = p._read
+
+        async def recorded(register: int, after: float | None = None) -> tuple[int, int] | None:
+            if after is not None:
+                anew.append(register)
+            return await read(register, after)
+
+        monkeypatch.setattr(p, "_read", recorded)
+        reading = asyncio.ensure_future(link.read([point], after=asked, timeout=10))
+        await until(lambda: 47044 in anew)  # asked for: its answer isn't waited for here
+        reading.cancel()
+        with contextlib.suppress(asyncio.CancelledError, TimeoutError):
+            await reading
+        monkeypatch.undo()
+        del stocked.lost[47044]
         stocked.registers[47044] = 450  # put back at the pump's display
         asked = datetime.now(UTC)
         (now,) = (await link.read([point], after=asked, timeout=10)).values
@@ -1445,6 +1472,139 @@ async def test_whether_the_block_is_in_place(stocked: SimPump, gateway: Gateway)
         stocked.registers[47044] = 350
         await act(link, "dhw/block", "release")
         await until(lambda: held() is False)
+        stocked.lost[47044] = 1000  # a pump no longer answering isn't waited for
+        found = await asyncio.wait_for(link.read([point], after=began, timeout=10), 2.0)
+        assert [(e.value, e.quality) for e in found.values] == [(False, "good")]
+        del stocked.lost[47044]
+
+
+async def test_a_release_the_pump_doesnt_keep_keeps_the_block(
+    stocked: SimPump, gateway_with_psk: Gateway, tmp_path: Path
+) -> None:
+    """Accepted, but the start still reads the block's: the block stays this plugin's, held,
+    so the core releases it again, and its fail-safe timeout armed; the next release that
+    takes ends both."""
+    p = await over_the_protocol(gateway_with_psk, tmp_path)
+    point = "hp1/dhw/x.nibe.block.held"
+    async with served(p) as link:
+        await act(link, "dhw/block", "activate")
+        stocked.not_retained.add(47044)
+        assert (await act(link, "dhw/block", "release")).stage == "device_accepted"
+        asked = datetime.now(UTC)
+        (held,) = (await link.read([point], after=asked, timeout=10)).values
+        assert (held.value, held.quality) == (True, "good")
+        assert p.blocks["hp1/dhw/block"] == {
+            "register": 47044,
+            "value": 45.0,
+            "mode": 1,
+            "released": True,
+        }
+        assert p.armed  # the fail-safe timeout still restores it
+        stocked.not_retained.clear()
+        assert (await act(link, "dhw/block", "release")).stage == "device_accepted"
+        await until(lambda: p.blocks == {} and not p.armed)
+    assert stocked.registers[47044] == 450
+
+
+@pytest.mark.parametrize("took", [True, False])
+async def test_a_release_whose_answer_was_lost_waits_for_a_reading(
+    stocked: SimPump, gateway: Gateway, monkeypatch: pytest.MonkeyPatch, took: bool
+) -> None:
+    """No 0x6C came: the release may or may not have taken. The block is kept, released,
+    until a reading says which: over where it took, still held where it didn't."""
+    p = plugin(gateway)
+    send = p._send_write
+
+    async def lost(register: int, raw: int, *, session: int | None = None) -> WriteOutcome:
+        if took:
+            await send(register, raw, session=session)
+        return WriteOutcome(register, raw, WriteResult.UNKNOWN, "no 0x6C came")
+
+    async with served(p) as link:
+        await act(link, "dhw/block", "activate")
+        monkeypatch.setattr(p, "_send_write", lost)
+        assert (await act(link, "dhw/block", "release")).stage == "unknown"
+        monkeypatch.undo()
+        if took:
+            await until(lambda: p.blocks == {})
+        else:
+            asked = datetime.now(UTC)
+            point = "hp1/dhw/x.nibe.block.held"
+            (held,) = (await link.read([point], after=asked, timeout=10)).values
+            assert held.value is True
+            assert p.blocks["hp1/dhw/block"]["released"]
+    assert stocked.registers[47044] == (450 if took else 350)
+
+
+async def test_a_release_is_confirmed_only_by_a_reading_taken_after_it(
+    stocked: SimPump, gateway: Gateway
+) -> None:
+    """An answer can come after the release's 0x6C and still carry the start from before it:
+    what counts is when the pump took the request, and one the route didn't see doesn't."""
+    p = plugin(gateway)
+    path = "hp1/dhw/block"
+    async with served(p) as link:
+        await act(link, "dhw/block", "activate")
+        stocked.not_retained.add(47044)  # every reading of its own says the block is in place
+        await act(link, "dhw/block", "release")
+        since = p._released[path]
+        for taken in (since - 1.0, since, None):
+            p._store(47044, (450, 0), taken)
+            assert p.blocks[path]["released"], taken
+        p._store(47044, (450, 0), since + 0.001)
+        assert path not in p.blocks
+
+
+async def test_a_block_moved_waits_for_the_old_start_to_read_restored(
+    stocked: SimPump, gateway: Gateway
+) -> None:
+    """Activated on Normal, the mode now Economy, and the pump accepts Normal's restore but
+    keeps the block's start: Economy's isn't lowered, and the block stays on Normal's."""
+    p = plugin(gateway)
+    async with served(p) as link:
+        await act(link, "dhw/block", "activate")
+        stocked.registers[47041] = 0
+        stocked.not_retained.add(47044)
+        fate = await act(link, "dhw/block", "activate")
+        assert (fate.stage, fate.detail) == (
+            "dropped",
+            "the pump accepted restoring 47044, but it still reads 35",
+        )
+    assert (stocked.registers[47044], stocked.registers[47045]) == (350, 420)
+    assert p.blocks["hp1/dhw/block"]["register"] == 47044
+
+
+async def test_a_block_left_by_the_other_route_keeps_what_to_restore(
+    stocked: SimPump, gateway: Gateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its start lowered over plain NibeGW (35 °C), activated again where the fail-safe
+    timeout would lower it further: the block is still in place, so whatever comes of the
+    activation, its release restores the start found before it, never the block's 35."""
+    p = plugin(gateway)
+    async with served(p) as link:
+        await act(link, "dhw/block", "activate")
+        monkeypatch.setattr(p, "_timeout", lambda: True)
+        fate = await act(link, "dhw/block", "activate")
+        assert fate.stage == "dropped"
+    assert p.blocks == {"hp1/dhw/block": {"register": 47044, "value": 45.0, "mode": 1}}
+    assert stocked.registers[47044] == 350
+
+
+async def test_a_persons_write_ends_a_block_whose_release_isnt_confirmed(
+    stocked: SimPump, gateway: Gateway
+) -> None:
+    """Their value is theirs: the block and its fail-safe entries are over, so no release
+    is sent over it, even of a start that reads as low as the block's."""
+    p = plugin(gateway)
+    async with served(p) as link:
+        await act(link, "dhw/block", "activate")
+        stocked.not_retained.add(47044)
+        await act(link, "dhw/block", "release")
+        stocked.not_retained.clear()
+        fates = [f async for f in link.write("hp1/x.nibe.47044", 35, timeout=20)]
+        assert fates[-1].stage == "device_accepted"
+        assert "hp1/dhw/block" not in p.blocks
+    assert stocked.registers[47044] == 350
 
 
 def test_a_start_reads_lowered_only_as_a_block_leaves_it() -> None:
@@ -1456,24 +1616,6 @@ def test_a_start_reads_lowered_only_as_a_block_leaves_it() -> None:
     assert not lowered(35.0, {"value": 35.0})
     assert not lowered(44.0, {"value": 44.0})
     assert not lowered(40.0, {"value": 44.0})
-
-
-async def test_a_release_the_pump_doesnt_keep_keeps_the_block(
-    stocked: SimPump, gateway: Gateway
-) -> None:
-    """Accepted, but the start still reads the block's: not released, so the block stays
-    this plugin's and its next release restores the start."""
-    p = plugin(gateway)
-    async with served(p) as link:
-        await act(link, "dhw/block", "activate")
-        stocked.not_retained.add(47044)
-        kept = await act(link, "dhw/block", "release")
-        assert (kept.stage, kept.detail) == ("dropped", "accepted, but the start still reads 35")
-        assert p.blocks == {"hp1/dhw/block": {"register": 47044, "value": 45.0, "mode": 1}}
-        stocked.not_retained.clear()
-        assert (await act(link, "dhw/block", "release")).stage == "device_accepted"
-    assert stocked.registers[47044] == 450
-    assert p.blocks == {}
 
 
 async def test_the_start_and_stop_under_standard_names(stocked: SimPump, gateway: Gateway) -> None:
@@ -1517,8 +1659,15 @@ async def test_a_blocks_release_outlives_a_restart(
         again = plugin(gateway, state)
         async with served(again) as link:
             assert (await act(link, "dhw/block", "release")).stage == "device_accepted"
+            await stored_none(state)  # once a reading says it took
         assert stocked.registers[47044] == 450
-        assert (await state.load())["blocks"] == {}
+
+
+async def stored_none(state: PluginStore) -> None:
+    """Until the plugin has stored that no block is left."""
+    async with asyncio.timeout(10):
+        while (await state.load())["blocks"]:
+            await asyncio.sleep(0.05)
 
 
 async def test_the_block_moves_with_the_mode(stocked: SimPump, gateway: Gateway) -> None:
@@ -2033,11 +2182,11 @@ async def test_a_pool_block_left_by_an_earlier_version_is_released(
                     "no longer activated; offered only to release what was activated before",
                 )
                 assert (await act(link, "pool1/block", "release")).stage == "device_accepted"
+                await stored_none(state)  # once a reading says it took
                 after = {lv.path for lv in (await link.describe(timeout=5)).settings}
                 assert "hp1/pool1/block" not in after
             assert stocked.registers[48094] == 1
             assert [(r, v) for r, v in stocked.taken_writes] == writes
-            assert (await state.load())["blocks"] == {}
 
 
 async def test_an_upgrade_puts_back_a_pool_block_an_earlier_version_left(

@@ -67,7 +67,7 @@ A controlled setting also says how a change can be checked (`verify`):
 - `effect`: watch a point for a stated expectation;
 - `none`: it can't be checked.
 
-A block may also name a point that reads true while it is in place on the device and false while it isn't (`held`), which the plugin reads anew when asked with `after`. The core reads it before each round of the planner and right after a block's write whose fate isn't known. Where it disagrees with what the core believes, the core follows the point and records `setting.lapsed`. A block that didn't take, or was undone, is activated again; one still in place after its release, released again.
+A block may also name a point that reads true while it is in place on the device and false while it isn't (`held`), which the plugin reads anew when asked with `after`. A device accepting a write isn't proof it applied it: the point stays true after a release until a reading the device took after it shows the block gone. The core reads it before each round of the planner and right after a block's write whose fate isn't known. Where it disagrees with what the core believes, the core follows the point and records `setting.lapsed`. A block that didn't take, or was undone, is activated again; one still in place after its release, released again.
 
 The rest of a controlled setting's description says how it behaves: its parameters and their ranges, whether it works at all, its preconditions, whether it is stored or volatile or leased, what happens when a lease lapses, wear (such as flash memory), the shortest time between changes, the delay before its effect shows, features of the device that move the same thing, and anything outside software that overrides it.
 

@@ -575,6 +575,29 @@ async def test_a_block_still_in_place_after_its_release_is_active_in_the_claim(
         assert r.device.active == set()
 
 
+async def test_a_block_is_checked_by_a_reading_since_its_last_write(tmp_path: Path) -> None:
+    """One taken since the write came back serves, so a round adds nothing to what the plugin
+    reads anyway; one from before it can't say what the write left. After a restart, with
+    no write in this run, one taken since the start."""
+    async with rig(tmp_path, {BLOCK: "control"}) as r:
+        r.clock[0] += 300  # began a while before the write
+        r.device.delay_s = 1.0  # sent, then a second before it comes back
+        sent = time.time() + r.clock[0]
+        await r.executor.act(BLOCK, "activate", who="planner")
+        back = time.time() + r.clock[0]
+        r.device.delay_s = 0.0
+        r.clock[0] += 600
+        await r.executor.confirm_blocks()
+        assert sent + 0.99 <= r.device.read_after[-1].timestamp() <= back + 0.01
+    async with rig(tmp_path, {BLOCK: "control"}, r.device) as again:
+        started = time.time()
+        again.clock[0] += 600
+        await again.executor.confirm_blocks()
+        # The executor began as the rig came up, a moment before.
+        assert again.device.read_after[-1].timestamp() == pytest.approx(started, abs=5)
+        assert again.executor.claims[BLOCK].active
+
+
 @pytest.mark.parametrize("waiting", ["pending", "drift"])
 async def test_a_block_is_left_to_what_already_decides_it(tmp_path: Path, waiting: str) -> None:
     """A change whose fate is still being found, or a block released to the household for a
