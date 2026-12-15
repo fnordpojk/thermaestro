@@ -103,6 +103,7 @@ SETTINGS = (
         works=WORKS,
         verify=Verify(kind="effect", point="hp1/x.fake.start", expectation="no charge"),
         touches=("x.fake.start",),
+        held="hp1/x.fake.held",
     ),
     ControlledSetting(
         path="hp1/boost",
@@ -137,7 +138,10 @@ REGISTERS = {
     "x.fake.start": 45,
     "x.fake.room_control": 0,
     "x.fake.leased": 0,
+    "x.fake.held": 0,
 }
+HELD = "x.fake.held"
+"""Whether the block is in place: read as True or False, from what the device has."""
 
 
 def now() -> datetime:
@@ -166,6 +170,8 @@ class SettingDevice:
         """Setting paths whose writes are done, and never answered."""
         self.unknowing: set[str] = set()
         """Setting paths whose writes end `unknown`, the device unchanged."""
+        self.unknown_after_apply: set[str] = set()
+        """Setting paths whose writes are done, and end `unknown`."""
         self.identity = Identity(vendor="Fake", model="LF-1", firmware="1.0", serial="A1")
         self.transport: Promises | None = None
         """What its connection promises, as described."""
@@ -261,7 +267,7 @@ class SettingDevice:
             )
         return Envelope(
             point=point,
-            value=self.registers[register],
+            value="hp1/block" in self.active if register == HELD else self.registers[register],
             t_observed=now(),
             t_received=now(),
             quality="good",
@@ -284,7 +290,9 @@ class SettingDevice:
                 self.cut_off.discard(request.setting)
                 self._cut.set()
             await asyncio.Event().wait()
-        if request.setting in self.unknowing:
+        if request.setting in self.unknowing or request.setting in self.unknown_after_apply:
+            if request.setting in self.unknown_after_apply:
+                self._apply(setting, request)
             await send(Fate(id=request.id, stage="unknown", t=now(), detail="no answer came"))
             return
         if request.setting in self.refused:

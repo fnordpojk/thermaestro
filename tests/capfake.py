@@ -137,7 +137,14 @@ class FakePump:
             points = (points[0].model_copy(update={"unit": "K"}), *points[1:])
         if "made-up-name" in self.flaws:
             points = (*points, Point(path="hp1/flow.temp", unit="degC", delivery=POLLED))
-        return Described(id=id, nodes=NODES, points=points, settings=SETTINGS)
+        if "held-by-nothing" in self.flaws:  # a point it doesn't describe
+            held = {"hp1/dhw/block": "hp1/dhw/x.fake.held"}
+        elif "setting-held" in self.flaws:  # only a block is in place or not
+            held = {"hp1/cs1/heating.offset": "hp1/x.fake.prio"}
+        else:
+            held = {}
+        settings = tuple(s.model_copy(update={"held": held.get(s.path)}) for s in SETTINGS)
+        return Described(id=id, nodes=NODES, points=points, settings=settings)
 
     def envelope(self, point: str) -> Envelope:
         if point not in READINGS:

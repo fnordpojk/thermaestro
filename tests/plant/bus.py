@@ -68,6 +68,9 @@ class SimBus:
         self.product = product
         self.writes: list[tuple[float, int, int]] = []
         """Every write the pump took: when (seconds since the epoch), the register, the value."""
+        self.unapplied: dict[int, str] = {}
+        """Registers whose next write the pump takes and doesn't apply: answered "unknown" as
+        when no 0x6C came, or "accepted" as when it said 1 and kept its old value."""
         self.reads = 0
         self._observers = Observers()
         self._lock = asyncio.Lock()
@@ -109,6 +112,15 @@ class SimBus:
     async def write(self, register: int, value: int, *, timeout: float = 30.0) -> WriteOutcome:
         frame = nibe.write_request(register, value)
         nibe.validate_reply(frame)
+        unapplied = self.unapplied.pop(register, None)
+        if unapplied is not None:
+            async with self._lock:
+                await asyncio.sleep(self.take_s + self.answer_s)
+            self._last = clock.monotonic()
+            if unapplied == "unknown":
+                why = "taken by the pump, but no 0x6C came"
+                return WriteOutcome(register, value, WriteResult.UNKNOWN, why, None)
+            return WriteOutcome(register, value, WriteResult.ACCEPTED, "0x6C = 1", self._last)
         async with self._lock:
             await asyncio.sleep(self.take_s)
             accepted = self._take(frame, Origin.THIS_CLIENT)

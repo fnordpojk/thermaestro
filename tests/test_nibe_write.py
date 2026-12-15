@@ -1415,6 +1415,67 @@ async def test_the_hot_water_block(stocked: SimPump, gateway: Gateway) -> None:
     assert [r for r, _ in stocked.taken_writes] == [47044, 47044]
 
 
+async def test_whether_the_block_is_in_place(stocked: SimPump, gateway: Gateway) -> None:
+    """`dhw/x.nibe.block.held`: true while the current mode's start reads the block's, under a
+    block of this plugin's on that start; not on another mode's start, nor in Smart Control,
+    nor once someone puts the start back. Asked after a time, read anew from the pump."""
+    p = plugin(gateway)
+    point = "hp1/dhw/x.nibe.block.held"
+
+    def held() -> object:
+        return p.envelope(point).value
+
+    async with served(p) as link:
+        await until(lambda: held() is False)
+        assert point in {pt.path for pt in p.describe().points}
+        assert (await act(link, "dhw/block", "activate")).stage == "device_accepted"
+        await until(lambda: held() is True)
+        # Economy's start isn't the one lowered, even reading as low; Smart Control has none.
+        stocked.registers[47045] = 350
+        for mode in (0, 4):
+            stocked.registers[47041] = mode
+            await until(lambda: held() is False)
+            stocked.registers[47041] = 1
+            await until(lambda: held() is True)
+        stocked.registers[47045] = 420
+        stocked.registers[47044] = 450  # put back at the pump's display
+        asked = datetime.now(UTC)
+        (now,) = (await link.read([point], after=asked, timeout=10)).values
+        assert (now.value, now.quality) == (False, "good")
+        stocked.registers[47044] = 350
+        await act(link, "dhw/block", "release")
+        await until(lambda: held() is False)
+
+
+def test_a_start_reads_lowered_only_as_a_block_leaves_it() -> None:
+    """Either route's block start, and not the start its release restores: a household's
+    own start of 35 °C, kept where the block wrote 15 °C, isn't a block in place."""
+    lowered = plugin_module._lowered
+    assert lowered(15.0, {"value": 35.0})
+    assert lowered(35.0, {"value": 45.0})
+    assert not lowered(35.0, {"value": 35.0})
+    assert not lowered(44.0, {"value": 44.0})
+    assert not lowered(40.0, {"value": 44.0})
+
+
+async def test_a_release_the_pump_doesnt_keep_keeps_the_block(
+    stocked: SimPump, gateway: Gateway
+) -> None:
+    """Accepted, but the start still reads the block's: not released, so the block stays
+    this plugin's and its next release restores the start."""
+    p = plugin(gateway)
+    async with served(p) as link:
+        await act(link, "dhw/block", "activate")
+        stocked.not_retained.add(47044)
+        kept = await act(link, "dhw/block", "release")
+        assert (kept.stage, kept.detail) == ("dropped", "accepted, but the start still reads 35")
+        assert p.blocks == {"hp1/dhw/block": {"register": 47044, "value": 45.0, "mode": 1}}
+        stocked.not_retained.clear()
+        assert (await act(link, "dhw/block", "release")).stage == "device_accepted"
+    assert stocked.registers[47044] == 450
+    assert p.blocks == {}
+
+
 async def test_the_start_and_stop_under_standard_names(stocked: SimPump, gateway: Gateway) -> None:
     """The current mode's; while the block lowers the start, what its release restores;
     none in Smart Control. The pool's as they are."""

@@ -122,6 +122,84 @@ def test_the_block_holds_off_charges_for_hours(tmp_path: Path) -> None:
     run(s, body)
 
 
+def lapsed(path: Path) -> list[tuple[object, object]]:
+    rows = [e for e in audited(path) if e["what"] == "setting.lapsed"]
+    return [(e["outcome"], e["details"]["believed"]) for e in rows]  # type: ignore[index]
+
+
+def test_a_block_the_pump_didnt_take_is_activated_again(tmp_path: Path) -> None:
+    """As on 2026-12-15: the pump takes the block's write and no 0x6C comes, its start left
+    as it was. Read at once, the block isn't taken as active, so the next request sends it
+    again. One the pump said it took, but didn't, is found before the next round."""
+    s = scenario().set({47050: 0})
+
+    async def body() -> None:
+        sim = Sim(s, tmp_path, settings={"dhw/block": "control"})
+        ref = "pump:hp1/dhw/block"
+        async with running(sim):
+            sim.bus.unapplied[47044] = "unknown"
+            lost = await sim.act("dhw/block", "activate")
+            assert (lost.outcome, lost.detail) == ("timeout", "taken by the pump, but no 0x6C came")
+            assert sim.plant.registers[47044] == s16(45.0)
+            assert not sim.executor.claims[ref].active
+            assert lapsed(tmp_path) == [("released", "activated")]
+            await sim.advance(900)  # the shortest time between two changes, from the lost one
+            again = await sim.act("dhw/block", "activate")
+            assert again.outcome == "awaiting_effect"
+            assert sim.plant.registers[47044] == s16(35.0)
+            await sim.executor.confirm_blocks()
+            assert sim.executor.claims[ref].active  # in place: nothing more recorded
+            assert len(lapsed(tmp_path)) == 1
+            released = await sim.act("dhw/block", "release")
+            assert released.outcome == "awaiting_effect"
+            await sim.advance(900)
+            sim.bus.unapplied[47044] = "accepted"
+            kept = await sim.act("dhw/block", "activate")
+            assert kept.outcome == "awaiting_effect"  # the pump said it took it
+            assert sim.executor.claims[ref].active
+            await sim.executor.confirm_blocks()
+            assert not sim.executor.claims[ref].active
+            assert lapsed(tmp_path)[-1] == ("released", "activated")
+
+    run(s, body)
+
+
+def test_a_block_the_pump_kept_after_its_release_is_released_again(tmp_path: Path) -> None:
+    """The pump says it took the release and keeps the block's start: the plugin reads it
+    back, so the block stays Thermaestro's, active, and its next release restores the start.
+    Where its fate isn't known and the pump has the start back, the release took."""
+    s = scenario().set({47050: 0})
+
+    async def body() -> None:
+        sim = Sim(s, tmp_path, settings={"dhw/block": "control"})
+        ref = "pump:hp1/dhw/block"
+        async with running(sim):
+            await sim.act("dhw/block", "activate")
+            sim.bus.unapplied[47044] = "accepted"
+            kept = await sim.act("dhw/block", "release")
+            assert (kept.outcome, kept.detail) == (
+                "dropped",
+                "accepted, but the start still reads 35",
+            )
+            assert sim.plant.registers[47044] == s16(35.0)
+            assert sim.executor.claims[ref].active
+            released = await sim.act("dhw/block", "release")
+            assert released.outcome == "awaiting_effect"
+            assert sim.plant.registers[47044] == s16(45.0)
+            await sim.advance(900)
+            activated = await sim.act("dhw/block", "activate")
+            assert activated.outcome == "awaiting_effect"
+            # As if the pump took the release whose answer was lost.
+            sim.plant.registers[47044] = s16(45.0)
+            sim.bus.unapplied[47044] = "unknown"
+            unknown = await sim.act("dhw/block", "release")
+            assert unknown.outcome == "timeout"
+            assert not sim.executor.claims[ref].active  # read at once: it took
+            assert lapsed(tmp_path) == []
+
+    run(s, body)
+
+
 def test_price_adaption_must_be_confirmed_off(tmp_path: Path) -> None:
     """Until the household says the pump's built-in price adaption is off, the offset is
     Thermaestro's to read, not to change."""

@@ -492,6 +492,8 @@ class Derived:
     """A setting read from the pump, not worked out from the brine."""
     switch: bool = False
     """On or off: its value is True or False, with no unit."""
+    held: bool = False
+    """Whether the hot-water block is in place, worked out from the current mode's start."""
 
 
 def register_derived(
@@ -729,6 +731,8 @@ class Family:
         found += self.unit_registers
         if "dhw" in out.nodes and self.hot_water_mode == HOT_WATER_MODE:
             found += TANK_REGISTERS
+        if f"dhw/x.nibe.{HOT_WATER_MODE}" in out.points:  # as the block is offered
+            found.append(BLOCK_HELD)
         for number in out.pools:
             if f"pool{number}" in out.nodes:
                 found += pool_registers(self.pools[number - 1])
@@ -817,6 +821,22 @@ TANK_REGISTERS = (
 )
 """The tank's start and stop as the household has them, where the pump has a mode, and
 the periodic increase's stop."""
+HOT_WATER_BLOCK = "dhw/block"
+BLOCK_HELD = Derived(
+    "dhw/x.nibe.block.held",
+    (HOT_WATER_MODE, *MODE_STARTS.values()),
+    "",
+    1.0,
+    "calculated",
+    (
+        "whether the hot-water block is in place: the current mode's start reads the block's"
+        " start, under a block Thermaestro activated there",
+    ),
+    by_mode=MODE_STARTS,
+    switch=True,
+    held=True,
+)
+"""Where the hot-water block is offered: whether it is in place."""
 HEATING_STOP = 47375
 UNIT_REGISTERS = (
     register_derived(
@@ -1073,6 +1093,7 @@ def settings(
                     ),
                     competing_features=(SCHEDULE, *priced),
                     touches=tuple(f"x.nibe.{r}" for r in sorted(starts)),
+                    held=f"{UNIT}/{BLOCK_HELD.path}",
                 ),
                 starts=MODE_STARTS,
             )

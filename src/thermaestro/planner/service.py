@@ -86,6 +86,7 @@ log = logging.getLogger(__name__)
 PLANNING = mark("Planning")
 SUMMING_UP = mark("Making the daily summary")
 WATCHING = mark("Watching for events")
+CONFIRMING = mark("Checking the blocks against the devices")
 EVALUATING = mark("Evaluating the requests in the plan")
 STORING = mark("Storing the round's decisions")
 READING_AHEAD = mark("Reading the temperature forecast for heating ahead")
@@ -365,6 +366,13 @@ class Planner:
             # The plugins are still coming up: deciding, evaluating or reporting now would go
             # by an empty or partial house (rooms not yet read, a pump not yet described).
             return None
+        try:
+            # Decided from what the devices have: a block that didn't take is activated again.
+            await self._executor.confirm_blocks()
+        except Exception as e:  # noqa: BLE001 - logged and raised as an event
+            failures.failed("planning.confirm", CONFIRMING, e, logger=log)
+        else:
+            failures.worked("planning.confirm")
         sit = replace(await self.gather(), slot=slot)
         await self._observe(sit)
         if self._watch is not None:

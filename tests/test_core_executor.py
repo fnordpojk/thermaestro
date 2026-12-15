@@ -495,6 +495,124 @@ async def test_a_release_whose_fate_isnt_known_leaves_the_block_to_restore(
         assert [a.op for a in r.device.acts] == ["activate", "release", "release"]
 
 
+def lapses(r: Rig) -> list[tuple[object, object]]:
+    rows = [e for e in audited(r) if e["what"] == "setting.lapsed"]
+    return [(e["outcome"], e["details"]["believed"]) for e in rows]  # type: ignore[index]
+
+
+async def test_a_block_whose_activation_didnt_take_is_found_at_once(tmp_path: Path) -> None:
+    """Its fate isn't known and the device didn't take it: read at once, it isn't taken as
+    active, recorded and raised, so the planner activates it again."""
+    async with rig(tmp_path, {BLOCK: "control"}) as r:
+        events = r.executor.events = Events(r.db)
+        r.device.unknowing.add("hp1/block")
+        lost = await r.executor.act(BLOCK, "activate", who="planner")
+        assert lost.outcome == "timeout"
+        assert not r.executor.claims[BLOCK].active
+        assert lapses(r) == [("released", "activated")]
+        [raised] = await events.since(0, "setting.lapsed:")
+        assert (raised.key, raised.args) == (f"setting.lapsed:{BLOCK}", {"setting": BLOCK})
+        assert raised.message == executor_module.LAPSED[False]
+        r.device.unknowing.clear()
+        r.clock[0] += 900  # past the shortest time between two changes, from the lost one
+        again = await r.executor.act(BLOCK, "activate", who="planner")
+        assert again.outcome == "awaiting_effect"
+        assert r.device.active == {"hp1/block"}
+        assert r.executor.claims[BLOCK].active
+
+
+async def test_a_write_whose_fate_wasnt_known_and_took_is_settled_quietly(
+    tmp_path: Path,
+) -> None:
+    """Its fate isn't known, and the device has it: nothing to record but the write."""
+    async with rig(tmp_path, {BLOCK: "control"}) as r:
+        r.device.unknown_after_apply.add("hp1/block")
+        took = await r.executor.act(BLOCK, "activate", who="planner")
+        assert took.outcome == "timeout"
+        assert r.executor.claims[BLOCK].active
+        released = await r.executor.act(BLOCK, "release", who="planner")
+        assert released.outcome == "timeout"
+        assert not r.executor.claims[BLOCK].active
+        assert r.device.active == set()
+        assert lapses(r) == []
+
+
+@pytest.mark.parametrize("undone", ["not_kept", "undone"])
+async def test_a_block_not_in_place_before_a_round_is_released_in_the_claim(
+    tmp_path: Path, undone: str
+) -> None:
+    """Accepted and not kept, or undone later at the device with no write anyone sees:
+    the check before the planner's round finds it, so the planner activates it again."""
+    async with rig(tmp_path, {BLOCK: "control"}) as r:
+        if undone == "not_kept":
+            r.device.not_retained.add("hp1/block")
+        await r.executor.act(BLOCK, "activate", who="planner")
+        if undone == "undone":
+            r.device.active.discard("hp1/block")
+        assert r.executor.claims[BLOCK].active
+        await r.executor.confirm_blocks()
+        assert not r.executor.claims[BLOCK].active
+        assert lapses(r) == [("released", "activated")]
+        await r.executor.confirm_blocks()
+        assert len(lapses(r)) == 1  # as the device has it now: nothing more
+
+
+async def test_a_block_still_in_place_after_its_release_is_active_in_the_claim(
+    tmp_path: Path,
+) -> None:
+    """The release was accepted and not kept: the block is still in place, so the planner
+    releases it again."""
+    async with rig(tmp_path, {BLOCK: "control"}) as r:
+        await r.executor.act(BLOCK, "activate", who="planner")
+        r.device.not_retained.add("hp1/block")
+        await r.executor.act(BLOCK, "release", who="planner")
+        assert not r.executor.claims[BLOCK].active
+        await r.executor.confirm_blocks()
+        assert r.executor.claims[BLOCK].active
+        assert lapses(r) == [("activated", "released")]
+        r.device.not_retained.clear()
+        await r.executor.act(BLOCK, "release", who="planner")
+        assert r.device.active == set()
+
+
+@pytest.mark.parametrize("waiting", ["pending", "drift"])
+async def test_a_block_is_left_to_what_already_decides_it(tmp_path: Path, waiting: str) -> None:
+    """A change whose fate is still being found, or a block released to the household for a
+    change Thermaestro didn't make: what the device reads doesn't decide it here."""
+    async with rig(tmp_path, {BLOCK: "control"}) as r:
+        await r.executor.act(BLOCK, "activate", who="planner")
+        r.device.active.discard("hp1/block")
+        claim = r.executor.claims[BLOCK]
+        if waiting == "pending":
+            claim.pending = {"op": "activate", "params": {}}
+        else:
+            claim.drift = "someone else changed it"
+        await r.executor.confirm_blocks()
+        assert claim.active
+        assert lapses(r) == []
+
+
+async def test_a_block_is_checked_only_in_active_and_with_a_fresh_reading(
+    tmp_path: Path,
+) -> None:
+    """In Shadow nothing was written, so there is nothing to check; a reading from before
+    the check says nothing of the device now, and changes nothing."""
+    async with rig(tmp_path, {BLOCK: "shadow"}) as r:
+        await r.executor.act(BLOCK, "activate", who="planner")
+        before = len(r.device.read_after)
+        await r.executor.confirm_blocks()
+        assert len(r.device.read_after) == before
+        assert r.executor.claims[BLOCK].active
+    (tmp_path / "b").mkdir()
+    async with rig(tmp_path / "b", {BLOCK: "control"}) as r:
+        await r.executor.act(BLOCK, "activate", who="planner")
+        r.device.active.discard("hp1/block")
+        r.device.stale["x.fake.held"] = False  # as read an hour ago
+        await r.executor.confirm_blocks()
+        assert r.executor.claims[BLOCK].active
+        assert lapses(r) == []
+
+
 async def test_leaving_control_restores_the_setting(tmp_path: Path) -> None:
     async with rig(tmp_path, {OFFSET: "control"}) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")

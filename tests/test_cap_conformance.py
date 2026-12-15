@@ -90,6 +90,8 @@ async def test_conforms_over_tcp_from_its_own_process(short_dir: Path) -> None:
     [
         ("wrong-unit", "describe"),
         ("made-up-name", "describe"),
+        ("held-by-nothing", "describe"),
+        ("setting-held", "describe"),
         ("unknown-reads-good", "read.unknown"),
         ("act-accepts-anything", "act.unknown"),
         ("keeps-updating", "subscribe"),

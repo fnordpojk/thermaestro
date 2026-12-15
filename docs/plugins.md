@@ -67,6 +67,8 @@ A controlled setting also says how a change can be checked (`verify`):
 - `effect`: watch a point for a stated expectation;
 - `none`: it can't be checked.
 
+A block may also name a point that reads true while it is in place on the device and false while it isn't (`held`), which the plugin reads anew when asked with `after`. The core reads it before each round of the planner and right after a block's write whose fate isn't known. Where it disagrees with what the core believes, the core follows the point and records `setting.lapsed`. A block that didn't take, or was undone, is activated again; one still in place after its release, released again.
+
 The rest of a controlled setting's description says how it behaves: its parameters and their ranges, whether it works at all, its preconditions, whether it is stored or volatile or leased, what happens when a lease lapses, wear (such as flash memory), the shortest time between changes, the delay before its effect shows, features of the device that move the same thing, and anything outside software that overrides it.
 
 ### Knowledge
@@ -163,8 +165,8 @@ A plugin answers a request it can't serve with `error`, with the code `version`,
 These lines were produced by the message types themselves:
 
 ```json
-{"type":"hello","id":1,"protocol":"thermaestro-cap","version":"0.15","role":"core","plugin":null,"plugin_version":null,"features":["subscribe","forecast","write","notify"]}
-{"type":"hello","id":1,"protocol":"thermaestro-cap","version":"0.15","role":"plugin","plugin":"omie","plugin_version":"0.1.0","features":["subscribe"]}
+{"type":"hello","id":1,"protocol":"thermaestro-cap","version":"0.16","role":"core","plugin":null,"plugin_version":null,"features":["subscribe","forecast","write","notify"]}
+{"type":"hello","id":1,"protocol":"thermaestro-cap","version":"0.16","role":"plugin","plugin":"omie","plugin_version":"0.1.0","features":["subscribe"]}
 {"type":"read","id":3,"points":["hp1/dhw/temp.top"],"after":null}
 {"type":"values","id":3,"values":[{"point":"hp1/dhw/temp.top","value":52.3,"unit":"degC","raw":null,"t_observed":"2026-10-09T12:00:00Z","t_received":"2026-10-09T12:00:00Z","quality":"good","source":"measured","resolution":null,"why":null}]}
 {"type":"act","id":4,"setting":"hp1/dhw/block","op":"activate","params":{},"baseline":null}
@@ -185,7 +187,7 @@ Times are ISO 8601 with a time zone. Fields with defaults may be left out.
 
 ### The JSON Schema
 
-For plugins written in other languages, the JSON Schema of every message is [`src/thermaestro/cap/data/thermaestro-cap-0.15.schema.json`](../src/thermaestro/cap/data/thermaestro-cap-0.15.schema.json). It is generated from the message types:
+For plugins written in other languages, the JSON Schema of every message is [`src/thermaestro/cap/data/thermaestro-cap-0.16.schema.json`](../src/thermaestro/cap/data/thermaestro-cap-0.16.schema.json). It is generated from the message types:
 
 ```sh
 uv run python scripts/make-capschema.py          # write it
@@ -196,7 +198,7 @@ The test suite fails if the checked-in copy differs from the types.
 
 ### Versions
 
-The protocol is `thermaestro-cap`, version `0.15`. The core says `hello` first, and the plugin answers with its own, naming itself (`plugin`, matching `^[a-z0-9_]+$`) and its version. The versions must be the same: a plugin answers another version with error `version`, and the core refuses a plugin that answers with another. `0.11` renamed what was a lever to a setting (`Described.settings`, an act's `setting`), the kinds `hold` and `trigger` to `block` and `one_shot`, and the ops `engage` and `fire` to `activate` and `start`; `0.12` renamed a transport's `deadman` to `failsafe`, the message `deadman.fired` to `failsafe.triggered` and its `fired` to `triggered`; `0.13` renamed the node kind `addition` to `auxiliary`, and its points and settings with it; `0.14` renamed the fail-safe timeout's outcome `put_back` to `restored`; `0.15` added an act's `failsafe_required`. Since `0.11` each version renamed what the one before it sends, or asked for what it can't keep, so a plugin and a core talk only at the same version. Up to `0.10`, a plugin speaking an older minor version still talked to a newer core: `0.2` added the provider description and the forecast fields of `SeriesInfo`, `0.3` the `write` message, offered with the `write` feature, `0.4` a node's `rating`, `0.5` the `notify.targets` and `notify` messages, offered with the `notify` feature, `0.6` a climate system's `offset_step_k` in its rating, `0.7` an act's `baseline` and the message saying what a fail-safe timeout did, for a route with one, `0.8` the `baseline` op, a baseline chosen anew for that fail-safe timeout, `0.9` that message's `put`, what the fail-safe timeout may have restored in place of the baseline, and `0.10` `put` as a list of every value it may have written, its entry's own included; a single value, as `0.9` sends it, is still taken.
+The protocol is `thermaestro-cap`, version `0.16`. The core says `hello` first, and the plugin answers with its own, naming itself (`plugin`, matching `^[a-z0-9_]+$`) and its version. The versions must be the same: a plugin answers another version with error `version`, and the core refuses a plugin that answers with another. `0.11` renamed what was a lever to a setting (`Described.settings`, an act's `setting`), the kinds `hold` and `trigger` to `block` and `one_shot`, and the ops `engage` and `fire` to `activate` and `start`; `0.12` renamed a transport's `deadman` to `failsafe`, the message `deadman.fired` to `failsafe.triggered` and its `fired` to `triggered`; `0.13` renamed the node kind `addition` to `auxiliary`, and its points and settings with it; `0.14` renamed the fail-safe timeout's outcome `put_back` to `restored`; `0.15` added an act's `failsafe_required`; `0.16` added a block's `held`, the point that says whether it is in place. Since `0.11` each version renamed what the one before it sends, or asked for what it can't keep, so a plugin and a core talk only at the same version. Up to `0.10`, a plugin speaking an older minor version still talked to a newer core: `0.2` added the provider description and the forecast fields of `SeriesInfo`, `0.3` the `write` message, offered with the `write` feature, `0.4` a node's `rating`, `0.5` the `notify.targets` and `notify` messages, offered with the `notify` feature, `0.6` a climate system's `offset_step_k` in its rating, `0.7` an act's `baseline` and the message saying what a fail-safe timeout did, for a route with one, `0.8` the `baseline` op, a baseline chosen anew for that fail-safe timeout, `0.9` that message's `put`, what the fail-safe timeout may have restored in place of the baseline, and `0.10` `put` as a list of every value it may have written, its entry's own included; a single value, as `0.9` sends it, is still taken.
 
 ## Running a plugin
 

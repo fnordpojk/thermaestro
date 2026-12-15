@@ -128,6 +128,17 @@ TRIGGERED = {
     ),
 }
 """What a fail-safe timeout in a controlled setting's route did, by its outcome."""
+LAPSED = {
+    False: mark(
+        "%(setting)s isn't in place on the device, though Thermaestro had it activated:"
+        " the planner decides again"
+    ),
+    True: mark(
+        "%(setting)s is still in place on the device, though Thermaestro had it released:"
+        " the planner decides again"
+    ),
+}
+"""A block found otherwise than Thermaestro had it, by what its `held` point reads."""
 
 Outcome = Literal[
     "verified",
@@ -770,7 +781,11 @@ class Executor:
         resolved = claim.pending is None and result.outcome in TAKEN
         if resolved and not restoring and ref in self._unrestored:
             await self._restored(ref)  # the planner has it again
-        return await self._record(ref, op, params, who, why, mode, result, found)
+        recorded = await self._record(ref, op, params, who, why, mode, result, found)
+        if unknown and setting.held is not None and op in ("activate", "release"):
+            # Taken as taken only until the device says: read now, not at the next round.
+            await self._confirm(ref, setting, asked=op == "activate")
+        return recorded
 
     async def _write(
         self, ref: str, instance: str, point: str, value: float, who: str, why: str | None
@@ -1252,10 +1267,13 @@ class Executor:
     ) -> Envelope | None:
         """A good reading of the controlled setting's point taken after `since`, asked of the
         device; None where there is none (its plugin down, no answer, only older readings)."""
+        return await self._read_point(ref, setting.verify.point, since)
+
+    async def _read_point(self, ref: str, point: str | None, since: float) -> Envelope | None:
+        """A good reading of `point`, of the controlled setting's device, taken after `since`."""
         instance, _ = split(ref)
         found = self._host.instances.get(instance)
         link = found.link if found is not None and found.state is State.UP else None
-        point = setting.verify.point
         if link is None or point is None:
             return None
         after = _not_before(since)
@@ -1264,6 +1282,60 @@ class Executor:
         except (TimeoutError, CapError, Closed):
             return None
         return next((e for e in answer.values if e.quality == "good" and _after(e, after)), None)
+
+    async def confirm_blocks(self) -> None:
+        """Before the planner decides: each block in Active that names a `held` point, checked
+        against the device (`_confirm`), so the planner decides from what the device has."""
+        for ref in list(self.claims):
+            setting = self.setting(ref)
+            if setting is None or setting.held is None:
+                continue
+            async with self._lock(ref):
+                await self._confirm(ref, setting)
+
+    async def _confirm(
+        self, ref: str, setting: ControlledSetting, asked: bool | None = None
+    ) -> None:
+        """A block as Thermaestro has it, checked against a reading of its `held` point taken
+        now. Where they disagree, the device's state is taken. Right after a write whose fate
+        wasn't known (`asked`: what it asked for), a reading that agrees with the write only
+        settles that; any other disagreement means the block didn't take, or was undone or
+        left in place by something else, and is recorded and raised, so the planner decides
+        again: it activates the block again, or releases it again. A reading that can't be
+        had changes nothing: the next round reads it again."""
+        claim = self.claims.get(ref)
+        if (
+            claim is None
+            or claim.mode != "control"
+            or claim.drift is not None
+            or claim.pending is not None
+            or setting.kind != "block"
+        ):
+            return
+        back = await self._read_point(ref, setting.held, self._clock())
+        if back is None or not isinstance(back.value, bool):
+            return
+        held = back.value
+        if held == claim.active:
+            return
+        believed = claim.active
+        claim.active = held
+        await self._save(claim)
+        if held == asked:
+            log.info("%s: the write whose fate wasn't known took", ref)
+            return
+        log.warning("%s: Thermaestro had it %s, the device %s", ref, _state(believed), _state(held))
+        args = {"setting": ref}
+        await self._audit.record(
+            "core",
+            "setting.lapsed",
+            outcome=_state(held),
+            details={**args, "believed": _state(believed)},
+        )
+        if self.events is not None:
+            await self.events.moment(
+                f"setting.lapsed:{ref}", Raise("setting.lapsed", ref, LAPSED[held], args)
+            )
 
     async def _record(
         self,
@@ -1914,6 +1986,10 @@ def _candidates(pending: dict[str, Any], param: Param | None, now: Value | None)
         if same(now, value, param):
             return value  # type: ignore[no-any-return]
     return None
+
+
+def _state(active: bool) -> str:
+    return "activated" if active else "released"
 
 
 def _readable(setting: ControlledSetting, op: Op) -> bool:

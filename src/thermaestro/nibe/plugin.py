@@ -32,7 +32,7 @@ import os
 import re
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
@@ -908,12 +908,19 @@ class NibePlugin:
             after = clock.monotonic() - (_now() - request.after).total_seconds()
             for path in request.points:
                 definition = self._definition(path)
-                if definition is None:
-                    continue
-                if definition.register in self.pushed:
-                    await self._wait_for(definition.register, after)
+                derived = self._derived(path) if definition is None else None
+                # A point worked out from registers is read anew from them all.
+                if definition is not None:
+                    registers: tuple[int, ...] = (definition.register,)
+                elif derived is not None:
+                    registers = derived.inputs
                 else:
-                    await self._read(definition.register, after=after)
+                    continue
+                for register in registers:
+                    if register in self.pushed:
+                        await self._wait_for(register, after)
+                    else:
+                        await self._read(register, after=after)
         found = [self.envelope(path) for path in request.points]
         if request.after is None:
             return found
@@ -1013,6 +1020,48 @@ class NibePlugin:
         liters_per_s = flow * speed / self.gateway.brine_flow_at / 60
         return liters_per_s * profile.BRINE_HEAT[self.gateway.brine_mix] * (brine_in - brine_out)
 
+    def _held_envelope(self, path: str, d: profile.Derived) -> Envelope:
+        """Whether the hot-water block is in place: the current mode's start reads a block's
+        start, behind either route, under a block this plugin activated on that start. A
+        mode with no start of its own (Smart Control) has no block in place."""
+        now = _now()
+        values = self._snapshot().values
+        mode_register = d.inputs[0]
+        mode = values.get(mode_register)
+        if mode_register not in self._samples or mode is None:
+            return _missing(path, now, "the hot-water mode isn't read yet")
+        register = (d.by_mode or {}).get(int(mode))
+        held = False
+        read = [mode_register]
+        if register is not None:
+            value = values.get(register)
+            if register not in self._samples or value is None:
+                return _missing(path, now, "the start temperature isn't read yet")
+            read.append(register)
+            stored = self.blocks.get(f"{profile.UNIT}/{profile.HOT_WATER_BLOCK}")
+            held = (
+                stored is not None
+                and int(stored["register"]) == register
+                and _lowered(value, stored)
+            )
+        oldest = min((self._samples[r] for r in read), key=lambda s: s.t)
+        quality: Quality = "good"
+        why = None
+        if clock.monotonic() - oldest.t > POLLED_FRESHNESS_S:
+            ago = durations.text(int(clock.monotonic() - oldest.t))
+            quality, why = "stale", f"last read {ago} ago"
+        return Envelope(
+            point=path,
+            value=held,
+            unit=None,
+            t_observed=oldest.wall,
+            t_received=oldest.wall,
+            quality=quality,
+            source=d.source,
+            resolution=d.resolution,
+            why=why,
+        )
+
     def _register_envelope(self, path: str, d: profile.Derived) -> Envelope:
         """A setting under its standard name: for one that follows the hot-water mode, the
         current mode's; while a block of this plugin's lowers it, what its release
@@ -1054,6 +1103,8 @@ class NibePlugin:
         )
 
     def _derived_envelope(self, path: str, d: profile.Derived) -> Envelope:
+        if d.held:
+            return self._held_envelope(path, d)
         if d.register:
             return self._register_envelope(path, d)
         now = _now()
@@ -1409,7 +1460,19 @@ class NibePlugin:
                 clock.monotonic(),
                 (),
             )
-        outcome = await self._write(spec, int(stored["register"]), stored["value"])
+        register = int(stored["register"])
+        outcome = await self._write(spec, register, stored["value"])
+        if outcome.result is WriteResult.ACCEPTED and spec.starts is not None:
+            # Accepted isn't applied: a block the pump still has stays this plugin's, so it
+            # can be released again, and it isn't counted as released.
+            with contextlib.suppress(Refused):
+                now = await self._fresh(register)
+                if _lowered(now, stored):
+                    return replace(
+                        outcome,
+                        result=WriteResult.NOT_TAKEN,
+                        why=f"accepted, but the start still reads {now:g}",
+                    )
         if outcome.result is WriteResult.ACCEPTED:
             self.blocks.pop(spec.path, None)
             await self._save()
@@ -2261,6 +2324,14 @@ def _register_value(spec: profile.Spec, value: object) -> float | int:
 
 def _same(a: float | int, b: float | int) -> bool:
     return abs(a - b) < 1e-6
+
+
+def _lowered(start: float | int, stored: dict[str, Any]) -> bool:
+    """Whether a start under a stored block reads as the block left it: a block's start,
+    behind either route (it may have changed since), and not the one its release restores,
+    which may be a block's start too."""
+    starts = (profile.block_start(True), profile.block_start(False))
+    return not _same(start, stored["value"]) and any(_same(start, s) for s in starts)
 
 
 def _now() -> datetime:

@@ -363,6 +363,10 @@ def _tree_problems(d: Described, plugin: str) -> Iterable[str]:
     for setting in d.settings:
         if setting.verify.point is not None and setting.verify.point not in points:
             yield f"{setting.path} verifies by {setting.verify.point}, which isn't described"
+        if setting.held is not None and setting.kind != "block":
+            yield f"{setting.path} names a held point, but only a block has one"
+        elif setting.held is not None and setting.held not in points:
+            yield f"{setting.path} is held by {setting.held}, which isn't described"
     ids = [s.id for s in d.series]
     if len(ids) != len(set(ids)):
         yield "a series id twice"

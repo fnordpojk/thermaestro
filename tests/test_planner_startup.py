@@ -475,6 +475,14 @@ async def test_a_paused_round_asks_its_restores_before_the_plan(
         async def nothing(*args: Any, **kwargs: Any) -> None:
             return None
 
+        unread = False
+
+        async def confirm() -> None:
+            order.append("confirm blocks")
+            if unread:
+                raise RuntimeError("the pump didn't answer")
+
+        p._executor = cast(Any, SimpleNamespace(confirm_blocks=confirm))
         p.gather = gathered  # type: ignore[method-assign]
         p._observe = nothing  # type: ignore[method-assign]
         p.optimizer.run = run  # type: ignore[method-assign]
@@ -485,7 +493,14 @@ async def test_a_paused_round_asks_its_restores_before_the_plan(
         plan = await p.round()
         assert plan is not None
         assert plan.decisions == restore
-        assert order == ["ask restore", "solve 00:20", "evaluate", "keep, rules driving"]
+        # The blocks checked against the pump first: decided from what it has.
+        assert order == [
+            "confirm blocks",
+            "ask restore",
+            "solve 00:20",
+            "evaluate",
+            "keep, rules driving",
+        ]
         assert p.optimized is plans[NOW]
         # A paused round that fails asking its restore; then the pause is over.
         order.clear()
@@ -493,6 +508,8 @@ async def test_a_paused_round_asks_its_restores_before_the_plan(
         with pytest.raises(RuntimeError):
             await p.round()
         failing, paused, now = False, False, NOW + timedelta(minutes=1)
+        order.clear()
+        unread = True  # a check that fails doesn't stop the round
         await p.round()
-        assert order == ["solve 00:21", "evaluate", "keep, optimizer driving"]
+        assert order == ["confirm blocks", "solve 00:21", "evaluate", "keep, optimizer driving"]
         assert p.optimized is plans[now]

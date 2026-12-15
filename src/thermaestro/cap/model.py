@@ -368,6 +368,10 @@ class ControlledSetting(Model):
     touches: tuple[str, ...] = ()
     """The datapoints it writes, in the plugin's own terms. Thermaestro can't take control of
     two controlled settings whose lists overlap at the same time."""
+    held: Path | None = None
+    """For a block: a point that reads true while the block is in place on the device and
+    false while it isn't, read anew when asked (protocol 0.16). The core checks what it
+    believes against it, so a block that didn't take, or was undone, is decided again."""
     baseline: bool | None = None
     """Whether the core records what it found before the first use; by default it does
     for the `setting` and `block` kinds."""

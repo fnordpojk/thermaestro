@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Thermaestro 0.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-08 23:36+0100\n"
+"POT-Creation-Date: 2026-12-15 23:32+0100\n"
 "PO-Revision-Date: 2026-10-08 02:28+0200\n"
 "Last-Translator: \n"
 "Language: sv\n"
@@ -338,6 +338,22 @@ msgid "%(setting)s couldn't be restored to its original value (%(why)s): it is t
 msgstr ""
 "%(setting)s kunde inte återställas till sitt ursprungliga värde (%(why)s): det görs "
 "nya försök"
+
+#, python-format
+msgid ""
+"%(setting)s is still in place on the device, though Thermaestro had it released: the "
+"planner decides again"
+msgstr ""
+"%(setting)s är fortfarande på plats i enheten, fast Thermaestro hade släppt den: "
+"planeraren beslutar igen"
+
+#, python-format
+msgid ""
+"%(setting)s isn't in place on the device, though Thermaestro had it activated: the "
+"planner decides again"
+msgstr ""
+"%(setting)s är inte på plats i enheten, fast Thermaestro hade aktiverat den: "
+"planeraren beslutar igen"
 
 #, python-format
 msgid "%(setting)s was released: %(why)s"
@@ -930,6 +946,9 @@ msgstr "Kontrollerat %(when)s."
 #, python-format
 msgid "Checked against %(series)s: the same in all %(n)s quarters."
 msgstr "Kontrollerat mot %(series)s: samma i alla %(n)s kvartar."
+
+msgid "Checking the blocks against the devices"
+msgstr "Kontrollen av spärrarna mot enheterna"
 
 #, python-format
 msgid "Choose entities from %(url)s"
