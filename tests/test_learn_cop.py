@@ -493,17 +493,18 @@ async def _charge_days(
     cut: tuple[float, float] | None = None,
     quiet: tuple[float, float] | None = None,
     drawn: tuple[float, float] | None = None,
-    passed_over: bool = False,
+    tank_day: str = "read",
 ) -> list[tuple[bool, int, list[float]]]:
     """2026-01-13 read for the COP at each of `nows` (hours from its midnight), the demand
     as `changes` ("?" a reading that isn't good), a reading a minute of every point except
     within `cut`, and of the tank's two sensors except within `quiet` too; a draw as the
-    tank's learner would have stored it, where `drawn`, and the day passed over by it, where
-    `passed_over`. The compressor runs while the demand is on hot water. The top is 50 °C
+    tank's learner would have stored it, where `drawn`, and the day as it stored it: "read",
+    "gap" (passed over) or "none" (never read, only the day after). The compressor runs while
+    the demand is on hot water. The top is 50 °C
     throughout; the charge sensor 45 °C, 40 °C while charging, and from a charge's end back
     up over 15 minutes to 46 °C. After each: whether the day was read, the days stored, and
     the charges' rises."""
-    from datetime import date
+    from datetime import date, timedelta
 
     from thermaestro.core.values import Key
     from thermaestro.learn import tank
@@ -566,13 +567,25 @@ async def _charge_days(
                 demands,
             )
         )
-        if passed_over:
-            gap = records.Gap(day=day, skipped="gap")
-            await db.run(
-                lambda tr: records.keep(
-                    tr, "dev:hp1/dhw", [records.row(records.TANK_DAY, day0, gap)]
-                )
+        stored: records.TankDay | records.Gap | None = None
+        if tank_day in ("read", "none"):
+            stored = records.TankDay(
+                day=day if tank_day == "read" else day + timedelta(days=1),
+                hourly=[0.0] * 24,
+                predicted=None,
+                baseline=None,
+                draws=0 if drawn is None else 1,
+                drawn=0.0 if drawn is None else 2.0,
+                charges=1,
+                k=0.0,
+                opens=0.3,
+                season=1.0,
             )
+        elif tank_day == "gap":
+            stored = records.Gap(day=day, skipped="gap")
+        if stored is not None:
+            tank_row = records.row(records.TANK_DAY, tank.bounds(stored.day, UTC)[0], stored)
+            await db.run(lambda tr: records.keep(tr, "dev:hp1/dhw", [tank_row]))
         if drawn is not None:
             d0, d1 = day0 + drawn[0] * h, day0 + drawn[1] * h
             draw = records.DrawObserved(start=d0, end=d1, size=2.0)
@@ -647,10 +660,14 @@ async def test_a_rise_isnt_read_after_the_next_charge_or_a_draw_began(tmp_path: 
 
 
 async def test_no_rise_is_read_where_draws_werent_looked_for(tmp_path: Path) -> None:
-    """The tank's learner passed the day over for a gap in its readings, so it found no
-    draws in it: one could have come just after the charge, and the rise isn't read."""
-    [read] = await _charge_days(tmp_path, EVENING, [26.0], passed_over=True)
-    assert read == (True, 1, [])
+    """The tank's learner passed the day over for a gap in its readings, or never read it
+    (its readings began after the day's start, so it began with the next day): either way
+    no draws were looked for in it, one could have come just after the charge, and the rise
+    isn't read. The day is still read, for the hours of heating."""
+    [gap] = await _charge_days(tmp_path / "a", EVENING, [26.0], tank_day="gap")
+    assert gap == (True, 1, [])
+    [unread] = await _charge_days(tmp_path / "b", EVENING, [26.0], tank_day="none")
+    assert unread == (True, 1, [])
 
 
 async def test_a_charge_whose_stop_wasnt_observed_isnt_learned_from(tmp_path: Path) -> None:

@@ -40,7 +40,7 @@ from .hotwater import LOSS, house
 from .inputs import Span, intersect, seconds, spans, states
 from .meters import pump_meters
 from .model import Learned, State, mark
-from .records import CopCharge, CopDay, CopRun, Gap
+from .records import CopCharge, CopDay, CopRun, TankDay
 from .store import Learnings
 
 log = logging.getLogger(__name__)
@@ -233,8 +233,9 @@ class Efficiency:
         on_heat = intersect(ran, spans(demand, until, lambda s: s.text == "heating"))
         draws = await self._draws(keys.tank, since, until) if keys.tank else []
         # Draws are known only where the tank's learner looked for them: up to the day's end
-        # (the next day's are found once it is read), and not on a day it passed over.
-        looked = keys.tank is not None and not await self._passed_over(keys.tank, start)
+        # (the next day's are found once it is read), and only on a day it read whole, not
+        # one it passed over or never read.
+        looked = keys.tank is not None and await self._tank_read(keys.tank, start)
         rows = [records.row(records.COP_DAY, start, CopDay(day=day))]
         for c in found:
             settled = c.end + tank.SETTLE_S
@@ -417,11 +418,12 @@ class Efficiency:
         value = found.value if found is not None else None
         return float(value) if isinstance(value, int | float) else 0.0
 
-    async def _passed_over(self, tank_scope: str, start: float) -> bool:
-        """Whether the tank's learner passed over the day beginning at `start` for a gap in its
-        readings, and so found no draws in it."""
+    async def _tank_read(self, tank_scope: str, start: float) -> bool:
+        """Whether the tank's learner read the day beginning at `start` and looked for its
+        draws: not where it passed the day over for a gap in its readings, nor where it never
+        read it (its readings began later, or it failed)."""
         found = await records.read(self._db, tank_scope, records.TANK_DAY, start)
-        return any(t == start and isinstance(d, Gap) for t, d in found)
+        return any(t == start and isinstance(d, TankDay) for t, d in found)
 
     async def _draws(self, tank_scope: str, since: float, until: float) -> list[Span]:
         found = await records.read(self._db, tank_scope, records.DRAW, since - 3600)
