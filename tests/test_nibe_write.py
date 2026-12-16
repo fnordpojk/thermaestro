@@ -1445,10 +1445,13 @@ async def test_whether_the_block_is_in_place(
             await until(lambda: held() is True)
         stocked.registers[47045] = 420
         # An answer stored now to a request taken before is no reading since: the start is
-        # asked for anew. Unanswered meanwhile, so no poll stores one taken since.
+        # asked for anew. Unanswered meanwhile, so no poll stores one taken since: nor one of
+        # Luxury's start, whose answer carries Normal's, as a poll may land here.
         stocked.lost[47044] = 1000
+        stocked.lost[47043] = 1000
         asked = datetime.now(UTC)
         p._store(47044, (450, 0), clock.monotonic() - 5.0)
+        assert await p._read(47043) is None
         anew: list[int] = []
         read = p._read
 
@@ -1464,7 +1467,7 @@ async def test_whether_the_block_is_in_place(
         with contextlib.suppress(asyncio.CancelledError, TimeoutError):
             await reading
         monkeypatch.undo()
-        del stocked.lost[47044]
+        del stocked.lost[47044], stocked.lost[47043]
         stocked.registers[47044] = 450  # put back at the pump's display
         asked = datetime.now(UTC)
         (now,) = (await link.read([point], after=asked, timeout=10)).values
