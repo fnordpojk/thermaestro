@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-16 21:21+0100\n"
+"POT-Creation-Date: 2026-12-16 23:25+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -99,12 +99,6 @@ msgstr ""
 
 #, python-format
 msgid "%(kwh)s kWh per °C"
-msgstr ""
-
-#, python-format
-msgid ""
-"%(lead)s for the %(temp)s °C expected in %(hours)s hours, as the floor or"
-" radiators take that long"
 msgstr ""
 
 #, python-format
@@ -397,6 +391,12 @@ msgstr ""
 
 #, python-format
 msgid "%(tank)s, its volume in liters"
+msgstr ""
+
+#, python-format
+msgid ""
+"%(temp)s °C expected in %(hours)s hours, and the heat takes about that "
+"long to show"
 msgstr ""
 
 #, python-format
@@ -3812,6 +3812,14 @@ msgstr ""
 msgid "a heat pump whose electricity it counts"
 msgstr ""
 
+#, python-format
+msgid "a little less heat (heating offset %(now)s → %(value)s)"
+msgstr ""
+
+#, python-format
+msgid "a little more heat (heating offset %(now)s → %(value)s)"
+msgstr ""
+
 msgid "a newer request replaced it"
 msgstr ""
 
@@ -3904,7 +3912,7 @@ msgstr ""
 msgid "an S-series pump's must be chosen"
 msgstr ""
 
-msgid "an average hour: normal heat"
+msgid "an average hour"
 msgstr ""
 
 msgid "an outdoor temperature"
@@ -3935,10 +3943,6 @@ msgid "arming"
 msgstr ""
 
 msgid "as NibePi had it; may be out of date"
-msgstr ""
-
-#, python-format
-msgid "as much heat as the pump's built-in offset of %(base)s"
 msgstr ""
 
 msgid "as set in Home Assistant's MQTT integration"
@@ -4019,10 +4023,7 @@ msgstr ""
 msgid "change the priority order"
 msgstr ""
 
-#, python-format
-msgid ""
-"cheap hour: %(shift)s on the pump's built-in offset, ahead of more "
-"expensive ones"
+msgid "cheap hour, ahead of more expensive ones"
 msgstr ""
 
 #, python-format
@@ -4170,10 +4171,7 @@ msgstr ""
 msgid "excluded"
 msgstr ""
 
-#, python-format
-msgid ""
-"expensive hour: %(shift)s on the pump's built-in offset, made up in "
-"cheaper ones"
+msgid "expensive hour, made up in cheaper ones"
 msgstr ""
 
 #, python-format
@@ -4382,10 +4380,6 @@ msgid ""
 " layer"
 msgstr ""
 
-#, python-format
-msgid "less heat than the pump's built-in offset of %(base)s"
-msgstr ""
-
 msgid "logged out"
 msgstr ""
 
@@ -4423,7 +4417,11 @@ msgid ""
 msgstr ""
 
 #, python-format
-msgid "more heat than the pump's built-in offset of %(base)s"
+msgid "much less heat (heating offset %(now)s → %(value)s)"
+msgstr ""
+
+#, python-format
+msgid "much more heat (heating offset %(now)s → %(value)s)"
 msgstr ""
 
 msgid "must be ready"
@@ -4844,6 +4842,10 @@ msgid "the heating"
 msgstr ""
 
 #, python-format
+msgid "the heating offset stays at %(value)s"
+msgstr ""
+
+#, python-format
 msgid ""
 "the hot water is %(top)s °C at the top and %(low)s °C lower down, near "
 "its minimum temperature: the pump may charge again"
@@ -4902,14 +4904,6 @@ msgid "the interval measured"
 msgstr ""
 
 msgid "the main provider"
-msgstr ""
-
-#, python-format
-msgid "the offset lowered from %(now)s"
-msgstr ""
-
-#, python-format
-msgid "the offset raised from %(now)s"
 msgstr ""
 
 msgid "the password you entered isn't right"

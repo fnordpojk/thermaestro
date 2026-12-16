@@ -237,9 +237,8 @@ def _heating(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
                 now.shifting and price is not None and ahead is not None and price > ahead
             )
             why = part(R.USING_STORED if more_expensive else R.ROOMS_NEAR, temp=room)
-        # Said apart from why: only a change is asked, so it is always a raise or a cut.
-        moved = part(R.RAISED_FROM if value > current else R.LOWERED_FROM, now=current)
-        out.append(Decision(setting.ref, "set", {"value": value}, rank, **said(why, moved)))
+        does = R.effect(current, value, setting.step)
+        out.append(Decision(setting.ref, "set", {"value": value}, rank, **said(why, does)))
     return out
 
 

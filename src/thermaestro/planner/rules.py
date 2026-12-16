@@ -10,12 +10,11 @@
   later is aimed for one response time early; one that falls is kept until it does. An old
   reading counts less, a stale one not at all. Behind a gateway with no fail-safe timeout,
   never more than three steps from the household's own offset (the controlled setting's
-  range says so, and the write path holds every change to it). The reason says whether the
-  offset gives more heat than the pump's built-in offset, less or as much: the one reference
-  that stays put from round to round, in Shadow too.
+  range says so, and the write path holds every change to it).
 - **Heating without:** the offset raised in the cheapest hours and cut in the most expensive, at
-  most the household's bound, ranked so it nets out over the window; the reason says by how
-  much, on the pump's built-in offset.
+  most the household's bound, ranked so it nets out over the window.
+- **What a heating change does** ends its reason, with or without room sensors: a little or
+  much more heat or less, from the offset in place to the one asked (`reasons.effect`).
 - **Hot water, thermal storage:** the minimum temperature first (a block released, a charge
   started below it); a charge in the cheapest window before a deadline the tank won't make
   by itself, or at once when late. Otherwise, with shifting by price on and prices, the
@@ -493,24 +492,8 @@ def _steer(
         rank = _price(sit)
         why = part(R.KEEPING, room=name, target=target)
     parts = [why] if held_back is None else [why, part(R.NOT_RAISED, why_label=held_back)]
-    against = _against_built_in(setting, value)
-    if against is not None:
-        parts.append(against)
+    parts.append(R.effect(current, value, setting.step))
     return [Decision(setting.ref, "set", {"value": value}, rank, **said(*parts))]
-
-
-def _against_built_in(setting: SettingState, value: float) -> Part | None:
-    """How much heat `value` gives against the pump's built-in offset, the value the setting
-    is restored to: the one reference a reason's "more heat" or "less heat" may have, as it
-    stays the same from round to round, in Shadow too. None where it isn't known."""
-    base = setting.baseline
-    if not isinstance(base, int | float) or isinstance(base, bool):
-        return None
-    if value > base + 1e-9:
-        return part(R.MORE_THAN_BUILT_IN, base=float(base))
-    if value < base - 1e-9:
-        return part(R.LESS_THAN_BUILT_IN, base=float(base))
-    return part(R.AS_BUILT_IN, base=float(base))
 
 
 def _shift(sit: Situation, system: str, setting: SettingState) -> list[Decision]:
@@ -534,16 +517,17 @@ def _shift(sit: Situation, system: str, setting: SettingState) -> list[Decision]
     base = _number(setting.baseline, _number(setting.current))
     value = setting.fit(base + max(bound.low, min(bound.high, shift + lead)))
     if shift > 0:
-        why = part(R.CHEAP_RAISED, shift=f"{shift:+d}")
+        why = part(R.CHEAP_RAISED)
     elif shift < 0:
-        why = part(R.EXPENSIVE_LOWERED, shift=f"{shift:+d}")
+        why = part(R.EXPENSIVE_LOWERED)
     elif lead:
         why = part(R.AHEAD_OF_WEATHER)
     else:
         why = part(R.AVERAGE_HOUR)
     parts = [why]
     if lead:
-        parts.append(part(R.WEATHER, lead=f"{lead:+d}", temp=round(ahead), hours=round(hours)))
+        parts.append(part(R.WEATHER, temp=round(ahead), hours=round(hours)))
+    parts.append(R.effect(_number(setting.current, base), value, setting.step))
     return [Decision(setting.ref, "set", {"value": value}, _price(sit), **said(*parts))]
 
 

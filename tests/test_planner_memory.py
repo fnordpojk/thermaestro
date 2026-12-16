@@ -231,3 +231,16 @@ async def test_the_offset_stays_within_three_steps_behind_plain_nibegw(tmp_path:
         other = SETTINGS[0]  # not a heating offset: its own range
         found = p._setting_state("dev", "dev:hp1/offset", other, Control())
         assert (found.low, found.high) == (-10, 10)
+        # In Shadow, the offset in place is Shadow's own: as found until it would have
+        # changed it, not what another program has the device at meanwhile (-8).
+        shadow = Claim(ref, NOW.timestamp(), -4, "shadow")
+        p._executor = cast(Any, SimpleNamespace(claims={ref: shadow}))
+        assert p._setting_state("dev", ref, offset, Control()).current == -4
+        shadow.last = -6
+        assert p._setting_state("dev", ref, offset, Control()).current == -6
+        # In Active, as found means the device shows it: what it shows is in place.
+        active = Claim(ref, NOW.timestamp(), -4, "control")
+        p._executor = cast(Any, SimpleNamespace(claims={ref: active}))
+        assert p._setting_state("dev", ref, offset, Control()).current == -8
+        p._executor = cast(Any, SimpleNamespace(claims={}))
+        assert p._setting_state("dev", ref, offset, Control()).current == -8

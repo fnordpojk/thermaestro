@@ -438,12 +438,20 @@ HEATING_ENGLISH: tuple[tuple[re.Pattern[str], str], ...] = (
         r"expensive hours: steering \1 toward \2",
     ),
     (
-        re.compile(r"\bcheap hour: the heat raised (\S+) ahead of more expensive ones"),
-        r"cheap hour: \1 on the pump's built-in offset, ahead of more expensive ones",
+        re.compile(r"\bcheap hour: the heat raised \S+ ahead of more expensive ones"),
+        "cheap hour, ahead of more expensive ones",
     ),
     (
-        re.compile(r"\bexpensive hour: the heat lowered (\S+), made up in cheaper ones"),
-        r"expensive hour: \1 on the pump's built-in offset, made up in cheaper ones",
+        re.compile(r"\bexpensive hour: the heat lowered \S+, made up in cheaper ones"),
+        "expensive hour, made up in cheaper ones",
+    ),
+    (re.compile(r"\ban average hour: normal heat\b"), "an average hour"),
+    (
+        re.compile(
+            r"(?:^|(?<=; ))\S+ for the (\S+ °C expected in \S+ hours),"
+            r" as the floor or radiators take that long"
+        ),
+        r"\1, and the heat takes about that long to show",
     ),
 )
 """The heating reasons reworded on 2026-12-16, as a reason stored in English says them: each
@@ -453,8 +461,9 @@ part as `REWORDED` has it now."""
 def _heating_reasons(connection: sqlite3.Connection) -> None:
     """Migration 49: the heating reasons as reworded, where the planners' decisions and the
     changes asked are stored, in English and in parts. A room above its range no longer says
-    "less heat" whatever the offset: a part of its own compares the offset with the pump's
-    built-in one, and only new decisions have it."""
+    "less heat" whatever the offset: what a change does is a part of its own, and only new
+    decisions have it."""
+    # The weather's part always follows a part with "heat" in it.
     found = " OR ".join(f"{{c}} LIKE '%{w}%'" for w in ("heat", "warming", "drift to"))
     for table, said_table, key in (
         ("planned", "planned_said", "planned"),
@@ -1104,7 +1113,7 @@ MIGRATIONS: tuple[str | Callable[[sqlite3.Connection], None], ...] = (
     """,
     # 48: the house model is three lags' fits, and a stored day's room the rooms' median
     _house_by_median,
-    # 49: the heating reasons say what an offset is compared with
+    # 49: the heating reasons say what a change does
     _heating_reasons,
 )
 VERSION = len(MIGRATIONS)

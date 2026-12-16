@@ -1043,7 +1043,15 @@ class Planner:
             if found is not None and found.quality == "good":
                 device = reading(found, setting.params.get("value"))
         claim = self._executor.claims.get(ref)
-        current = claim.last if claim is not None and claim.last is not None else device
+        current: Value | None
+        if claim is not None and claim.last is not None:
+            current = claim.last
+        elif claim is not None and claim.mode == "shadow" and claim.baseline is not None:
+            # Shadow has its value as found until it would have changed it; what the device
+            # shows meanwhile may be another program's, which Shadow never had in place.
+            current = claim.baseline
+        else:
+            current = device
         baseline = claim.baseline if claim is not None else device
         hold_until = None
         if claim is not None and claim.last_t is not None and setting.kind in HELD_APART:

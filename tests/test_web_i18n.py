@@ -165,14 +165,14 @@ def test_a_planners_reason_is_said_whole_in_the_readers_language() -> None:
     with i18n.using("sv", i18n.Formats(Locale.parse("sv"))):
         assert i18n.reason(stored) == "håller Office nära 21,5 °C; inte höjd: tysta timmar"
         assert i18n.reason([], "an older row's text") == "an older row's text"
-        # A heating reason kept before its rewording reads as it does now, its offset
-        # compared with the pump's built-in one only where the decision said so.
+        # A heating reason kept before its rewording reads as it does now; what the change
+        # does only where the decision said so.
         values = {"room": "Hall", "temp": 21.6, "high": 21}
         old = [["%(room)s is %(temp)s °C, above its %(high)s °C: less heat", values]]
-        moved = [*old, [R.LESS_THAN_BUILT_IN, {"base": 5}]]
+        moved = [*old, list(R.effect(-1, -2, 1))]
         assert i18n.reason(old) == "Hall är 21,6 °C, över sina 21 °C"
         assert i18n.reason(moved) == (
-            "Hall är 21,6 °C, över sina 21 °C; mindre värme än pumpens inbyggda förskjutning på 5"
+            "Hall är 21,6 °C, över sina 21 °C; lite mindre värme (förskjutning värmekurva -1 → -2)"
         )
     # A whole number stays whole in every language.
     assert part(R.BELOW, room="Hall", temp=18.4, low=19.0)[1]["low"] == 19

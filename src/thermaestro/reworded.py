@@ -166,10 +166,14 @@ HEATING_REASONS: dict[str, str] = {
     "less heat: the rooms stay near %(temp)s °C": "keeping the rooms near %(temp)s °C",
     "cheap hours: warming %(room)s toward %(target)s °C, high in its comfort range": "cheap hours: steering %(room)s toward %(target)s °C, high in its comfort range",
     "expensive hours: letting %(room)s drift to %(target)s °C, low in its comfort range": "expensive hours: steering %(room)s toward %(target)s °C, low in its comfort range",
-    "cheap hour: the heat raised %(shift)s ahead of more expensive ones": "cheap hour: %(shift)s on the pump's built-in offset, ahead of more expensive ones",
-    "expensive hour: the heat lowered %(shift)s, made up in cheaper ones": "expensive hour: %(shift)s on the pump's built-in offset, made up in cheaper ones",
+    "cheap hour: the heat raised %(shift)s ahead of more expensive ones": "cheap hour, ahead of more expensive ones",
+    "expensive hour: the heat lowered %(shift)s, made up in cheaper ones": "expensive hour, made up in cheaper ones",
+    "an average hour: normal heat": "an average hour",
+    "%(lead)s for the %(temp)s °C expected in %(hours)s hours, as the floor or radiators take that long": "%(temp)s °C expected in %(hours)s hours, and the heat takes about that long to show",
 }
 """The heating reasons as worded before 2026-12-16, when a room's state or the price still
-said "more heat" or "less heat" without saying than what; migration 49 rewrites them where
-the planners' decisions are stored."""
+said "more heat" or "less heat" whichever way the offset went, a shift was said in steps,
+and the weather named the emitters. What a change does is now a part of its own, which only
+new decisions have; migration 49 rewrites the rest where the planners' decisions are
+stored."""
 REWORDED.update(HEATING_REASONS)

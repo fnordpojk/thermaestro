@@ -1349,6 +1349,10 @@ async def test_the_house_model_is_three_lags_and_its_rooms_the_median(tmp_path: 
         assert (household["why"], household["args"]) == (NO_HOUSE, {})
 
 
+OLD_WEATHER = (
+    "%(lead)s for the %(temp)s °C expected in %(hours)s hours, as the floor or radiators take"
+    " that long"
+)
 OLD_HEATING = [
     (
         [
@@ -1426,7 +1430,7 @@ OLD_HEATING = [
     (
         [
             ["cheap hour: the heat raised %(shift)s ahead of more expensive ones", {"shift": "+2"}],
-            [R.WEATHER, {"lead": "-1", "temp": 3, "hours": 6}],
+            [OLD_WEATHER, {"lead": "-1", "temp": 3, "hours": 6}],
         ],
         "cheap hour: the heat raised +2 ahead of more expensive ones; -1 for the 3 °C expected in"
         " 6 hours, as the floor or radiators take that long",
@@ -1434,21 +1438,41 @@ OLD_HEATING = [
             [R.CHEAP_RAISED, {"shift": "+2"}],
             [R.WEATHER, {"lead": "-1", "temp": 3, "hours": 6}],
         ],
-        "cheap hour: +2 on the pump's built-in offset, ahead of more expensive ones; -1 for the"
-        " 3 °C expected in 6 hours, as the floor or radiators take that long",
+        "cheap hour, ahead of more expensive ones; 3 °C expected in 6 hours, and the heat takes"
+        " about that long to show",
     ),
     (
         [["expensive hour: the heat lowered %(shift)s, made up in cheaper ones", {"shift": "-2"}]],
         "expensive hour: the heat lowered -2, made up in cheaper ones",
         [[R.EXPENSIVE_LOWERED, {"shift": "-2"}]],
-        "expensive hour: -2 on the pump's built-in offset, made up in cheaper ones",
+        "expensive hour, made up in cheaper ones",
+    ),
+    (
+        [["an average hour: normal heat", {}]],
+        "an average hour: normal heat",
+        [[R.AVERAGE_HOUR, {}]],
+        "an average hour",
+    ),
+    (
+        [
+            ["heating ahead of the weather", {}],
+            [OLD_WEATHER, {"lead": "+2", "temp": -8, "hours": 9}],
+        ],
+        "heating ahead of the weather; +2 for the -8 °C expected in 9 hours, as the floor or"
+        " radiators take that long",
+        [
+            [R.AHEAD_OF_WEATHER, {}],
+            [R.WEATHER, {"lead": "+2", "temp": -8, "hours": 9}],
+        ],
+        "heating ahead of the weather; -8 °C expected in 9 hours, and the heat takes about that"
+        " long to show",
     ),
 ]
 """Each reworded heating reason as stored before migration 49 (its parts, its English) and
 after it."""
 
 
-async def test_the_heating_reasons_say_what_an_offset_is_compared_with(tmp_path: Path) -> None:
+async def test_the_heating_reasons_say_what_a_change_does(tmp_path: Path) -> None:
     """Migration 49: every reworded heating reason, in its parts and in English, in the
     decisions planned and the changes asked; a reason only in English (stored before the
     parts were) too; others left as they are, the held room's "the heat isn't lowered" among
