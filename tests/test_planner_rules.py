@@ -226,13 +226,19 @@ def test_without_a_room_sensor_price_shifts_within_the_bound() -> None:
     shift = kinds.no_sensor_comfort_range(CS, steps=2, principal="user:a", created=BEFORE)
     no_rooms = replace(CAPS, rooms={})
 
-    def at(cheap: bool) -> float:
+    def at(cheap: bool) -> Decision:
         sit = situation([shift, price_on()], price=prices(cheap_now=cheap))
-        found = rules.plan(replace(sit, rooms=[], caps=no_rooms))
-        return value(offset(found))
+        return offset(rules.plan(replace(sit, rooms=[], caps=no_rooms)))
 
-    assert at(True) == 2
-    assert at(False) == -2
+    assert value(at(True)) == 2
+    assert value(at(False)) == -2
+    # The reason names what the shift is on: the pump's built-in offset, not the one before.
+    assert at(True).reason == (
+        "cheap hour: +2 on the pump's built-in offset, ahead of more expensive ones"
+    )
+    assert at(False).reason == (
+        "expensive hour: -2 on the pump's built-in offset, made up in cheaper ones"
+    )
 
 
 def test_a_slow_system_without_a_room_sensor_heats_ahead_of_the_weather() -> None:
@@ -571,7 +577,10 @@ def test_a_comfort_range_below_price_isnt_kept_in_an_expensive_hour() -> None:
         rules.plan(situation([comfort_range(), price_first()], temp=19.5, price=expensive))
     )
     assert value(yielded) == 0
-    assert yielded.reason.endswith("comes after price: not warmed in an expensive hour")
+    assert yielded.reason.endswith(
+        "comes after price: not warmed in an expensive hour; as much heat as the pump's built-in"
+        " offset of 0"
+    )
     assert yielded.rank == 3  # price's place in that order
 
 
@@ -615,7 +624,10 @@ def test_a_room_outside_its_range_is_never_moved_further_out() -> None:
     )
     kept = offset(rules.plan(cold))
     assert value(kept) >= 1  # 0.4 below the edge it aims for: 0 by itself, from +1
-    assert kept.reason == "living is 20.1 °C, below its 20.5 °C: the heat isn't lowered"
+    assert kept.reason == (
+        "living is 20.1 °C, below its 20.5 °C: the heat isn't lowered; more heat than the"
+        " pump's built-in offset of 0"
+    )
     lowered = {OFFSET: SettingState(OFFSET, "setting", -10, 10, 1, current=-1, baseline=0)}
     warm = situation(
         [comfort_range(), price_on()], temp=22.4, price=prices(cheap_now=True), settings=lowered
@@ -633,7 +645,10 @@ def test_a_room_above_its_range_holds_the_heat_whatever_the_median() -> None:
     )
     held = offset(rules.plan(sit))
     assert value(held) == 0
-    assert held.reason == "den is 22.4 °C, above its 22 °C: the heat isn't raised"
+    assert held.reason == (
+        "den is 22.4 °C, above its 22 °C: the heat isn't raised; as much heat as the pump's"
+        " built-in offset of 0"
+    )
     assert held.rank == PRIORITY_ORDER.index("comfort_high") + 2
     # Without the den, the median raises it: the guard, not the target, held it.
     alone = rooms(situation([comfort_range(), price_on()], price=cheap), {"hall": 20.6})
@@ -655,7 +670,10 @@ def test_with_rooms_on_both_sides_of_the_range_the_edge_placed_first_decides() -
     )
     held = offset(rules.plan(rooms(situation([comfort_range(), high_first]), temps)))
     assert value(held) == 0
-    assert held.reason == "den is 22.4 °C, above its 22 °C: the heat isn't raised"
+    assert held.reason == (
+        "den is 22.4 °C, above its 22 °C: the heat isn't raised; as much heat as the pump's"
+        " built-in offset of 0"
+    )
     # Both ways: from +2, the loop lowers it. The low edge first, the cold room holds it; the
     # high edge first, it doesn't.
     temps = {"hall": 20.4, "den": 22.4}
@@ -665,13 +683,63 @@ def test_with_rooms_on_both_sides_of_the_range_the_edge_placed_first_decides() -
     )
     assert value(kept) == 2
     assert kept.reason.startswith("hall is ")
-    assert kept.reason.endswith(", below its 20.5 °C: the heat isn't lowered")
+    assert kept.reason.endswith(
+        ", below its 20.5 °C: the heat isn't lowered; more heat than the pump's built-in offset"
+        " of 0"
+    )
     lowered = offset(
         rules.plan(rooms(situation([comfort_range(), high_first], settings=plus_two), temps))
     )
     assert value(lowered) < 2
-    assert lowered.reason == "den is 22.4 °C, above its 22 °C: less heat"
+    assert lowered.reason == f"den is 22.4 °C, above its 22 °C; {against(value(lowered), 0)}"
     assert lowered.rank == order.index("comfort_high") + 2
+
+
+def against(offset: float, base: float) -> str:
+    """What a heating reason says of `offset` against the pump's built-in `base`."""
+    b = f"{base:g}"
+    if offset > base:
+        return f"more heat than the pump's built-in offset of {b}"
+    if offset < base:
+        return f"less heat than the pump's built-in offset of {b}"
+    return f"as much heat as the pump's built-in offset of {b}"
+
+
+def test_a_heating_reason_compares_the_offset_with_the_pumps_built_in_one() -> None:
+    """With the room above its range placed after price, the loop may raise the offset from
+    the one before (in Shadow, what Shadow last had) while the room is above its range: the
+    room's state no longer says "less heat" by itself, and the reason compares the offset with
+    the pump's built-in one, which stays put from round to round. From every offset before, the
+    reason agrees with the value asked."""
+    order = [o for o in PRIORITY_ORDER if o != "price"]
+    order.insert(order.index("comfort_high"), "price")
+    price_above = kinds.priority_order(
+        order=tuple(order), price=True, principal="user:a", created=BEFORE
+    )
+    seen = set()
+    expensive = prices(cheap_now=False)  # not a cheap hour, where price may keep it from falling
+    for before in range(-6, 10):
+        settings = {OFFSET: SettingState(OFFSET, "setting", -10, 10, 1, current=before, baseline=5)}
+        sit = situation([comfort_range(), price_above], price=expensive, settings=settings)
+        sit = rooms(sit, {"den": 22.4})
+        found = offset(rules.plan(sit))
+        asked = value(found)
+        assert found.reason == f"den is 22.4 °C, above its 22 °C; {against(asked, 5)}"
+        seen.add((asked > before, asked < 5))
+    # Raised from the one before and still less heat than the pump's own: what read as "less
+    # heat" with a higher number.
+    assert (True, True) in seen
+
+
+def test_a_room_inside_its_range_says_how_the_offset_compares_too() -> None:
+    """Cheap hours steer a room toward the top of its range, expensive ones toward its bottom;
+    neither says which way the heat goes, as the room may already be past its target: the
+    offset against the pump's built-in one says it."""
+    for cheap, lead in ((True, "cheap hours: steering"), (False, "expensive hours: steering")):
+        sit = situation([comfort_range(), price_on()], temp=21.2, price=prices(cheap_now=cheap))
+        found = offset(rules.plan(sit))
+        assert found.reason.startswith(f"{lead} living toward ")
+        assert found.reason.endswith(f"; {against(value(found), 0)}")
 
 
 def test_price_moves_the_target_across_the_whole_comfort_range() -> None:
@@ -681,7 +749,7 @@ def test_price_moves_the_target_across_the_whole_comfort_range() -> None:
         found = offset(
             rules.plan(situation([comfort_range(), price_on()], price=prices(cheap_now=cheap)))
         )
-        assert [args["target"] for _, args in found.said] == [edge]
+        assert [args["target"] for _, args in found.said if "target" in args] == [edge]
 
 
 def test_planned_ahead_a_charge_with_little_time_left_starts_now() -> None:

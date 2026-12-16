@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-15 23:32+0100\n"
+"POT-Creation-Date: 2026-12-16 21:21+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -290,7 +290,7 @@ msgid "%(room)s has been below its %(low)s °C for over half an hour"
 msgstr ""
 
 #, python-format
-msgid "%(room)s is %(temp)s °C, above its %(high)s °C: less heat"
+msgid "%(room)s is %(temp)s °C, above its %(high)s °C"
 msgstr ""
 
 #, python-format
@@ -298,11 +298,15 @@ msgid "%(room)s is %(temp)s °C, above its %(high)s °C: the heat isn't raised"
 msgstr ""
 
 #, python-format
-msgid "%(room)s is %(temp)s °C, below its %(low)s °C: more heat"
+msgid "%(room)s is %(temp)s °C, below its %(low)s °C"
 msgstr ""
 
 #, python-format
 msgid "%(room)s is %(temp)s °C, below its %(low)s °C: the heat isn't lowered"
+msgstr ""
+
+#, python-format
+msgid "%(room)s is above its comfort range"
 msgstr ""
 
 #, python-format
@@ -312,17 +316,13 @@ msgid ""
 msgstr ""
 
 #, python-format
-msgid "%(room)s is above its comfort range: less heat"
+msgid "%(room)s is below its comfort range"
 msgstr ""
 
 #, python-format
 msgid ""
 "%(room)s is below its comfort range, which comes after price: not warmed "
 "in an expensive hour"
-msgstr ""
-
-#, python-format
-msgid "%(room)s is below its comfort range: more heat"
 msgstr ""
 
 #, python-format
@@ -3937,6 +3937,10 @@ msgstr ""
 msgid "as NibePi had it; may be out of date"
 msgstr ""
 
+#, python-format
+msgid "as much heat as the pump's built-in offset of %(base)s"
+msgstr ""
+
 msgid "as set in Home Assistant's MQTT integration"
 msgstr ""
 
@@ -4016,16 +4020,18 @@ msgid "change the priority order"
 msgstr ""
 
 #, python-format
-msgid "cheap hour: the heat raised %(shift)s ahead of more expensive ones"
-msgstr ""
-
-msgid "cheap hours: the pool warmed toward its top"
+msgid ""
+"cheap hour: %(shift)s on the pump's built-in offset, ahead of more "
+"expensive ones"
 msgstr ""
 
 #, python-format
 msgid ""
-"cheap hours: warming %(room)s toward %(target)s °C, high in its comfort "
+"cheap hours: steering %(room)s toward %(target)s °C, high in its comfort "
 "range"
+msgstr ""
+
+msgid "cheap hours: the pool warmed toward its top"
 msgstr ""
 
 #, python-format
@@ -4165,12 +4171,14 @@ msgid "excluded"
 msgstr ""
 
 #, python-format
-msgid "expensive hour: the heat lowered %(shift)s, made up in cheaper ones"
+msgid ""
+"expensive hour: %(shift)s on the pump's built-in offset, made up in "
+"cheaper ones"
 msgstr ""
 
 #, python-format
 msgid ""
-"expensive hours: letting %(room)s drift to %(target)s °C, low in its "
+"expensive hours: steering %(room)s toward %(target)s °C, low in its "
 "comfort range"
 msgstr ""
 
@@ -4354,6 +4362,10 @@ msgstr ""
 msgid "keeping %(room)s near %(target)s °C"
 msgstr ""
 
+#, python-format
+msgid "keeping the rooms near %(temp)s °C"
+msgstr ""
+
 msgid "last heard"
 msgstr ""
 
@@ -4371,7 +4383,7 @@ msgid ""
 msgstr ""
 
 #, python-format
-msgid "less heat: the rooms stay near %(temp)s °C"
+msgid "less heat than the pump's built-in offset of %(base)s"
 msgstr ""
 
 msgid "logged out"
@@ -4411,7 +4423,7 @@ msgid ""
 msgstr ""
 
 #, python-format
-msgid "more heat, to keep the rooms near %(temp)s °C"
+msgid "more heat than the pump's built-in offset of %(base)s"
 msgstr ""
 
 msgid "must be ready"
@@ -4890,6 +4902,14 @@ msgid "the interval measured"
 msgstr ""
 
 msgid "the main provider"
+msgstr ""
+
+#, python-format
+msgid "the offset lowered from %(now)s"
+msgstr ""
+
+#, python-format
+msgid "the offset raised from %(now)s"
 msgstr ""
 
 msgid "the password you entered isn't right"

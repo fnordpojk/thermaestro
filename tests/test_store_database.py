@@ -49,6 +49,8 @@ RETAINED = 47
 """The migration that renamed the last stored values in the replaced words."""
 HOUSE = 48
 """The migration that made the house model three lags and its rooms the median."""
+HEATING = 49
+"""The migration that reworded the heating reasons to say what an offset is compared with."""
 
 
 def back(raw: sqlite3.Connection, version: int) -> None:
@@ -1345,6 +1347,175 @@ async def test_the_house_model_is_three_lags_and_its_rooms_the_median(tmp_path: 
         assert house["value"] == house["validated"] == {"fits": [one], "error": 0.21}
         household = learned[f"house.household@{system}"]
         assert (household["why"], household["args"]) == (NO_HOUSE, {})
+
+
+OLD_HEATING = [
+    (
+        [
+            [
+                "%(room)s is %(temp)s °C, above its %(high)s °C: less heat",
+                {"room": "Hall", "temp": 21.6, "high": 21},
+            ]
+        ],
+        "Hall is 21.6 °C, above its 21 °C: less heat",
+        [[R.ABOVE, {"room": "Hall", "temp": 21.6, "high": 21}]],
+        "Hall is 21.6 °C, above its 21 °C",
+    ),
+    (
+        [
+            [
+                "%(room)s is %(temp)s °C, below its %(low)s °C: more heat",
+                {"room": "Stairs", "temp": 17.9, "low": 18},
+            ],
+            [R.NOT_RAISED, {"why_label": R.QUIET_HOURS}],
+        ],
+        "Stairs is 17.9 °C, below its 18 °C: more heat; not raised: quiet hours",
+        [
+            [R.BELOW, {"room": "Stairs", "temp": 17.9, "low": 18}],
+            [R.NOT_RAISED, {"why_label": R.QUIET_HOURS}],
+        ],
+        "Stairs is 17.9 °C, below its 18 °C; not raised: quiet hours",
+    ),
+    (
+        [["%(room)s is below its comfort range: more heat", {"room": "Hall"}]],
+        "Hall is below its comfort range: more heat",
+        [[R.ROOM_BELOW, {"room": "Hall"}]],
+        "Hall is below its comfort range",
+    ),
+    (
+        [["%(room)s is above its comfort range: less heat", {"room": "Hall"}]],
+        "Hall is above its comfort range: less heat",
+        [[R.ROOM_ABOVE, {"room": "Hall"}]],
+        "Hall is above its comfort range",
+    ),
+    (
+        [["more heat, to keep the rooms near %(temp)s °C", {"temp": 21.5}]],
+        "more heat, to keep the rooms near 21.5 °C",
+        [[R.ROOMS_NEAR, {"temp": 21.5}]],
+        "keeping the rooms near 21.5 °C",
+    ),
+    (
+        [["less heat: the rooms stay near %(temp)s °C", {"temp": 21}]],
+        "less heat: the rooms stay near 21 °C",
+        [[R.ROOMS_NEAR, {"temp": 21}]],
+        "keeping the rooms near 21 °C",
+    ),
+    (
+        [
+            [
+                "cheap hours: warming %(room)s toward %(target)s °C, high in its comfort range",
+                {"room": "Living room", "target": 21.8},
+            ]
+        ],
+        "cheap hours: warming Living room toward 21.8 °C, high in its comfort range",
+        [[R.CHEAP_WARMING, {"room": "Living room", "target": 21.8}]],
+        "cheap hours: steering Living room toward 21.8 °C, high in its comfort range",
+    ),
+    (
+        [
+            [
+                "expensive hours: letting %(room)s drift to %(target)s °C, low in its"
+                " comfort range",
+                {"room": "Living room", "target": 20.6},
+            ]
+        ],
+        "expensive hours: letting Living room drift to 20.6 °C, low in its comfort range",
+        [[R.EXPENSIVE_DRIFT, {"room": "Living room", "target": 20.6}]],
+        "expensive hours: steering Living room toward 20.6 °C, low in its comfort range",
+    ),
+    (
+        [
+            ["cheap hour: the heat raised %(shift)s ahead of more expensive ones", {"shift": "+2"}],
+            [R.WEATHER, {"lead": "-1", "temp": 3, "hours": 6}],
+        ],
+        "cheap hour: the heat raised +2 ahead of more expensive ones; -1 for the 3 °C expected in"
+        " 6 hours, as the floor or radiators take that long",
+        [
+            [R.CHEAP_RAISED, {"shift": "+2"}],
+            [R.WEATHER, {"lead": "-1", "temp": 3, "hours": 6}],
+        ],
+        "cheap hour: +2 on the pump's built-in offset, ahead of more expensive ones; -1 for the"
+        " 3 °C expected in 6 hours, as the floor or radiators take that long",
+    ),
+    (
+        [["expensive hour: the heat lowered %(shift)s, made up in cheaper ones", {"shift": "-2"}]],
+        "expensive hour: the heat lowered -2, made up in cheaper ones",
+        [[R.EXPENSIVE_LOWERED, {"shift": "-2"}]],
+        "expensive hour: -2 on the pump's built-in offset, made up in cheaper ones",
+    ),
+]
+"""Each reworded heating reason as stored before migration 49 (its parts, its English) and
+after it."""
+
+
+async def test_the_heating_reasons_say_what_an_offset_is_compared_with(tmp_path: Path) -> None:
+    """Migration 49: every reworded heating reason, in its parts and in English, in the
+    decisions planned and the changes asked; a reason only in English (stored before the
+    parts were) too; others left as they are, the held room's "the heat isn't lowered" among
+    them; a second run changes nothing."""
+    path = tmp_path / "thermaestro.db"
+    async with await Database.open(path):
+        pass
+    held = "Hall is 17.9 °C, below its 18 °C: the heat isn't lowered"
+    held_said = [[R.BELOW_HELD, {"room": "Hall", "temp": 17.9, "low": 18}]]
+    with closing(sqlite3.connect(path, autocommit=True)) as raw:
+        back(raw, HEATING - 1)
+        cases = [(old, why) for old, why, _, _ in OLD_HEATING] + [(held_said, held)]
+        for old, why in cases:
+            planned = raw.execute(
+                "INSERT INTO planned (t, planner, driving, setting, op, params, rank, why)"
+                " VALUES (1, 'rules', 1, 'pump:hp1/cs1/heating.offset', 'set', '{}', 7, ?)",
+                (why,),
+            ).lastrowid
+            raw.execute(
+                "INSERT INTO planned_said (planned, said) VALUES (?, ?)", (planned, json.dumps(old))
+            )
+            act = raw.execute(
+                "INSERT INTO acts (t, setting, op, params, who, why, mode, outcome)"
+                " VALUES (1, 'pump:hp1/cs1/heating.offset', 'set', '{}', 'planner', ?, 'shadow',"
+                " 'shadowed')",
+                (why,),
+            ).lastrowid
+            raw.execute("INSERT INTO act_said (act, said) VALUES (?, ?)", (act, json.dumps(old)))
+        raw.execute(
+            "INSERT INTO acts (t, setting, op, params, who, why, mode, outcome)"
+            " VALUES (0, 'pump:hp1/cs1/heating.offset', 'set', '{}', 'planner', ?, 'shadow',"
+            " 'shadowed')",
+            (OLD_HEATING[0][1],),
+        )
+    expected = [(new, why) for _, _, new, why in OLD_HEATING] + [(held_said, held)]
+    for _ in range(2):
+        with closing(sqlite3.connect(path, autocommit=True)) as raw:
+            back(raw, HEATING - 1)
+        async with await Database.open(path) as db:
+
+            def read(t: Transaction) -> dict[str, list[Any]]:
+                return {
+                    "planned": [
+                        (json.loads(s), w)
+                        for s, w in t.execute(
+                            "SELECT s.said, p.why FROM planned p JOIN planned_said s"
+                            " ON s.planned = p.id ORDER BY p.id"
+                        )
+                    ],
+                    "acts": [
+                        (json.loads(s), w)
+                        for s, w in t.execute(
+                            "SELECT s.said, a.why FROM acts a JOIN act_said s ON s.act = a.id"
+                            " ORDER BY a.id"
+                        )
+                    ],
+                    "english": [
+                        w
+                        for (w,) in t.execute(
+                            "SELECT why FROM acts WHERE id NOT IN (SELECT act FROM act_said)"
+                        )
+                    ],
+                }
+
+            found = await db.run(read)
+        assert found["planned"] == found["acts"] == expected
+        assert found["english"] == [OLD_HEATING[0][3]]
 
 
 async def test_what_the_migrations_renamed_is_known_once(tmp_path: Path) -> None:

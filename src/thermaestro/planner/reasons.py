@@ -10,17 +10,23 @@ CONTROL_PAUSED = mark("control is paused: the pump runs on its built-in control"
 
 # --- heating, with room sensors ------------------------------------------------------------
 
-BELOW = mark("%(room)s is %(temp)s °C, below its %(low)s °C: more heat")
-ABOVE = mark("%(room)s is %(temp)s °C, above its %(high)s °C: less heat")
+BELOW = mark("%(room)s is %(temp)s °C, below its %(low)s °C")
+ABOVE = mark("%(room)s is %(temp)s °C, above its %(high)s °C")
 BELOW_HELD = mark("%(room)s is %(temp)s °C, below its %(low)s °C: the heat isn't lowered")
 ABOVE_HELD = mark("%(room)s is %(temp)s °C, above its %(high)s °C: the heat isn't raised")
 CHEAP_WARMING = mark(
-    "cheap hours: warming %(room)s toward %(target)s °C, high in its comfort range"
+    "cheap hours: steering %(room)s toward %(target)s °C, high in its comfort range"
 )
 EXPENSIVE_DRIFT = mark(
-    "expensive hours: letting %(room)s drift to %(target)s °C, low in its comfort range"
+    "expensive hours: steering %(room)s toward %(target)s °C, low in its comfort range"
 )
 KEEPING = mark("keeping %(room)s near %(target)s °C")
+# What the offset asked is compared with: the pump's built-in offset, its restore value. Said
+# apart from why, so the cause (a room, the price) never claims a direction the value doesn't
+# have.
+MORE_THAN_BUILT_IN = mark("more heat than the pump's built-in offset of %(base)s")
+LESS_THAN_BUILT_IN = mark("less heat than the pump's built-in offset of %(base)s")
+AS_BUILT_IN = mark("as much heat as the pump's built-in offset of %(base)s")
 NOT_RAISED = mark("not raised: %(why_label)s")
 FIREPLACE_ON = mark("a fireplace is on")
 QUIET_HOURS = mark("quiet hours")
@@ -44,8 +50,12 @@ PRICE_BEFORE_HIGH = mark(
     "%(room)s is above its comfort range, which comes after price: not cooled in a cheap hour"
 )
 NO_PRICES = mark("no prices: the pump's built-in offset")
-CHEAP_RAISED = mark("cheap hour: the heat raised %(shift)s ahead of more expensive ones")
-EXPENSIVE_LOWERED = mark("expensive hour: the heat lowered %(shift)s, made up in cheaper ones")
+CHEAP_RAISED = mark(
+    "cheap hour: %(shift)s on the pump's built-in offset, ahead of more expensive ones"
+)
+EXPENSIVE_LOWERED = mark(
+    "expensive hour: %(shift)s on the pump's built-in offset, made up in cheaper ones"
+)
 AHEAD_OF_WEATHER = mark("heating ahead of the weather")
 AVERAGE_HOUR = mark("an average hour: normal heat")
 WEATHER = mark(
@@ -55,15 +65,18 @@ WEATHER = mark(
 
 # --- heating, the optimizer ---------------------------------------------------------------
 
-ROOM_BELOW = mark("%(room)s is below its comfort range: more heat")
-ROOM_ABOVE = mark("%(room)s is above its comfort range: less heat")
+ROOM_BELOW = mark("%(room)s is below its comfort range")
+ROOM_ABOVE = mark("%(room)s is above its comfort range")
 STORING = mark("cheaper now than in the hours ahead: storing heat in the house, toward %(temp)s °C")
-MORE_HEAT = mark("more heat, to keep the rooms near %(temp)s °C")
 USING_STORED = mark(
     "more expensive now than in the hours ahead: using the heat stored in the house, letting"
     " it drift to %(temp)s °C"
 )
-LESS_HEAT = mark("less heat: the rooms stay near %(temp)s °C")
+ROOMS_NEAR = mark("keeping the rooms near %(temp)s °C")
+# Which way the optimizer moves the offset, from what it is now (in Shadow, what Shadow last
+# had): it asks only for a change.
+RAISED_FROM = mark("the offset raised from %(now)s")
+LOWERED_FROM = mark("the offset lowered from %(now)s")
 
 # --- hot water ------------------------------------------------------------------------------
 

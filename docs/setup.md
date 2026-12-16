@@ -220,6 +220,8 @@ Switching needs the password again. A setting the pump has a built-in feature fo
 
 **Restore value** is what a setting is restored to: at first the value Thermaestro found, or a value you choose, such as your usual heating offset rather than whatever another program last left it at. It needs the password again too.
 
+Each heating decision's reason says what its offset is compared with. The rules compare it with the restore value, the pump's built-in offset: a room above its comfort range, say, comes with "less heat than the pump's built-in offset of 5" (or more, or as much), the same reference from round to round. In Shadow the decision before is only what Shadow would have done, and the step from one to the next may go up while the offset is still below the pump's own, as the room comes back toward its range. Without a room sensor, the shift by price is said as so many steps on the pump's built-in offset. The optimizer asks only for a change, and says which way from the offset before it ("the offset lowered from 3").
+
 **Only what can be left behind.** The pump keeps each setting as it was last set, also while Thermaestro is stopped, so the planners keep to values the house can live with until someone restores them:
 
 - Behind a plain NibeGW gateway, the heating offset moves at most three steps either way from its restore value. Left behind, it is a few degrees of water from what the house runs on. A house that needs more to stay in its comfort range has its heating curve set too low or too high (menu 1.9.1). Behind a gateway with the fail-safe timeout (below), the gateway restores the offset, and it may use the pump's whole range.

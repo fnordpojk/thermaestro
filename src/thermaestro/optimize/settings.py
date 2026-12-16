@@ -230,14 +230,16 @@ def _heating(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
         elif value > current:
             rank = _price(now)
             cheaper = now.shifting and price is not None and ahead is not None and price < ahead
-            why = part(R.STORING if cheaper else R.MORE_HEAT, temp=room)
+            why = part(R.STORING if cheaper else R.ROOMS_NEAR, temp=room)
         else:
             rank = _price(now)
             more_expensive = (
                 now.shifting and price is not None and ahead is not None and price > ahead
             )
-            why = part(R.USING_STORED if more_expensive else R.LESS_HEAT, temp=room)
-        out.append(Decision(setting.ref, "set", {"value": value}, rank, **said(why)))
+            why = part(R.USING_STORED if more_expensive else R.ROOMS_NEAR, temp=room)
+        # Said apart from why: only a change is asked, so it is always a raise or a cut.
+        moved = part(R.RAISED_FROM if value > current else R.LOWERED_FROM, now=current)
+        out.append(Decision(setting.ref, "set", {"value": value}, rank, **said(why, moved)))
     return out
 
 

@@ -10,8 +10,10 @@ transaction, and the database records the version it reached.
 
 import asyncio
 import contextlib
+import json
 import logging
 import os
+import re
 import sqlite3
 from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -22,7 +24,7 @@ from pydantic import ValidationError
 
 from .. import clock
 from ..files import UnsafePath, check_private_file
-from ..reworded import REWORDED
+from ..reworded import HEATING_REASONS, REWORDED
 from .config import Config
 from .errors import StoreError, name_fields
 
@@ -420,6 +422,68 @@ def _house_by_median(connection: sqlite3.Connection) -> None:
         (NO_HOUSE, "The fit gives a time constant of %(tau)s hours, which isn't a house's."),
     )
     rooms_by_median(connection)
+
+
+HEATING_ENGLISH: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r" °C: (?:more|less) heat(?=;|$)"), " °C"),
+    (
+        re.compile(r"(below|above) its comfort range: (?:more|less) heat(?=;|$)"),
+        r"\1 its comfort range",
+    ),
+    (re.compile(r"\bmore heat, to keep the rooms near "), "keeping the rooms near "),
+    (re.compile(r"\bless heat: the rooms stay near "), "keeping the rooms near "),
+    (re.compile(r"\bcheap hours: warming "), "cheap hours: steering "),
+    (
+        re.compile(r"\bexpensive hours: letting (.+?) drift to (\S+ °C, low in its comfort range)"),
+        r"expensive hours: steering \1 toward \2",
+    ),
+    (
+        re.compile(r"\bcheap hour: the heat raised (\S+) ahead of more expensive ones"),
+        r"cheap hour: \1 on the pump's built-in offset, ahead of more expensive ones",
+    ),
+    (
+        re.compile(r"\bexpensive hour: the heat lowered (\S+), made up in cheaper ones"),
+        r"expensive hour: \1 on the pump's built-in offset, made up in cheaper ones",
+    ),
+)
+"""The heating reasons reworded on 2026-12-16, as a reason stored in English says them: each
+part as `REWORDED` has it now."""
+
+
+def _heating_reasons(connection: sqlite3.Connection) -> None:
+    """Migration 49: the heating reasons as reworded, where the planners' decisions and the
+    changes asked are stored, in English and in parts. A room above its range no longer says
+    "less heat" whatever the offset: a part of its own compares the offset with the pump's
+    built-in one, and only new decisions have it."""
+    found = " OR ".join(f"{{c}} LIKE '%{w}%'" for w in ("heat", "warming", "drift to"))
+    for table, said_table, key in (
+        ("planned", "planned_said", "planned"),
+        ("acts", "act_said", "act"),
+    ):
+        rows = connection.execute(
+            f"SELECT id, why FROM {table} WHERE {found.format(c='why')}"  # noqa: S608 - fixed here
+        ).fetchall()
+        for row_id, why in rows:
+            new = why
+            for pattern, replacement in HEATING_ENGLISH:
+                new = pattern.sub(replacement, new)
+            if new != why:
+                connection.execute(f"UPDATE {table} SET why = ? WHERE id = ?", (new, row_id))  # noqa: S608
+        rows = connection.execute(
+            f"SELECT {key}, said FROM {said_table} WHERE {found.format(c='said')}"  # noqa: S608
+        ).fetchall()
+        for row_id, said in rows:
+            parts = json.loads(said)
+            changed = False
+            for p in parts:
+                if isinstance(p, list) and p and isinstance(p[0], str) and p[0] in HEATING_REASONS:
+                    p[0] = HEATING_REASONS[p[0]]
+                    changed = True
+            if changed:
+                connection.execute(
+                    f"UPDATE {said_table} SET said = ? WHERE {key} = ?",  # noqa: S608
+                    (json.dumps(parts), row_id),  # as the planner and the executor store it
+                )
 
 
 MIGRATIONS: tuple[str | Callable[[sqlite3.Connection], None], ...] = (
@@ -1040,6 +1104,8 @@ MIGRATIONS: tuple[str | Callable[[sqlite3.Connection], None], ...] = (
     """,
     # 48: the house model is three lags' fits, and a stored day's room the rooms' median
     _house_by_median,
+    # 49: the heating reasons say what an offset is compared with
+    _heating_reasons,
 )
 VERSION = len(MIGRATIONS)
 

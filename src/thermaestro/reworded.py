@@ -1,8 +1,8 @@
 # ruff: noqa: E501
-"""Messages as versions before 2026-11-30 stored them (in events, learned values, intents'
-reasons and the like), to the wording they have now. Database migration 34 rewrites what
-is stored; what is only shown again later (summaries, plans, the planners' reasons) is
-said in the wording it has now through this table too."""
+"""Messages as earlier versions stored them (in events, learned values, intents' reasons,
+the planners' reasons and the like), to the wording they have now. Database migrations 34
+and 49 rewrite what is stored; what is only shown again later (summaries, plans) is said in
+the wording it has now through this table too."""
 
 REWORDED: dict[str, str] = {
     "%(lever)s couldn't be put back as found (%(why)s): it is tried again": "%(setting)s couldn't be restored to its original value (%(why)s): it is tried again",
@@ -156,3 +156,20 @@ REWORDED: dict[str, str] = {
     "what its emitters give hasn't proved itself": "what its emitters give hasn't been validated",
     "without a hot-water block, charges can only be added when cheap, not held off": "without a hot-water block, charges can only be added when cheap, not blocked",
 }
+
+HEATING_REASONS: dict[str, str] = {
+    "%(room)s is %(temp)s °C, below its %(low)s °C: more heat": "%(room)s is %(temp)s °C, below its %(low)s °C",
+    "%(room)s is %(temp)s °C, above its %(high)s °C: less heat": "%(room)s is %(temp)s °C, above its %(high)s °C",
+    "%(room)s is below its comfort range: more heat": "%(room)s is below its comfort range",
+    "%(room)s is above its comfort range: less heat": "%(room)s is above its comfort range",
+    "more heat, to keep the rooms near %(temp)s °C": "keeping the rooms near %(temp)s °C",
+    "less heat: the rooms stay near %(temp)s °C": "keeping the rooms near %(temp)s °C",
+    "cheap hours: warming %(room)s toward %(target)s °C, high in its comfort range": "cheap hours: steering %(room)s toward %(target)s °C, high in its comfort range",
+    "expensive hours: letting %(room)s drift to %(target)s °C, low in its comfort range": "expensive hours: steering %(room)s toward %(target)s °C, low in its comfort range",
+    "cheap hour: the heat raised %(shift)s ahead of more expensive ones": "cheap hour: %(shift)s on the pump's built-in offset, ahead of more expensive ones",
+    "expensive hour: the heat lowered %(shift)s, made up in cheaper ones": "expensive hour: %(shift)s on the pump's built-in offset, made up in cheaper ones",
+}
+"""The heating reasons as worded before 2026-12-16, when a room's state or the price still
+said "more heat" or "less heat" without saying than what; migration 49 rewrites them where
+the planners' decisions are stored."""
+REWORDED.update(HEATING_REASONS)

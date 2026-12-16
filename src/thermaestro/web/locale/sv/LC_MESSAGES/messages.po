@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Thermaestro 0.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 23:32+0100\n"
+"POT-Creation-Date: 2026-12-16 21:21+0100\n"
 "PO-Revision-Date: 2026-10-08 02:28+0200\n"
 "Last-Translator: \n"
 "Language: sv\n"
@@ -286,20 +286,24 @@ msgid "%(room)s has been below its %(low)s °C for over half an hour"
 msgstr "%(room)s har varit under sina %(low)s °C i mer än en halvtimme"
 
 #, python-format
-msgid "%(room)s is %(temp)s °C, above its %(high)s °C: less heat"
-msgstr "%(room)s är %(temp)s °C, över sina %(high)s °C: mindre värme"
+msgid "%(room)s is %(temp)s °C, above its %(high)s °C"
+msgstr "%(room)s är %(temp)s °C, över sina %(high)s °C"
 
 #, python-format
 msgid "%(room)s is %(temp)s °C, above its %(high)s °C: the heat isn't raised"
 msgstr "%(room)s är %(temp)s °C, över sina %(high)s °C: värmen höjs inte"
 
 #, python-format
-msgid "%(room)s is %(temp)s °C, below its %(low)s °C: more heat"
-msgstr "%(room)s är %(temp)s °C, under sina %(low)s °C: mer värme"
+msgid "%(room)s is %(temp)s °C, below its %(low)s °C"
+msgstr "%(room)s är %(temp)s °C, under sina %(low)s °C"
 
 #, python-format
 msgid "%(room)s is %(temp)s °C, below its %(low)s °C: the heat isn't lowered"
 msgstr "%(room)s är %(temp)s °C, under sina %(low)s °C: värmen sänks inte"
+
+#, python-format
+msgid "%(room)s is above its comfort range"
+msgstr "%(room)s är över sitt komfortintervall"
 
 #, python-format
 msgid ""
@@ -310,8 +314,8 @@ msgstr ""
 "billig timme"
 
 #, python-format
-msgid "%(room)s is above its comfort range: less heat"
-msgstr "%(room)s är över sitt komfortintervall: mindre värme"
+msgid "%(room)s is below its comfort range"
+msgstr "%(room)s är under sitt komfortintervall"
 
 #, python-format
 msgid ""
@@ -320,10 +324,6 @@ msgid ""
 msgstr ""
 "%(room)s är under sitt komfortintervall, som kommer efter pris: värms inte under en "
 "dyr timme"
-
-#, python-format
-msgid "%(room)s is below its comfort range: more heat"
-msgstr "%(room)s är under sitt komfortintervall: mer värme"
 
 #, python-format
 msgid "%(room)s was below its comfort range for %(minutes)s minutes."
@@ -4177,6 +4177,10 @@ msgstr "larmas på"
 msgid "as NibePi had it; may be out of date"
 msgstr "som NibePi hade det; kan vara inaktuellt"
 
+#, python-format
+msgid "as much heat as the pump's built-in offset of %(base)s"
+msgstr "lika mycket värme som pumpens inbyggda förskjutning på %(base)s"
+
 msgid "as set in Home Assistant's MQTT integration"
 msgstr "som det är satt i Home Assistants MQTT-integration"
 
@@ -4256,15 +4260,15 @@ msgid "change the priority order"
 msgstr "ändra prioritetsordningen"
 
 #, python-format
-msgid "cheap hour: the heat raised %(shift)s ahead of more expensive ones"
-msgstr "billig timme: värmen höjd %(shift)s inför dyrare timmar"
+msgid "cheap hour: %(shift)s on the pump's built-in offset, ahead of more expensive ones"
+msgstr "billig timme: %(shift)s på pumpens inbyggda förskjutning, inför dyrare timmar"
+
+#, python-format
+msgid "cheap hours: steering %(room)s toward %(target)s °C, high in its comfort range"
+msgstr "billiga timmar: %(room)s styrs mot %(target)s °C, högt i sitt komfortintervall"
 
 msgid "cheap hours: the pool warmed toward its top"
 msgstr "billiga timmar: poolen värms mot sin övre gräns"
-
-#, python-format
-msgid "cheap hours: warming %(room)s toward %(target)s °C, high in its comfort range"
-msgstr "billiga timmar: %(room)s värms mot %(target)s °C, högt i sitt komfortintervall"
 
 #, python-format
 msgid "cheaper now than in the hours ahead: storing heat in the house, toward %(temp)s °C"
@@ -4401,12 +4405,12 @@ msgid "excluded"
 msgstr "ingår inte"
 
 #, python-format
-msgid "expensive hour: the heat lowered %(shift)s, made up in cheaper ones"
-msgstr "dyr timme: värmen sänkt %(shift)s, igentaget i billigare timmar"
+msgid "expensive hour: %(shift)s on the pump's built-in offset, made up in cheaper ones"
+msgstr "dyr timme: %(shift)s på pumpens inbyggda förskjutning, igentaget i billigare timmar"
 
 #, python-format
-msgid "expensive hours: letting %(room)s drift to %(target)s °C, low in its comfort range"
-msgstr "dyra timmar: %(room)s får sjunka mot %(target)s °C, lågt i sitt komfortintervall"
+msgid "expensive hours: steering %(room)s toward %(target)s °C, low in its comfort range"
+msgstr "dyra timmar: %(room)s styrs mot %(target)s °C, lågt i sitt komfortintervall"
 
 msgid "expensive hours: the auxiliary heater kept off"
 msgstr "dyra timmar: tillsatsen hålls avstängd"
@@ -4588,6 +4592,10 @@ msgstr "dess volym är inte känd"
 msgid "keeping %(room)s near %(target)s °C"
 msgstr "håller %(room)s nära %(target)s °C"
 
+#, python-format
+msgid "keeping the rooms near %(temp)s °C"
+msgstr "håller rummen nära %(temp)s °C"
+
 msgid "last heard"
 msgstr "senast hörd"
 
@@ -4603,8 +4611,8 @@ msgid "less %(spot)s: what the supplier adds; the spot price comes from the spot
 msgstr "minus %(spot)s: det leverantören lägger till; spotpriset kommer från spotlagret"
 
 #, python-format
-msgid "less heat: the rooms stay near %(temp)s °C"
-msgstr "mindre värme: rummen håller sig nära %(temp)s °C"
+msgid "less heat than the pump's built-in offset of %(base)s"
+msgstr "mindre värme än pumpens inbyggda förskjutning på %(base)s"
 
 msgid "logged out"
 msgstr "utloggad"
@@ -4645,8 +4653,8 @@ msgstr ""
 " mot %(temp)s °C"
 
 #, python-format
-msgid "more heat, to keep the rooms near %(temp)s °C"
-msgstr "mer värme, för att hålla rummen nära %(temp)s °C"
+msgid "more heat than the pump's built-in offset of %(base)s"
+msgstr "mer värme än pumpens inbyggda förskjutning på %(base)s"
 
 msgid "must be ready"
 msgstr "måste vara klart"
@@ -5127,6 +5135,14 @@ msgstr "mätintervallet"
 msgid "the main provider"
 msgstr "huvudleverantören"
 
+#, python-format
+msgid "the offset lowered from %(now)s"
+msgstr "förskjutningen sänkt från %(now)s"
+
+#, python-format
+msgid "the offset raised from %(now)s"
+msgstr "förskjutningen höjd från %(now)s"
+
 msgid "the password you entered isn't right"
 msgstr "lösenordet du angav stämmer inte"
 
@@ -5378,4 +5394,10 @@ msgstr "din token"
 
 msgid "°C an hour at 50 °C"
 msgstr "°C i timmen vid 50 °C"
+
+#~ msgid "less heat: the rooms stay near %(temp)s °C"
+#~ msgstr "mindre värme: rummen håller sig nära %(temp)s °C"
+
+#~ msgid "more heat, to keep the rooms near %(temp)s °C"
+#~ msgstr "mer värme, för att hålla rummen nära %(temp)s °C"
 

@@ -257,3 +257,16 @@ def test_a_room_outside_its_comfort_range_is_never_stepped_away_from() -> None:
     )
     assert decide(higher, p, warm) == []
     assert [d.params for d in decide(lower, p, warm)] == [{"value": -2}]  # lowered at once
+    # Each reason says which way the offset moved, and from what: a room's state alone no
+    # longer says "more heat" or "less heat".
+    [lowered] = decide(lower, p, warm)
+    assert lowered.reason == "Bedroom is above its comfort range; the offset lowered from 0"
+    assert lowered.said == (
+        (R.ROOM_ABOVE, {"room": "Bedroom"}),
+        (R.LOWERED_FROM, {"now": 0}),
+    )
+    [raised] = decide(higher, p, cold)
+    assert raised.reason == "Bedroom is below its comfort range; the offset raised from 0"
+    for plan, way in ((higher, "raised"), (lower, "lowered")):
+        [d] = decide(plan, p, now(settings={OFFSET.ref: OFFSET}))
+        assert d.reason == f"keeping the rooms near 21 °C; the offset {way} from 0"
