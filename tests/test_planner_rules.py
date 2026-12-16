@@ -270,6 +270,53 @@ def test_the_integral_builds_while_a_room_stays_cold() -> None:
     assert memory.integral[CS] > first > 0
 
 
+def test_a_room_leaving_its_range_unwinds_the_integral_step_by_step() -> None:
+    """Outside its range, an integral pushing the wrong way is unwound one step a quarter
+    hour, down to nothing: the offset climbs (or falls) back from where it is rather than
+    jumping by all the integral held, as it did from -8 to +5 in one round."""
+    quarter = NOW - timedelta(minutes=15)
+
+    def asked(current: float, integral: float, temp: float) -> tuple[float, float]:
+        settings = {OFFSET: SettingState(OFFSET, "setting", -10, 10, 1, current, baseline=0)}
+        memory = Memory(last_round=quarter, integral={CS: integral})
+        sit = situation([comfort_range()], temp=temp, settings=settings, memory=memory)
+        return value(offset(rules.plan(sit))), memory.integral[CS]
+
+    # Below the range: from -8, a step or two up, not to +1.
+    found, integral = asked(-8, -8.0, 20.4)
+    assert -8 < found <= -6
+    assert -7.1 < integral < -6.5  # one step unwound, and the loop's own push
+    # Above it: from +8, a step or two down.
+    found, integral = asked(8, 8.0, 22.5)
+    assert 6 <= found < 8
+    assert 6.5 < integral < 7.1
+    # Unwound to nothing, not past it: then the loop's own push alone.
+    assert 0 < asked(0, -0.5, 20.4)[1] < 0.1
+    assert -0.1 < asked(0, 0.5, 22.5)[1] < 0
+    # Pushing the right way, it is kept: the room below its range, the integral up; above it,
+    # down.
+    assert asked(3, 3.0, 20.4)[1] > 3.0
+    assert asked(-3, -3.0, 22.5)[1] < -3.0
+
+
+def test_a_room_wavering_at_its_edge_doesnt_flip_the_offset() -> None:
+    """Outside the range too, a change smaller than three quarters of a step isn't made: a
+    room a little over its top edge, its reading wavering, keeps the offset where it is; a
+    little further over, the offset comes down."""
+    at_zero = {OFFSET: SettingState(OFFSET, "setting", -10, 10, 1, current=0, baseline=0)}
+
+    def asked(temp: float) -> Decision:
+        memory = Memory(integral={CS: 0.25})
+        return offset(
+            rules.plan(situation([comfort_range()], temp=temp, settings=at_zero, memory=memory))
+        )
+
+    held = asked(22.1)  # wants -0.6: less than three quarters of a step
+    assert value(held) == 0
+    assert held.reason.endswith("; the heating offset stays at 0")
+    assert value(asked(22.3)) == -1  # wants -0.8
+
+
 # --- hot water ----------------------------------------------------------------------------
 
 
@@ -618,21 +665,22 @@ def test_a_room_outside_its_range_is_never_moved_further_out() -> None:
     """With comfort before price, a room below its range is never given less heat, even in
     the most expensive hour, whose target is the low edge itself; nor one above it more in
     the cheapest. Placed after price, comfort yields to it (`..._isnt_kept_in_...`)."""
-    raised = {OFFSET: SettingState(OFFSET, "setting", -10, 10, 1, current=1, baseline=0)}
+    # From two steps out, so that it is this guard that keeps it, not the dead band.
+    raised = {OFFSET: SettingState(OFFSET, "setting", -10, 10, 1, current=2, baseline=0)}
     cold = situation(
         [comfort_range(), price_on()], temp=20.1, price=prices(cheap_now=False), settings=raised
     )
     kept = offset(rules.plan(cold))
-    assert value(kept) >= 1  # 0.4 below the edge it aims for: 0 by itself, from +1
+    assert value(kept) >= 2  # 0.4 below the edge it aims for: 0 by itself, from +2
     assert kept.reason == (
         "living is 20.1 °C, below its 20.5 °C: the heat isn't lowered; the heating offset stays"
-        " at +1"
+        " at +2"
     )
-    lowered = {OFFSET: SettingState(OFFSET, "setting", -10, 10, 1, current=-1, baseline=0)}
+    lowered = {OFFSET: SettingState(OFFSET, "setting", -10, 10, 1, current=-2, baseline=0)}
     warm = situation(
         [comfort_range(), price_on()], temp=22.4, price=prices(cheap_now=True), settings=lowered
     )
-    assert value(offset(rules.plan(warm))) <= -1  # 0.4 above the edge it aims for: from -1
+    assert value(offset(rules.plan(warm))) <= -2  # 0.4 above the edge it aims for: from -2
 
 
 def test_a_room_above_its_range_holds_the_heat_whatever_the_median() -> None:

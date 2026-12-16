@@ -114,8 +114,12 @@ KP = {
 }
 """Offset steps per °C a room is off its target, by emitter: a slow slab gets less."""
 DEADBAND = 0.75
-"""How far, in steps, the loop must want the offset from where it is before it changes it
-within the comfort range: less would flip it back and forth."""
+"""How far, in steps, the loop must want the offset from where it is before it changes it,
+inside the comfort range or out: less would flip it back and forth as a room's reading
+wavers at an edge."""
+UNWIND_STEPS_H = 4.0
+"""How fast, in steps an hour, the loop's built-up correction is unwound where it pushes a
+room outside its range the wrong way: one step a quarter hour, not all at once."""
 WEAR_RANK = 3
 """With the day's write budget spent, only decisions up to this rank are sent."""
 BOOST_KW = 2.0
@@ -421,11 +425,13 @@ def _steer(
     step = kp * error * dt / (2 * response * 3600) * room.weight
     integral = memory.integral.get(system, 0.0)
     # Outside the comfort range the integral stops pushing the wrong way, so it doesn't hold the
-    # room there.
-    if temp < low:
-        integral = max(integral, 0.0)
-    elif temp > high:
-        integral = min(integral, 0.0)
+    # room there: unwound toward nothing step by step, so the offset climbs (or falls) back
+    # rather than jumping by all the integral held.
+    unwind = UNWIND_STEPS_H * (setting.step or 1.0) * dt / 3600
+    if temp < low and integral < 0:
+        integral = min(0.0, integral + unwind)
+    elif temp > high and integral > 0:
+        integral = max(0.0, integral - unwind)
     integral += step
     lowest = (setting.low if setting.low is not None else -10.0) - base
     highest = (setting.high if setting.high is not None else 10.0) - base
@@ -435,7 +441,7 @@ def _steer(
     value = setting.fit(raw)
     current = _number(setting.current, base)
     below = temp < low
-    if low <= temp <= high and abs(raw - current) < DEADBAND * (setting.step or 1.0):
+    if abs(raw - current) < DEADBAND * (setting.step or 1.0):
         value = current
     # A comfort edge that outranks price is never moved away from: a room below its range
     # isn't given less heat, even where the expensive hour's target is the edge itself, nor
