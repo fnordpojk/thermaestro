@@ -7,7 +7,8 @@ events (`core.events`):
 - a plugin, a device or a feed of prices or weather, missing for over an hour;
 - a device's own warnings, as long as the device says they are on;
 - a room below its comfort range for over half an hour (the tolerated shortfall), once its
-  heat has had time to show since the comfort range last rose.
+  heat has had time to show since the comfort range last rose; a room watched only too,
+  after the same wait, though the heat doesn't reach it.
 
 What an event says holds still while its condition lasts (the minimum temperature, not the
 temperature of the minute), so it is sent once, and again only when it really changes.
@@ -138,7 +139,8 @@ class Watch:
     def _rooms(self, sit: Situation) -> dict[str, Raise]:
         by_system: dict[str, list[float]] = {}
         for room in sit.rooms:
-            by_system.setdefault(room.system, []).append(room.weight)
+            if room.steers:  # one watched only never steered: its reading isn't missed
+                by_system.setdefault(room.system, []).append(room.weight)
         out = {}
         for system, weights in sorted(by_system.items()):
             if weights and all(w <= 0 for w in weights):

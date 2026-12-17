@@ -85,6 +85,7 @@ def simulated(
     *,
     price: bool | None = True,
     rooms: bool = True,
+    watched: bool = False,
     settings: dict[str, SettingMode] | None = None,
     spike: float = 1.0,
     negative: bool = False,
@@ -120,7 +121,7 @@ def simulated(
             since = s.start_time - timedelta(days=1)
             truth = [p for p in series if p.start >= since]
             prices = truth if hindsight else partial(known, series)
-            intents = household(price=price, rooms=rooms) + (more() if more else [])
+            intents = household(price=price, rooms=rooms and not watched) + (more() if more else [])
             learnings, weather = None, None
             if optimizer:
                 learnings = Learnings(sim.db, AuditLog(path / "learn-audit"))
@@ -141,7 +142,14 @@ def simulated(
                 await sim.db.put(control.model_copy(update={"planner": "optimizer"}))
                 weather = PlantWeather(s, truth=hindsight)
             async with planning(
-                sim, intents, PRESETS, prices, rooms=rooms, learnings=learnings, weather=weather
+                sim,
+                intents,
+                PRESETS,
+                prices,
+                rooms=rooms,
+                watched=watched,
+                learnings=learnings,
+                weather=weather,
             ) as planned:
                 PLANNED_SERVICES[sim.path] = planned.intents
                 if during is not None:
@@ -286,6 +294,16 @@ def test_without_a_room_sensor_the_shift_nets_out(tmp_path: Path) -> None:
             level, since = value, slot
     total += level * (end - since)
     assert abs(total / DAY_S - base) <= 0.5
+
+
+def test_a_room_watched_only_steers_as_no_room_sensor(tmp_path: Path) -> None:
+    """The house's only room watched only: its offset moves exactly as with no room sensor,
+    by price within the household's bound, however the room's reading goes."""
+    s = draw(5, emitter="radiators")
+    _, unsensed = simulated(tmp_path / "unsensed", s, 1.0, rooms=False, price=True)
+    _, watched = simulated(tmp_path / "watched", s, 1.0, watched=True, price=True)
+    assert offsets(unsensed)  # it moved
+    assert offsets(watched) == offsets(unsensed)
 
 
 @pytest.mark.parametrize("optimizer", BOTH)

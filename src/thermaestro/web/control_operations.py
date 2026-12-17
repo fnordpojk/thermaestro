@@ -20,7 +20,7 @@ from ..intents import Forbidden as IntentForbidden
 from ..intents import Intent, Preset
 from ..intents import NotFound as IntentNotFound
 from ..intents.requests import Request, build, request_of
-from ..store import Control, Home, Rated
+from ..store import Control, Home, Rated, steering_rooms
 from . import i18n
 
 if TYPE_CHECKING:
@@ -593,11 +593,8 @@ class ControlOperations:
             if op != "restore":
                 tally[planner] = tally.get(planner, 0) + n
         # How the rooms came out against what each plan predicted for them.
-        rooms_of: dict[str, list[str]] = {}
-        if self.sensors is not None:
-            for id, room in self.sensors.rooms.items():
-                if room.climate_system:
-                    rooms_of.setdefault(room.climate_system, []).append(id)
+        # The rooms the plan predicts: those that steer, as the house was learned on.
+        rooms_of = steering_rooms(self.sensors.rooms) if self.sensors is not None else {}
         measured: dict[str, dict[float, float]] = {}
         misses: dict[str, dict[int, list[float]]] = {}
         for _, body in plans:

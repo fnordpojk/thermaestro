@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-16 23:25+0100\n"
+"POT-Creation-Date: 2026-12-17 13:03+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1583,6 +1583,9 @@ msgstr ""
 
 #, python-format
 msgid "Its rooms were below their comfort range for %(minutes)s minutes in all"
+msgstr ""
+
+msgid "Its temperature"
 msgstr ""
 
 msgid "JSON field"
@@ -3511,6 +3514,11 @@ msgstr ""
 msgid "Warmer, please"
 msgstr ""
 
+msgid ""
+"Watched only: reported when it is below its comfort range, but its "
+"temperature never moves the heat. For a room the heating doesn't reach."
+msgstr ""
+
 msgid "Watching for events"
 msgstr ""
 
@@ -4322,6 +4330,9 @@ msgstr ""
 msgid "included"
 msgstr ""
 
+msgid "is watched only"
+msgstr ""
+
 #, python-format
 msgid ""
 "it contradicts what is set for %(scope)s: %(target)s at least %(low)s and"
@@ -4739,6 +4750,9 @@ msgid "started"
 msgstr ""
 
 msgid "starting"
+msgstr ""
+
+msgid "steers the heating"
 msgstr ""
 
 msgid "stopped"

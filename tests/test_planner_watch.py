@@ -163,6 +163,38 @@ async def test_a_room_isnt_missed_before_its_heat_could_show(tmp_path: Path) -> 
         assert await keys(db) == []
 
 
+def watched_only(sit: Situation) -> Situation:
+    return replace(sit, rooms=[replace(r, steers=False) for r in sit.rooms])
+
+
+async def test_a_room_watched_only_is_reported_below_its_range_as_any_room(
+    tmp_path: Path,
+) -> None:
+    """Watched only, a room is still reported below its comfort range, after the same wait
+    for its climate system's heat to show since the range rose: not after each rise."""
+    async with await Database.open(tmp_path / "t.db") as db:
+        watch = watching(db)
+        risen = watched_only(situation([comfort_range()], temp=20.0))  # first seen: as risen
+        await watch.look(risen)
+        await watch.look(later_by(risen, MISSED_S + 60))
+        assert await keys(db) == []
+        reach = timedelta(hours=8)
+        cold = later_by(risen, reach.total_seconds())
+        await watch.look(cold)
+        await watch.look(later_by(cold, MISSED_S))
+        [event] = await Events(db).open()
+        assert event.text() == "living has been below its 20.5 °C for over half an hour"
+
+
+async def test_a_room_watched_only_isnt_missed_for_steering(tmp_path: Path) -> None:
+    """A climate system whose only room is watched only steers without a room sensor: no
+    room's reading is missing from it, so none is said to be."""
+    async with await Database.open(tmp_path / "t.db") as db:
+        watch = watching(db)
+        await watch.look(watched_only(situation([], temp=None)))
+        assert await keys(db) == []
+
+
 async def test_a_clock_set_right_is_no_time_passed(tmp_path: Path) -> None:
     """The system clock set forward two hours (by NTP, after long without it): the timers
     move with it, so a plugin restarting for a minute isn't missing for over an hour."""

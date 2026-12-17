@@ -801,9 +801,8 @@ class Planner:
         heating = self._heating()
         outdoor = self._number(self._values.latest.get(Key(SITE, "outdoor/temperature")))
         force = resolver.in_force(now, heating=heating, outdoor=outdoor)
-        rooms, ahead = [], {}
+        rooms, ahead = self._readings(caps, now), {}
         for scope, system in sorted(caps.rooms.items()):
-            rooms.append(self._room(scope, system, now))
             later = now + timedelta(hours=self._response(system, caps.emitters))
             then = resolver.in_force(later, heating=heating, outdoor=outdoor)
             bound = then.bound("room_temp", scope) or then.bound("room_temp", system)
@@ -910,7 +909,7 @@ class Planner:
             outdoor = self._number(self._pump_point("outdoor.temp"))
         if outdoor is None:
             return {}
-        sensed = set(caps.rooms.values())
+        sensed = set(caps.steering.values())
         out = {}
         for system in sorted(caps.systems - sensed):
             curve = self._learnings.used(PUMP, system)
@@ -970,6 +969,13 @@ class Planner:
                 total += value * held
                 weight += held
         return total / weight if weight > 0 else samples[-1][1]
+
+    def _readings(self, caps: Capabilities, now: datetime) -> list[RoomReading]:
+        """Each room's reading, those watched only marked so: they never steer."""
+        return [
+            replace(self._room(scope, system, now), steers=scope not in caps.watched)
+            for scope, system in sorted(caps.rooms.items())
+        ]
 
     def _room(self, scope: str, system: str, now: datetime) -> RoomReading:
         room_id = scope.removeprefix("room:")

@@ -38,6 +38,7 @@ from .config import (
     Vat,
     WeatherChoice,
     WeatherPoint,
+    steering_rooms,
 )
 from .database import VERSION, Database, Transaction
 from .errors import StoreError
@@ -86,4 +87,5 @@ __all__ = [
     "WeatherChoice",
     "WeatherPoint",
     "load_startup",
+    "steering_rooms",
 ]

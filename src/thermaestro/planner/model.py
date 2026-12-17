@@ -50,6 +50,9 @@ class RoomReading:
     """What the household calls it."""
     airing: bool = False
     """A window open, or a sudden drop that looks like one: heat isn't raised for it."""
+    steers: bool = True
+    """False for a room that is watched only: reported below its comfort range, but never
+    steering its climate system's heat."""
 
     @property
     def weight(self) -> float:

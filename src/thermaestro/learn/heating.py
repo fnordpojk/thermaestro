@@ -35,7 +35,7 @@ from ..core.sensors import SITE
 from ..core.values import Key, Sample, Values
 from ..intents.calendar import Calendar
 from ..intents.entry import RESPONSE_H
-from ..store import Database, Home, Room, Sensor, Transaction
+from ..store import Database, Home, Room, Sensor, Transaction, steering_rooms
 from . import house, occupied, pump, records
 from .hotwater import house as house_days
 from .hygiene import intervals
@@ -144,7 +144,7 @@ class Heating:
         self._intents = intents
 
     async def systems(self) -> list[SystemKeys]:
-        rooms = await self._db.all(Room)
+        steering = steering_rooms(await self._db.all(Room))
         sensed = {
             s.room
             for s in (await self._db.all(Sensor)).values()
@@ -196,11 +196,7 @@ class Heating:
                         ],
                         Key(instance_id, f"{unit}/heating.stop_temp"),
                         Key(instance_id, f"{unit}/outdoor.temp.mean"),
-                        sorted(
-                            id
-                            for id, room in rooms.items()
-                            if room.climate_system == scope and id in sensed
-                        ),
+                        [id for id in steering.get(scope, []) if id in sensed],
                         Key(instance_id, f"{unit}/demand"),
                         compressor,
                         Key(instance_id, point) if point else None,

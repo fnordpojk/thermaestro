@@ -324,6 +324,14 @@ async def test_the_planner_leads_only_a_validated_curve_without_a_room_sensor(
             )
         found = await planner._leads(caps, now, 0.0)
         assert list(found) == ["dev:hp1/cs1"]  # the other has a room sensor
+        # Unless its only room is watched only: then it has none that steers it.
+        watched = Capabilities(
+            systems=caps.systems,
+            rooms=caps.rooms,
+            watched=frozenset({"room:living"}),
+            emitters=caps.emitters,
+        )
+        assert sorted(await planner._leads(watched, now, 0.0)) == ["dev:hp1/cs1", "dev:hp1/cs2"]
         steps, ahead, hours = found["dev:hp1/cs1"]
         assert (steps, ahead) == (3, -8.0)
         assert hours >= 2

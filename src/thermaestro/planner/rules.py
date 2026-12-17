@@ -343,10 +343,18 @@ def heating(sit: Situation) -> list[Decision]:
             said_why = said(part(R.ROOM_CONTROL_ON))
             out.append(Decision(setting.ref, "restore", rank=_price(sit), **said_why))
             continue
-        rooms = [r for r in sit.rooms if r.system == system]
+        # A climate system with no room but ones watched only is steered as one without a
+        # room sensor.
+        rooms = steering(sit, system)
         found = _steer(sit, system, setting, rooms) if rooms else _shift(sit, system, setting)
         out += found
     return out
+
+
+def steering(sit: Situation, system: str) -> list[RoomReading]:
+    """The climate system's rooms whose temperature steers its heat: not those watched only,
+    which the heat doesn't reach."""
+    return [r for r in sit.rooms if r.system == system and r.steers]
 
 
 def _comfort_range(sit: Situation, room: RoomReading) -> tuple[float, float] | None:
@@ -849,11 +857,12 @@ def auxiliary(sit: Situation) -> list[Decision]:
     policy = bound.value if bound is not None else None
     out: list[Decision] = []
     cold = any(
-        r.temp is not None
+        r.steers
+        and r.temp is not None
         and (comfort_range := _comfort_range(sit, r)) is not None
         and r.temp < comfort_range[0]
         for r in sit.rooms
-    )
+    )  # the heat doesn't reach a room watched only: the auxiliary heater wouldn't either
     if power is not None:
         if policy == "limit" and bound is not None and bound.high is not None:
             value = power.fit(bound.high)

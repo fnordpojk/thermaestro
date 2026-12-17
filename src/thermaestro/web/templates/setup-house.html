@@ -130,6 +130,11 @@
       <option value="{{ kind }}"{% if (room.own_device if room else "unknown") == kind %} selected{% endif %}>{{ kind | own_device }}</option>
       {% endfor %}
     </select></label>
+  <label>{{ _("Its temperature") }}
+    <select name="steers">
+      <option value="yes"{% if not room or room.steers %} selected{% endif %}>{{ _("steers the heating") }}</option>
+      <option value="no"{% if room and not room.steers %} selected{% endif %}>{{ _("is watched only") }}</option>
+    </select></label>
   <button type="submit">{{ _("Save") }}</button>
 </form>
 {% endmacro %}
@@ -143,6 +148,9 @@
   {% set mine = [] %}
   {% for sid, s in sensors.items() if s.room == rid %}{% set _ = mine.append(s.name ~ (" (" ~ _("reference") ~ ")" if s.reference else "")) %}{% endfor %}
   <p>{{ _("Sensors:") }} {{ mine | join(", ") if mine else _("none yet") }}</p>
+  {% if not room.steers %}
+  <p class="hint">{{ _("Watched only: reported when it is below its comfort range, but its temperature never moves the heat. For a room the heating doesn't reach.") }}</p>
+  {% endif %}
   {% if room.own_device == "simple_thermostat" %}
   <p class="notice">{{ _("A simple thermostat cuts the room off at its own setting. Where Thermaestro steers the room, turn the thermostat up to its highest setting, so it doesn't stop the room before Thermaestro's comfort range is reached.") }}</p>
   {% endif %}

@@ -57,9 +57,11 @@ class House:
         tanks = {scope[(i, p)] for i, p, k in nodes if k == "dhw_tank"}
         pools = {scope[(i, p)] for i, p, k in nodes if k == "pool"}
         home = await self._db.get(Home) or Home()
+        rooms, watched = await self._rooms(systems)
         self.capabilities = Capabilities(
             systems=frozenset(systems),
-            rooms=await self._rooms(systems),
+            rooms=rooms,
+            watched=watched,
             offset=frozenset(s for s in systems if f"{s}/heating.offset" in usable),
             tanks=frozenset(tanks),
             block=frozenset(t for t in tanks if f"{t}/block" in usable),
@@ -76,42 +78,47 @@ class House:
         )
         return self.capabilities
 
-    async def _rooms(self, systems: set[str]) -> dict[str, str]:
-        """Rooms with a temperature sensor, to their climate system."""
+    async def _rooms(self, systems: set[str]) -> tuple[dict[str, str], frozenset[str]]:
+        """Rooms with a temperature sensor, to their climate system; and those of them that
+        are watched only."""
         rooms = await self._db.all(Room)
         sensed = {
             s.room
             for s in (await self._db.all(Sensor)).values()
             if s.room is not None and s.quantity == "temperature"
         }
-        return {
-            f"room:{id}": room.climate_system
+        found = {
+            id: room.climate_system
             for id, room in rooms.items()
             if id in sensed and room.climate_system in systems
         }
+        watched = frozenset(f"room:{id}" for id in found if not rooms[id].steers)
+        return {f"room:{id}": system for id, system in found.items()}, watched
 
     async def found(self) -> Found:
         """How the house has run over the last week, for seeding. A climate system whose
-        rooms have no day of readings yet is left out until they have one. A tank's or
-        pool's start and stop temperatures where its device says them, else its usual
-        daily low and high."""
+        rooms that steer it have no day of readings yet is left out until they have one; a
+        room watched only says nothing of what its climate system keeps. A tank's or pool's
+        start and stop temperatures where its device says them, else its usual daily low
+        and high."""
         caps = self.capabilities
         now = clock.time()
         location = await self._db.get(Location)
         zone = ZoneInfo(location.timezone) if location is not None else UTC
         means = {}
-        for room in caps.rooms:
+        steering = caps.steering
+        for room in steering:
             days = await self._week(
                 Key("site", f"room.{room.removeprefix('room:')}/temperature"), now, zone
             )
             if days:
                 means[room] = statistics.fmean(mean for _, _, mean, _ in days)
-        waiting = {s for r, s in caps.rooms.items() if r not in means}
+        waiting = {s for r, s in steering.items() if r not in means}
         tanks = await self._ranges(caps.tanks, "temp.top", now, zone) | self._registers(caps.tanks)
         pools = await self._ranges(caps.pools, "temp", now, zone) | self._registers(caps.pools)
         return Found(
             systems=tuple(sorted(caps.systems - waiting)),
-            rooms=dict(caps.rooms),
+            rooms=steering,
             room_means=means,
             tanks=tanks,
             pools=pools,

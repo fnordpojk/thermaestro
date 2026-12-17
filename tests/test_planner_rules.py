@@ -1039,6 +1039,38 @@ def test_the_auxiliary_by_policy() -> None:
     assert [(d.setting, d.params) for d in found] == [(power, {"value": 3.0})]
 
 
+def test_a_room_watched_only_never_steers() -> None:
+    """A room the heating doesn't reach, watched only: however cold, it moves neither the
+    offset nor the auxiliary heater; one left alone in its climate system has it steered as
+    one without a room sensor."""
+
+    def watched(sit: Situation, name: str) -> Situation:
+        found = [replace(r, steers=False) if r.scope == name else r for r in sit.rooms]
+        return replace(sit, rooms=found)
+
+    hall = rooms(situation([comfort_range()]), {"hall": 21.6})
+    with_stairs = rooms(situation([comfort_range()]), {"hall": 21.6, "stairs": 17.0})
+    alone = offset(rules.plan(hall))
+    assert value(offset(rules.plan(with_stairs))) > value(alone)  # steering: it raises the heat
+    beside = offset(rules.plan(watched(with_stairs, "room:stairs")))
+    assert (value(beside), beside.reason) == (value(alone), alone.reason)
+    # Alone in its climate system: as without a room sensor.
+    stairs = rooms(situation([comfort_range(), price_on()]), {"stairs": 17.0})
+    unsensed = rules.plan(rooms(situation([comfort_range(), price_on()]), {}))
+    assert rules.plan(watched(stairs, "room:stairs")) == unsensed
+    # Nor does the auxiliary heater help it: kept off in an expensive hour.
+    stop = "pump:hp1/auxiliary/stop_temp"
+    settings = {stop: SettingState(stop, "setting", -25, 40, 1, current=5, baseline=5)}
+    policy = kinds.auxiliary_policy("not_when_expensive", **who())  # type: ignore[arg-type]
+    cold = rooms(
+        situation([policy, comfort_range()], settings=settings, price=prices(cheap_now=False)),
+        {"stairs": 17.0},
+    )
+    assert any(d.setting == stop for d in rules.plan(cold)) is False  # steering: it may help
+    found = rules.plan(watched(cold, "room:stairs"))
+    assert [(d.setting, d.params) for d in found] == [(stop, {"value": -15})]
+
+
 def test_an_aired_room_isnt_heated_harder() -> None:
     sit = situation([comfort_range()], temp=19.0)
     aired = replace(sit, rooms=[replace(sit.rooms[0], airing=True)])

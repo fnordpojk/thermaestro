@@ -158,7 +158,7 @@ The setup code is written to a file in the state directory, which only the servi
 | `POST /sensors` | `config.write` | A sensor → `201`, `{id, ...}`; the id is made from its name |
 | `PUT /sensors/{id}` | `config.write` | A sensor → `{id, ...}` |
 | `DELETE /sensors/{id}` | `config.write` | → `{status: "ok"}`; also removed as an outdoor reference |
-| `GET /rooms` | `config.read` | `{id: {name, climate_system, own_device}}` |
+| `GET /rooms` | `config.read` | `{id: {name, climate_system, own_device, steers}}` |
 | `POST /rooms` | `config.write` | A room → `201`, `{id, ...}`; the id is made from its name |
 | `PUT /rooms/{id}` | `config.write` | A room → `{id, ...}` |
 | `DELETE /rooms/{id}` | `config.write` | → `{status: "ok"}`; its sensors stay, without a room |
@@ -181,7 +181,7 @@ A sensor:
 | `per_kwh` | for an `energy` counter of pulses: how many make a kWh (`10000`); left out, its values are kWh (or Wh, where its plugin says so) |
 | `meters` | for an `energy` counter on a heat pump's supply: the pump's unit, `pump:hp1` |
 
-A room: `name`, `climate_system` (the climate system's node, such as `pump:hp1/cs1`), and `own_device`: `unknown` (default), `none`, `simple_thermostat`, `smart_thermostat`, `radiator_valves` or `zone_controller`.
+A room: `name`, `climate_system` (the climate system's node, such as `pump:hp1/cs1`), `own_device`: `unknown` (default), `none`, `simple_thermostat`, `smart_thermostat`, `radiator_valves` or `zone_controller`; and `steers`, default `true`: `false` for a room that is watched only, reported below its comfort range but never steering its climate system's heat nor learned from.
 
 ### MQTT, Home Assistant discovery and Home Assistant
 

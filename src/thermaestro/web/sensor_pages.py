@@ -281,8 +281,9 @@ async def add_room(
     name: Text,
     climate_system: Text = "",
     own_device: Text = "unknown",
+    steers: Text = "yes",
 ) -> Response:
-    body = {"name": name, "climate_system": climate_system or None, "own_device": own_device}
+    body = _room(name, climate_system, own_device, steers)
     return await attempt(
         request, who, services(request).set_room(who, None, body), "house", "/setup/house#rooms"
     )
@@ -297,11 +298,22 @@ async def set_room(
     name: Text,
     climate_system: Text = "",
     own_device: Text = "unknown",
+    steers: Text = "yes",
 ) -> Response:
-    body = {"name": name, "climate_system": climate_system or None, "own_device": own_device}
+    body = _room(name, climate_system, own_device, steers)
     return await attempt(
         request, who, services(request).set_room(who, id, body), "house", "/setup/house#rooms"
     )
+
+
+def _room(name: str, climate_system: str, own_device: str, steers: str) -> dict[str, object]:
+    """A room as its form sends it: watched only where it says `no`."""
+    return {
+        "name": name,
+        "climate_system": climate_system or None,
+        "own_device": own_device,
+        "steers": steers != "no",
+    }
 
 
 @router.post("/rooms/{id}/delete")

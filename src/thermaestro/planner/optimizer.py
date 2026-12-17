@@ -587,8 +587,8 @@ class Optimizer:
             return None, NO_COP
         rooms = [
             r
-            for r in sit.rooms
-            if r.system == system and r.temp is not None and r.weight > 0 and not r.airing
+            for r in rules.steering(sit, system)
+            if r.temp is not None and r.weight > 0 and not r.airing
         ]
         if not rooms:
             return None, NO_ROOM
@@ -904,7 +904,7 @@ class Optimizer:
         above: dict[str, str] = {}
         for room in sit.rooms:
             comfort_range = rules._comfort_range(sit, room)
-            if room.temp is None or comfort_range is None or room.weight <= 0:
+            if not room.steers or room.temp is None or comfort_range is None or room.weight <= 0:
                 continue
             name = room.name or rules._name(room.scope)
             if room.temp < comfort_range[0]:

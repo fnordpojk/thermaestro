@@ -127,6 +127,9 @@ class Capabilities:
     """Climate systems' scopes."""
     rooms: Mapping[str, str] = field(default_factory=dict)
     """Room scopes with a temperature sensor, to their climate system's scope."""
+    watched: frozenset[str] = frozenset()
+    """Those of `rooms` that are watched only: they have their climate system's comfort
+    range and are reported below it, but never steer its heat."""
     offset: frozenset[str] = frozenset()
     """Climate systems whose heating offset can be changed."""
     tanks: frozenset[str] = frozenset()
@@ -140,6 +143,11 @@ class Capabilities:
     emitters: Mapping[str, Emitter] = field(default_factory=dict)
     response_h: Mapping[str, float] = field(default_factory=dict)
     """How long each climate system's heat takes to show, where learned and validated."""
+
+    @property
+    def steering(self) -> dict[str, str]:
+        """The rooms that steer their climate system's heat, to its scope."""
+        return {r: s for r, s in self.rooms.items() if r not in self.watched}
 
 
 @dataclass(frozen=True)
@@ -274,7 +282,7 @@ def _gaps(intent: Intent, caps: Capabilities) -> list[Said]:
         for system in sorted(systems):
             if system not in caps.offset:
                 out.append(say(NOT_CHANGEABLE, system=system))
-            elif not any(s == system for s in caps.rooms.values()) and not intent.parameters.get(
+            elif not any(s == system for s in caps.steering.values()) and not intent.parameters.get(
                 "no_sensor"
             ):
                 out.append(say(NO_ROOM_SENSOR, system=system))

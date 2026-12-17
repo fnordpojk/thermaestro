@@ -6,6 +6,7 @@ file, so no dump, export or log line of the configuration can carry one. ("Setti
 code, are the controlled settings of devices.)
 """
 
+from collections.abc import Mapping
 from datetime import date, time
 from typing import Annotated, Any, ClassVar, Literal, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -352,6 +353,20 @@ class Room(Config):
     ] = "unknown"
     """What controls the room besides the pump: a simple on/off thermostat (no interface),
     a smart one or valves with an interface, a zoning controller, or nothing."""
+    steers: bool = True
+    """Whether its temperature steers its climate system's heat. A room the heating doesn't
+    reach is watched only: reported below its comfort range, as every room is, but never
+    moving the heat, nor learned from."""
+
+
+def steering_rooms(rooms: Mapping[str, Room]) -> dict[str, list[str]]:
+    """Each climate system's rooms that steer its heat, by id, in order: not those watched
+    only, nor a room without a climate system."""
+    out: dict[str, list[str]] = {}
+    for id, room in sorted(rooms.items()):
+        if room.climate_system and room.steers:
+            out.setdefault(room.climate_system, []).append(id)
+    return out
 
 
 class Outdoor(Config):

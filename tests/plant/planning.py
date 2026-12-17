@@ -51,15 +51,18 @@ async def planning(
     prices: list[Price] | Callable[[datetime], list[Price]],
     *,
     rooms: bool = True,
+    watched: bool = False,
     learnings: Learnings | None = None,
     weather: Any = None,
 ) -> AsyncIterator[Planned]:
-    """The planner around a started sim, ticking every minute while the context lasts."""
+    """The planner around a started sim, ticking every minute while the context lasts.
+    `watched`: its rooms are watched only."""
     await sim.db.put(Location(latitude=57.7, longitude=12.0, timezone="UTC"))
     hub = SensorHub(sim.db, sim.values)
     if rooms:
         for i in range(1, sim.plant.systems + 1):
-            await sim.db.put(Room(name=f"Room {i}", climate_system=f"pump:hp1/cs{i}"), f"room{i}")
+            room = Room(name=f"Room {i}", climate_system=f"pump:hp1/cs{i}", steers=not watched)
+            await sim.db.put(room, f"room{i}")
             await sim.db.put(
                 Sensor(
                     name=f"Room {i}",

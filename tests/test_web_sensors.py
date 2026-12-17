@@ -68,6 +68,34 @@ async def logged_in(site: Site) -> AsyncIterator[httpx.AsyncClient]:
         yield client
 
 
+async def test_a_room_watched_only(site: Site) -> None:
+    """Set from its form, said on its card, kept until changed back, and in the API."""
+    async with logged_in(site) as client:
+        made = await form(
+            client,
+            "/setup/house",
+            "/rooms",
+            name="Stairs",
+            climate_system="pump:hp1/cs1",
+            steers="no",
+        )
+        assert made.status_code == 303
+        stored = await site.services.db.get(Room, "stairs")
+        assert stored is not None
+        assert stored.steers is False
+        page = (await client.get("/setup/house")).text
+        assert "Watched only: reported when it is below its comfort range" in page
+        assert '<option value="no" selected>is watched only</option>' in page
+        assert (await client.get("/api/v1/rooms")).json()["stairs"]["steers"] is False
+        await form(
+            client, "/setup/house", "/rooms/stairs", name="Stairs", climate_system="pump:hp1/cs1"
+        )
+        stored = await site.services.db.get(Room, "stairs")
+        assert stored is not None
+        assert stored.steers is True  # the form left alone steers, as a new room does
+        assert "Watched only:" not in (await client.get("/setup/house")).text
+
+
 async def test_rooms_and_their_sensors(site: Site) -> None:
     async with logged_in(site) as client:
         rooms = (await client.get("/setup/house")).text

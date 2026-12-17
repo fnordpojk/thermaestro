@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Thermaestro 0.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 23:25+0100\n"
+"POT-Creation-Date: 2026-12-17 13:03+0100\n"
 "PO-Revision-Date: 2026-10-08 02:28+0200\n"
 "Last-Translator: \n"
 "Language: sv\n"
@@ -1665,6 +1665,9 @@ msgstr "Rummen höll sig inom sitt komfortintervall hela tiden"
 #, python-format
 msgid "Its rooms were below their comfort range for %(minutes)s minutes in all"
 msgstr "Rummen var under sitt komfortintervall i sammanlagt %(minutes)s minuter"
+
+msgid "Its temperature"
+msgstr "Dess temperatur"
 
 msgid "JSON field"
 msgstr "JSON-fält"
@@ -3719,6 +3722,13 @@ msgstr "Varmare eller svalare gäller tills schemat ändras nästa gång, högst
 msgid "Warmer, please"
 msgstr "Varmare, tack"
 
+msgid ""
+"Watched only: reported when it is below its comfort range, but its temperature never "
+"moves the heat. For a room the heating doesn't reach."
+msgstr ""
+"Bevakas bara: rapporteras när det är under sitt komfortintervall, men dess temperatur"
+" flyttar aldrig värmen. För ett rum som värmen inte når."
+
 msgid "Watching for events"
 msgstr "Bevakningen av händelser"
 
@@ -4550,6 +4560,9 @@ msgstr "inkl. moms"
 msgid "included"
 msgstr "ingår"
 
+msgid "is watched only"
+msgstr "bevakas bara"
+
 #, python-format
 msgid ""
 "it contradicts what is set for %(scope)s: %(target)s at least %(low)s and at most "
@@ -4970,6 +4983,9 @@ msgstr "startad"
 
 msgid "starting"
 msgstr "startar"
+
+msgid "steers the heating"
+msgstr "styr värmen"
 
 msgid "stopped"
 msgstr "stoppad"
