@@ -299,6 +299,33 @@ def test_a_room_leaving_its_range_unwinds_the_integral_step_by_step() -> None:
     assert asked(-3, -3.0, 22.5)[1] < -3.0
 
 
+def test_one_round_moves_the_offset_at_most_three_steps() -> None:
+    """As after a restart, whose stop put the offset back to its restore value: the loop
+    wants it ten steps away, and it walks there three steps a round, saying so."""
+
+    def asked(current: float, integral: float, temp: float) -> Decision:
+        settings = {OFFSET: SettingState(OFFSET, "setting", -10, 10, 1, current, baseline=5)}
+        memory = Memory(integral={CS: integral})
+        sit = situation([comfort_range()], temp=temp, settings=settings, memory=memory)
+        return offset(rules.plan(sit))
+
+    down = asked(5, -15.0, 22.5)  # the room above its range, the loop wanting -10
+    assert value(down) == 2
+    assert down.reason.endswith("much less heat (heating offset +5 → +2)")
+    assert value(asked(2, -15.0, 22.5)) == -1  # the next round on
+    up = asked(-8, 5.0, 19.0)  # below its range, wanting the top
+    assert value(up) == -5
+    assert up.reason.endswith("much more heat (heating offset -8 → -5)")
+    assert value(asked(-10, -14.0, 22.5)) == -10  # within three: where it is wanted
+    # Without a room sensor too: wanting -2 from +5, three steps.
+    shift = kinds.no_sensor_comfort_range(CS, steps=2, principal="user:a", created=BEFORE)
+    at_five = {OFFSET: SettingState(OFFSET, "setting", -10, 10, 1, current=5, baseline=0)}
+    sit = situation([shift, price_on()], price=prices(cheap_now=False), settings=at_five)
+    shifted = offset(rules.plan(replace(sit, rooms=[], caps=replace(CAPS, rooms={}))))
+    assert value(shifted) == 2
+    assert shifted.reason.endswith("much less heat (heating offset +5 → +2)")
+
+
 def test_a_room_wavering_at_its_edge_doesnt_flip_the_offset() -> None:
     """Outside the range too, a change smaller than three quarters of a step isn't made: a
     room a little over its top edge, its reading wavering, keeps the offset where it is; a

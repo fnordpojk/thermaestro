@@ -25,6 +25,10 @@ AUXILIARY_OFF_C = -15.0
 """The auxiliary heater's stop temperature the planners set to keep it off, and no lower:
 left there by a Thermaestro that stopped, it still lets the auxiliary heater help in real
 cold."""
+ROUND_STEPS = 3
+"""The most of its steps one round moves a heating offset, either planner's: it walks to
+where the plan wants it over a few rounds, never jumps there, as after a restart whose stop
+put it back to the value it goes back to."""
 
 
 @dataclass(frozen=True)
@@ -98,6 +102,12 @@ class SettingState:
         if self.high is not None:
             value = min(self.high, value)
         return round(value, 3)
+
+    def paced(self, current: float, value: float) -> float:
+        """`value`, or as far toward it from `current` as one round moves the setting
+        (`ROUND_STEPS`): within its range, on its steps."""
+        most = ROUND_STEPS * (self.step or 1.0)
+        return self.fit(max(current - most, min(current + most, value)))
 
 
 @dataclass(frozen=True)

@@ -222,6 +222,8 @@ Switching needs the password again. A setting the pump has a built-in feature fo
 
 Each heating decision's reason says why, then what the change does to the house, with the heating offset's values in brackets: "Hall is 21.1 °C, above its 21 °C; a little less heat (heating offset -1 → -2)". "Much" more or less heat is a change of three steps or more; "the heating offset stays at +2" where nothing changes. The first value is the offset in place before the decision. In Shadow that is the offset Shadow would have in place, which may differ from what the pump runs if another program sets it.
 
+One decision moves the heating offset at most three steps, whichever planner makes it; one wanted further away gets there over the next rounds, a quarter hour apart. So after a restart, whose stop put the offset back to its restore value, it walks back to where the plan wants it rather than jumping there.
+
 **Only what can be left behind.** The pump keeps each setting as it was last set, also while Thermaestro is stopped, so the planners keep to values the house can live with until someone restores them:
 
 - Behind a plain NibeGW gateway, the heating offset moves at most three steps either way from its restore value. Left behind, it is a few degrees of water from what the house runs on. A house that needs more to stay in its comfort range has its heating curve set too low or too high (menu 1.9.1). Behind a gateway with the fail-safe timeout (below), the gateway restores the offset, and it may use the pump's whole range.

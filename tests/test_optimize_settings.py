@@ -28,6 +28,9 @@ def test_the_offset_follows_the_plan_in_whole_steps() -> None:
     assert found[-1] == 2
     # Up a step at a time: a jump of two would run the pump's degree minutes deep.
     assert all(b - a <= 1 for a, b in zip([0, *found], found, strict=False))
+    # A plan far above rises a step a slot through each between, not stuck where it is.
+    assert steps([8.0] * 16, 0, OFFSET, 2.0, 16)[:3] == [1, 2, 3]
+    assert steps([8.0] * 16, -10, OFFSET, 2.0, 16)[:3] == [-9, -8, -7]
     # Half a step off is on it: the plan's numbers wandering between two steps don't move it.
     assert steps([0.4, 0.6, 0.45, 0.55] * 4, 0, OFFSET, 2.0, 16) == [0] * 16
 
@@ -280,3 +283,13 @@ def test_a_room_outside_its_comfort_range_is_never_stepped_away_from() -> None:
         assert d.reason == (
             f"keeping the rooms near 21 °C; a little {way} heat (heating offset 0 → {asked:+g})"
         )
+    # One decision moves it at most three steps, as the rules' do: the rest the next rounds.
+    # Up, it rises a step a slot anyway, and a plan far above is still followed.
+    for far, first in ((-8.0, -3), (8.0, 1)):
+        plan = Plan(
+            True,
+            systems={system.scope: SystemPlan(system.scope, offset=[far] * 4, room=[21.0] * 4)},
+        )
+        [d] = decide(plan, p, now(settings={OFFSET.ref: OFFSET}))
+        assert d.params == {"value": first}
+        assert d.reason.endswith(f"heating offset 0 → {first:+g})")

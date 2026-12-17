@@ -13,6 +13,9 @@
   range says so, and the write path holds every change to it).
 - **Heating without:** the offset raised in the cheapest hours and cut in the most expensive, at
   most the household's bound, ranked so it nets out over the window.
+- **A heating change moves the offset at most `ROUND_STEPS` steps a round**, with or without
+  room sensors and in the optimizer's decisions too: after a restart, whose stop put it back
+  to the value it goes back to, it walks back rather than jumping.
 - **What a heating change does** ends its reason, with or without room sensors: a little or
   much more heat or less, from the offset in place to the one asked (`reasons.effect`).
 - **Hot water, thermal storage:** the minimum temperature first (a block released, a charge
@@ -506,6 +509,7 @@ def _steer(
         rank = _price(sit)
         why = part(R.KEEPING, room=name, target=target)
     parts = [why] if held_back is None else [why, part(R.NOT_RAISED, why_label=held_back)]
+    value = setting.paced(current, value)
     parts.append(R.effect(current, value, setting.step))
     return [Decision(setting.ref, "set", {"value": value}, rank, **said(*parts))]
 
@@ -529,7 +533,8 @@ def _shift(sit: Situation, system: str, setting: SettingState) -> list[Decision]
         shift = min(shift, 0)
         lead = min(lead, 0)
     base = _number(setting.baseline, _number(setting.current))
-    value = setting.fit(base + max(bound.low, min(bound.high, shift + lead)))
+    current = _number(setting.current, base)
+    value = setting.paced(current, base + max(bound.low, min(bound.high, shift + lead)))
     if shift > 0:
         why = part(R.CHEAP_RAISED)
     elif shift < 0:
@@ -541,7 +546,7 @@ def _shift(sit: Situation, system: str, setting: SettingState) -> list[Decision]
     parts = [why]
     if lead:
         parts.append(part(R.WEATHER, temp=round(ahead), hours=round(hours)))
-    parts.append(R.effect(_number(setting.current, base), value, setting.step))
+    parts.append(R.effect(current, value, setting.step))
     return [Decision(setting.ref, "set", {"value": value}, _price(sit), **said(*parts))]
 
 

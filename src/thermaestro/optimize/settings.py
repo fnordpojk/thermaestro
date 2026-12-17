@@ -130,9 +130,14 @@ def steps(
 ) -> list[float]:
     """The offset's steps over the slots of `targets`, starting from `current`: closest to
     the planned offsets with at most `allowed` changes, each change costing `WRITE_COST`."""
+    # Every step between where it is and the plan's targets, a step beyond: it rises a step a
+    # slot, so one far above it is reached only through each between.
+    each = setting.step or 1.0
+    lo, hi = min(current, *targets) - each, max(current, *targets) + each
     values = sorted(
         {setting.fit(current)}
         | {setting.fit(t + d) for t in targets for d in (-1.0, -0.5, 0.0, 0.5, 1.0)}
+        | {setting.fit(lo + k * each) for k in range(math.ceil((hi - lo) / each) + 1)}
     )
     # By the step it is at and the changes used so far: the least cost, and the path.
     best: dict[tuple[float, int], tuple[float, list[float]]] = {(current, 0): (0.0, [])}
@@ -217,6 +222,7 @@ def _heating(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
             value = max(value, current)
         elif system.scope in now.rooms_above:
             value = min(value, current)
+        value = setting.paced(current, value)
         if value == current:
             continue
         room = planned.room[min(len(planned.room) - 1, 3)]
