@@ -13,6 +13,9 @@
   range says so, and the write path holds every change to it).
 - **Heating without:** the offset raised in the cheapest hours and cut in the most expensive, at
   most the household's bound, ranked so it nets out over the window.
+- **Nothing to steer by** (no room steers the system and no such bound is set, or no comfort
+  range is in force for its rooms): the offset goes back to its restore value, never left
+  where it was moved. Only a window open holds it, until it is shut.
 - **A heating change moves the offset at most `ROUND_STEPS` steps a round**, with or without
   room sensors and in the optimizer's decisions too: after a restart, whose stop put it back
   to the value it goes back to, it walks back rather than jumping.
@@ -424,7 +427,9 @@ def _steer(
         target = (low + high) / 2 + max(0.0, high - low) / 2 * lean
         found.append((target - room.temp, room, room.temp, low, high, target))
     if not found:
-        return []  # nothing to steer by: as it is
+        if any(room.airing for room in live):
+            return []  # held while a window is open: the room comes back once it is shut
+        return _restore(setting, part(R.NO_COMFORT_RANGE))  # nothing asks for the rooms
     error, room, temp, low, high, target = _steered_by(found)
     memory: Memory = sit.memory
     dt = 0.0
@@ -518,7 +523,9 @@ def _shift(sit: Situation, system: str, setting: SettingState) -> list[Decision]
     """Without a room sensor: the offset moved by price, within the household's bound."""
     bound = sit.force.bound("offset_shift", system)
     if bound is None or bound.low is None or bound.high is None:
-        return []
+        # No room steers it (none, or all watched only), and nothing set to shift it by:
+        # whatever the offset was moved to before goes back.
+        return _restore(setting, part(R.NOTHING_STEERS))
     half = max(WINDOW, timedelta(hours=_response_h(sit, system)))
     s = rank_signal(sit.prices, sit.now, half)
     lead, ahead, hours = sit.lead.get(system, (0, 0.0, 0.0))

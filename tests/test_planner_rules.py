@@ -299,6 +299,32 @@ def test_a_room_leaving_its_range_unwinds_the_integral_step_by_step() -> None:
     assert asked(-3, -3.0, 22.5)[1] < -3.0
 
 
+def test_with_nothing_to_steer_by_the_offset_goes_back() -> None:
+    """The rules raised the offset, then have nothing to steer it by: its only room watched
+    only, with no shift by price set for it without a room sensor; or no comfort range in
+    force for its rooms. It goes back to its restore value, not left where it was. A window
+    open holds it meanwhile: the room comes back once it is shut."""
+    raised = {OFFSET: SettingState(OFFSET, "setting", -10, 10, 1, current=2, baseline=0)}
+
+    def offsets(sit: Situation) -> list[tuple[str, str]]:
+        return [(d.op, d.reason) for d in rules.plan(sit) if d.setting == OFFSET]
+
+    watched = replace(
+        situation([comfort_range()], settings=raised),
+        rooms=[RoomReading(ROOM, CS, 21.25, 60.0, 3600.0, steers=False)],
+    )
+    assert offsets(watched) == [("restore", english(((R.NOTHING_STEERS, {}),)))]
+    unranged = situation([], settings=raised)
+    assert offsets(unranged) == [("restore", english(((R.NO_COMFORT_RANGE, {}),)))]
+    found = {OFFSET: SettingState(OFFSET, "setting", -10, 10, 1, current=0, baseline=0)}
+    assert offsets(replace(watched, settings=found)) == []  # as found already
+    airing = replace(
+        situation([comfort_range()], settings=raised),
+        rooms=[RoomReading(ROOM, CS, 19.0, 60.0, 3600.0, airing=True)],
+    )
+    assert offsets(airing) == []
+
+
 def test_one_round_moves_the_offset_at_most_three_steps() -> None:
     """As after a restart, whose stop put the offset back to its restore value: the loop
     wants it ten steps away, and it walks there three steps a round, saying so."""

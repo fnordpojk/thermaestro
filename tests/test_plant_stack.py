@@ -114,7 +114,7 @@ def test_the_block_holds_off_charges_for_hours(tmp_path: Path) -> None:
             assert all(row["demand"] != "dhw" for row in sim.trace)
             assert min(float(row["bottom"]) for row in sim.trace) < 45
             released = await sim.act("dhw/block", "release")
-            assert released.outcome == "awaiting_effect"
+            assert released.outcome == "verified"  # read since: no longer in place
             assert sim.plant.registers[47044] == s16(45.0)
             await sim.run(2 / 24)
             assert any(row["demand"] == "dhw" for row in sim.trace[-8:])
@@ -151,7 +151,7 @@ def test_a_block_the_pump_didnt_take_is_activated_again(tmp_path: Path) -> None:
             assert sim.executor.claims[ref].active  # in place: nothing more recorded
             assert len(lapsed(tmp_path)) == 1
             released = await sim.act("dhw/block", "release")
-            assert released.outcome == "awaiting_effect"
+            assert released.outcome == "verified"
             await sim.advance(900)
             sim.bus.unapplied[47044] = "accepted"
             kept = await sim.act("dhw/block", "activate")
@@ -166,7 +166,8 @@ def test_a_block_the_pump_didnt_take_is_activated_again(tmp_path: Path) -> None:
 
 def test_a_block_the_pump_kept_after_its_release_is_released_again(tmp_path: Path) -> None:
     """The pump says it took the release and keeps the block's start: the plugin keeps the
-    block, so before the next round it reads as in place, and the release is sent again."""
+    block, so read right after, it is still in place. Not taken as released, and the release
+    is sent again; the next one that takes is read as gone."""
     s = scenario().set({47050: 0})
 
     async def body() -> None:
@@ -176,17 +177,20 @@ def test_a_block_the_pump_kept_after_its_release_is_released_again(tmp_path: Pat
             await sim.act("dhw/block", "activate")
             sim.bus.unapplied[47044] = "accepted"
             kept = await sim.act("dhw/block", "release")
-            assert kept.outcome == "awaiting_effect"  # the pump said it took it
+            assert (kept.outcome, kept.detail) == (
+                "not_retained",
+                "accepted, but the block is still in place",
+            )
             assert sim.plant.registers[47044] == s16(35.0)
-            await sim.executor.confirm_blocks()
             assert sim.executor.claims[ref].active
-            assert lapsed(tmp_path) == [("activated", "released")]
-            again = await sim.act("dhw/block", "release")  # a release never waits
-            assert again.outcome == "awaiting_effect"
-            assert sim.plant.registers[47044] == s16(45.0)
             await sim.executor.confirm_blocks()
+            assert lapsed(tmp_path) == []  # as Thermaestro has it
+            again = await sim.act("dhw/block", "release")  # a release never waits
+            assert again.outcome == "verified"
+            assert sim.plant.registers[47044] == s16(45.0)
             assert not sim.executor.claims[ref].active
-            assert len(lapsed(tmp_path)) == 1
+            await sim.executor.confirm_blocks()
+            assert lapsed(tmp_path) == []
 
     run(s, body)
 

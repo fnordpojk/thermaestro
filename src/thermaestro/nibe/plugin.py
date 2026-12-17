@@ -943,13 +943,38 @@ class NibePlugin:
         found = [self.envelope(path) for path in request.points]
         if request.after is None:
             return found
-        # A read that failed leaves the older sample: that is no answer to this read.
+        # A read that failed leaves the older sample: that is no answer to this read. Nor is
+        # a reply that came in since to a request the pump took before.
         return [
             _missing(e.point, _now(), "no value read since it was asked")
-            if e.t_observed is not None and e.t_observed < request.after
+            if (e.t_observed is not None and e.t_observed < request.after)
+            or not self._taken_since(e.point, after)
             else e
             for e in found
         ]
+
+    def _taken_since(self, path: str, after: float) -> bool:
+        """Whether the pump took every reading a point is made from after `after` (monotonic
+        seconds): for one that follows the hot-water mode, the mode and the current mode's
+        register. Where the route doesn't show when the pump took it, when it came in."""
+        definition = self._definition(path)
+        derived = self._derived(path) if definition is None else None
+        if definition is not None:
+            registers: tuple[int, ...] = (definition.register,)
+        elif derived is not None and derived.by_mode is not None:
+            mode = self._snapshot().values.get(derived.inputs[0])
+            current = None if mode is None else derived.by_mode.get(int(mode))
+            registers = (derived.inputs[0],) + (() if current is None else (current,))
+        elif derived is not None:
+            registers = derived.inputs
+        else:
+            return True  # not one of this plugin's: its envelope says
+        for register in registers:
+            sample = self._samples.get(register)
+            taken = None if sample is None else sample.t if sample.taken is None else sample.taken
+            if taken is None or taken <= after:
+                return False
+        return True
 
     async def _wait_for(self, register: int, after: float) -> None:
         with contextlib.suppress(TimeoutError):

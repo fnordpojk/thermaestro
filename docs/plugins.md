@@ -67,7 +67,7 @@ A controlled setting also says how a change can be checked (`verify`):
 - `effect`: watch a point for a stated expectation;
 - `none`: it can't be checked.
 
-A block may also name a point that reads true while it is in place on the device and false while it isn't (`held`), which the plugin reads anew when asked with `after`. A device accepting a write isn't proof it applied it: the point stays true after a release until a reading the device took after it shows the block gone. The core reads it before each round of the planner and right after a block's write whose fate isn't known. Where it disagrees with what the core believes, the core follows the point and records `setting.lapsed`. A block that didn't take, or was undone, is activated again; one still in place after its release, released again.
+A block may also name a point that reads true while it is in place on the device and false while it isn't (`held`), which the plugin reads anew when asked with `after`. A device accepting a write isn't proof it applied it: the point stays true after a release until a reading the device took after it shows the block gone. The core reads it after each release, which counts only once the point reads false: in Active a release not kept is asked again at the next round, and one made to restore the block (taking it out of Active, Thermaestro stopping) stays to be restored, tried again, until it does. It reads it too before each round of the planner and right after a block's write whose fate isn't known. Where it disagrees with what the core believes, the core follows the point and records `setting.lapsed`. A block that didn't take, or was undone, is activated again; one still in place after its release, released again.
 
 The rest of a controlled setting's description says how it behaves: its parameters and their ranges, whether it works at all, its preconditions, whether it is stored or volatile or leased, what happens when a lease lapses, wear (such as flash memory), the shortest time between changes, the delay before its effect shows, features of the device that move the same thing, and anything outside software that overrides it.
 
@@ -301,7 +301,7 @@ A plugin for a device is larger, since it describes nodes, points and controlled
 
 - `hello`, and that another version is refused with error `version`;
 - that the answer to `describe` is complete and the tree is sound: every node's parent is described, every unit has an identity, no path appears twice, every point and controlled setting is on a described node, standard names are used correctly with their units and on the right node kinds, other names are under the plugin's own namespace, and every controlled setting's `verify` point is described;
-- `read` of every point, with the described units; a read of an unknown point answers quality `unknown`; a read with `after` returns no value observed before that time;
+- `read` of every point, with the described units; a read of an unknown point answers quality `unknown`; a read with `after` returns no value sampled before that time, nor one worked out from such a value, even where its answer came in after;
 - an `act` on an unknown controlled setting ends with fate `dropped` and a reason;
 - a subscription delivers an update and stops after `unsubscribe`;
 - `series.get` for every series, with intervals in order and not overlapping; `series.get` and `rules.get` are answered with error `unsupported` where the plugin offers no series or rules;

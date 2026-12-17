@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-17 13:03+0100\n"
+"POT-Creation-Date: 2026-12-17 16:34+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -4450,6 +4450,9 @@ msgstr ""
 msgid "no answer in time"
 msgstr ""
 
+msgid "no comfort range is in force for its rooms: the pump's built-in offset"
+msgstr ""
+
 msgid "no prices yet: comfort only, no shifting by price"
 msgstr ""
 
@@ -4466,6 +4469,11 @@ msgstr ""
 
 #, python-format
 msgid "no room sensor: the heat shifted by price at most %(steps)s steps"
+msgstr ""
+
+msgid ""
+"no room steers it, and no shift by price without a room sensor is set: "
+"the pump's built-in offset"
 msgstr ""
 
 msgid "no room yet"

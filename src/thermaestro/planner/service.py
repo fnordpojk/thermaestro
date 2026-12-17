@@ -1262,7 +1262,9 @@ class Planner:
         if decision.op == "release" and _released(result):
             # A release ends the effect of `activate`, from when the device took it.
             await self._block_released(decision.setting, _took_effect(result, now))
-        if result.outcome == "not_retained":
+        if result.outcome == "not_retained" and decision.op != "release":
+            # A block's release not kept is asked again next round, not held off: what it
+            # lets the pump do may be the minimum temperature's.
             self.memory.not_retained[key] = now.timestamp() + NOT_RETAINED_S
         elif result.outcome == "awaiting_effect":
             setting = self._executor.setting(decision.setting)

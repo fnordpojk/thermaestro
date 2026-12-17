@@ -190,8 +190,9 @@ async def test_a_release_ends_what_the_activation_waited_for(tmp_path: Path, op:
         Result("timeout", "no acceptance received"),
         Result("lost", LOST),
         Result("unverifiable", GONE),
+        Result("not_retained", "accepted, but the block is still in place"),
     ],
-    ids=["refused", "timeout", "lost", "gone"],
+    ids=["refused", "timeout", "lost", "gone", "not_kept"],
 )
 async def test_a_release_not_taken_leaves_the_activation_waiting(
     tmp_path: Path, op: str, answer: Result
@@ -210,6 +211,32 @@ async def test_a_release_not_taken_leaves_the_activation_waiting(
         reads(p, "hp1/demand", "dhw")
         await p._follow_up(NOW + timedelta(minutes=2))
         assert [e["outcome"] for e in evaluated(tmp_path)] == ["charged"]
+
+
+async def test_a_release_not_kept_is_asked_again_at_the_next_round(tmp_path: Path) -> None:
+    """Unlike a value the pump doesn't keep, a block's release isn't held off for a while:
+    what it lets the pump do may be the minimum temperature's."""
+    asked: list[str] = []
+
+    class Recording(Acting):
+        async def act(self, ref: str, op: str, params: dict[str, Any], **kw: Any) -> Result:
+            asked.append(op)
+            return self._answer(op)
+
+    async with await Database.open(tmp_path / "t.db") as db:
+        p = planner(db, tmp_path)
+        acting = Recording()
+        acting.answers["release"] = Result(
+            "not_retained", "accepted, but the block is still in place"
+        )
+        p._executor = cast(Any, acting)
+        for minutes in (0, 15):
+            await p._ask(
+                Decision(BLOCK, "release", {}, 1, "below its minimum"),
+                NOW + timedelta(minutes=minutes),
+            )
+        assert asked == ["release", "release"]
+        assert p.memory.not_retained == {}
 
 
 @pytest.mark.parametrize(("started", "outcome"), [(1, "ok"), (2, "ok"), (0.5, "charged")])

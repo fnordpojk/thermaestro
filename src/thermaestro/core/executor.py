@@ -1161,6 +1161,13 @@ class Executor:
         accepted: datetime,
     ) -> Result:
         check = setting.verify
+        if setting.kind == "block" and setting.held is not None and op == "release":
+            # Accepted isn't over: released only once a reading taken since says the block is
+            # no longer in place. Out of Active nothing checks it later.
+            found = await self._poll(link, setting.held, False, None, accepted, self._verify_s)
+            if found.outcome == "not_retained":
+                return Result("not_retained", "accepted, but the block is still in place")
+            return found
         if check.kind == "none":
             return Result("unverifiable", "this controlled setting can't be checked")
         if check.kind == "effect":
@@ -1168,14 +1175,26 @@ class Executor:
             return Result("awaiting_effect", None if op == "release" else check.expectation)
         if op not in ("set", "feed") or check.point is None:
             return Result("unverifiable", "a readback can't show this")
-        target = params.get("value")
-        param = setting.params.get("value")
         wait = assume(setting).effect_delay_s or self._verify_s
+        target, param = params.get("value"), setting.params.get("value")
+        return await self._poll(link, check.point, target, param, accepted, wait)
+
+    async def _poll(
+        self,
+        link: Link,
+        point: str,
+        target: Value | None,
+        param: Param | None,
+        accepted: datetime,
+        wait: float,
+    ) -> Result:
+        """Read `point` until a reading taken since `accepted` shows `target`, for `wait`
+        seconds: verified; else what it read, not retained; nothing read since, a timeout."""
         deadline = clocks.monotonic() + wait
         observed: Value | None = None
         while True:
             try:
-                answer = await link.read([check.point], after=accepted, timeout=max(1.0, wait))
+                answer = await link.read([point], after=accepted, timeout=max(1.0, wait))
             except (TimeoutError, CapError):
                 answer = None
             except Closed:

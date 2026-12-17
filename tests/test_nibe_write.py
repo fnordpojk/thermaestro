@@ -1481,6 +1481,28 @@ async def test_whether_the_block_is_in_place(
         del stocked.lost[47044]
 
 
+async def test_an_answer_the_pump_took_before_a_read_is_no_reading_since(
+    stocked: SimPump, gateway: Gateway
+) -> None:
+    """A reply that comes in after a read was asked, to a request the pump took before it:
+    with the read anew unanswered, neither the start's point nor whether the block is in
+    place is given as read since, from the value from before."""
+    p = plugin(gateway)
+    held, start = "hp1/dhw/x.nibe.block.held", "hp1/dhw/x.nibe.47044"
+    async with served(p) as link:
+        await until(lambda: p.envelope(held).value is False)
+        stocked.lost[47044] = 1000
+        stocked.lost[47043] = 1000  # its answer carries Normal's start too
+        asked = datetime.now(UTC)
+        p._store(47044, (350, 0), clock.monotonic() - 5.0)  # taken before, come in now
+        for point in (held, start):  # each start the read waits for, unanswered
+            (found,) = (await link.read([point], after=asked, timeout=60)).values
+            assert found.quality != "good", (point, found)
+        del stocked.lost[47044], stocked.lost[47043]
+        (found,) = (await link.read([held], after=asked, timeout=60)).values
+        assert (found.value, found.quality) == (False, "good")  # read anew, since
+
+
 async def test_a_release_the_pump_doesnt_keep_keeps_the_block(
     stocked: SimPump, gateway_with_psk: Gateway, tmp_path: Path
 ) -> None:

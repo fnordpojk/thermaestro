@@ -310,7 +310,7 @@ async def test_restore_puts_everything_back(tmp_path: Path) -> None:
         results = await r.executor.restore("Thermaestro is stopping")
         assert {ref: res.outcome for ref, res in results.items()} == {
             OFFSET: "verified",
-            BLOCK: "awaiting_effect",
+            BLOCK: "verified",  # read since: no longer in place
         }
         assert results[BLOCK].detail is None  # what activating does isn't said of a release
         assert r.device.registers["x.fake.offset"] == -4
@@ -353,7 +353,7 @@ async def test_a_stop_releases_a_hold_left_to_no_one(
         await r.executor.act(BLOCK, "activate", who="planner")
         r.executor.manages(managed)
         results = await r.executor.stopping("Thermaestro is stopping")
-        assert [(ref, res.outcome) for ref, res in results.items()] == [(BLOCK, "awaiting_effect")]
+        assert [(ref, res.outcome) for ref, res in results.items()] == [(BLOCK, "verified")]
         assert r.device.active == set()
         assert not any(e["what"] == "setting.left" for e in audited(r))
 
@@ -490,7 +490,7 @@ async def test_a_release_whose_fate_isnt_known_leaves_the_block_to_restore(
         assert not r.executor.all_restored([BLOCK])
         r.device.unknowing.clear()
         results = await r.executor.restore("Thermaestro is stopping")
-        assert results[BLOCK].outcome == "awaiting_effect"
+        assert results[BLOCK].outcome == "verified"  # read since: it is gone
         assert r.device.active == set()
         assert [a.op for a in r.device.acts] == ["activate", "release", "release"]
 
@@ -560,19 +560,45 @@ async def test_a_block_not_in_place_before_a_round_is_released_in_the_claim(
 async def test_a_block_still_in_place_after_its_release_is_active_in_the_claim(
     tmp_path: Path,
 ) -> None:
-    """The release was accepted and not kept: the block is still in place, so the planner
-    releases it again."""
+    """The release was accepted and not kept: read since, the block is still in place, so it
+    isn't taken as released, and the planner releases it again. Once it is gone, verified."""
     async with rig(tmp_path, {BLOCK: "control"}) as r:
         await r.executor.act(BLOCK, "activate", who="planner")
         r.device.not_retained.add("hp1/block")
-        await r.executor.act(BLOCK, "release", who="planner")
-        assert not r.executor.claims[BLOCK].active
-        await r.executor.confirm_blocks()
+        kept = await r.executor.act(BLOCK, "release", who="planner")
+        assert (kept.outcome, kept.detail) == (
+            "not_retained",
+            "accepted, but the block is still in place",
+        )
         assert r.executor.claims[BLOCK].active
-        assert lapses(r) == [("activated", "released")]
+        await r.executor.confirm_blocks()
+        assert lapses(r) == []  # as Thermaestro has it
         r.device.not_retained.clear()
-        await r.executor.act(BLOCK, "release", who="planner")
+        released = await r.executor.act(BLOCK, "release", who="planner")
+        assert released.outcome == "verified"
         assert r.device.active == set()
+        assert not r.executor.claims[BLOCK].active
+
+
+@pytest.mark.parametrize("mode", ["shadow", "off"])
+async def test_a_release_not_kept_out_of_active_stays_to_restore(
+    tmp_path: Path, mode: SettingMode
+) -> None:
+    """Taken out of Active, the block's release accepted and not kept: a reading since says
+    it is still in place, so it isn't taken as restored, nor left so because nothing checks
+    a block out of Active. It is tried again until the device has it released."""
+    async with rig(tmp_path, {BLOCK: "control"}) as r:
+        await r.executor.act(BLOCK, "activate", who="planner")
+        r.device.not_retained.add("hp1/block")
+        await r.executor.set_mode(BLOCK, mode, who="anna")
+        assert r.device.active == {"hp1/block"}
+        assert r.executor.claims[BLOCK].active
+        assert not r.executor.all_restored([BLOCK])
+        [restore] = [e for e in audited(r) if e["what"] == "setting.restore"]
+        assert restore["details"] == {BLOCK: "not_retained"}
+        r.device.not_retained.clear()
+        await until(lambda: r.device.active == set() and r.executor.all_restored([BLOCK]))
+        assert [a.op for a in r.device.acts] == ["activate", "release", "release"]
 
 
 async def test_a_block_is_checked_by_a_reading_since_its_last_write(tmp_path: Path) -> None:
@@ -1025,10 +1051,11 @@ async def test_a_block_described_anew_is_moved(tmp_path: Path) -> None:
             async with asyncio.timeout(5):
                 while len(acts(path / "t.db")) < 3:
                     await asyncio.sleep(0.02)
-            outcome = "awaiting_effect" if mode == "control" else "shadowed"
+            active = mode == "control"
+            outcome = "awaiting_effect" if active else "shadowed"
             assert [(op, o) for _, op, _, o in acts(path / "t.db")] == [
                 ("activate", outcome),
-                ("release", outcome),
+                ("release", "verified" if active else "shadowed"),
                 ("activate", outcome),
             ]
             assert r.executor.claims[BLOCK].active
@@ -1236,7 +1263,7 @@ async def test_one_setting_failing_to_be_restored_leaves_the_others_restored(
         r.executor._act = failing  # type: ignore[method-assign, assignment]
         results = await r.executor.restore("Thermaestro is stopping")
         assert results[OFFSET].outcome == "dropped"
-        assert results[BLOCK].outcome == "awaiting_effect"
+        assert results[BLOCK].outcome == "verified"
         assert r.device.active == set()
 
 

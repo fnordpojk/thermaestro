@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Thermaestro 0.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 13:03+0100\n"
+"POT-Creation-Date: 2026-12-17 16:34+0100\n"
 "PO-Revision-Date: 2026-10-08 02:28+0200\n"
 "Last-Translator: \n"
 "Language: sv\n"
@@ -4682,6 +4682,9 @@ msgstr "nej"
 msgid "no answer in time"
 msgstr "inget svar i tid"
 
+msgid "no comfort range is in force for its rooms: the pump's built-in offset"
+msgstr "inget komfortintervall gäller för dess rum: pumpens inbyggda förskjutning"
+
 msgid "no prices yet: comfort only, no shifting by price"
 msgstr "inga priser ännu: bara komfort, ingen flytt efter priset"
 
@@ -4697,6 +4700,13 @@ msgstr "inget rum i det har en färsk temperatur: pumpens inbyggda förskjutning
 #, python-format
 msgid "no room sensor: the heat shifted by price at most %(steps)s steps"
 msgstr "ingen rumsgivare: värmen flyttas efter priset högst %(steps)s steg"
+
+msgid ""
+"no room steers it, and no shift by price without a room sensor is set: the pump's "
+"built-in offset"
+msgstr ""
+"inget rum styr det, och ingen förskjutning efter priset utan rumsgivare är inställd: "
+"pumpens inbyggda förskjutning"
 
 msgid "no room yet"
 msgstr "inget rum än"

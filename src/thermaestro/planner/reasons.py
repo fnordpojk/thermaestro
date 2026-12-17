@@ -29,10 +29,15 @@ HELD_BACK = (FIREPLACE_ON, QUIET_HOURS, NEAR_POWER_LIMIT)
 """What keeps the heat from being raised, said within `NOT_RAISED`."""
 HEATING_STOP = mark("the pump's heating stop has heating off: its built-in offset")
 NO_FRESH_ROOM = mark("no room in it has a fresh temperature: the pump's built-in offset meanwhile")
+NO_COMFORT_RANGE = mark("no comfort range is in force for its rooms: the pump's built-in offset")
 
 # --- heating, without a room sensor -------------------------------------------------------
 
 NO_SHIFTING = mark("shifting by price is off: the pump's built-in offset")
+NOTHING_STEERS = mark(
+    "no room steers it, and no shift by price without a room sensor is set: the pump's built-in"
+    " offset"
+)
 ROOM_CONTROL_ON = mark(
     "the pump's built-in room control is on and corrects the offset itself: no shifting by price,"
     " the offset as the household set it"
