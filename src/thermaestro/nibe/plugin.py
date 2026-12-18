@@ -949,12 +949,9 @@ class NibePlugin:
             for path in request.points:
                 definition = self._definition(path)
                 derived = self._derived(path) if definition is None else None
-                # A point worked out from registers is read anew from them all; whether the
-                # block is in place, from what decides it.
+                # A point worked out from registers is read anew from them all.
                 if definition is not None:
                     registers: tuple[int, ...] = (definition.register,)
-                elif derived is not None and derived.held:
-                    registers = self._held_registers(derived)
                 elif derived is not None:
                     registers = derived.inputs
                 else:

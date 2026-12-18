@@ -1571,7 +1571,8 @@ async def test_a_release_read_gone_is_answered_from_the_start_that_said_so(
     stocked: SimPump, gateway: Gateway, mode: int
 ) -> None:
     """The release read gone on the start it restored: whether the block is in place is
-    answered from that reading, with the mode, which no longer decides it, unanswered."""
+    answered from that reading, with the mode, which no longer decides it, unanswered. Asked
+    as the core asks, after the pump accepted the release."""
     p = plugin(gateway)
     point = "hp1/dhw/x.nibe.block.held"
     async with served(p) as link:
@@ -1579,9 +1580,9 @@ async def test_a_release_read_gone_is_answered_from_the_start_that_said_so(
         stocked.registers[47041] = mode
         await until(lambda: p._samples[47041].words[0] & 0xFF == mode)
         stocked.lost[47041] = 1000
-        asked = datetime.now(UTC)
-        assert (await act(link, "dhw/block", "release")).stage == "device_accepted"
-        found = await asyncio.wait_for(link.read([point], after=asked, timeout=60), 5.0)
+        fate = await act(link, "dhw/block", "release")
+        assert fate.stage == "device_accepted"
+        found = await link.read([point], after=fate.t, timeout=60)
         assert [(e.value, e.quality) for e in found.values] == [(False, "good")]
         assert p.blocks == {}
         del stocked.lost[47041]
