@@ -247,6 +247,12 @@ class NibePlugin:
         self._released: dict[str, float] = {}
         """Per block `released` in this run, when the pump accepted its release (monotonic
         seconds). One released before a restart is settled by any reading since."""
+        self._unsettled: set[str] = set()
+        """Blocks stored `released` before a restart: whether the release took isn't known
+        until a reading of the register in this run says."""
+        self._ended: dict[str, int] = {}
+        """Per block over in this run, the register it lowered: the reading that said so is
+        what whether it is in place is read from, until another is activated."""
         self.failsafe_restored: dict[str, dict[str, Any]] = {}
         """Per block the gateway's fail-safe timeout restored in this run, the block it
         ended: a release asked before the core heard of it finds nothing left to do."""
@@ -289,6 +295,9 @@ class NibePlugin:
         self._send_event: Send | None = None
         self._described_mode: int | None = None
         """The hot-water mode the block's description was last given for."""
+        self._placed_on: int | None = None
+        """The mode whose start a block from before a restart lowers, where the description
+        was given for another: the core is told it moved at the next reading of the mode."""
         self._block_described = False
         self._tasks: set[asyncio.Future[None]] = set()
         self._extracted_kwh = 0.0
@@ -548,8 +557,7 @@ class NibePlugin:
         own = [self._encoded(register, v) for v in (activated, stored["value"]) if v is not None]
         if any(w is not None and self._same_word(register, w, raw) for w in own):
             return
-        self.blocks.pop(path, None)
-        self._released.pop(path, None)
+        self._drop_block(path)
         await self._save()
         await self._disarm(path)
         log.info(
@@ -636,22 +644,27 @@ class NibePlugin:
         tick.set()
 
     def _placed_mode(self) -> int | None:
-        """The mode whose start a block of this plugin's lowers, not yet released; None with
-        none."""
+        """The mode whose start a block of this plugin's lowers, released or not, until a
+        reading says it is over; None with none."""
         path = f"{profile.UNIT}/{profile.HOT_WATER_BLOCK}"
         stored, spec = self.blocks.get(path), self._specs().get(path)
-        if stored is None or stored.get("released") or spec is None or spec.starts is None:
+        if stored is None or spec is None or spec.starts is None:
             return None
         register = int(stored["register"])
         return next((m for m, r in spec.starts.items() if r == register), None)
 
     def _mode_observed(self, mode: int) -> None:
-        """The hot-water block lowers the current mode's start: when the mode changes, the
-        block is described anew, so the core can move it."""
-        if not self._block_described or mode == self._described_mode:
+        """The hot-water block lowers the current mode's start: when the mode changes, or a
+        block from before a restart lowers another mode's, the block is described anew, so
+        the core can move it. One released before the restart waits for a reading of its
+        start, which says whether it is still there to move."""
+        block_path = f"{profile.UNIT}/{profile.HOT_WATER_BLOCK}"
+        if not self._block_described or block_path in self._unsettled:
             return
-        self._described_mode = mode
-        block = self._specs().get(f"{profile.UNIT}/dhw/block")
+        if mode == self._described_mode and self._placed_on is None:
+            return
+        self._described_mode, self._placed_on = mode, None
+        block = self._specs().get(block_path)
         if block is not None and self._send_event is not None:
             log.info("hot-water mode now %s: the block is described anew", mode)
             self._spawn(self._send_event(Described(complete=False, settings=(block.setting,))))
@@ -718,6 +731,8 @@ class NibePlugin:
                 and isinstance(block.get("value"), int | float)
             ):
                 self.blocks[str(path)] = dict(block)
+                if block.get("released"):
+                    self._unsettled.add(str(path))
             else:
                 log.error("the block stored for %s can't be read: %r", path, block)
         armed = data.get("failsafe", {})
@@ -934,9 +949,12 @@ class NibePlugin:
             for path in request.points:
                 definition = self._definition(path)
                 derived = self._derived(path) if definition is None else None
-                # A point worked out from registers is read anew from them all.
+                # A point worked out from registers is read anew from them all; whether the
+                # block is in place, from what decides it.
                 if definition is not None:
                     registers: tuple[int, ...] = (definition.register,)
+                elif derived is not None and derived.held:
+                    registers = self._held_registers(derived)
                 elif derived is not None:
                     registers = derived.inputs
                 else:
@@ -1080,9 +1098,14 @@ class NibePlugin:
     def _held_registers(self, d: profile.Derived) -> tuple[int, ...]:
         """What whether the hot-water block is in place is read from: the start a block of
         this plugin's lowered, whichever mode the pump is in now, since that is what its
-        release restores; with none, the mode, so a reading since says so too."""
-        stored = self.blocks.get(f"{profile.UNIT}/{profile.HOT_WATER_BLOCK}")
-        return (d.inputs[0],) if stored is None else (int(stored["register"]),)
+        release restores; with none, the start the last one in this run lowered, whose
+        reading said it is over; with neither, the mode, so a reading since says so too."""
+        path = f"{profile.UNIT}/{profile.HOT_WATER_BLOCK}"
+        stored = self.blocks.get(path)
+        if stored is not None:
+            return (int(stored["register"]),)
+        ended = self._ended.get(path)
+        return (d.inputs[0],) if ended is None else (ended,)
 
     def _held_envelope(self, path: str, d: profile.Derived) -> Envelope:
         """Whether the hot-water block is in place: the start a block of this plugin's lowered
@@ -1097,7 +1120,7 @@ class NibePlugin:
         [register] = self._held_registers(d)
         value = values.get(register)
         if register not in self._samples or value is None:
-            what = "the hot-water mode" if stored is None else "the start temperature"
+            what = "the hot-water mode" if register == d.inputs[0] else "the start temperature"
             return _missing(path, now, f"{what} isn't read yet")
         held = stored is not None and self._in_place(block, stored, value)
         read = [register]
@@ -1461,7 +1484,7 @@ class NibePlugin:
                 now = await self._fresh(old)
                 if self._in_place(spec.path, stored, now):
                     raise Refused(f"the pump accepted restoring {old}, but it still reads {now:g}")
-            self.blocks.pop(spec.path, None)
+            self._drop_block(spec.path)
             await self._disarm(spec.path)
             stored = None
         now = await self._fresh(register)
@@ -1480,6 +1503,7 @@ class NibePlugin:
             restore_value = now
         self.blocks[spec.path] = {"register": register, "value": restore_value, **extra}
         self._released.pop(spec.path, None)  # activated again: no longer released
+        self._unsettled.discard(spec.path)
         self.failsafe_restored.pop(spec.path, None)
         await self._save()  # before the write: a crash right after it still knows
         written, back = self._encoded(register, activated), self._encoded(register, restore_value)
@@ -1498,12 +1522,12 @@ class NibePlugin:
             outcome = await self._write(spec, register, activated, session=tied)
         except Refused:
             if not still:
-                self.blocks.pop(spec.path, None)
+                self._drop_block(spec.path)
                 await self._save()
             await self._settled(spec.path, armed, WriteResult.NOT_TAKEN)
             raise
         if outcome.result in (WriteResult.REFUSED, WriteResult.NOT_TAKEN) and not still:
-            self.blocks.pop(spec.path, None)
+            self._drop_block(spec.path)
             await self._save()
         await self._settled(spec.path, armed, outcome.result)
         return outcome
@@ -1524,8 +1548,7 @@ class NibePlugin:
             raise Refused("no block activated by this plugin is active here")
         if spec.retired and _same(await self._fresh(int(stored["register"])), stored["value"]):
             # Someone restored it meanwhile: nothing left to write, nor to write over.
-            self.blocks.pop(spec.path, None)
-            self._released.pop(spec.path, None)
+            self._drop_block(spec.path)
             await self._save()
             await self._disarm(spec.path)
             return WriteOutcome(
@@ -1559,7 +1582,8 @@ class NibePlugin:
         release's answer came, it says whether the block is over. Over, the block and its
         fail-safe timeout entries are forgotten at once, so none armed after this is taken
         with them; only the gateway's disarming waits. Still in place, it is kept: its `held`
-        point says so, and the core releases it again."""
+        point says so, and the core releases it again. Of one released before a restart, the
+        first such reading also says whether the hot-water block is still there to move."""
         for path, stored in list(self.blocks.items()):
             if not stored.get("released") or int(stored["register"]) != register:
                 continue
@@ -1567,18 +1591,31 @@ class NibePlugin:
             if sample.taken is None or (since is not None and sample.taken <= since):
                 continue
             value = self._snapshot().values.get(register)
-            if value is None or self._in_place(path, stored, value):
+            if value is None:
                 continue
-            self._block_over(path)
-            log.info("%s: the pump reads %s, so the block's release took", path, value)
+            self._unsettled.discard(path)  # the next reading of the mode tells a move
+            if not self._in_place(path, stored, value):
+                self._block_over(path)
+                log.info("%s: the pump reads %s, so the block's release took", path, value)
 
     def _block_over(self, path: str) -> None:
         """A block that is over: it and its fail-safe timeout entries go now, the gateway's
         disarming after."""
-        self.blocks.pop(path, None)
-        self._released.pop(path, None)
+        self._drop_block(path)
         gone = self.armed.pop(path, None)
         self._spawn(self._forgotten(gone or []))
+
+    def _drop_block(self, path: str) -> dict[str, Any] | None:
+        """A block no longer this plugin's: whether it is in place is read from the register
+        it lowered, and a move it waited for is no longer to be made."""
+        stored = self.blocks.pop(path, None)
+        self._released.pop(path, None)
+        self._unsettled.discard(path)
+        if stored is not None:
+            self._ended[path] = int(stored["register"])
+        if path == f"{profile.UNIT}/{profile.HOT_WATER_BLOCK}":
+            self._placed_on = None
+        return stored
 
     async def _forgotten(self, gone: list[dict[str, int]]) -> None:
         await self._save()
@@ -2032,8 +2069,7 @@ class NibePlugin:
         put: list[float | int] | None = None
         if outcome in ("restored", "skipped"):
             self.armed.pop(path, None)
-            ended = self.blocks.pop(path, None)
-            self._released.pop(path, None)
+            ended = self._drop_block(path)
             if ended is not None and outcome == "restored":
                 self.failsafe_restored[path] = ended
             self.disarming.update(k["entry"] for k in others)
@@ -2234,12 +2270,12 @@ class NibePlugin:
         if self.family.hot_water_mode is not None:
             mode = values.get(self.family.hot_water_mode)
             self._described_mode = None if mode is None else int(mode)
-            # A block left on another mode's start, from before a restart: it is described
-            # as the mode now has it, but the core moves it only once told it moved. Taken as
-            # described for the mode it lowers, the next reading of the mode tells it.
+            # A block left on another mode's start, from before a restart, released or not:
+            # it is described as the mode now has it, but the core moves it only once told it
+            # moved. The next reading of the mode tells it; of one released, only once a
+            # reading of its start says it is still there.
             placed = self._placed_mode()
-            if placed is not None:
-                self._described_mode = placed
+            self._placed_on = placed if placed != self._described_mode else None
             self._block_described = True
         settings = [
             spec.setting

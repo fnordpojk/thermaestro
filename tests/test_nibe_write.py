@@ -1566,19 +1566,43 @@ async def test_a_release_in_another_mode_is_read_on_the_start_it_restores(
     assert stocked.registers[47044] == 450
 
 
+@pytest.mark.parametrize("mode", [1, 0], ids=["normal", "economy"])
+async def test_a_release_read_gone_is_answered_from_the_start_that_said_so(
+    stocked: SimPump, gateway: Gateway, mode: int
+) -> None:
+    """The release read gone on the start it restored: whether the block is in place is
+    answered from that reading, with the mode, which no longer decides it, unanswered."""
+    p = plugin(gateway)
+    point = "hp1/dhw/x.nibe.block.held"
+    async with served(p) as link:
+        await act(link, "dhw/block", "activate")
+        stocked.registers[47041] = mode
+        await until(lambda: p._samples[47041].words[0] & 0xFF == mode)
+        stocked.lost[47041] = 1000
+        asked = datetime.now(UTC)
+        assert (await act(link, "dhw/block", "release")).stage == "device_accepted"
+        found = await asyncio.wait_for(link.read([point], after=asked, timeout=60), 5.0)
+        assert [(e.value, e.quality) for e in found.values] == [(False, "good")]
+        assert p.blocks == {}
+        del stocked.lost[47041]
+
+
+@pytest.mark.parametrize("released", [False, True], ids=["active", "release_not_kept"])
 async def test_a_block_left_on_another_modes_start_is_described_anew_at_the_start(
-    stocked: SimPump, gateway: Gateway, tmp_path: Path
+    stocked: SimPump, gateway: Gateway, tmp_path: Path, released: bool
 ) -> None:
     """Thermaestro stopped with the block on Normal's start and came back in Economy: the
     block is described anew once the mode is read, so the core moves it, as it would have
-    had it seen the mode change."""
+    had it seen the mode change. So too where its release was accepted before the stop
+    and the start still reads the block's."""
     stocked.registers.update({47041: 0, 47044: 350})
+    block: dict[str, object] = {"register": 47044, "value": 45.0, "mode": 1}
+    if released:
+        block["released"] = True
     events: list[object] = []
     async with await Database.open(tmp_path / "db.sqlite") as db:
         state = PluginStore(db, "pump")
-        await state.save(
-            {"blocks": {"hp1/dhw/block": {"register": 47044, "value": 45.0, "mode": 1}}}
-        )
+        await state.save({"blocks": {"hp1/dhw/block": block}})
         p = plugin(gateway, state)
         async with served(p, events):
             await until(lambda: any(isinstance(e, Described) for e in events))
@@ -1586,6 +1610,27 @@ async def test_a_block_left_on_another_modes_start_is_described_anew_at_the_star
             assert [lv.implementation.how for lv in anew.settings] == [
                 "Economy's start temperature (47045) lowered to 35.0 °C"
             ]
+            await until(lambda: p.envelope("hp1/dhw/x.nibe.block.held").value is True)
+
+
+async def test_a_release_that_took_before_the_stop_isnt_described_as_a_move(
+    stocked: SimPump, gateway: Gateway, tmp_path: Path
+) -> None:
+    """Released before the stop, and the pump took it: the start reads as found, so the
+    block is over, and nothing is described anew for the core to move."""
+    stocked.registers.update({47041: 0, 47044: 450})
+    block = {"register": 47044, "value": 45.0, "mode": 1, "released": True}
+    events: list[object] = []
+    async with await Database.open(tmp_path / "db.sqlite") as db:
+        state = PluginStore(db, "pump")
+        await state.save({"blocks": {"hp1/dhw/block": block}})
+        p = plugin(gateway, state)
+        async with served(p, events):
+            await until(lambda: p.blocks == {})
+            since = clock.monotonic()
+            await until(lambda: p._samples[47041].t > since)  # the mode read again since
+            assert p.envelope("hp1/dhw/x.nibe.block.held").value is False
+    assert [e for e in events if isinstance(e, Described)] == []
 
 
 @pytest.mark.parametrize("took", [True, False])
