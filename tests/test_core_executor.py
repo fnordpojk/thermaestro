@@ -1063,6 +1063,49 @@ async def test_a_block_described_anew_is_moved(tmp_path: Path) -> None:
             assert [a.op for a in r.device.acts] == sent
 
 
+async def test_a_move_whose_release_isnt_kept_is_tried_again_before_the_next_round(
+    tmp_path: Path,
+) -> None:
+    """Moving the block, the device didn't keep its release: still in place on what it acted
+    on, it isn't activated anew, and the move is tried again before the planner decides."""
+    async with rig(tmp_path, {BLOCK: "control"}) as r:
+        await r.executor.act(BLOCK, "activate", who="planner")
+        r.device.not_retained.add("hp1/block")
+        await r.device.redescribe("hp1/block")
+        await until(lambda: len(r.device.acts) == 2)
+        await r.executor.confirm_blocks()  # still not kept: tried, and left
+        assert [a.op for a in r.device.acts] == ["activate", "release", "release"]
+        assert r.executor.claims[BLOCK].active
+        r.device.not_retained.clear()
+        await r.executor.confirm_blocks()
+        assert [a.op for a in r.device.acts] == [
+            "activate",
+            "release",
+            "release",
+            "release",
+            "activate",
+        ]
+        assert r.executor.claims[BLOCK].active
+        await r.executor.confirm_blocks()  # moved: nothing more
+        assert len(r.device.acts) == 5
+
+
+async def test_a_block_described_anew_before_the_start_is_moved_at_the_first_round(
+    tmp_path: Path,
+) -> None:
+    """A plugin that comes up before the write path starts says the block moved: it is
+    moved before the planner's first round, not left where it no longer blocks."""
+    async with rig(tmp_path, {BLOCK: "control"}) as r:
+        await r.executor.act(BLOCK, "activate", who="planner")
+        r.executor._started = False
+        await r.device.redescribe("hp1/block")
+        await asyncio.sleep(0.2)
+        assert [a.op for a in r.device.acts] == ["activate"]
+        r.executor._started = True
+        await r.executor.confirm_blocks()
+        assert [a.op for a in r.device.acts] == ["activate", "release", "activate"]
+
+
 async def test_a_setting_kept_for_people(tmp_path: Path) -> None:
     reset = "dev:hp1/alarm.reset"
     async with rig(tmp_path, {reset: "control"}) as r:

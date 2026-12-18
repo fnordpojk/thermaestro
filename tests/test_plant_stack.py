@@ -195,6 +195,38 @@ def test_a_block_the_pump_kept_after_its_release_is_released_again(tmp_path: Pat
     run(s, body)
 
 
+@pytest.mark.parametrize("mode", [0, 4], ids=["economy", "smart_control"])
+def test_a_block_left_on_another_modes_start_is_released_only_once_read_gone(
+    tmp_path: Path, mode: int
+) -> None:
+    """Blocked in Normal, then the mode changes. A release the pump says it took, and doesn't,
+    is read on Normal's start, where the block is, not on the start the mode reads now: it
+    stays to be restored, and is, once the pump keeps it."""
+    s = scenario().set({47050: 0})
+
+    async def body() -> None:
+        sim = Sim(s, tmp_path, settings={"dhw/block": "control"})
+        ref = "pump:hp1/dhw/block"
+        async with running(sim):
+            assert isinstance(sim.plant, Plant)
+            await sim.act("dhw/block", "activate")
+            assert sim.plant.registers[47044] == s16(35.0)
+            sim.plant.not_retained.add(47044)  # every write taken, none kept
+            sim.plant.registers[47041] = mode
+            await sim.advance(300)  # the mode read: the block moved, its release not kept
+            await sim.executor.set_mode(ref, "shadow", who="anna")
+            assert sim.plant.registers[47044] == s16(35.0)
+            assert sim.executor.claims[ref].active
+            assert not sim.executor.all_restored([ref])
+            sim.plant.not_retained.clear()
+            await sim.advance(3600)
+            assert sim.plant.registers[47044] == s16(45.0)
+            assert sim.executor.all_restored([ref])
+            assert not sim.executor.claims[ref].active
+
+    run(s, body)
+
+
 def test_a_release_whose_answer_was_lost_is_read_at_once(tmp_path: Path) -> None:
     """Its fate isn't known and the pump has the start back: the release took, and nothing
     is recorded but the write."""

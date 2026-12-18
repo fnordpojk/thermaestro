@@ -1420,10 +1420,11 @@ async def test_the_hot_water_block(stocked: SimPump, gateway: Gateway) -> None:
 async def test_whether_the_block_is_in_place(
     stocked: SimPump, gateway: Gateway, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`dhw/x.nibe.block.held`: true while the current mode's start reads the block's, under a
-    block of this plugin's on that start; not on another mode's start, nor in Smart Control,
-    nor once someone puts the start back. Asked after a time, read anew from the pump; asked
-    after one its readings are already newer than, answered from them."""
+    """`dhw/x.nibe.block.held`: true while the start a block of this plugin's lowered reads the
+    block's, whatever the mode now: in Economy, whose own start reads as low, and in Smart
+    Control, which has none, it is still in place on Normal's; not once someone puts the
+    start back. Asked after a time, read anew from the pump; asked after one its readings
+    are already newer than, answered from them."""
     p = plugin(gateway)
     point = "hp1/dhw/x.nibe.block.held"
 
@@ -1436,13 +1437,16 @@ async def test_whether_the_block_is_in_place(
         assert point in {pt.path for pt in p.describe().points}
         assert (await act(link, "dhw/block", "activate")).stage == "device_accepted"
         await until(lambda: held() is True)
-        # Economy's start isn't the one lowered, even reading as low; Smart Control has none.
         stocked.registers[47045] = 350
-        for mode in (0, 4):
+
+        def in_mode(mode: int) -> bool:
+            sample = p._samples.get(47041)
+            return sample is not None and sample.words[0] & 0xFF == mode
+
+        for mode in (0, 4, 1):
             stocked.registers[47041] = mode
-            await until(lambda: held() is False)
-            stocked.registers[47041] = 1
-            await until(lambda: held() is True)
+            await until(lambda: in_mode(mode))  # noqa: B023 - awaited here, in this turn
+            assert held() is True
         stocked.registers[47045] = 420
         # An answer stored now to a request taken before is no reading since: the start is
         # asked for anew. Unanswered meanwhile, so no poll stores one taken since: nor one of
@@ -1481,26 +1485,31 @@ async def test_whether_the_block_is_in_place(
         del stocked.lost[47044]
 
 
+@pytest.mark.parametrize("mode", [1, 0], ids=["normal", "economy_since"])
 async def test_an_answer_the_pump_took_before_a_read_is_no_reading_since(
-    stocked: SimPump, gateway: Gateway
+    stocked: SimPump, gateway: Gateway, mode: int
 ) -> None:
     """A reply that comes in after a read was asked, to a request the pump took before it:
     with the read anew unanswered, neither the start's point nor whether the block is in
-    place is given as read since, from the value from before."""
+    place is given as read since, from the value from before. Blocked in Normal and in
+    Economy since, it is Normal's start that has to be read since, not Economy's."""
     p = plugin(gateway)
     held, start = "hp1/dhw/x.nibe.block.held", "hp1/dhw/x.nibe.47044"
     async with served(p) as link:
-        await until(lambda: p.envelope(held).value is False)
+        await act(link, "dhw/block", "activate")
+        await until(lambda: p.envelope(held).value is True)
+        stocked.registers[47041] = mode
+        await until(lambda: p._samples[47041].words[0] & 0xFF == mode)
         stocked.lost[47044] = 1000
         stocked.lost[47043] = 1000  # its answer carries Normal's start too
         asked = datetime.now(UTC)
-        p._store(47044, (350, 0), clock.monotonic() - 5.0)  # taken before, come in now
+        p._store(47044, (450, 0), clock.monotonic() - 5.0)  # taken before, come in now
         for point in (held, start):  # each start the read waits for, unanswered
             (found,) = (await link.read([point], after=asked, timeout=60)).values
             assert found.quality != "good", (point, found)
         del stocked.lost[47044], stocked.lost[47043]
         (found,) = (await link.read([held], after=asked, timeout=60)).values
-        assert (found.value, found.quality) == (False, "good")  # read anew, since
+        assert (found.value, found.quality) == (True, "good")  # read anew, since
 
 
 async def test_a_release_the_pump_doesnt_keep_keeps_the_block(
@@ -1529,6 +1538,54 @@ async def test_a_release_the_pump_doesnt_keep_keeps_the_block(
         assert (await act(link, "dhw/block", "release")).stage == "device_accepted"
         await until(lambda: p.blocks == {} and not p.armed)
     assert stocked.registers[47044] == 450
+
+
+@pytest.mark.parametrize("mode", [0, 4], ids=["economy", "smart_control"])
+async def test_a_release_in_another_mode_is_read_on_the_start_it_restores(
+    stocked: SimPump, gateway: Gateway, mode: int
+) -> None:
+    """Blocked in Normal, released after the mode changed: whether it is still in place is
+    read on Normal's start, which the release restores, not on the one the mode reads now."""
+    p = plugin(gateway)
+    point = "hp1/dhw/x.nibe.block.held"
+    async with served(p) as link:
+        await act(link, "dhw/block", "activate")
+        stocked.registers[47041] = mode
+        await until(lambda: p._samples[47041].words[0] & 0xFF == mode)
+        stocked.not_retained.add(47044)
+        asked = datetime.now(UTC)
+        assert (await act(link, "dhw/block", "release")).stage == "device_accepted"
+        (held,) = (await link.read([point], after=asked, timeout=60)).values
+        assert (held.value, held.quality) == (True, "good")
+        stocked.not_retained.clear()
+        asked = datetime.now(UTC)
+        assert (await act(link, "dhw/block", "release")).stage == "device_accepted"
+        (held,) = (await link.read([point], after=asked, timeout=60)).values
+        assert (held.value, held.quality) == (False, "good")
+        assert p.blocks == {}
+    assert stocked.registers[47044] == 450
+
+
+async def test_a_block_left_on_another_modes_start_is_described_anew_at_the_start(
+    stocked: SimPump, gateway: Gateway, tmp_path: Path
+) -> None:
+    """Thermaestro stopped with the block on Normal's start and came back in Economy: the
+    block is described anew once the mode is read, so the core moves it, as it would have
+    had it seen the mode change."""
+    stocked.registers.update({47041: 0, 47044: 350})
+    events: list[object] = []
+    async with await Database.open(tmp_path / "db.sqlite") as db:
+        state = PluginStore(db, "pump")
+        await state.save(
+            {"blocks": {"hp1/dhw/block": {"register": 47044, "value": 45.0, "mode": 1}}}
+        )
+        p = plugin(gateway, state)
+        async with served(p, events):
+            await until(lambda: any(isinstance(e, Described) for e in events))
+            [anew] = [e for e in events if isinstance(e, Described)]
+            assert [lv.implementation.how for lv in anew.settings] == [
+                "Economy's start temperature (47045) lowered to 35.0 °C"
+            ]
 
 
 @pytest.mark.parametrize("took", [True, False])

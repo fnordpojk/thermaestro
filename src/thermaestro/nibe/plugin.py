@@ -635,6 +635,16 @@ class NibePlugin:
         tick, self._tick = self._tick, asyncio.Event()
         tick.set()
 
+    def _placed_mode(self) -> int | None:
+        """The mode whose start a block of this plugin's lowers, not yet released; None with
+        none."""
+        path = f"{profile.UNIT}/{profile.HOT_WATER_BLOCK}"
+        stored, spec = self.blocks.get(path), self._specs().get(path)
+        if stored is None or stored.get("released") or spec is None or spec.starts is None:
+            return None
+        register = int(stored["register"])
+        return next((m for m, r in spec.starts.items() if r == register), None)
+
     def _mode_observed(self, mode: int) -> None:
         """The hot-water block lowers the current mode's start: when the mode changes, the
         block is described anew, so the core can move it."""
@@ -956,11 +966,14 @@ class NibePlugin:
     def _taken_since(self, path: str, after: float) -> bool:
         """Whether the pump took every reading a point is made from after `after` (monotonic
         seconds): for one that follows the hot-water mode, the mode and the current mode's
-        register. Where the route doesn't show when the pump took it, when it came in."""
+        register; for whether the block is in place, what it is read from. Where the route
+        doesn't show when the pump took it, when it came in."""
         definition = self._definition(path)
         derived = self._derived(path) if definition is None else None
         if definition is not None:
             registers: tuple[int, ...] = (definition.register,)
+        elif derived is not None and derived.held:
+            registers = self._held_registers(derived)
         elif derived is not None and derived.by_mode is not None:
             mode = self._snapshot().values.get(derived.inputs[0])
             current = None if mode is None else derived.by_mode.get(int(mode))
@@ -1064,30 +1077,30 @@ class NibePlugin:
         liters_per_s = flow * speed / self.gateway.brine_flow_at / 60
         return liters_per_s * profile.BRINE_HEAT[self.gateway.brine_mix] * (brine_in - brine_out)
 
+    def _held_registers(self, d: profile.Derived) -> tuple[int, ...]:
+        """What whether the hot-water block is in place is read from: the start a block of
+        this plugin's lowered, whichever mode the pump is in now, since that is what its
+        release restores; with none, the mode, so a reading since says so too."""
+        stored = self.blocks.get(f"{profile.UNIT}/{profile.HOT_WATER_BLOCK}")
+        return (d.inputs[0],) if stored is None else (int(stored["register"]),)
+
     def _held_envelope(self, path: str, d: profile.Derived) -> Envelope:
-        """Whether the hot-water block is in place: the current mode's start reads a block's
-        start, behind either route, under a block this plugin activated on that start. A
-        mode with no start of its own (Smart Control) has no block in place."""
+        """Whether the hot-water block is in place: the start a block of this plugin's lowered
+        still reads as the block left it, behind either route, in whichever mode. After a
+        mode change the block stays in place on the start it lowered until its release is
+        read there; that it no longer blocks the mode now is its description's to say (the
+        core moves it), not this point's."""
         now = _now()
         values = self._snapshot().values
-        mode_register = d.inputs[0]
-        mode = values.get(mode_register)
-        if mode_register not in self._samples or mode is None:
-            return _missing(path, now, "the hot-water mode isn't read yet")
-        register = (d.by_mode or {}).get(int(mode))
-        held = False
-        read = [mode_register]
-        if register is not None:
-            value = values.get(register)
-            if register not in self._samples or value is None:
-                return _missing(path, now, "the start temperature isn't read yet")
-            read.append(register)
-            stored = self.blocks.get(f"{profile.UNIT}/{profile.HOT_WATER_BLOCK}")
-            held = (
-                stored is not None
-                and int(stored["register"]) == register
-                and _lowered(value, stored)
-            )
+        block = f"{profile.UNIT}/{profile.HOT_WATER_BLOCK}"
+        stored = self.blocks.get(block)
+        [register] = self._held_registers(d)
+        value = values.get(register)
+        if register not in self._samples or value is None:
+            what = "the hot-water mode" if stored is None else "the start temperature"
+            return _missing(path, now, f"{what} isn't read yet")
+        held = stored is not None and self._in_place(block, stored, value)
+        read = [register]
         oldest = min((self._samples[r] for r in read), key=lambda s: s.t)
         quality: Quality = "good"
         why = None
@@ -2221,6 +2234,12 @@ class NibePlugin:
         if self.family.hot_water_mode is not None:
             mode = values.get(self.family.hot_water_mode)
             self._described_mode = None if mode is None else int(mode)
+            # A block left on another mode's start, from before a restart: it is described
+            # as the mode now has it, but the core moves it only once told it moved. Taken as
+            # described for the mode it lowers, the next reading of the mode tells it.
+            placed = self._placed_mode()
+            if placed is not None:
+                self._described_mode = placed
             self._block_described = True
         settings = [
             spec.setting

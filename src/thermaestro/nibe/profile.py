@@ -493,7 +493,7 @@ class Derived:
     switch: bool = False
     """On or off: its value is True or False, with no unit."""
     held: bool = False
-    """Whether the hot-water block is in place, worked out from the current mode's start."""
+    """Whether the hot-water block is in place, worked out from the start it lowered."""
 
 
 def register_derived(
@@ -829,8 +829,8 @@ BLOCK_HELD = Derived(
     1.0,
     "calculated",
     (
-        "whether the hot-water block is in place: the current mode's start reads the block's"
-        " start, under a block Thermaestro activated there",
+        "whether the hot-water block is in place: the start Thermaestro lowered still reads"
+        " the block's start, whichever mode the pump is in now",
     ),
     by_mode=MODE_STARTS,
     switch=True,

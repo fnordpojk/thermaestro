@@ -21,8 +21,9 @@ Nothing is decided on such a setting from a value read before: acting on it, res
 included, first reads the device anew, and waits while it can't be.
 
 A controlled setting is restored only once it is as found: a setting read back so, a block
-released as the device accepted. One that isn't (its plugin down, the device refusing, an
-answer that didn't come) remains pending: in whatever mode it is now, and with the planner
+whose `held` point, read since its release, shows it gone, or, with no such point, released
+as the device accepted. One that isn't (its plugin down, the device refusing or not keeping
+it, an answer that didn't come) remains pending: in whatever mode it is now, and with the planner
 stopped too, it is tried again, at once when its plugin comes back, until it is restored or
 someone changes it, which releases it. Meanwhile it is an event, and it isn't decided on in
 Shadow.
@@ -34,7 +35,8 @@ is restored, the setting is released rather than given a value found on a differ
 A block's release is the plugin's to know (what an emulated block restores), and a plugin
 stores it across its own restarts. When a plugin describes an active block anew, what it
 acts on has changed (the hot-water block follows the mode): it is released and activated
-again.
+again. Its `held` point still reads the block where it was activated, so its release is
+read there; until it is taken, the move is tried again before each round of the planner.
 
 A controlled setting the vocabulary reserves for people (an alarm reset) is never used by
 the planner, the core or an MQTT request.
@@ -305,6 +307,8 @@ class Executor:
         change sent ends it."""
         self._sent: dict[str, float] = {}
         """When each controlled setting's latest change was sent, in this run."""
+        self._unmoved: set[str] = set()
+        """Active blocks their plugin described anew whose move hasn't taken yet (`_move`)."""
         self._born = self._clock()
         """A change in flight from an earlier run is resolved by any reading since this."""
         """Changes whose fate isn't known, by when that was found: a reading after it says."""
@@ -1309,8 +1313,11 @@ class Executor:
         return next((e for e in answer.values if e.quality == "good" and _after(e, after)), None)
 
     async def confirm_blocks(self) -> None:
-        """Before the planner decides: each block in Active that names a `held` point, checked
-        against the device (`_confirm`), so the planner decides from what the device has."""
+        """Before the planner decides: each block still to be moved, moved (`_move`); then
+        each block in Active that names a `held` point, checked against the device
+        (`_confirm`), so the planner decides from what the device has."""
+        for ref in sorted(self._unmoved):
+            await self._move(ref)
         for ref in list(self.claims):
             setting = self.setting(ref)
             if setting is None or setting.held is None:
@@ -1471,14 +1478,18 @@ class Executor:
         if isinstance(message, FailsafeTriggered):
             self._spawn(self._triggered(f"{instance}:{message.setting}", message))
             return
-        if not self._started:
-            return
         if isinstance(message, Described):
+            # Heard from `listen` on, so a block a plugin moved as it came up is moved too:
+            # at once once started, else before the planner's first round (`confirm_blocks`).
             for described in message.settings:
                 ref = f"{instance}:{described.path}"
                 claim = self.claims.get(ref)
                 if claim is not None and claim.active and claim.drift is None:
-                    self._spawn(self._move(ref))
+                    self._unmoved.add(ref)
+                    if self._started:
+                        self._spawn(self._move(ref))
+            return
+        if not self._started:
             return
         if not isinstance(message, ForeignWrite):
             return
@@ -1654,16 +1665,26 @@ class Executor:
 
     async def _move(self, ref: str) -> None:
         """An active block its plugin describes anew acts on something else now: release it
-        and activate it again, in Shadow as in Active."""
+        and activate it again, in Shadow as in Active. Until its release is taken it is still
+        to be moved (`_unmoved`), and tried again before the planner's next round: left in
+        place where it was, it blocks nothing the device does now."""
         why = "what it blocks moved: released and activated again"
         async with self._lock(ref):
             claim = self.claims.get(ref)
+            if ref not in self._unmoved:
+                return  # moved meanwhile
             if claim is None or not claim.active or claim.drift is not None:
+                self._unmoved.discard(ref)
                 return
             released = await self._act(ref, "release", {}, "core", why)
             if released.outcome not in TAKEN | {"shadowed"}:
                 log.warning("%s: moving it, the release was %s", ref, released.outcome)
+                if released.outcome in ("dropped", "refused") or not self.claims[ref].active:
+                    # Not to be done as asked, or read as gone after all: nothing to try
+                    # again. A plugin that comes back describes it anew if it still moved.
+                    self._unmoved.discard(ref)
                 return
+            self._unmoved.discard(ref)
             activated = await self._act(ref, "activate", {}, "core", why, moving=True)
             if activated.outcome not in TAKEN | {"shadowed"}:
                 log.warning("%s: moving it, activating it again was %s", ref, activated.outcome)
