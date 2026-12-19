@@ -1,6 +1,7 @@
 import asyncio
 import socket
 import time
+from collections import deque
 from collections.abc import AsyncIterator, Callable
 
 import pytest
@@ -10,8 +11,8 @@ from thermaestro_gateway import nibe
 from thermaestro_gateway.protocol import Stage
 from thermaestro_gateway.server import Gateway
 
-from thermaestro.nibe.transport.base import FateKind, Observed, ReadFailed, WriteResult
-from thermaestro.nibe.transport.nibegw import PlainClient, PlainConfig
+from thermaestro.nibe.transport.base import FateKind, Observed, ReadFailed, Reading, WriteResult
+from thermaestro.nibe.transport.nibegw import PlainClient, PlainConfig, _Read
 
 FAST = PlainConfig(resend_s=0.5, answer_s=0.5, offline_s=1.0, tick_s=0.05)
 
@@ -95,19 +96,35 @@ async def test_waiting_for_quiet_doesnt_use_up_a_read_backs_timeout(
     assert pump.taken_reads.count(47011) == 2
 
 
-async def test_a_gateway_that_shows_no_requests_still_answers_a_read_since(
+async def test_a_gateway_that_shows_no_requests_answers_reads_but_none_since(
     client: PlainClient, pump: SimPump, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """No request shows as taken: each answer is taken as taken answer_s before it came, the
-    earliest the pump can have taken it, so a read since a moment is answered, by a request
-    the pump took after it."""
+    """No request shows as taken: a reading still comes, but says nothing of when the pump
+    took it, so none answers a read since a moment."""
     only_telegrams(monkeypatch)
     first = await client.read(47011, timeout=5)
-    assert first.t_taken == pytest.approx(first.t_answered - FAST.answer_s)
-    back = await client.read(47011, after=first.t_answered, timeout=5)
-    assert back.t_taken is not None
-    assert back.t_taken > first.t_answered
-    assert back.data == first.data
+    assert first.t_taken is None
+    with pytest.raises(ReadFailed):
+        await client.read(47011, after=first.t_answered, timeout=1.5)
+
+
+@pytest.mark.parametrize(
+    "taken",
+    [[], [10.0], [10.0, 10.7]],
+    ids=["unpaired", "overdue", "overdue_and_a_later_one"],
+)
+async def test_a_reply_come_late_says_nothing_of_when_it_was_taken(taken: list[float]) -> None:
+    """The reviewer's timing, scaled to answer_s = 0.5: a reading taken before the cutoff
+    (10.5) whose reply comes in well after it. Not taken for newer: not from when it came,
+    nor from the request it was taken for, now overdue, nor from a later request it would be
+    paired with in its place, which stays waiting for its own answer."""
+    c = PlainClient("127.0.0.1", config=FAST)
+    c._taken_reads[47011] = deque(taken)
+    answer: asyncio.Future[Reading] = asyncio.get_running_loop().create_future()
+    c._reads.append(_Read(47011, nibe.read_request(47011), None, answer))
+    c._answered_read(word(47011) + word(5) + word(0), 11.1)
+    assert answer.result().t_taken is None
+    assert list(c._taken_reads[47011]) == taken[1:]
 
 
 async def test_a_read_that_is_never_answered_fails(client: PlainClient, pump: SimPump) -> None:

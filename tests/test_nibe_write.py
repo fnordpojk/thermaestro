@@ -1589,27 +1589,34 @@ async def test_a_release_read_gone_is_answered_from_the_start_that_said_so(
         del stocked.lost[47041]
 
 
-ECHOES = pytest.mark.parametrize("echoes", [True, False], ids=["echoes", "telegrams_only"])
-"""Over a plain gateway that forwards the requests the pump took, and one that forwards only
-the pump's telegrams (openHAB's NibeGW)."""
+@pytest.mark.parametrize(
+    ("taken", "since"),
+    [(1.0, True), (-1.0, False), (None, False)],
+    ids=["after", "before", "unknown"],
+)
+async def test_only_when_the_pump_took_it_says_a_reading_is_since(
+    stocked: SimPump, gateway: Gateway, taken: float | None, since: bool
+) -> None:
+    """A reading come in now is since a moment only if the pump took it after that moment;
+    one whose route didn't show when the pump took it isn't, whenever it came in. Asked at
+    once, before any other reading of the register can come in."""
+    p = plugin(gateway)
+    point = "hp1/dhw/x.nibe.47044"
+    async with served(p):
+        await until(lambda: 47044 in p._samples)
+        moment = clock.monotonic()
+        p._store(47044, (450, 0), None if taken is None else moment + taken)
+        assert p._taken_since(point, moment) is since
 
 
-@ECHOES
 @pytest.mark.parametrize("released", [False, True], ids=["active", "release_not_kept"])
 async def test_a_block_left_on_another_modes_start_is_described_anew_at_the_start(
-    stocked: SimPump,
-    gateway: Gateway,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    released: bool,
-    echoes: bool,
+    stocked: SimPump, gateway: Gateway, tmp_path: Path, released: bool
 ) -> None:
     """Thermaestro stopped with the block on Normal's start and came back in Economy: the
     block is described anew once the mode is read, so the core moves it, as it would have
     had it seen the mode change. So too where its release was accepted before the stop
     and the start still reads the block's."""
-    if not echoes:
-        only_telegrams(monkeypatch)
     stocked.registers.update({47041: 0, 47044: 350})
     block: dict[str, object] = {"register": 47044, "value": 45.0, "mode": 1}
     if released:
@@ -1628,18 +1635,11 @@ async def test_a_block_left_on_another_modes_start_is_described_anew_at_the_star
             await until(lambda: p.envelope("hp1/dhw/x.nibe.block.held").value is True)
 
 
-@ECHOES
 async def test_a_release_that_took_before_the_stop_isnt_described_as_a_move(
-    stocked: SimPump,
-    gateway: Gateway,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    echoes: bool,
+    stocked: SimPump, gateway: Gateway, tmp_path: Path
 ) -> None:
     """Released before the stop, and the pump took it: the start reads as found, so the
     block is over, and nothing is described anew for the core to move."""
-    if not echoes:
-        only_telegrams(monkeypatch)
     stocked.registers.update({47041: 0, 47044: 450})
     block = {"register": 47044, "value": 45.0, "mode": 1, "released": True}
     events: list[object] = []
@@ -1652,6 +1652,35 @@ async def test_a_release_that_took_before_the_stop_isnt_described_as_a_move(
             since = clock.monotonic()
             await until(lambda: p._samples[47041].t > since)  # the mode read again since
             assert p.envelope("hp1/dhw/x.nibe.block.held").value is False
+    assert [e for e in events if isinstance(e, Described)] == []
+
+
+@pytest.mark.parametrize("start", [350, 450], ids=["still_lowered", "restored"])
+async def test_a_release_before_the_stop_isnt_settled_from_readings_no_one_can_date(
+    stocked: SimPump, gateway: Gateway, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, start: int
+) -> None:
+    """Over a gateway that forwards only the pump's telegrams, no reading says when the
+    pump took it, and a reply can come late: a block whose release was accepted before the
+    stop stays stored, released, and nothing is described anew for the core to move, from
+    either value of its start."""
+    only_telegrams(monkeypatch)
+    stocked.registers.update({47041: 0, 47044: start})
+    block = {"register": 47044, "value": 45.0, "mode": 1, "released": True}
+    events: list[object] = []
+    async with await Database.open(tmp_path / "db.sqlite") as db:
+        state = PluginStore(db, "pump")
+        await state.save({"blocks": {"hp1/dhw/block": block}})
+        p = plugin(gateway, state)
+        async with served(p, events):
+            since = clock.monotonic()
+
+            def read_since() -> bool:
+                mode, lowered = p._samples.get(47041), p._samples.get(47044)
+                return all(s is not None and s.t > since for s in (mode, lowered))
+
+            await until(read_since)
+            assert p._samples[47044].taken is None
+            assert p.blocks == {"hp1/dhw/block": block}
     assert [e for e in events if isinstance(e, Described)] == []
 
 

@@ -17,9 +17,8 @@ by a method validated against a real pump:
 - a 0x6C belongs to the oldest write the pump took that hasn't had one.
 
 A gateway that forwards only the pump's telegrams (openHAB's NibeGW) shows no request
-being taken: reads still work, each taken to have been taken `answer_s` before its answer
-came, so a read since a moment is answered by one asked once that has passed; a write is
-sent once, and its result is unknown.
+being taken: reads still work, but none says when the pump took it, so no read since a
+moment is answered; a write is sent once, and its result is unknown.
 """
 
 import asyncio
@@ -357,12 +356,16 @@ class PlainClient:
         register = int.from_bytes(payload[:2], "little")
         self._activity[register] = t
         waiting = self._taken_reads.get(register)
+        overdue = False
         while waiting and t - waiting[0] > self.config.answer_s:
-            waiting.popleft()  # its answer was lost
-        # Unpaired (a gateway that forwards only the pump's telegrams shows no request being
-        # taken), it was taken no earlier than answer_s before it came, as the pump answers
-        # sooner: what it says is as of then at the latest, never taken for newer.
-        taken_at = waiting.popleft() if waiting else t - self.config.answer_s
+            waiting.popleft()  # its answer was lost, or is this one, come late
+            overdue = True
+        # When the pump took it is known only from a request it was seen to take, and none
+        # of those overdue: a late reply may answer an older request than the next one, and
+        # paired with that it would pass for newer than it is. Unpaired (a gateway that
+        # forwards only the pump's telegrams shows no request at all), it is still a reading,
+        # but says nothing of when it was taken, so it never counts as read since a moment.
+        taken_at = waiting.popleft() if waiting and not overdue else None
         for read in self._reads:
             if read.register != register or read.answer.done():
                 continue

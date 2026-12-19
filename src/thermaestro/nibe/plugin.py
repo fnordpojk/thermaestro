@@ -981,8 +981,9 @@ class NibePlugin:
     def _taken_since(self, path: str, after: float) -> bool:
         """Whether the pump took every reading a point is made from after `after` (monotonic
         seconds): for one that follows the hot-water mode, the mode and the current mode's
-        register; for whether the block is in place, what it is read from. Where the route
-        doesn't show when the pump took it, when it came in."""
+        register; for whether the block is in place, what it is read from. A reading whose
+        route didn't show when the pump took it isn't since anything: when it came in says
+        nothing, as a reply can come late, to a request taken before."""
         definition = self._definition(path)
         derived = self._derived(path) if definition is None else None
         if definition is not None:
@@ -999,7 +1000,7 @@ class NibePlugin:
             return True  # not one of this plugin's: its envelope says
         for register in registers:
             sample = self._samples.get(register)
-            taken = None if sample is None else sample.t if sample.taken is None else sample.taken
+            taken = None if sample is None else sample.taken
             if taken is None or taken <= after:
                 return False
         return True
