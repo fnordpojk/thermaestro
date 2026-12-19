@@ -238,6 +238,42 @@ def test_days_pass_in_moments() -> None:
     assert clock.now() > datetime(2026, 6, 1, tzinfo=UTC)  # the real clock again
 
 
+@pytest.mark.parametrize("between", [0.1, 0.3, 0.7])
+def test_a_moment_is_the_same_whatever_ran_beside_it(between: float) -> None:
+    """Ten minutes of ten-second sleeps end at ten minutes exactly, whether other work woke
+    the loop in between or not: a run doing more than another sees the same moment, not a
+    hair apart, which a check at a boundary (ten minutes since) would take either way."""
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+
+    def moment(busy: bool) -> float:
+        async def main() -> float:
+            async def other() -> None:
+                while True:
+                    await asyncio.sleep(between)
+
+            task = asyncio.create_task(other()) if busy else None
+            for _ in range(60):
+                await asyncio.sleep(10.0)
+            if task is not None:
+                task.cancel()
+            return clock.monotonic()
+
+        return simulate(main, start)
+
+    assert moment(busy=True) == moment(busy=False) == 600.0
+
+
+def test_a_wait_shorter_than_the_clocks_step_ends() -> None:
+    """A wait under half a microsecond is due at the microsecond the clock stands at: the
+    clock, rounded to the nearest, stands short of it, and it isn't waited on forever."""
+
+    async def main() -> float:
+        await asyncio.sleep(4e-7)
+        return clock.monotonic()
+
+    assert simulate(main, datetime(2026, 1, 1, tzinfo=UTC)) == 0.0
+
+
 def test_a_simulation_that_waits_forever_says_so() -> None:
     async def main() -> None:
         await asyncio.Event().wait()

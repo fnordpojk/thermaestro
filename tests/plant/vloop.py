@@ -24,10 +24,28 @@ class Stalled(RuntimeError):
     will never come."""
 
 
+TICK = 1_000_000
+"""Steps of simulated time in a second: it moves in whole microseconds."""
+
+
 class VirtualClock:
+    """Simulated time, kept in whole microseconds: a moment reads the same however the
+    clock came to it. In fractions of a second, each jump's rounding would carry into every
+    time after, and a task woken with another a hair before it would take on that one's
+    time: two runs that did different work between would see the same moment a hair apart,
+    on either side of a boundary such as ten minutes since."""
+
     def __init__(self, start: datetime) -> None:
         self._epoch = start.timestamp()
-        self.elapsed = 0.0
+        self.ticks = 0
+
+    @property
+    def elapsed(self) -> float:
+        return self.ticks / TICK
+
+    def to(self, t: float) -> None:
+        """On to `t` (seconds since the start), at the nearest microsecond; never back."""
+        self.ticks = max(self.ticks, round(t * TICK))
 
     def monotonic(self) -> float:
         return self.elapsed
@@ -57,7 +75,7 @@ class _Jumping:
             if not events:
                 raise Stalled("the simulation stalled: nothing is scheduled or running")
             return events
-        self._loop.clock.elapsed += timeout
+        self._loop.clock.to(self._loop.clock.elapsed + timeout)
         return []
 
     def __getattr__(self, name: str) -> Any:
@@ -68,6 +86,9 @@ class VirtualLoop(asyncio.SelectorEventLoop):
     def __init__(self, clock: VirtualClock) -> None:
         super().__init__()
         self.clock = clock
+        # A call due within the microsecond the clock moved to is due now: rounded to the
+        # nearest, the clock may stand that little short of it.
+        self._clock_resolution = 1 / TICK
         self.busy = 0
         """Thread jobs in flight."""
         inner: selectors.BaseSelector = self.__dict__["_selector"]
