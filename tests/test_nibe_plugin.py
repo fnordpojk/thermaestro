@@ -12,6 +12,7 @@ import pytest
 from simpump import TEST_PSK, SimPump
 from thermaestro_gateway.server import Gateway
 
+from thermaestro import clock
 from thermaestro.cap import Link, pair, serve
 from thermaestro.cap.conformance import run
 from thermaestro.cap.messages import Described, DeviceEvent, Read, Subscribe, Update
@@ -716,7 +717,7 @@ async def test_a_value_stored_while_an_update_is_sent_is_sent_at_once(
         if isinstance(message, Update):
             updates.append(message)
             if len(updates) == 1:
-                plugin._store(40004, (123, 0), nibe_plugin.clock.monotonic())
+                plugin._store(40004, (123, 0), clock.monotonic())
 
     subscription = asyncio.create_task(
         plugin.handle(Subscribe(id=7, points=("hp1/outdoor.temp",)), send)
