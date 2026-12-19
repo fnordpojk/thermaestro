@@ -700,6 +700,35 @@ async def test_values_the_bus_stops_bringing_go_stale(
         await asyncio.gather(subscription, return_exceptions=True)
 
 
+async def test_a_value_stored_while_an_update_is_sent_is_sent_at_once(
+    plugin: NibePlugin, stocked: SimPump, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A value stored while the subscription sends wakes it as one stored after: it is sent
+    at once, with the time it was read, not with the next value stored, which may come
+    much later and hide it."""
+    monkeypatch.setattr(nibe_plugin, "STALE_CHECK_S", 60.0)
+    await until(lambda: value(plugin, "outdoor.temp")[1] == "good")
+    stocked.pause(30.0)  # nothing more stored from the pump meanwhile
+    await asyncio.sleep(1.0)  # a read under way when it paused comes back first
+    updates: list[Update] = []
+
+    async def send(message: object) -> None:
+        if isinstance(message, Update):
+            updates.append(message)
+            if len(updates) == 1:
+                plugin._store(40004, (123, 0), nibe_plugin.clock.monotonic())
+
+    subscription = asyncio.create_task(
+        plugin.handle(Subscribe(id=7, points=("hp1/outdoor.temp",)), send)
+    )
+    try:
+        await until(lambda: len(updates) >= 2, timeout=5.0)
+        assert [e.value for e in updates[1].values] == [12.3]
+    finally:
+        subscription.cancel()
+        await asyncio.gather(subscription, return_exceptions=True)
+
+
 async def test_a_read_lost_while_identifying_is_asked_again(
     stocked: SimPump, gateway: Gateway
 ) -> None:

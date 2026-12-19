@@ -635,6 +635,9 @@ class HomeAssistantPlugin:
     async def _subscription(self, request: Subscribe, send: Send) -> None:
         sent: dict[str, tuple[object, ...]] = {}
         while True:
+            # Taken before the values are made: a state that comes while they are made or
+            # sent sets it, so it is sent at once, not with the state after it.
+            tick = self._tick
             values = []
             for path in request.points:
                 envelope = self.envelope(path)
@@ -644,7 +647,7 @@ class HomeAssistantPlugin:
                     sent[path] = state
             if values:
                 await send(Update(id=request.id, values=tuple(values)))
-            await self._tick.wait()
+            await tick.wait()
 
     def _fail(self, error: Exception) -> None:
         if not self._ready.done():

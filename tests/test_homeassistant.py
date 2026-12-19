@@ -11,7 +11,7 @@ from hafake import TOKEN, FakeHomeAssistant, running
 
 from thermaestro.cap import Link, pair, serve
 from thermaestro.cap.conformance import run
-from thermaestro.cap.messages import Described, Health
+from thermaestro.cap.messages import Described, Health, Subscribe, Update
 from thermaestro.core import discover
 from thermaestro.homeassistant.plugin import HomeAssistantPlugin, list_entities
 from thermaestro.store import HomeAssistant, SecretStore
@@ -152,6 +152,34 @@ async def test_changes_arrive(tmp_path: Path) -> None:
                 while observed.get(temperature) != 21.25 or observed.get(heating) is not False:
                     update = await sub.next(timeout=5)
                     observed.update({e.point: e.value for e in update.values})
+
+
+async def test_a_state_that_comes_while_an_update_is_sent_is_sent_at_once(
+    tmp_path: Path,
+) -> None:
+    """A state that comes while the subscription sends wakes it as one after: it is sent at
+    once, not only with the next state Home Assistant sends, which may never come."""
+    fake = stocked()
+    temperature = f"{OWN}sensor.bedroom_temperature"
+    async with running(fake) as url, plugin(url, await secrets(tmp_path)) as (p, link):
+        await link.describe(timeout=5)
+        updates: list[Update] = []
+
+        async def send(message: object) -> None:
+            if isinstance(message, Update):
+                updates.append(message)
+                if len(updates) == 1:
+                    p._apply({"c": {"sensor.bedroom_temperature": {"+": {"s": "22.0"}}}})
+
+        subscription = asyncio.create_task(p.handle(Subscribe(id=7, points=(temperature,)), send))
+        try:
+            async with asyncio.timeout(5):
+                while len(updates) < 2:
+                    await asyncio.sleep(0.05)
+            assert [e.value for e in updates[1].values] == [22.0]
+        finally:
+            subscription.cancel()
+            await asyncio.gather(subscription, return_exceptions=True)
 
 
 async def test_a_refused_token_asks_for_a_new_one(tmp_path: Path) -> None:

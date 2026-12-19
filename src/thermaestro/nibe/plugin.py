@@ -1043,6 +1043,9 @@ class NibePlugin:
         """Per point: what its last envelope was made from, where only its own sample and
         its age decide it; such a point isn't made again until either changes."""
         while True:
+            # Taken before the values are made: one stored while they are made or sent sets
+            # it, so the next round comes at once, not at the store after.
+            tick = self._tick
             values = []
             for path in request.points:
                 basis = self._basis(path) if request.on_change else None
@@ -1058,7 +1061,7 @@ class NibePlugin:
             if values:
                 await send(Update(id=request.id, values=tuple(values)))
             with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(self._tick.wait(), STALE_CHECK_S)
+                await asyncio.wait_for(tick.wait(), STALE_CHECK_S)
             if request.min_interval_s:
                 await asyncio.sleep(request.min_interval_s)
 
