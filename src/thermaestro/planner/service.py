@@ -328,10 +328,13 @@ class Planner:
         else:
             await self._follow_up(now)
         if self.situation is not None:
-            # Each tank's block, which both planners activate or release, nothing else.
+            # Each tank's block, which both planners activate or release, and each climate
+            # system's heating offset, which both set: nothing else.
+            sit = self.situation
+            offsets = {f"{system}/heating.offset" for system in sit.caps.systems}
             self._executor.manages(
-                {f"{scope}/block" for scope in self.situation.tanks},
-                observed=self.situation.now.timestamp(),
+                {f"{scope}/block" for scope in sit.tanks} | (offsets & set(sit.settings)),
+                observed=sit.now.timestamp(),
             )
         self._executor.heartbeat()
         if self.situation is not None:

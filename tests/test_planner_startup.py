@@ -136,9 +136,14 @@ async def test_the_first_round_comes_once_the_plugins_are_up_not_at_the_next_slo
             rounds.append(slot)
             if not ready:
                 return None
-            p.situation = cast(
-                Any, SimpleNamespace(tanks={"pump:hp1/dhw": None}, now=NOW, zone=UTC)
+            looked = SimpleNamespace(
+                tanks={"pump:hp1/dhw": None},
+                caps=SimpleNamespace(systems={}),
+                settings={},
+                now=NOW,
+                zone=UTC,
             )
+            p.situation = cast(Any, looked)
             return Plan(NOW, [])
 
         async def nothing(*args: Any, **kwargs: Any) -> None:

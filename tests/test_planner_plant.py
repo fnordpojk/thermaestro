@@ -205,8 +205,9 @@ def offsets(writes: Intended) -> list[tuple[float, float]]:
 
 
 def test_the_planner_says_which_holds_it_manages(tmp_path: Path) -> None:
-    """With its heartbeat: each tank's block, which it keeps or releases, and no other block,
-    so one left activated that it doesn't manage is restored."""
+    """With its heartbeat: each tank's block, which it keeps or releases, and each climate
+    system's heating offset, which it walks on from where a stop left it; nothing else, so
+    another left changed is restored."""
     managed: list[frozenset[str]] = []
 
     async def during(sim: Sim) -> None:
@@ -214,7 +215,7 @@ def test_the_planner_says_which_holds_it_manages(tmp_path: Path) -> None:
         managed.append(sim.executor._managed)
 
     simulated(tmp_path, draw(3, emitter="radiators"), 0.1, during=during)
-    assert managed == [frozenset({"pump:hp1/dhw/block"})]
+    assert managed == [frozenset({"pump:hp1/dhw/block", OFFSET})]
 
 
 def test_comfort_the_minimum_and_the_budget_hold(tmp_path: Path) -> None:

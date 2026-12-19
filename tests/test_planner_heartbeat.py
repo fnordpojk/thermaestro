@@ -1,5 +1,6 @@
-"""What the planner says with its heartbeat: the blocks it manages, from what it last looked at,
-and a fresh look when a tank comes or goes, as when the pump's plugin comes up."""
+"""What the planner says with its heartbeat: the blocks and heating offsets it manages, from
+what it last looked at, and a fresh look when a tank comes or goes, as when the pump's plugin
+comes up."""
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -17,6 +18,8 @@ from thermaestro.store import Database
 NOW = datetime(2026, 11, 23, 22, 33, 10, tzinfo=UTC)
 TANK = "pump:hp1/dhw"
 BLOCK = f"{TANK}/block"
+SYSTEM = "pump:hp1/cs1"
+OFFSET = f"{SYSTEM}/heating.offset"
 
 
 class Checking:
@@ -42,7 +45,14 @@ class Nothing:
 
 
 def looked(tanks: set[str], at: datetime) -> Any:
-    return SimpleNamespace(tanks=dict.fromkeys(tanks), now=at, zone="Europe/Stockholm")
+    """Two climate systems, only the first with a heating offset Thermaestro may set."""
+    return SimpleNamespace(
+        tanks=dict.fromkeys(tanks),
+        caps=SimpleNamespace(systems=dict.fromkeys([SYSTEM, "pump:hp1/cs2"])),
+        settings={OFFSET: None},
+        now=at,
+        zone="Europe/Stockholm",
+    )
 
 
 def planner(db: Database, tmp_path: Path, there: set[str]) -> tuple[Planner, Checking]:
@@ -69,7 +79,7 @@ async def test_the_planner_says_its_holds_as_of_when_it_last_looked(tmp_path: Pa
         earlier = NOW - timedelta(minutes=5)
         p.situation = looked({TANK}, earlier)
         assert await p.check() is None  # nothing new: no round
-        assert checking.managed == [(frozenset({BLOCK}), earlier.timestamp())]
+        assert checking.managed == [(frozenset({BLOCK, OFFSET}), earlier.timestamp())]
         assert checking.beats == 1
 
 
@@ -90,4 +100,4 @@ async def test_a_tank_come_since_the_last_look_is_looked_at_again(tmp_path: Path
         p.round = round_  # type: ignore[method-assign]
         assert await p.check() is planned
         assert rounds == [True]
-        assert checking.managed == [(frozenset({BLOCK}), NOW.timestamp())]
+        assert checking.managed == [(frozenset({BLOCK, OFFSET}), NOW.timestamp())]

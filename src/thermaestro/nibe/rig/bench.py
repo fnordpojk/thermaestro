@@ -352,7 +352,7 @@ class Bench:
         and the next run would otherwise refuse it for good."""
         try:
             if self._running:
-                results = await self.executor.restore("the pump test tool is stopping")
+                results = await self.executor.restore("the pump test tool is stopping", walk=False)
                 for ref, result in results.items():
                     self.restore_step(ref, result)
             if self._executor is not None:
@@ -468,7 +468,9 @@ class Bench:
                 claim = self.executor.claims.get(self.ref(path))
                 if claim is not None and claim.changed:
                     self.step(f"restore {path}", "shadowed", "nothing was changed", True)
-        results = await self.executor.restore("the pump test tool's check is done", refs)
+        # At once: the tool stops right after, so no later step would come.
+        why = "the pump test tool's check is done"
+        results = await self.executor.restore(why, refs, walk=False)
         for ref, result in results.items():
             self.restore_step(ref, result)
         self._report_drifted(refs)

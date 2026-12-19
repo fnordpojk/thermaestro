@@ -10,6 +10,14 @@ have done.
 an input the decisions rest on goes stale, and when the planner stops answering. A change
 Thermaestro didn't make releases the setting: it is reported, and never written over.
 
+A heating offset is never moved more than `ROUND_STEPS` of its steps at once, a restore
+included: one made while Thermaestro runs walks back, a step of that size each time the
+shortest time between two changes has passed, until it is as found, or the planner sets it
+again. At a stop, one the planner manages is left where it is where the fail-safe timeout
+in its route covers it, as a block is: a restart continues from it, and should Thermaestro
+stay offline, the gateway restores it. Shadow does as Active would, and takes the gateway
+to have restored what was left once Thermaestro has been away longer than its timeout.
+
 A change is stored as in flight before it is sent, so a process that stops before its fate
 is known still knows the device may have taken it: the next start reads the device, and
 restores it. A change whose fate stays unknown (the connection ended after it was sent, no
@@ -57,7 +65,7 @@ from collections.abc import Callable, Collection, Coroutine, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, TypeGuard
 
 from .. import clock as clocks
 from ..cap import Closed, Message, vocabulary
@@ -100,6 +108,16 @@ BEYOND_REACH = (
     f"more than {OFFSET_REACH:g} steps from its restore value, with no fail-safe timeout in its"
     " route to restore it"
 )
+ROUND_STEPS = 3
+"""The most of its steps a heating offset moves at once, either planner's change or a
+restore made while Thermaestro runs: it walks where it is going over a few changes, a
+quarter hour apart, never jumps there."""
+FAILSAFE_S = 900.0
+"""How long a gateway's fail-safe timeout waits before restoring what Thermaestro left, as
+Thermaestro arms it: Shadow takes what it left as restored once Thermaestro has been away
+longer."""
+ALIVE_S = 30.0
+"""How often the write path stores that it is running, so a start knows how long it was away."""
 RETRY_S = 10.0
 """How long a controlled setting that couldn't be restored waits to be tried again; each try
 that fails doubles it, up to the watchdog's period. Its plugin coming back tries it at once."""
@@ -250,6 +268,16 @@ class _Unrestored:
     due: float = 0.0
 
 
+@dataclass
+class _Walk:
+    """A heating offset walking back to its restore value: why, in the reason's parts too, and
+    when its next step is due."""
+
+    why: str
+    said: tuple[tuple[str, dict[str, Any]], ...]
+    due: float
+
+
 def split(ref: str) -> tuple[str, str]:
     instance, _, path = ref.partition(":")
     return instance, path
@@ -309,6 +337,12 @@ class Executor:
         """When each controlled setting's latest change was sent, in this run."""
         self._unmoved: set[str] = set()
         """Active blocks their plugin described anew whose move hasn't taken yet (`_move`)."""
+        self._walking: dict[str, _Walk] = {}
+        """Heating offsets walking back to their restore values, a step at a time (`_walk`)."""
+        self._watched: set[str] = set()
+        """What the watchdog restores, while it walks back: once all of it is as found, that
+        is said."""
+        self._alive_saved = 0.0
         self._born = self._clock()
         """A change in flight from an earlier run is resolved by any reading since this."""
         """Changes whose fate isn't known, by when that was found: a reading after it says."""
@@ -334,14 +368,29 @@ class Executor:
         await self._db.run(lambda t: _prune(t, self._clock() - KEEP_ACTS_DAYS * DAY_S))
         self._values.listeners.append(self._on_value)
         self._host.on_up.append(self._on_up)
+        await self._back_in_shadow()
         for ref, claim in self.claims.items():
-            if claim.mode == "control" and claim.changed and claim.drift is None:
+            if claim.changed and claim.drift is None:
                 self._spawn(self._reconcile(ref))
         self._loops = {
             "watchdog": self._spawn(self._watch()),
             "leases": self._spawn(self._leases()),
             "retries": self._spawn(self._retry()),
+            "walks": self._spawn(self._walk()),
         }
+
+    async def _back_in_shadow(self) -> None:
+        """What Shadow had changed and an earlier run left so, as Active leaves what the
+        gateway's fail-safe timeout covers: away longer than that timeout, it takes the gateway
+        to have restored it, as Active's would have. Not knowing how long, it keeps it."""
+        alive = await self._db.run(_load_alive)
+        if alive is None or self._clock() - alive <= FAILSAFE_S:
+            return
+        for claim in self.claims.values():
+            if claim.mode == "control" or claim.drift is not None or not claim.changed:
+                continue
+            claim.active, claim.last, claim.last_t = False, None, self._clock()
+            await self._save(claim)
 
     async def stop(self) -> None:
         with contextlib.suppress(ValueError):
@@ -360,14 +409,15 @@ class Executor:
         """The planner sends its heartbeat after each round. From the first, a planner not
         responding for `watchdog_s` has everything restored."""
         self._beat = self.last_heartbeat = self._clock()
+        self._watched.clear()  # the planner is back: what it restored isn't the watchdog's
 
     def manages(self, refs: Collection[str], observed: float | None = None) -> None:
-        """The blocks the planner manages, said with its heartbeat: a block left active under
-        a fail-safe timeout, at a stop or after a restart, is left only for one of these, as
-        the planner releases it should it not want it. Another (one offered only to be
+        """The blocks and heating offsets the planner manages, said with its heartbeat: one
+        left changed under a fail-safe timeout, at a stop or after a restart, is left only for
+        one of these, as the planner decides on it again. Another (a block offered only to be
         released, say) is restored as any controlled setting is. `seen` is when the planner
         last looked at what there is (now, if not given): what it said before a plugin came
-        up says nothing of its blocks."""
+        up says nothing of what it manages."""
         self._managed = frozenset(refs)
         self._managed_observed = self._clock() if observed is None else observed
 
@@ -391,7 +441,7 @@ class Executor:
 
     def loops_down(self) -> list[str]:
         """The loops of the write path that ended while it runs: the watchdog, the leases'
-        renewal, the retries of what couldn't be restored."""
+        renewal, the retries of what couldn't be restored, the walks of heating offsets back."""
         return sorted(name for name, task in self._loops.items() if task.done())
 
     # --- Asking for a change ------------------------------------------------------------
@@ -577,15 +627,18 @@ class Executor:
         *,
         still: Callable[[str], bool] | None = None,
         said: tuple[tuple[str, dict[str, Any]], ...] = (),
+        walk: bool = True,
     ) -> dict[str, Result]:
         """Restore controlled settings to their original values: release blocks, set
         settings to their baselines. Nothing a person changed meanwhile is written over. One
         that can't be restored remains pending, and is tried again until it is. With
         `still`, only a controlled setting for which it holds once its turn comes. `said`:
-        the reason's parts, as for `act`."""
+        the reason's parts, as for `act`. `walk`: a heating offset further from its restore
+        value than one change moves it walks back (`ROUND_STEPS`); without, as at a stop,
+        when no later step may come, it is restored in one."""
         token = _SAID.set(said)
         try:
-            return await self._restore(why, refs, still)
+            return await self._restore(why, refs, still, walk)
         finally:
             _SAID.reset(token)
 
@@ -594,17 +647,35 @@ class Executor:
         why: str,
         refs: Collection[str] | None,
         still: Callable[[str], bool] | None,
+        walk: bool,
     ) -> dict[str, Result]:
         results: dict[str, Result] = {}
+        control = await self._control()
         for ref, claim in list(self.claims.items()):
             if refs is not None and ref not in refs:
                 continue
             if claim.drift is not None or not claim.changed:
+                self._walking.pop(ref, None)
                 continue
             if claim.mode != "control":
-                claim.active, claim.last, claim.last_t = False, None, None
+                # Shadow restores as Active would, but writes nothing.
+                if still is not None and not still(ref):
+                    continue
+                step = self._walk_step(ref, claim) if walk else None
+                if step is not None and not self._due(ref, claim, control):
+                    self._walk_later(ref, why, claim, control)
+                    continue
+                if step is None:
+                    claim.active, claim.last, claim.last_t = False, None, None
+                else:
+                    self._took(claim, "set", {"value": step})
                 await self._save(claim)
+                if claim.changed:
+                    self._walk_later(ref, why, claim, control)
+                else:
+                    self._walking.pop(ref, None)
                 continue
+            step = None
             async with self._lock(ref):
                 if still is not None and not still(ref):
                     continue
@@ -614,9 +685,18 @@ class Executor:
                     results[ref] = Result("refused", other)
                     await self._restored(ref)
                     continue
+                if walk and not claim.active:
+                    step = self._walk_step(ref, claim)
+                if step is not None and not self._due(ref, claim, control):
+                    self._walk_later(ref, why, claim, control)
+                    continue  # its next step isn't due yet
                 try:
                     if claim.active:
                         result = await self._act(ref, "release", {}, "core", why, restoring=True)
+                    elif step is not None:
+                        result = await self._act(
+                            ref, "set", {"value": step}, "core", why, restoring=True
+                        )
                     elif claim.baseline is not None:
                         result = await self._act(
                             ref, "set", {"value": claim.baseline}, "core", why, restoring=True
@@ -627,44 +707,72 @@ class Executor:
                     # One controlled setting failing never keeps the others from being restored.
                     failures.failed("restore", RESTORING, e, where=ref, logger=log, moment=True)
                     result = Result("dropped", f"restoring it failed: {e}")
-                if result.outcome == "unchanged":  # already as found
+                back = step is None or same(step, claim.baseline)
+                if result.outcome == "unchanged" and back:  # already as found
                     claim.active, claim.last, claim.last_t, claim.pending = False, None, None, None
                     await self._save(claim)
                 results[ref] = result
             if claim.changed and claim.drift is None:
-                await self._retry_later(ref, why, result.detail or result.outcome)
+                if step is not None and result.outcome in TAKEN and claim.pending is None:
+                    # A step taken: not a restore that failed, but one on its way.
+                    await self._restored(ref)
+                    self._walk_later(ref, why, claim, control)
+                else:
+                    self._walking.pop(ref, None)
+                    await self._retry_later(ref, why, result.detail or result.outcome)
             else:
+                self._walking.pop(ref, None)
                 await self._restored(ref)
         if results:
+            on_its_way = {ref for ref in results if ref in self._walking}
+            outcome = (
+                "ok"
+                if self.all_restored(results)
+                else "walking"
+                if self.all_restored(set(results) - on_its_way)
+                else "failed"
+            )
             await self._audit.record(
                 "core",
                 "setting.restore",
                 why=why,
-                outcome="ok" if self.all_restored(results) else "failed",
+                outcome=outcome,
                 details={ref: r.outcome for ref, r in results.items()},
             )
         return results
 
     async def stopping(self, why: str) -> dict[str, Result]:
-        """Restore controlled settings as Thermaestro stops, but leave a block active where a
-        fail-safe timeout in its route covers it and the planner manages it: the gateway
-        restores it should Thermaestro stay offline, and a restart finds the block still
-        active, so it doesn't let happen what the block keeps off."""
+        """Restore controlled settings as Thermaestro stops, in one change each, as no later
+        step may come; but leave as it is, where a fail-safe timeout in its route covers it
+        and the planner manages it, a block active, or a heating offset changed: the gateway
+        restores it should Thermaestro stay offline. A restart finds the block still active,
+        so it doesn't let happen what the block keeps off, and the offset where it was, so
+        the planner walks it on from there rather than from its restore value. In Shadow
+        too, as Active would."""
         left: list[str] = []
 
         def still(ref: str) -> bool:
-            claim = self.claims.get(ref)
-            if claim is not None and claim.active and ref in self._managed and self.guarded(ref):
+            if self._leaves(ref):
                 left.append(ref)
                 return False
             return True
 
-        results = await self.restore(why, still=still)
+        results = await self.restore(why, still=still, walk=False)
+        await self._alive(force=True)
         if left:
             await self._audit.record(
                 "core", "setting.left", why=why, details={"settings": left, "to": "failsafe"}
             )
         return results
+
+    def _leaves(self, ref: str) -> bool:
+        """Whether a stop leaves a controlled setting as it is (`stopping`)."""
+        claim = self.claims.get(ref)
+        if claim is None or ref not in self._managed or not self.guarded(ref):
+            return False
+        setting = self.setting(ref)
+        offset = setting is not None and _offset(setting) and claim.changed
+        return claim.active or offset
 
     def all_restored(self, refs: Collection[str]) -> bool:
         """Whether every one of these controlled settings is as found: none still changed by
@@ -734,6 +842,8 @@ class Executor:
                     ref, op, params, who, why, mode, Result("refused", unresolved)
                 )
         if self._unchanged(claim, setting, op, params):
+            if not restoring:
+                self._walking.pop(ref, None)  # wanted where it is: no longer walking back
             return Result("unchanged")
         if not restoring:
             since = self._clock() - DAY_S
@@ -756,6 +866,7 @@ class Executor:
                 return await self._record(
                     ref, op, params, who, why, mode, Result("refused", refusal)
                 )
+            self._walking.pop(ref, None)  # decided on again: no longer walking back
         found = self._found(ref, setting)
         if mode == "control" and claim.unit is None:
             claim.unit = self._unit(ref)
@@ -981,7 +1092,7 @@ class Executor:
     ) -> bool:
         """Whether a heating offset's change is further from its restore value than may be
         left behind: made only with the fail-safe timeout in its route armed for it."""
-        if op != "set" or setting.path.rpartition("/")[2] != "heating.offset" or claim is None:
+        if op != "set" or not _offset(setting) or claim is None:
             return False
         value, baseline = params.get("value"), claim.baseline
         if isinstance(value, bool) or isinstance(baseline, bool):
@@ -1703,12 +1814,18 @@ class Executor:
         of its plugin coming up, or sends its heartbeat without it, since the plugin, heard
         again, keeps the fail-safe timeout from triggering. Only a heartbeat from a look
         taken since its plugin came up says so: one before can't have observed the block's
-        tank."""
+        tank. So too a heating offset, which the planner walks on from where it was left.
+
+        Shadow, which changed nothing on the device, does as Active would: what it would
+        have left to the planner waits for it, the rest is as found again."""
 
         def unsent(ref: str) -> bool:
-            return ref not in self._sent
+            claim = self.claims.get(ref)
+            shadow = claim is not None and claim.mode != "control"
+            return ref not in (self._renewed if shadow else self._sent)
 
         first: float | None = None
+        read = False
         while True:
             await asyncio.sleep(self._poll_s)
             claim = self.claims.get(ref)
@@ -1716,6 +1833,7 @@ class Executor:
                 return
             if not unsent(ref):
                 return
+            shadow = claim.mode != "control"
             setting = self.setting(ref)
             instance, _ = split(ref)
             found = self._host.instances.get(instance)
@@ -1725,31 +1843,45 @@ class Executor:
             first = self._clock() if first is None else first
             up = found.up_since if found.up_since is not None else first
             other = self._other_device(claim)
-            if other is not None:
+            if other is not None and not shadow:
                 await self._drifted(ref, other)
                 return
             pending = claim.pending
-            if setting.kind != "block" and setting.verify.kind == "readback":
-                done = await self._since_restart(ref, claim, setting)
-                if done is None:
-                    continue  # no reading taken in this run yet
-                if done:
-                    return
+            if shadow:
+                pass  # the device has what it had: nothing to read of what Shadow changed
+            elif setting.kind != "block" and setting.verify.kind == "readback":
+                if not read:
+                    done = await self._since_restart(ref, claim, setting)
+                    if done is None:
+                        continue  # no reading taken in this run yet
+                    if done:
+                        return
+                    read = True  # still as left: a change since releases it (`_on_value`)
             elif pending is not None:
                 claim.pending = None
                 self._assume(claim, pending["op"], pending["params"])
             why = "Thermaestro restarted without restoring this"
-            if setting.kind == "block" and claim.active and self.guarded(ref):
-                # Left active under the fail-safe timeout: the planner takes control of it once
-                # its heartbeat says it manages it, and releases it if it doesn't want it.
+            block = setting.kind == "block" and claim.active
+            if (block or _offset(setting)) and self.guarded(ref):
+                # Left under the fail-safe timeout: the planner takes control of it once its
+                # heartbeat says it manages it, and decides on it again; a block it doesn't
+                # want, it releases.
                 if ref in self._managed:
                     return
                 if self._managed_observed is not None and self._managed_observed >= up:
-                    why = "the planner doesn't manage a block left active"
+                    why = (
+                        "the planner doesn't manage a block left active"
+                        if block
+                        else "the planner doesn't manage a heating offset left changed"
+                    )
                 elif self._clock() - up < self._watchdog_s:
                     continue
                 else:
-                    why = "the planner didn't take control of a block left active"
+                    why = (
+                        "the planner didn't take control of a block left active"
+                        if block
+                        else "the planner didn't take control of a heating offset left changed"
+                    )
             await self.restore(why, [ref], still=unsent)
             return
 
@@ -1788,6 +1920,8 @@ class Executor:
     async def _watch(self) -> None:
         while True:
             await asyncio.sleep(min(30.0, self._watchdog_s / 4))
+            with contextlib.suppress(Exception):  # only how long a start was away hangs on it
+                await self._alive()
             beat = self._beat
             if beat is not None and self._clock() - beat > self._watchdog_s:
                 self._beat = None
@@ -1795,15 +1929,97 @@ class Executor:
                     "the planner hasn't sent its heartbeat: restoring every controlled setting"
                 )
                 try:
-                    # What can't be restored now remains pending, and is tried again (`_retry`).
+                    # What can't be restored now remains pending, and is tried again (`_retry`);
+                    # a heating offset walks back (`_walk`), and is said restored once it is.
                     results = await self.restore("the planner stopped answering")
-                    if self.events is not None and self.all_restored(results):
-                        restored = Raise("restore.watchdog", "house", ALL_RESTORED)
-                        await self.events.moment("restore.watchdog", restored)
+                    self._watched = set(results) | set(self._walking)
+                    await self._all_back(at_once=True)
                 except Exception as e:  # noqa: BLE001 - logged and raised as an event
                     failures.failed("watchdog", WATCHDOG, e, logger=log)
                 else:
                     failures.worked("watchdog")
+
+    async def _all_back(self, *, at_once: bool = False) -> None:
+        """Said once everything the watchdog restored is as found, walked back included;
+        `at_once`, as it restores, also when there was nothing to restore."""
+        if not (self._watched or at_once) or not self.all_restored(self._watched):
+            return
+        self._watched = set()
+        if self.events is not None:
+            restored = Raise("restore.watchdog", "house", ALL_RESTORED)
+            await self.events.moment("restore.watchdog", restored)
+
+    async def _alive(self, *, force: bool = False) -> None:
+        """Store that the write path is running, at most every `ALIVE_S`: a start then knows
+        how long it was away (`_back_in_shadow`)."""
+        now = self._clock()
+        if force or now - self._alive_saved >= ALIVE_S:
+            self._alive_saved = now
+            await self._db.run(lambda t: _store_alive(t, now))
+
+    async def _walk(self) -> None:
+        """Heating offsets walking back to their restore values: the next step of each, once
+        due, in whatever mode it is in now, and with the planner stopped too. A newer change
+        ends the walk (`_act`)."""
+        while True:
+            await asyncio.sleep(self._poll_s)
+            for ref, walk in list(self._walking.items()):
+                claim = self.claims.get(ref)
+                if claim is None or claim.drift is not None or not claim.changed:
+                    self._walking.pop(ref, None)
+                    continue
+                found = self._host.instances.get(split(ref)[0])
+                if found is None or found.state is not State.UP or self._clock() < walk.due:
+                    continue
+                try:
+                    await self.restore(walk.why, [ref], said=walk.said)
+                except Exception as e:  # noqa: BLE001 - logged and raised as an event
+                    failures.failed("restore", RESTORING, e, where=ref, logger=log, moment=True)
+            if self._watched:
+                await self._all_back()
+
+    def _walk_step(self, ref: str, claim: Claim) -> Value | None:
+        """Where a restore moves a heating offset now: its restore value, or as far toward it
+        as one change moves it (`ROUND_STEPS`). None for any other controlled setting, and
+        for one with no fail-safe timeout in its route, which is never further from its
+        restore value than one change, and is restored at once."""
+        setting = self.setting(ref)
+        if setting is None or not _offset(setting) or claim.active or not self.guarded(ref):
+            return None
+        current, baseline = claim.last, claim.baseline
+        if not _number(current) or not _number(baseline):
+            return None
+        param = setting.params.get("value")
+        limits = param.range.value if param is not None else None
+        most = ROUND_STEPS * ((limits.step if limits is not None else None) or 1.0)
+        if abs(current - baseline) <= most + 1e-9:
+            return baseline
+        return current + most if baseline > current else current - most
+
+    def _hold(self, ref: str, control: Control) -> float:
+        """The shortest time between two changes of a controlled setting: the household's, or
+        the device's own where longer."""
+        hold = control.min_hold_s
+        setting = self.setting(ref)
+        if setting is not None and setting.min_interval_s.trusted:
+            hold = max(hold, setting.min_interval_s.value or 0.0)
+        return hold
+
+    def _due(self, ref: str, claim: Claim, control: Control) -> bool:
+        """Whether a heating offset's next step back may be made now: the shortest time
+        between two changes has passed since its last."""
+        if claim.last_t is None:
+            return True
+        return claim.last_t + self._hold(ref, control) - HOLD_SLACK_S <= self._clock()
+
+    def _walk_later(self, ref: str, why: str, claim: Claim, control: Control) -> None:
+        """Its next step back, once the shortest time between two changes has passed."""
+        start = claim.last_t if claim.last_t is not None else self._clock()
+        due = start + self._hold(ref, control) - HOLD_SLACK_S
+        self._walking[ref] = _Walk(why, _SAID.get(), due)
+        unrestored = self._unrestored.get(ref)
+        if unrestored is not None:
+            unrestored.due = max(unrestored.due, due)  # not tried before it may be
 
     async def _retry(self) -> None:
         """The controlled settings that couldn't be restored, tried again until they are: in
@@ -2053,6 +2269,28 @@ def _readable(setting: ControlledSetting, op: Op) -> bool:
 def _owing(claim: Claim) -> bool:
     """Whether a controlled setting is still to be restored from Active."""
     return claim.mode == "control" and claim.changed and claim.drift is None
+
+
+def _offset(setting: ControlledSetting) -> bool:
+    """Whether a controlled setting is a climate system's heating offset: one that moves the
+    heat by a few steps, never far at once."""
+    return setting.kind == "setting" and setting.path.rpartition("/")[2] == "heating.offset"
+
+
+def _number(value: Value | None) -> TypeGuard[int | float]:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def _load_alive(t: Transaction) -> float | None:
+    row = t.execute("SELECT at FROM core_alive WHERE id = 1").fetchone()
+    return None if row is None else float(row[0])
+
+
+def _store_alive(t: Transaction, at: float) -> None:
+    t.execute(
+        "INSERT INTO core_alive (id, at) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET at = ?",
+        (at, at),
+    )
 
 
 def _load_claims(t: Transaction) -> dict[str, Claim]:

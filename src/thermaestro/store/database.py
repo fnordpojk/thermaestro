@@ -1115,6 +1115,13 @@ MIGRATIONS: tuple[str | Callable[[sqlite3.Connection], None], ...] = (
     _house_by_median,
     # 49: the heating reasons say what a change does
     _heating_reasons,
+    # 50: when the write path last ran, so a start knows how long it was away
+    """
+    CREATE TABLE IF NOT EXISTS core_alive (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        at REAL NOT NULL
+    ) STRICT;
+    """,
 )
 VERSION = len(MIGRATIONS)
 

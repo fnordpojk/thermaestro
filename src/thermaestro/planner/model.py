@@ -13,6 +13,7 @@ from typing import Any, Literal
 from ..cap.messages import Op
 from ..cap.model import Value
 from ..core.executor import OFFSET_REACH as OFFSET_REACH  # the write path's, for the planners
+from ..core.executor import ROUND_STEPS as ROUND_STEPS  # a restore walks by as much
 from ..core.gridrules import GridLimit
 from ..intents import Capabilities, Deadline, InForce
 
@@ -25,10 +26,6 @@ AUXILIARY_OFF_C = -15.0
 """The auxiliary heater's stop temperature the planners set to keep it off, and no lower:
 left there by a Thermaestro that stopped, it still lets the auxiliary heater help in real
 cold."""
-ROUND_STEPS = 3
-"""The most of its steps one round moves a heating offset, either planner's: it walks to
-where the plan wants it over a few rounds, never jumps there, as after a restart whose stop
-put it back to the value it goes back to."""
 
 
 @dataclass(frozen=True)

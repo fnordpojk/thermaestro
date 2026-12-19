@@ -714,7 +714,7 @@ async def _restore(bench: Bench, left: list[str]) -> None:
         return
     await bench.start_executor()
     results = await bench.executor.restore(
-        "an earlier run of the pump test tool left it changed", left
+        "an earlier run of the pump test tool left it changed", left, walk=False
     )
     for ref in left:
         result = results.get(ref)
