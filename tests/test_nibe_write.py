@@ -1590,6 +1590,56 @@ async def test_a_release_read_gone_is_answered_from_the_start_that_said_so(
 
 
 @pytest.mark.parametrize(
+    ("point", "mode", "seen", "deciding"),
+    [
+        ("hp1/dhw/x.nibe.block.held", 1, True, {47044}),
+        ("hp1/dhw/x.nibe.block.held", 0, True, {47044}),
+        ("hp1/dhw/temp.start", 1, True, {47041, 47044}),
+        ("hp1/dhw/temp.start", 0, True, {47041, 47045}),
+        ("hp1/dhw/temp.start", 0, False, {47041, 47045}),
+    ],
+    ids=["held", "held_economy", "start", "start_economy", "start_mode_changed_unseen"],
+)
+async def test_a_read_since_asks_only_for_what_decides_the_point(
+    stocked: SimPump,
+    gateway: Gateway,
+    monkeypatch: pytest.MonkeyPatch,
+    point: str,
+    mode: int,
+    seen: bool,
+    deciding: set[int],
+) -> None:
+    """A read since a moment asks the pump anew only for the registers that decide the point:
+    whether the block is in place, the start it lowered, in any mode; a start by mode, the
+    mode and that mode's start, the mode read first, so a mode changed since the last poll
+    picks the start it reads now. Each read waits its turn behind the polls: a check that
+    read the other modes' starts too outran its window."""
+    p = plugin(gateway)
+    async with served(p) as link:
+        await act(link, "dhw/block", "activate")
+        await until(lambda: p.envelope("hp1/dhw/x.nibe.block.held").value is True)
+        stocked.registers[47041] = mode
+        if seen:
+            await until(lambda: p._samples[47041].words[0] & 0xFF == mode)
+        asked: list[int] = []
+        read = p._read
+
+        async def recorded(register: int, after: float | None = None) -> tuple[int, int] | None:
+            if after is not None:
+                asked.append(register)
+            return await read(register, after)
+
+        monkeypatch.setattr(p, "_read", recorded)
+        found = await link.read([point], after=datetime.now(UTC), timeout=60)
+        assert [e.quality for e in found.values] == ["good"]
+        assert set(asked) <= deciding, asked
+        assert len(asked) == len(set(asked)), asked
+        if point.endswith("temp.start"):
+            start = {1: 45.0, 0: stocked.registers[47045] / 10}[mode]  # the block holds Normal's
+            assert found.values[0].value == start
+
+
+@pytest.mark.parametrize(
     ("taken", "since"),
     [(1.0, True), (-1.0, False), (None, False)],
     ids=["after", "before", "unknown"],

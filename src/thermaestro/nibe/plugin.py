@@ -966,16 +966,17 @@ class NibePlugin:
         if request.after is not None:
             after = clock.monotonic() - (_now() - request.after).total_seconds()
             for path in request.points:
-                definition = self._definition(path)
-                derived = self._derived(path) if definition is None else None
-                # A point worked out from registers is read anew from them all.
-                if definition is not None:
-                    registers: tuple[int, ...] = (definition.register,)
-                elif derived is not None:
-                    registers = derived.inputs
-                else:
-                    continue
-                for register in registers:
+                derived = self._derived(path) if self._definition(path) is None else None
+                # Only what decides the point is read anew, the mode first, as the register
+                # it decides is the current mode's once the mode is read: each read waits its
+                # turn behind the polls, and a check that read the rest too outran its window.
+                asked: set[int] = set()
+                while (deciding := self._deciding(path)) is not None:
+                    pending = [r for r in deciding if r not in asked]
+                    if not pending:
+                        break
+                    register = pending[0]
+                    asked.add(register)
                     sample = self._samples.get(register)
                     taken = None if sample is None else sample.taken
                     if derived is not None and taken is not None and taken > after:
@@ -997,25 +998,31 @@ class NibePlugin:
             for e in found
         ]
 
-    def _taken_since(self, path: str, after: float) -> bool:
-        """Whether the pump took every reading a point is made from after `after` (monotonic
-        seconds): for one that follows the hot-water mode, the mode and the current mode's
-        register; for whether the block is in place, what it is read from. A reading whose
-        route didn't show when the pump took it isn't since anything: when it came in says
-        nothing, as a reply can come late, to a request taken before."""
+    def _deciding(self, path: str) -> tuple[int, ...] | None:
+        """The registers whose readings make a point, as they stand now: for one that follows
+        the hot-water mode, the mode and the current mode's register; for whether the block
+        is in place, what it is read from. None for a point that isn't this plugin's."""
         definition = self._definition(path)
         derived = self._derived(path) if definition is None else None
         if definition is not None:
-            registers: tuple[int, ...] = (definition.register,)
-        elif derived is not None and derived.held:
-            registers = self._held_registers(derived)
-        elif derived is not None and derived.by_mode is not None:
+            return (definition.register,)
+        if derived is not None and derived.held:
+            return self._held_registers(derived)
+        if derived is not None and derived.by_mode is not None:
             mode = self._snapshot().values.get(derived.inputs[0])
             current = None if mode is None else derived.by_mode.get(int(mode))
-            registers = (derived.inputs[0],) + (() if current is None else (current,))
-        elif derived is not None:
-            registers = derived.inputs
-        else:
+            return (derived.inputs[0],) + (() if current is None else (current,))
+        if derived is not None:
+            return derived.inputs
+        return None
+
+    def _taken_since(self, path: str, after: float) -> bool:
+        """Whether the pump took every reading a point is made from after `after` (monotonic
+        seconds). A reading whose route didn't show when the pump took it isn't since
+        anything: when it came in says nothing, as a reply can come late, to a request
+        taken before."""
+        registers = self._deciding(path)
+        if registers is None:
             return True  # not one of this plugin's: its envelope says
         for register in registers:
             sample = self._samples.get(register)
