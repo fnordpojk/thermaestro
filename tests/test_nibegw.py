@@ -4,6 +4,7 @@ import time
 from collections.abc import AsyncIterator, Callable
 
 import pytest
+from conftest import only_telegrams
 from simpump import LOG_SET, SimPump
 from thermaestro_gateway import nibe
 from thermaestro_gateway.protocol import Stage
@@ -92,6 +93,21 @@ async def test_waiting_for_quiet_doesnt_use_up_a_read_backs_timeout(
     back = await client.read(47011, after=first.t_answered, timeout=FAST.answer_s)
     assert back.data == first.data
     assert pump.taken_reads.count(47011) == 2
+
+
+async def test_a_gateway_that_shows_no_requests_still_answers_a_read_since(
+    client: PlainClient, pump: SimPump, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No request shows as taken: each answer is taken as taken answer_s before it came, the
+    earliest the pump can have taken it, so a read since a moment is answered, by a request
+    the pump took after it."""
+    only_telegrams(monkeypatch)
+    first = await client.read(47011, timeout=5)
+    assert first.t_taken == pytest.approx(first.t_answered - FAST.answer_s)
+    back = await client.read(47011, after=first.t_answered, timeout=5)
+    assert back.t_taken is not None
+    assert back.t_taken > first.t_answered
+    assert back.data == first.data
 
 
 async def test_a_read_that_is_never_answered_fails(client: PlainClient, pump: SimPump) -> None:

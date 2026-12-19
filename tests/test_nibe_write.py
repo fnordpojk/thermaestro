@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import only_telegrams
 from simpump import TEST_PSK, OtherClient, SimPump
 from test_nibe_plugin import FAST_PLAIN, FAST_TGW, PUMP, config, until
 from thermaestro_gateway import nibe as gateway_nibe
@@ -1588,14 +1589,27 @@ async def test_a_release_read_gone_is_answered_from_the_start_that_said_so(
         del stocked.lost[47041]
 
 
+ECHOES = pytest.mark.parametrize("echoes", [True, False], ids=["echoes", "telegrams_only"])
+"""Over a plain gateway that forwards the requests the pump took, and one that forwards only
+the pump's telegrams (openHAB's NibeGW)."""
+
+
+@ECHOES
 @pytest.mark.parametrize("released", [False, True], ids=["active", "release_not_kept"])
 async def test_a_block_left_on_another_modes_start_is_described_anew_at_the_start(
-    stocked: SimPump, gateway: Gateway, tmp_path: Path, released: bool
+    stocked: SimPump,
+    gateway: Gateway,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    released: bool,
+    echoes: bool,
 ) -> None:
     """Thermaestro stopped with the block on Normal's start and came back in Economy: the
     block is described anew once the mode is read, so the core moves it, as it would have
     had it seen the mode change. So too where its release was accepted before the stop
     and the start still reads the block's."""
+    if not echoes:
+        only_telegrams(monkeypatch)
     stocked.registers.update({47041: 0, 47044: 350})
     block: dict[str, object] = {"register": 47044, "value": 45.0, "mode": 1}
     if released:
@@ -1614,11 +1628,18 @@ async def test_a_block_left_on_another_modes_start_is_described_anew_at_the_star
             await until(lambda: p.envelope("hp1/dhw/x.nibe.block.held").value is True)
 
 
+@ECHOES
 async def test_a_release_that_took_before_the_stop_isnt_described_as_a_move(
-    stocked: SimPump, gateway: Gateway, tmp_path: Path
+    stocked: SimPump,
+    gateway: Gateway,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    echoes: bool,
 ) -> None:
     """Released before the stop, and the pump took it: the start reads as found, so the
     block is over, and nothing is described anew for the core to move."""
+    if not echoes:
+        only_telegrams(monkeypatch)
     stocked.registers.update({47041: 0, 47044: 450})
     block = {"register": 47044, "value": 45.0, "mode": 1, "released": True}
     events: list[object] = []

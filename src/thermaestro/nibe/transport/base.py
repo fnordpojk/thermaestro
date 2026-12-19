@@ -54,7 +54,8 @@ class Reading:
     """The four bytes after the register number in the pump's 0x6A: this register's
     16-bit word, then the next register's, little-endian. The map decodes them."""
     t_taken: float | None
-    """When the pump took the request this answers; None if that wasn't observed."""
+    """When the pump took the request this answers; where that wasn't observed, the
+    earliest it can have been, or None if not even that is known."""
     t_answered: float
     uncertainty_s: float
     """How far t_answered may be from when the answer was on the bus."""

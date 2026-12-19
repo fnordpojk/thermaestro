@@ -1,10 +1,12 @@
 """A simulated pump with the Python gateway in front of it, on localhost."""
 
+import contextlib
 from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
 from simpump import TEST_PSK, PtyEnd, SimPump
+from thermaestro_gateway import nibe
 from thermaestro_gateway.server import Config, Gateway
 
 REGISTERS = {
@@ -40,6 +42,19 @@ async def _gateway(pump: SimPump, psk: bytes | None, state_file: Path | None = N
     await gateway.start()
     pump.start()
     return gateway
+
+
+def only_telegrams(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The plain gateway forwards only the pump's telegrams, as openHAB's NibeGW does: no
+    request a client sent shows on the way back, nor whether the pump took it."""
+    forward = Gateway._forward_plain
+
+    def telegrams(self: Gateway, data: bytes, now: int) -> None:
+        with contextlib.suppress(nibe.FrameError):  # unparsed: forwarded as it came
+            data = nibe.split_exchange(data).telegram
+        forward(self, data, now)
+
+    monkeypatch.setattr(Gateway, "_forward_plain", telegrams)
 
 
 @pytest.fixture

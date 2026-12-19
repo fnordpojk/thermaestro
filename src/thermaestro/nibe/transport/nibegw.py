@@ -17,7 +17,9 @@ by a method validated against a real pump:
 - a 0x6C belongs to the oldest write the pump took that hasn't had one.
 
 A gateway that forwards only the pump's telegrams (openHAB's NibeGW) shows no request
-being taken: reads still work, a write is sent once, and its result is unknown.
+being taken: reads still work, each taken to have been taken `answer_s` before its answer
+came, so a read since a moment is answered by one asked once that has passed; a write is
+sent once, and its result is unknown.
 """
 
 import asyncio
@@ -357,7 +359,10 @@ class PlainClient:
         waiting = self._taken_reads.get(register)
         while waiting and t - waiting[0] > self.config.answer_s:
             waiting.popleft()  # its answer was lost
-        taken_at = waiting.popleft() if waiting else None
+        # Unpaired (a gateway that forwards only the pump's telegrams shows no request being
+        # taken), it was taken no earlier than answer_s before it came, as the pump answers
+        # sooner: what it says is as of then at the latest, never taken for newer.
+        taken_at = waiting.popleft() if waiting else t - self.config.answer_s
         for read in self._reads:
             if read.register != register or read.answer.done():
                 continue
