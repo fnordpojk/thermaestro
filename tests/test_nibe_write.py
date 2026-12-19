@@ -1684,6 +1684,59 @@ async def test_a_release_before_the_stop_isnt_settled_from_readings_no_one_can_d
     assert [e for e in events if isinstance(e, Described)] == []
 
 
+async def test_a_pushed_value_is_dated_only_by_the_gateways_own_time(
+    request: pytest.FixtureRequest, stocked: SimPump, routed: NibePlugin
+) -> None:
+    """What the pump pushes says when it was sent only where the gateway gives its time;
+    over plain NibeGW when it came in doesn't, as it can come in late. A read since of it
+    is answered on both routes all the same: over plain NibeGW, by reading it."""
+    stocked.log_set = [47044]
+    stocked.log_set_interval_s = 0.1
+    point = "hp1/dhw/x.nibe.47044"
+    async with served(routed) as link:
+        await until(lambda: 47044 in routed.pushed)
+        dated = request.node.callspec.params["routed"] == "thermaestro-gw"
+        await until(lambda: (routed._samples[47044].taken is not None) is dated)
+        asked = datetime.now(UTC)
+        (found,) = (await link.read([point], after=asked, timeout=30)).values
+        assert found.quality == "good", found
+        assert routed._samples[47044].taken is not None
+
+
+async def test_a_released_blocks_start_is_read_where_its_pushes_arent_dated(
+    stocked: SimPump, gateway: Gateway, tmp_path: Path
+) -> None:
+    """Over plain NibeGW only a reading asked for says whether a block released before the
+    stop is over, so the start it lowered is read even where the pump pushes it."""
+    stocked.log_set = [47044]
+    stocked.log_set_interval_s = 0.1
+    stocked.registers.update({47041: 1, 47044: 350})  # still lowered: the block stays
+    block = {"register": 47044, "value": 45.0, "mode": 1, "released": True}
+    async with await Database.open(tmp_path / "db.sqlite") as db:
+        state = PluginStore(db, "pump")
+        await state.save({"blocks": {"hp1/dhw/block": block}})
+        p = plugin(gateway, state)
+        async with served(p):
+            await until(lambda: 47044 in p.pushed)
+            taken = len(stocked.taken_reads)
+            await until(lambda: 47044 in stocked.taken_reads[taken:])
+            assert p.blocks == {"hp1/dhw/block": block}
+
+
+async def test_a_released_blocks_start_read_before_the_pump_is_identified_waits(
+    gateway: Gateway,
+) -> None:
+    """A dated reading of the start a released block lowered, come before the pump is
+    identified (pushed, over the Thermaestro gateway's route), can't be decoded yet: it is
+    stored, and the block waits for a later one."""
+    p = plugin(gateway)
+    block = {"register": 47044, "value": 45.0, "mode": 1, "released": True}
+    p.blocks["hp1/dhw/block"] = block
+    p._store(47044, (450, 0), clock.monotonic())
+    assert p._samples[47044].words == (450, 0)
+    assert p.blocks == {"hp1/dhw/block": block}
+
+
 @pytest.mark.parametrize("took", [True, False])
 async def test_a_release_whose_answer_was_lost_waits_for_a_reading(
     stocked: SimPump, gateway: Gateway, monkeypatch: pytest.MonkeyPatch, took: bool

@@ -503,13 +503,14 @@ class NibePlugin:
             self._named()
         elif telegram.command == LOG_SET:
             payload = telegram.payload
+            taken = observed.t if self._pushes_dated() else None
             for i in range(0, len(payload) - 3, 4):
                 register = int.from_bytes(payload[i : i + 2], "little")
                 if register == 0xFFFF:
                     continue  # an empty slot
                 self.pushed.add(register)
                 word = int.from_bytes(payload[i + 2 : i + 4], "little")
-                self._store(register, (word, 0), observed.t)
+                self._store(register, (word, 0), taken)
         elif telegram.is_token and telegram.command == nibe.WRITE_TOKEN:
             self._observed_write(observed)
 
@@ -888,14 +889,32 @@ class NibePlugin:
         while True:
             started = clock.monotonic()
             self._lapsed(started)
-            polled = [r for r in wanted if r not in self.pushed and r not in self.absent]
+            # Where what the pump pushes isn't dated, a register only a dated reading settles
+            # is read even where it is pushed.
+            dated = set() if self._pushes_dated() else self._to_date()
+            polled = [
+                r
+                for r in sorted(set(wanted) | dated)
+                if (r not in self.pushed or r in dated) and r not in self.absent
+            ]
             if not polled:
                 await asyncio.sleep(1.0)
             for register in polled:
-                if register not in self.pushed:
+                if register not in self.pushed or register in dated:
                     await self._read(register)
                     await self._drop_if_absent(register, send)
             await asyncio.sleep(max(0.0, self._poll_round - (clock.monotonic() - started)))
+
+    def _pushes_dated(self) -> bool:
+        """Whether a pushed value says when the pump sent it: only where the gateway gives
+        its own time. When one came in doesn't, as a telegram can come in late."""
+        promises = self._transport.promises if self._transport else None
+        return bool(promises and promises.gateway_timestamps)
+
+    def _to_date(self) -> set[int]:
+        """The registers released blocks lowered: only a reading the pump took since says
+        whether such a block is over."""
+        return {int(s["register"]) for s in self.blocks.values() if s.get("released")}
 
     def _lapsed(self, now: float) -> None:
         """Registers the pump stopped pushing are polled again."""
@@ -961,7 +980,7 @@ class NibePlugin:
                     taken = None if sample is None else sample.taken
                     if derived is not None and taken is not None and taken > after:
                         continue  # read since: what is worked out from it is as fresh
-                    if register in self.pushed:
+                    if register in self.pushed and self._pushes_dated():
                         await self._wait_for(register, after)
                     else:
                         await self._read(register, after=after)
@@ -1581,7 +1600,11 @@ class NibePlugin:
         fail-safe timeout entries are forgotten at once, so none armed after this is taken
         with them; only the gateway's disarming waits. Still in place, it is kept: its `held`
         point says so, and the core releases it again. Of one released before a restart, the
-        first such reading also says whether the hot-water block is still there to move."""
+        first such reading also says whether the hot-water block is still there to move.
+        One that comes before the pump is identified can't be decoded yet: a later one settles
+        it, as the pump pushes it again and it is read once the pump is identified."""
+        if self.model is None:
+            return
         for path, stored in list(self.blocks.items()):
             if not stored.get("released") or int(stored["register"]) != register:
                 continue
