@@ -541,6 +541,22 @@ class Executor:
             for n in found.described.nodes
         )
 
+    def checkable(self, ref: str) -> bool:
+        """Whether a reading over the controlled setting's route can say what became of a
+        change: not over one that can't tell what became of a request (plain NibeGW), whose
+        replies may be put to the wrong request, so a reading dated after a change may be
+        from before it. There, nothing read settles, releases or ends anything Thermaestro
+        changed or still has to restore: that waits for a route that can tell, or a person."""
+        instance, path = split(ref)
+        found = self._host.instances.get(instance)
+        if found is None or found.described is None:
+            return True  # nothing is read from it until it is described
+        unit = path.split("/")[0]
+        return not any(
+            n.path == unit and n.transport is not None and n.transport.fate == "best_effort"
+            for n in found.described.nodes
+        )
+
     async def _rebase(self, ref: str, value: Value) -> str | None:
         """Send the controlled setting's plugin its baseline, for the fail-safe timeout in its
         route: why it couldn't be sent, or None."""
@@ -1310,6 +1326,9 @@ class Executor:
         accepted: datetime,
     ) -> Result:
         check = setting.verify
+        if not self.checkable(f"{instance}:{setting.path}"):
+            # Its fate isn't known: still to be restored, as nothing read there can say.
+            return Result("timeout", "its route can't say what became of a change")
         if setting.kind == "block" and setting.held is not None and op == "release":
             # Accepted isn't over: released only once a reading taken since says the block is
             # no longer in place. Out of Active nothing checks it later.
@@ -1444,11 +1463,12 @@ class Executor:
         return await self._read_point(ref, setting.verify.point, since)
 
     async def _read_point(self, ref: str, point: str | None, since: float) -> Envelope | None:
-        """A good reading of `point`, of the controlled setting's device, taken after `since`."""
+        """A good reading of `point`, of the controlled setting's device, taken after `since`;
+        none over a route whose readings can't say so (`checkable`)."""
         instance, _ = split(ref)
         found = self._host.instances.get(instance)
         link = found.link if found is not None and found.state is State.UP else None
-        if link is None or point is None:
+        if link is None or point is None or not self.checkable(ref):
             return None
         after = _not_before(since)
         try:
@@ -1585,7 +1605,8 @@ class Executor:
     def _on_value(self, instance: str, envelope: Envelope) -> None:
         """A setting Thermaestro changed now reads something else: someone else changed
         it. Only a reading that says when the device took it counts: one that doesn't may
-        have been taken before the change, and come in late, so it says nothing of it."""
+        have been taken before the change, and come in late, so it says nothing of it; nor
+        does one over a route that can't tell (`checkable`)."""
         if envelope.quality != "good" or envelope.t_observed is None:
             return
         for ref, claim in list(self.claims.items()):
@@ -1594,6 +1615,7 @@ class Executor:
                 or claim.mode != "control"
                 or claim.drift is not None
                 or ref in self._writing
+                or not self.checkable(ref)
             ):
                 continue
             setting = self.setting(ref)
@@ -1890,7 +1912,11 @@ class Executor:
             pending = claim.pending
             if shadow:
                 pass  # the device has what it had: nothing to read of what Shadow changed
-            elif setting.kind != "block" and setting.verify.kind == "readback":
+            elif (
+                setting.kind != "block"
+                and setting.verify.kind == "readback"
+                and self.checkable(ref)  # else as one that can't be read: restored either way
+            ):
                 if not read:
                     done = await self._since_restart(ref, claim, setting)
                     if done is None:

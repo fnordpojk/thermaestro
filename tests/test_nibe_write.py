@@ -293,6 +293,28 @@ async def test_plain_nibegw_only_reads(stocked: SimPump, gateway: Gateway) -> No
     assert stocked.taken_writes == []
 
 
+async def test_over_plain_nibegw_a_block_released_before_stays_whatever_it_reads(
+    stocked: SimPump, gateway: Gateway, tmp_path: Path
+) -> None:
+    """Released before a restart, over a route that could tell, and whether it took isn't
+    known: over plain NibeGW no reading says, as a reply may be put to the wrong request, one
+    from before the release. The block stays this plugin's, to restore, whether the pump
+    reads it gone or still in place."""
+    async with await Database.open(tmp_path / "db.sqlite") as db:
+        state = PluginStore(db, "pump")
+        released = {"register": 47044, "value": 45.0, "mode": 1, "released": True}
+        await state.save({"blocks": {"hp1/dhw/block": released}})
+        p = plugin(gateway, state)
+        async with served(p) as link:
+            for start in (450, 350):  # gone, as a late reply may say; in place, as it is
+                stocked.registers[47044] = start
+                answer = await link.read(["hp1/dhw/x.nibe.47044"], after=datetime.now(UTC))
+                assert [e.value for e in answer.values] == [start / 10]
+                assert p.blocks == {"hp1/dhw/block": released}
+        assert (await state.load())["blocks"] == {"hp1/dhw/block": released}
+    assert stocked.taken_writes == []
+
+
 async def test_over_the_gateway_protocol(
     stocked: SimPump, gateway_with_psk: Gateway, tmp_path: Path
 ) -> None:
@@ -1697,7 +1719,7 @@ async def test_only_when_the_pump_took_it_says_a_reading_is_since(
 
 @pytest.mark.parametrize("released", [False, True], ids=["active", "release_not_kept"])
 async def test_a_block_left_on_another_modes_start_is_described_anew_at_the_start(
-    stocked: SimPump, gateway: Gateway, tmp_path: Path, released: bool
+    stocked: SimPump, keyed: Gateway, tmp_path: Path, released: bool
 ) -> None:
     """Thermaestro stopped with the block on Normal's start and came back in Economy: the
     block is described anew once the mode is read, so the core moves it, as it would have
@@ -1711,7 +1733,7 @@ async def test_a_block_left_on_another_modes_start_is_described_anew_at_the_star
     async with await Database.open(tmp_path / "db.sqlite") as db:
         state = PluginStore(db, "pump")
         await state.save({"blocks": {"hp1/dhw/block": block}})
-        p = plugin(gateway, state)
+        p = await over_the_protocol(keyed, tmp_path, state)
         async with served(p, events):
             await until(lambda: any(isinstance(e, Described) for e in events))
             [anew] = [e for e in events if isinstance(e, Described)]
@@ -1722,7 +1744,7 @@ async def test_a_block_left_on_another_modes_start_is_described_anew_at_the_star
 
 
 async def test_a_release_that_took_before_the_stop_isnt_described_as_a_move(
-    stocked: SimPump, gateway: Gateway, tmp_path: Path
+    stocked: SimPump, keyed: Gateway, tmp_path: Path
 ) -> None:
     """Released before the stop, and the pump took it: the start reads as found, so the
     block is over, and nothing is described anew for the core to move."""
@@ -1732,7 +1754,7 @@ async def test_a_release_that_took_before_the_stop_isnt_described_as_a_move(
     async with await Database.open(tmp_path / "db.sqlite") as db:
         state = PluginStore(db, "pump")
         await state.save({"blocks": {"hp1/dhw/block": block}})
-        p = plugin(gateway, state)
+        p = await over_the_protocol(keyed, tmp_path, state)
         async with served(p, events):
             await until(lambda: p.blocks == {})
             since = clock.monotonic()

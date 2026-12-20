@@ -1632,8 +1632,11 @@ class NibePlugin:
         point says so, and the core releases it again. Of one released before a restart, the
         first such reading also says whether the hot-water block is still there to move.
         One that comes before the pump is identified can't be decoded yet: a later one settles
-        it, as the pump pushes it again and it is read once the pump is identified."""
-        if self.model is None:
+        it, as the pump pushes it again and it is read once the pump is identified. None
+        settles it over a route that only reads (`_reads_only`): it may be a reply put to the
+        wrong request, from before the release, so the block is kept until a route that can
+        tell says it is over."""
+        if self.model is None or self._reads_only():
             return
         for path, stored in list(self.blocks.items()):
             if not stored.get("released") or int(stored["register"]) != register:

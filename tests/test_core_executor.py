@@ -662,6 +662,68 @@ async def test_a_block_is_checked_only_in_active_and_with_a_fresh_reading(
         assert lapses(r) == []
 
 
+@pytest.mark.parametrize("reads", ["as_found", "elsewhere"])
+async def test_over_a_route_that_cant_tell_nothing_read_ends_what_is_to_restore(
+    tmp_path: Path, reads: str
+) -> None:
+    """Changed over a route that could tell; then the route is one that can't say what became
+    of a request (plain NibeGW), whose replies may be put to the wrong request. Whatever the
+    device reads there, as found or as someone else left it, ends nothing: not the block's
+    check before a round, nor a reading of the offset pushed or asked for after the restart.
+    Both stay to restore, refused there, until a route that can tell reads them again."""
+    modes: dict[str, SettingMode] = {BLOCK: "control", OFFSET: "control"}
+    async with rig(tmp_path, modes) as r:
+        await r.executor.act(BLOCK, "activate", who="planner")
+        await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
+    device = r.device
+    device.transport = Promises(fate="best_effort", ack=Ack(means="accepted"))
+    device.refused = {"hp1/block", "hp1/offset"}  # as such a route refuses every change
+    device.active.discard("hp1/block")
+    device.registers["x.fake.offset"] = -4 if reads == "as_found" else 7
+    async with rig(tmp_path, modes, device) as r:
+        assert not r.executor.checkable(BLOCK)
+        await r.executor.confirm_blocks()
+
+        # The restart's restores, each tried and refused, not waiting for a reading.
+        def tried() -> set[tuple[str, str]]:
+            return {(a.setting, a.op) for a in device.acts[2:]}
+
+        await until(lambda: tried() >= {("hp1/block", "release"), ("hp1/offset", "set")})
+        await asyncio.sleep(0.3)  # and readings pushed meanwhile
+        block, offset = r.executor.claims[BLOCK], r.executor.claims[OFFSET]
+        assert (block.active, block.drift) == (True, None)
+        assert (offset.last, offset.drift) == (2, None)
+        assert not r.executor.all_restored([BLOCK, OFFSET])
+        assert lapses(r) == []
+    device.transport = Promises(fate="exact", ack=Ack(means="accepted"))
+    device.refused.clear()
+    async with rig(tmp_path, modes, device) as r:
+        # Read again, as anywhere: the block released; the offset as found is restored, or
+        # released as someone else's change, by whichever reading comes first.
+        await until(lambda: not r.executor.claims[BLOCK].active)
+        offset = r.executor.claims[OFFSET]
+        await until(lambda: offset.drift is not None or not offset.changed)
+        value = -4 if reads == "as_found" else 7
+        assert (reads == "as_found" and not offset.changed) or f"reads {value}" in str(offset.drift)
+
+
+async def test_a_change_over_a_route_that_cant_tell_isnt_checked_by_a_reading(
+    tmp_path: Path,
+) -> None:
+    """Should such a route take a change at all, no reading there says it took: its fate
+    stays unknown, and what to restore with it."""
+    device = SettingDevice()
+    device.transport = Promises(fate="best_effort", ack=Ack(means="accepted"))
+    async with rig(tmp_path, {OFFSET: "control"}, device) as r:
+        result = await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
+        assert (result.outcome, result.detail) == (
+            "timeout",
+            "its route can't say what became of a change",
+        )
+        assert r.executor.claims[OFFSET].pending is not None
+        assert not r.executor.all_restored([OFFSET])
+
+
 async def test_leaving_control_restores_the_setting(tmp_path: Path) -> None:
     async with rig(tmp_path, {OFFSET: "control"}) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
