@@ -1234,7 +1234,7 @@ class Executor:
         if found is None:
             return False
         if claim.last_t is not None and (
-            found.t_observed is None or found.t_observed.timestamp() <= claim.last_t
+            found.t_observed is None or found.t_observed.timestamp() <= self._set_at(claim)
         ):
             # Read before Thermaestro last set it back to its baseline, or not known to be
             # read after: that stands.
@@ -1607,7 +1607,7 @@ class Executor:
                 continue
             if claim.last is None:
                 continue
-            if claim.last_t is not None and observed <= claim.last_t:
+            if claim.last_t is not None and observed <= self._set_at(claim):
                 continue
             if not same(now, claim.last, param):
                 self._spawn(self._drifted(ref, f"it reads {now}, not {claim.last} as set"))
@@ -1715,6 +1715,12 @@ class Executor:
             if self.setting(ref) is not None or self._clock() >= until:
                 return
             await asyncio.sleep(self._poll_s)
+
+    def _set_at(self, claim: Claim) -> float:
+        """From when a reading shows what Thermaestro last set: not when it was asked
+        (`last_t`, from which the hold counts), but once its write came back, in this run.
+        A reading taken between the two may be from before the device took it."""
+        return max(claim.last_t or 0.0, self._written.get(claim.setting, 0.0))
 
     def _changed_since(self, ref: str, claim: Claim) -> float:
         """When Thermaestro last changed the setting, as far as is known: a change sent in

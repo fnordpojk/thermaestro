@@ -42,6 +42,16 @@ def sent(device: SettingDevice) -> list[object]:
     return [a.params["value"] for a in device.acts if a.setting == "hp1/cs1/heating.offset"]
 
 
+def restores(r: Rig) -> list[dict[str, object]]:
+    return [e for e in audited(r) if e["what"] == "setting.restore"]
+
+
+def recorded(r: Rig, count: int) -> Callable[[], bool]:
+    """Whether this many restores are recorded: the device shows a step before its restore
+    is done."""
+    return lambda: len(restores(r)) == count
+
+
 async def test_a_restore_while_running_walks_a_heating_offset_back(tmp_path: Path) -> None:
     """Three steps at a time, each once the shortest time between two changes has passed
     since the last: from 6 to its restore value -4 in four changes, never one jump."""
@@ -50,14 +60,14 @@ async def test_a_restore_while_running_walks_a_heating_offset_back(tmp_path: Pat
         results = await r.executor.restore("no prices", [HEATING])
         assert results == {}  # its next change isn't due yet
         assert register(r) == 6
-        for value in (3, 0, -3, -4):
+        for steps, value in enumerate((3, 0, -3, -4), 1):
             r.clock[0] += 900
-            await until(reads(r, value))
+            await until(recorded(r, steps))
+            assert register(r) == value
         assert not r.executor.claims[HEATING].changed
         assert sent(r.device) == [6, 3, 0, -3, -4]
-        restores = [e for e in audited(r) if e["what"] == "setting.restore"]
-        assert [e["outcome"] for e in restores] == ["walking", "walking", "walking", "ok"]
-        assert {e["why"] for e in restores} == {"no prices"}
+        assert [e["outcome"] for e in restores(r)] == ["walking", "walking", "walking", "ok"]
+        assert {e["why"] for e in restores(r)} == {"no prices"}
         await asyncio.sleep(0.2)
         assert HEATING not in r.executor._walking
 
@@ -214,11 +224,12 @@ async def test_an_offset_left_at_a_stop_the_planner_doesnt_manage_walks_back(
         planner = asyncio.create_task(beating(r, 4.0, frozenset({"dev:hp1/other"})))
         try:
             r.clock[0] += 900
-            await until(lambda: register(r) == 3)
+            await until(recorded(r, 1))
         finally:
             planner.cancel()
+        assert register(r) == 3
         assert sent(device) == [6, 3]  # a step, not a jump
-        [restore] = [e for e in audited(r) if e["what"] == "setting.restore"]
+        [restore] = restores(r)
         assert restore["why"] == "the planner doesn't manage a heating offset left changed"
         assert restore["outcome"] == "walking"
 

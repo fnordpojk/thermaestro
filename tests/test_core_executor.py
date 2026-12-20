@@ -1697,14 +1697,15 @@ async def test_a_reading_pushed_while_the_device_is_read_anew(tmp_path: Path) ->
                 assert r.device.registers["x.fake.offset"] == 0
 
 
-def offset_reads(value: int, *, dated: bool) -> Envelope:
-    """The offset's reading as the plugin sends it, with when the device took it or, over a
-    route that can't say (a late reply), without."""
+def offset_reads(value: int, *, dated: bool, at: float | None = None) -> Envelope:
+    """The offset's reading as the plugin sends it, with when the device took it (now, or
+    `at`) or, over a route that can't say (a late reply), without."""
     t = datetime.now(UTC)
+    taken = datetime.fromtimestamp(at, UTC) if at is not None else t
     return Envelope(
         point="hp1/x.fake.offset",
         value=value,
-        t_observed=t if dated else None,
+        t_observed=taken if dated else None,
         t_received=t,
         quality="good",
         source="measured",
@@ -1750,6 +1751,30 @@ async def test_a_reading_that_doesnt_say_when_it_was_taken_isnt_newer_than_a_cha
         again = await r.executor.act(OFFSET, "set", {"value": -4}, who="planner")
         assert again.outcome == "unchanged"
         assert [a.params["value"] for a in r.device.acts] == [2, -4]
+
+
+async def test_a_reading_taken_while_a_change_was_on_its_way_isnt_newer_than_it(
+    tmp_path: Path,
+) -> None:
+    """The device takes a change a moment after it is asked. A reading taken in between
+    shows the value before: set to 2, it doesn't make 2 someone else's change back; set
+    back to -4, it doesn't make 2 the device's value, unwritten."""
+    async with rig(tmp_path, {OFFSET: "control"}) as r:
+        r.device.quiet = True
+        r.device.delay_s = 0.3
+        await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
+        claim = r.executor.claims[OFFSET]
+        assert claim.last_t is not None
+        r.executor._on_value("dev", offset_reads(-4, dated=True, at=claim.last_t + 0.1))
+        await asyncio.sleep(0.1)
+        assert claim.drift is None
+        await r.executor.act(OFFSET, "set", {"value": -4}, who="planner")
+        assert claim.last_t is not None
+        between = offset_reads(2, dated=True, at=claim.last_t + 0.1)
+        r.host.values.latest[Key("dev", "hp1/x.fake.offset")] = between
+        again = await r.executor.act(OFFSET, "set", {"value": 2}, who="planner", protecting=True)
+        assert again.outcome == "verified"
+        assert [a.params["value"] for a in r.device.acts] == [2, -4, 2]
 
 
 async def test_a_fresh_reading_is_asked_for_from_no_earlier_than_the_start(
