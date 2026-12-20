@@ -123,6 +123,8 @@ A good order is House (location), Pump, External, Sensors, then Prices and Weath
 
 The Thermaestro gateway protocol reports to Thermaestro what happened to each request it sends, and it carries the bus's timing and the gateway's health. Plain NibeGW works too, with less information.
 
+**openHAB's NibeGW.** Its gateways forward the pump's answers without the requests the pump took, so Thermaestro can't tell which request an answer belongs to, and can't check that a change took. Replace it with `thermaestro-gateway` on the same Raspberry Pi and adapter, or with the esphome-nibe fork on an ESP32. Both speak plain NibeGW on the usual ports at the same time as the Thermaestro gateway protocol, so whatever used NibeGW keeps working. openHAB's Raspberry Pi program turns on hardware flow control unless it is run with `-f`; if yours ran without it, start `thermaestro-gateway` with `--rtscts`.
+
 The other fields:
 
 - **Read port** (9999), **Write port** (10000) and **Control port** (10090): the gateway's ports, if it uses others. The control port is the Thermaestro gateway protocol's.

@@ -233,7 +233,7 @@
       </div>
       <div>
         <p><strong>Nibe first:</strong> F-series and related models through a small gateway on the pump's accessory bus, S-series over their built-in Modbus TCP. Other brands follow as plugins. <span class="tag l">later</span></p>
-        <p><strong>Gateways for Nibe's bus.</strong> Thermaestro's <a href="https://github.com/fnordpojk/esphome-nibe">fork of esphome-nibe</a> runs on an ESP32 with RS485, and <a href="https://github.com/fnordpojk/thermaestro/tree/main/gateway">thermaestro-gateway</a> on Linux with an RS485 adapter. Both speak plain NibeGW and the Thermaestro gateway protocol, which adds a report for every request, bus timing, health statistics, optional authentication and, with a key, the fail-safe timeout. Plain NibeGW gateways work too, with less information.</p>
+        <p><strong>Gateways for Nibe's bus.</strong> Thermaestro's <a href="https://github.com/fnordpojk/esphome-nibe">fork of esphome-nibe</a> runs on an ESP32 with RS485, and <a href="https://github.com/fnordpojk/thermaestro/tree/main/gateway">thermaestro-gateway</a> on Linux with an RS485 adapter. Both speak plain NibeGW and the Thermaestro gateway protocol, which adds a report for every request, bus timing, health statistics, optional authentication and, with a key, the fail-safe timeout. Plain NibeGW gateways work too, with less information. openHAB's NibeGW doesn't show which request an answer belongs to, so behind it changes can't be checked; either of these gateways takes its place, and whatever used NibeGW keeps working.</p>
       </div>
     </div>
 
