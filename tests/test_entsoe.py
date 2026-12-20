@@ -16,7 +16,9 @@ from thermaestro.cap import Link, pair, serve
 from thermaestro.cap.conformance import run
 from thermaestro.cap.messages import Health
 from thermaestro.cap.model import Interval
+from thermaestro.core.host import DESCRIBE_S
 from thermaestro.core.series import Key, Series
+from thermaestro.dayahead import FETCH_S
 from thermaestro.ecb import Rates
 from thermaestro.entsoe.plugin import EntsoEPlugin
 from thermaestro.store import Database, EntsoE, SecretStore
@@ -53,7 +55,12 @@ async def secrets(tmp_path: Path, token: str = TOKEN) -> SecretStore:
 
 @contextlib.asynccontextmanager
 async def plugin(
-    fake: FakeEntsoE, store: SecretStore, clock: Clock, **config: Any
+    fake: FakeEntsoE,
+    store: SecretStore,
+    clock: Clock,
+    *,
+    fetch_s: float = FETCH_S,
+    **config: Any,
 ) -> AsyncIterator[tuple[EntsoEPlugin, Link, list[Health]]]:
     async with running(fake) as (url, ecb):
         p = EntsoEPlugin(
@@ -63,7 +70,9 @@ async def plugin(
             rates=Rates(ecb),
             clock=clock,
             poll_s=0.05,
+            retry_s=(0.05, 0.05),
             health_interval_s=0.05,
+            fetch_s=fetch_s,
         )
         health: list[Health] = []
         core, plugin_side = pair()
@@ -242,6 +251,32 @@ async def test_no_prices_at_all_is_an_answer(tmp_path: Path) -> None:
             while not health:
                 await asyncio.sleep(0.01)
     assert health[-1].state == "up"
+
+
+async def test_a_slow_platform_is_reported_and_asked_again(tmp_path: Path) -> None:
+    """The plugin describes itself once its first fetch is over. A platform that doesn't
+    answer in time fails that fetch before the core stops waiting for the description,
+    so the plugin says so and asks again, and isn't restarted."""
+    assert FETCH_S < DESCRIBE_S
+    fake = FakeEntsoE([day(date(2026, 10, 7))], slow=asyncio.Event())
+    clock = Clock(local(2026, 10, 7, 10))
+    async with plugin(fake, await secrets(tmp_path), clock, fetch_s=0.2, currency="EUR") as (
+        _,
+        link,
+        health,
+    ):
+        described = await link.describe(timeout=2)
+        assert [s.id for s in described.series] == ["spot"]
+        async with asyncio.timeout(5):
+            while not health:
+                await asyncio.sleep(0.01)
+        assert {h.state for h in health} == {"down"}
+        assert fake.slow is not None
+        fake.slow.set()
+        async with asyncio.timeout(5):
+            while health[-1].state != "up":
+                await asyncio.sleep(0.01)
+        assert len(await spot(link, local(2026, 10, 7))) > 0
 
 
 async def test_a_refused_token_asks_the_user_and_stops_asking(tmp_path: Path) -> None:

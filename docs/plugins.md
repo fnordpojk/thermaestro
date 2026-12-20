@@ -228,7 +228,7 @@ A subscription's `handle` runs for as long as the subscription lasts, sending up
 
 Once a plugin has said `hello`, the core:
 
-1. asks `describe`, waiting up to 60 seconds, since a plugin may first have to identify its device;
+1. asks `describe`, waiting up to 60 seconds, since a plugin may first have to identify its device. A plugin that describes itself only after a first fetch from a web service gives that fetch less time, so a slow service shows in its health and is asked again, rather than the plugin being restarted;
 2. subscribes to every described point, and stores the values;
 3. for each series, asks `series.get` from a day back to two days ahead, then `series.subscribe`. A series that fails is logged and asked for again a minute later; the others continue;
 4. applies each partial `described` it receives, replacing changed items and dropping removed paths, and subscribes to the points and series it adds.

@@ -2,6 +2,7 @@
 the ECB's 90-day reference rates, in the formats their documentation shows (the values
 invented)."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -103,10 +104,14 @@ class FakeEntsoE:
     asked: list[dict[str, str]] = field(default_factory=list)
     rates: dict[date, dict[str, float]] = field(default_factory=dict)
     rates_asked: int = 0
+    slow: asyncio.Event | None = None
+    """Where set, the platform answers only once it is."""
 
     async def prices(self, request: web.Request) -> web.Response:
         query = dict(request.query)
         self.asked.append(query)
+        if self.slow is not None:
+            await self.slow.wait()
         if query.get("securityToken") != TOKEN:
             body = acknowledgment("999", "Authentication failed.")
             return web.Response(status=401, text=body, content_type="text/xml")

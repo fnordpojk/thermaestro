@@ -37,6 +37,8 @@ STABLE_S = 60.0
 """A session that lasted this long resets the failure count."""
 RESHAPE_CHECK_S = 5.0
 """How often a subscription with nothing new looks whether its points were added to."""
+DESCRIBE_S = 60.0
+"""How long a plugin has to describe itself once it has said hello."""
 
 
 class State(StrEnum):
@@ -86,7 +88,7 @@ class PluginHost:
         series: Series | None = None,
         backoff_s: tuple[float, float] = (1.0, 60.0),
         timeout_s: float = 10.0,
-        describe_timeout_s: float = 60.0,
+        describe_timeout_s: float = DESCRIBE_S,
     ) -> None:
         self._db = db
         self._keeping: set[asyncio.Future[None]] = set()

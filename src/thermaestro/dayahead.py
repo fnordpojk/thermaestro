@@ -33,6 +33,10 @@ GRACE = timedelta(hours=2)
 JITTER_S = 300
 """Fetches are spread over this many seconds after a publication time, so installations
 don't all ask at once."""
+FETCH_S = 45.0
+"""How long a fetch may take, all its requests together, before it counts as failed. The
+plugin describes itself once its first fetch is over, and the core waits 60 seconds for
+that: a source that is slow then is reported, and asked again, not the plugin restarted."""
 
 
 class DayAheadPlugin(SeriesPlugin):
@@ -45,10 +49,12 @@ class DayAheadPlugin(SeriesPlugin):
         poll_s: float = 600.0,
         retry_s: tuple[float, float] = (60.0, 1800.0),
         health_interval_s: float = 60.0,
+        fetch_s: float = FETCH_S,
     ) -> None:
         super().__init__(clock=clock)
         self._poll = poll_s
         self._retry = retry_s
+        self._fetch_s = fetch_s
         self._health_interval = health_interval_s
         self._last_traffic: datetime | None = None
         self._problem: str | None = None
@@ -79,7 +85,8 @@ class DayAheadPlugin(SeriesPlugin):
             try:
                 while True:
                     try:
-                        await self._refresh(s)
+                        async with asyncio.timeout(self._fetch_s):
+                            await self._refresh(s)
                         failures, self._error = 0, None
                     except Refused as e:
                         self._problem = str(e)
