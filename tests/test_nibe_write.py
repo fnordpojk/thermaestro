@@ -276,12 +276,11 @@ async def test_plain_nibegw_only_reads(stocked: SimPump, gateway: Gateway) -> No
         assert described.settings
         assert {lv.shadow_only for lv in described.settings} == {plugin_module.PLAIN_READS_ONLY}
         # Refused for the route before anything else is looked at, the pump asked nothing.
-        for setting, op, params in (
-            ("cs1/heating.offset", "set", {"value": 11}),
-            ("dhw/block", "activate", {}),
-        ):
-            fate = await act(link, setting, op, params)
-            assert (fate.stage, fate.detail) == ("dropped", plugin_module.PLAIN_READS_ONLY)
+        refused = ("dropped", plugin_module.PLAIN_READS_ONLY)
+        fate = await act(link, "cs1/heating.offset", "set", {"value": 11})
+        assert (fate.stage, fate.detail) == refused
+        fate = await act(link, "dhw/block", "activate", {})
+        assert (fate.stage, fate.detail) == refused
         assert p.blocks == {}
         with pytest.raises(plugin_module.Refused, match="only reads"):
             await p._send_write(47011, 0)
