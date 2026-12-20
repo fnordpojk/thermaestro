@@ -80,7 +80,7 @@ async def test_the_plant_drives_the_simulated_pump_in_real_time(
             plant.run(60)
 
     stepping = asyncio.create_task(ahead())
-    p = await over_the_protocol(keyed, tmp_path)
+    p = await over_the_protocol(keyed, tmp_path, model="F1245")
     try:
         async with served(p) as link:
             await until(lambda: p.envelope("hp1/dhw/temp.top").quality == "good")

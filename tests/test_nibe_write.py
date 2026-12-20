@@ -154,9 +154,14 @@ def test_no_setting_writes_what_is_never_written() -> None:
 
 
 async def over_the_protocol(
-    gateway: Gateway, tmp_path: Path, state: PluginStore | None = None
+    gateway: Gateway,
+    tmp_path: Path,
+    state: PluginStore | None = None,
+    *,
+    model: str | None = None,
 ) -> NibePlugin:
-    """A plugin on the Thermaestro gateway protocol, with the gateway's key."""
+    """A plugin on the Thermaestro gateway protocol, with the gateway's key; the model
+    named, where the pump's registers don't say it."""
     secrets = SecretStore(tmp_path / "secrets.json")
     await secrets.set("nibe.psk", TEST_PSK.hex())
     return NibePlugin(
@@ -166,6 +171,7 @@ async def over_the_protocol(
             control_port=gateway.ports["control"],
             read_port=gateway.ports["read"],
             psk="nibe.psk",
+            model=model,
         ),
         secrets=secrets,
         transport_config={"tgw_config": FAST_TGW},
