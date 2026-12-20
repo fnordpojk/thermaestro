@@ -15,7 +15,7 @@ from settingfake import SettingDevice
 import thermaestro.core.executor as executor_module
 from thermaestro.cap import Closed, Message, Send
 from thermaestro.cap.messages import Describe, FailsafeTriggered, Op
-from thermaestro.cap.model import Ack, Promises, Value
+from thermaestro.cap.model import Ack, Envelope, Promises, Value
 from thermaestro.core import AuditLog, Executor, Key, PluginHost, State, Values
 from thermaestro.core.events import Events
 from thermaestro.core.executor import _not_before, _Unrestored, left_changed
@@ -1695,6 +1695,61 @@ async def test_a_reading_pushed_while_the_device_is_read_anew(tmp_path: Path) ->
                 assert results[OFFSET].outcome == "refused"
                 assert r.executor.claims[OFFSET].drift == "it reads 0, neither 2 as sent nor -4"
                 assert r.device.registers["x.fake.offset"] == 0
+
+
+def offset_reads(value: int, *, dated: bool) -> Envelope:
+    """The offset's reading as the plugin sends it, with when the device took it or, over a
+    route that can't say (a late reply), without."""
+    t = datetime.now(UTC)
+    return Envelope(
+        point="hp1/x.fake.offset",
+        value=value,
+        t_observed=t if dated else None,
+        t_received=t,
+        quality="good",
+        source="measured",
+    )
+
+
+async def test_a_reading_that_doesnt_say_when_it_was_taken_says_nothing_of_a_change(
+    tmp_path: Path,
+) -> None:
+    """Set to 2, then to 5 with no answer. The old 2 comes in late, not saying when it was
+    taken: it neither settles the change in flight nor, once 5 is read, makes 5 someone
+    else's. A reading that says when it was taken does both."""
+    async with rig(tmp_path, {OFFSET: "control"}, act_timeout_s=0.3) as r:
+        r.device.quiet = True
+        await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
+        r.device.unanswered.add("hp1/offset")
+        late = await r.executor.act(OFFSET, "set", {"value": 5}, who="planner", protecting=True)
+        assert late.outcome == "timeout"
+        claim = r.executor.claims[OFFSET]
+        r.executor._on_value("dev", offset_reads(2, dated=False))
+        assert r.executor.claims[OFFSET].pending is not None
+        r.executor._on_value("dev", offset_reads(5, dated=True))
+        await asyncio.sleep(0.1)
+        assert (claim.pending, claim.last, claim.drift) == (None, 5, None)
+        r.executor._on_value("dev", offset_reads(2, dated=False))
+        await asyncio.sleep(0.1)
+        assert claim.drift is None
+        r.executor._on_value("dev", offset_reads(2, dated=True))
+        await asyncio.sleep(0.1)
+        assert claim.drift == "it reads 2, not 5 as set"
+
+
+async def test_a_reading_that_doesnt_say_when_it_was_taken_isnt_newer_than_a_change(
+    tmp_path: Path,
+) -> None:
+    """Set to 2 and back to -4: the latest reading, 2, doesn't say when it was taken, so it
+    may be from before the change back. Asked for -4 again, -4 stands, unwritten."""
+    async with rig(tmp_path, {OFFSET: "control"}) as r:
+        r.device.quiet = True
+        await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
+        await r.executor.act(OFFSET, "set", {"value": -4}, who="planner")
+        r.host.values.latest[Key("dev", "hp1/x.fake.offset")] = offset_reads(2, dated=False)
+        again = await r.executor.act(OFFSET, "set", {"value": -4}, who="planner")
+        assert again.outcome == "unchanged"
+        assert [a.params["value"] for a in r.device.acts] == [2, -4]
 
 
 async def test_a_fresh_reading_is_asked_for_from_no_earlier_than_the_start(

@@ -1290,13 +1290,15 @@ class Planner:
         took effect (`_took_effect`). A charge observed starting from then on is the
         release's, as a cheap hour's, and isn't put down to the block, even when it is
         observed before the release has returned; one that started while the release waited
-        to be taken is the block's."""
+        to be taken is the block's, and so is one seen in a reading that doesn't say when the
+        device took it, which may be from before."""
         envelope = self._pump_point("demand")
         demand = self._value(envelope)
         if (
             demand == "dhw"
             and envelope is not None
-            and (envelope.t_observed or envelope.t_received) >= at
+            and envelope.t_observed is not None
+            and envelope.t_observed >= at
         ):
             demand = None  # started as the release took effect
         for effect in list(self.memory.effects):

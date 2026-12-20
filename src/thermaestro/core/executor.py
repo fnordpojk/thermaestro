@@ -12,11 +12,13 @@ Thermaestro didn't make releases the setting: it is reported, and never written 
 
 A heating offset is never moved more than `ROUND_STEPS` of its steps at once, a restore
 included: one made while Thermaestro runs walks back, a step of that size each time the
-shortest time between two changes has passed, until it is as found, or the planner sets it
-again. At a stop, one the planner manages is left where it is where the fail-safe timeout
-in its route covers it, as a block is: a restart continues from it, and should Thermaestro
-stay offline, the gateway restores it. Shadow does as Active would, and takes the gateway
-to have restored what was left once Thermaestro has been away longer than its timeout.
+shortest time between two changes has passed, until it is as found, or the planner decides
+on it again, changing it or keeping it where it is: a step or a retry waiting for the
+setting then isn't made. At a stop, one the planner manages is left where it is where the
+fail-safe timeout in its route covers it, as a block is: a restart continues from it, and
+should Thermaestro stay offline, the gateway restores it. Shadow does as Active would, and
+takes the gateway to have restored what was left once Thermaestro has been away longer than
+its timeout.
 
 A change is stored as in flight before it is sent, so a process that stops before its fate
 is known still knows the device may have taken it: the next start reads the device, and
@@ -26,7 +28,9 @@ in flight until a fresh reading says: the new value, taken; the value from befor
 didn't arrive; anything else, someone else changed it, which releases the setting. Where
 the setting can't be read, it is taken as the state from which restoring is still needed.
 Nothing is decided on such a setting from a value read before: acting on it, restoring it
-included, first reads the device anew, and waits while it can't be.
+included (a heating offset's step back too), first reads the device anew, and waits while
+it can't be. A reading that doesn't say when the device took it may be from before the
+change, so it settles nothing, and never says someone else changed it.
 
 A controlled setting is restored only once it is as found: a setting read back so, a block
 whose `held` point, read since its release, shows it gone, or, with no such point, released
@@ -65,6 +69,7 @@ from collections.abc import Callable, Collection, Coroutine, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any, Literal, TypeGuard
 
 from .. import clock as clocks
@@ -685,33 +690,47 @@ class Executor:
                     results[ref] = Result("refused", other)
                     await self._restored(ref)
                     continue
-                if walk and not claim.active:
-                    step = self._walk_step(ref, claim)
-                if step is not None and not self._due(ref, claim, control):
-                    self._walk_later(ref, why, claim, control)
-                    continue  # its next step isn't due yet
-                try:
-                    if claim.active:
-                        result = await self._act(ref, "release", {}, "core", why, restoring=True)
-                    elif step is not None:
-                        result = await self._act(
-                            ref, "set", {"value": step}, "core", why, restoring=True
-                        )
-                    elif claim.baseline is not None:
-                        result = await self._act(
-                            ref, "set", {"value": claim.baseline}, "core", why, restoring=True
-                        )
-                    else:
-                        continue
-                except Exception as e:  # noqa: BLE001 - logged and raised as an event
-                    # One controlled setting failing never keeps the others from being restored.
-                    failures.failed("restore", RESTORING, e, where=ref, logger=log, moment=True)
-                    result = Result("dropped", f"restoring it failed: {e}")
-                back = step is None or same(step, claim.baseline)
-                if result.outcome == "unchanged" and back:  # already as found
-                    claim.active, claim.last, claim.last_t, claim.pending = False, None, None, None
-                    await self._save(claim)
-                results[ref] = result
+                setting = self.setting(ref)
+                if claim.pending is not None and setting is not None:
+                    # What became of a change in flight first: where the device is now says
+                    # how far the step back goes, and when it is due.
+                    unresolved = await self._resolve_now(ref, claim, setting)
+                    if unresolved is not None:
+                        results[ref] = result = Result("refused", unresolved)
+                    elif not claim.changed:
+                        results[ref] = result = Result("unchanged")
+                if ref not in results:
+                    if walk and not claim.active:
+                        step = self._walk_step(ref, claim)
+                    if step is not None and not self._due(ref, claim, control):
+                        self._walk_later(ref, why, claim, control)
+                        continue  # its next step isn't due yet
+                    try:
+                        if claim.active:
+                            result = await self._act(
+                                ref, "release", {}, "core", why, restoring=True
+                            )
+                        elif step is not None:
+                            result = await self._act(
+                                ref, "set", {"value": step}, "core", why, restoring=True
+                            )
+                        elif claim.baseline is not None:
+                            result = await self._act(
+                                ref, "set", {"value": claim.baseline}, "core", why, restoring=True
+                            )
+                        else:
+                            continue
+                    except Exception as e:  # noqa: BLE001 - logged and raised as an event
+                        # One controlled setting failing never keeps the others from being
+                        # restored.
+                        failures.failed("restore", RESTORING, e, where=ref, logger=log, moment=True)
+                        result = Result("dropped", f"restoring it failed: {e}")
+                    back = step is None or same(step, claim.baseline)
+                    if result.outcome == "unchanged" and back:  # already as found
+                        claim.active, claim.last, claim.last_t = False, None, None
+                        claim.pending = None
+                        await self._save(claim)
+                    results[ref] = result
             if claim.changed and claim.drift is None:
                 if step is not None and result.outcome in TAKEN and claim.pending is None:
                     # A step taken: not a restore that failed, but one on its way.
@@ -843,7 +862,12 @@ class Executor:
                 )
         if self._unchanged(claim, setting, op, params):
             if not restoring:
-                self._walking.pop(ref, None)  # wanted where it is: no longer walking back
+                # Wanted where it is: whatever was to restore it before is over, a walk back,
+                # a restore to try again, or one after a fail-safe timeout's.
+                self._walking.pop(ref, None)
+                self._recovering.pop(ref, None)
+                if ref in self._unrestored:
+                    await self._restored(ref)
             return Result("unchanged")
         if not restoring:
             since = self._clock() - DAY_S
@@ -1209,9 +1233,11 @@ class Executor:
         found = self._readback(claim.setting, setting)
         if found is None:
             return False
-        observed = (found.t_observed or found.t_received).timestamp()
-        if claim.last_t is not None and observed <= claim.last_t:
-            # Read before Thermaestro last set it, back to its baseline: that stands.
+        if claim.last_t is not None and (
+            found.t_observed is None or found.t_observed.timestamp() <= claim.last_t
+        ):
+            # Read before Thermaestro last set it back to its baseline, or not known to be
+            # read after: that stands.
             return same(claim.baseline, target, param)
         return same(reading(found, param), target, param)
 
@@ -1550,8 +1576,9 @@ class Executor:
 
     def _on_value(self, instance: str, envelope: Envelope) -> None:
         """A setting Thermaestro changed now reads something else: someone else changed
-        it."""
-        if envelope.quality != "good":
+        it. Only a reading that says when the device took it counts: one that doesn't may
+        have been taken before the change, and come in late, so it says nothing of it."""
+        if envelope.quality != "good" or envelope.t_observed is None:
             return
         for ref, claim in list(self.claims.items()):
             if (
@@ -1566,7 +1593,7 @@ class Executor:
                 continue
             if setting.verify.point != envelope.point:
                 continue
-            observed = (envelope.t_observed or envelope.t_received).timestamp()
+            observed = envelope.t_observed.timestamp()
             param = setting.params.get("value")
             now = reading(envelope, param)
             if claim.pending is not None:
@@ -1972,11 +1999,21 @@ class Executor:
                 if found is None or found.state is not State.UP or self._clock() < walk.due:
                     continue
                 try:
-                    await self.restore(walk.why, [ref], said=walk.said)
+                    # Made only if it is still walking once its turn comes: a request of the
+                    # planner's may have the setting meanwhile, and end the walk.
+                    await self.restore(
+                        walk.why, [ref], said=walk.said, still=partial(self._still_walking, walk)
+                    )
                 except Exception as e:  # noqa: BLE001 - logged and raised as an event
                     failures.failed("restore", RESTORING, e, where=ref, logger=log, moment=True)
             if self._watched:
                 await self._all_back()
+
+    def _still_walking(self, walk: _Walk, ref: str) -> bool:
+        return self._walking.get(ref) is walk
+
+    def _still_unrestored(self, unrestored: _Unrestored, ref: str) -> bool:
+        return self._unrestored.get(ref) is unrestored
 
     def _walk_step(self, ref: str, claim: Claim) -> Value | None:
         """Where a restore moves a heating offset now: its restore value, or as far toward it
@@ -2035,7 +2072,11 @@ class Executor:
                 if found is None or found.state is not State.UP or self._clock() < unrestored.due:
                     continue
                 try:
-                    await self.restore(unrestored.why, [ref])
+                    # Made only if it is still to be restored once its turn comes: the planner
+                    # may have taken it again meanwhile.
+                    await self.restore(
+                        unrestored.why, [ref], still=partial(self._still_unrestored, unrestored)
+                    )
                 except Exception as e:  # noqa: BLE001 - logged and raised as an event
                     failures.failed("restore", RESTORING, e, where=ref, logger=log, moment=True)
 
@@ -2232,8 +2273,10 @@ def reading(envelope: Envelope, param: Param | None) -> Value | None:
 
 
 def _after(envelope: Envelope, accepted: datetime) -> bool:
-    t = envelope.t_observed or envelope.t_received
-    return t >= accepted
+    """Whether a value answering a read since `accepted` is since it: by when the device
+    took it, or where the plugin doesn't say, by the plugin's word, as it answered a read
+    since (a value pushed is never taken on that word: `_on_value`)."""
+    return envelope.t_observed is None or envelope.t_observed >= accepted
 
 
 def _not_before(t: float) -> datetime:

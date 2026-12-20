@@ -81,6 +81,66 @@ async def test_a_change_the_planner_makes_ends_the_walk(tmp_path: Path) -> None:
         assert sent(r.device) == [6, 3, 0, 2]
 
 
+async def test_a_step_waiting_its_turn_is_dropped_when_the_planner_keeps_the_offset(
+    tmp_path: Path,
+) -> None:
+    """The step is due and waits for the setting while the planner's request has it; the
+    planner keeps the offset where it is, unchanged: the step isn't made after it."""
+    async with rig(tmp_path, {HEATING: "control"}, covered()) as r:
+        await r.executor.act(HEATING, "set", {"value": 6}, who="planner")
+        await r.executor.restore("no prices", [HEATING])
+        async with r.executor._lock(HEATING):  # the planner's request, under way
+            r.clock[0] += 900
+            await asyncio.sleep(0.3)  # the step is due, and waits for the setting
+            kept = await r.executor._act(HEATING, "set", {"value": 6}, "planner", None)
+            assert kept.outcome == "unchanged"
+        await asyncio.sleep(0.3)
+        assert register(r) == 6
+        assert sent(r.device) == [6]
+        assert HEATING not in r.executor._walking
+
+
+async def test_a_retry_waiting_its_turn_is_dropped_when_the_planner_keeps_the_offset(
+    tmp_path: Path,
+) -> None:
+    """A step the device refused is tried again; before it is, the planner keeps the offset
+    where it is: it is the planner's again, not to be restored."""
+    async with rig(tmp_path, {HEATING: "control"}, covered()) as r:
+        await r.executor.act(HEATING, "set", {"value": 6}, who="planner")
+        r.device.refused.add("hp1/cs1/heating.offset")
+        await r.executor.restore("no prices", [HEATING])
+        r.clock[0] += 900
+        await until(lambda: HEATING in r.executor._unrestored)
+        async with r.executor._lock(HEATING):
+            r.device.refused.clear()
+            await asyncio.sleep(0.5)  # the retry is due, and waits for the setting
+            kept = await r.executor._act(HEATING, "set", {"value": 6}, "planner", None)
+            assert kept.outcome == "unchanged"
+        await asyncio.sleep(0.5)
+        assert register(r) == 6
+        assert HEATING not in r.executor._unrestored
+
+
+async def test_a_step_is_reckoned_from_where_a_change_in_flight_left_the_offset(
+    tmp_path: Path,
+) -> None:
+    """Set to -1, then to 2 with no answer: the device took it. A step back from -1 would be
+    to -4, six steps from 2. What became of the change is read first, so the step is from 2,
+    once the shortest time between two changes has passed since it."""
+    async with rig(tmp_path, {HEATING: "control"}, covered(), act_timeout_s=0.3) as r:
+        r.device.quiet = True  # nothing settles it by itself
+        await r.executor.act(HEATING, "set", {"value": -1}, who="planner")
+        r.device.unanswered.add("hp1/cs1/heating.offset")
+        late = await r.executor.act(HEATING, "set", {"value": 2}, who="planner", protecting=True)
+        assert late.outcome == "timeout"
+        r.device.unanswered.clear()
+        await r.executor.restore("no prices", [HEATING])
+        r.clock[0] += 900
+        await until(lambda: register(r) != 2)
+        assert register(r) == -1
+        assert sent(r.device) == [-1, 2, -1]
+
+
 @pytest.mark.parametrize("which", ["another setting", "the fail-safe timeout gone"])
 async def test_what_isnt_a_guarded_heating_offset_is_restored_at_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, which: str

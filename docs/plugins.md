@@ -40,7 +40,7 @@ Every value arrives in an **envelope**:
 | `value` | the value, or null |
 | `unit` | its unit |
 | `raw` | the device's value before scaling, for tracing; never planned on |
-| `t_observed` | when the device sampled it, as close to the source as the connection allows; null if unknown. A value observed before the one the core shows for its point came late and is dropped; one at the same time replaces it (its quality, say) |
+| `t_observed` | when the device sampled it, as close to the source as the connection allows; null if unknown. A value observed before the one the core shows for its point came late and is dropped; one at the same time replaces it (its quality, say). Only a value with it says anything of a change the core made: one without may have been taken before the change, so it never settles a change whose fate wasn't known, nor says someone else changed the setting. An answer to a read since a moment is the exception: the plugin vouches that it is since |
 | `t_received` | when the plugin got it |
 | `quality` | see below |
 | `source` | `measured`, `calculated`, `estimated` or `assumed` |

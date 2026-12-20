@@ -35,13 +35,13 @@ def planner(db: Database, tmp_path: Path) -> Planner:
     return p
 
 
-def reads(p: Planner, point: str, value: Value, at: datetime = NOW) -> None:
+def reads(p: Planner, point: str, value: Value, at: datetime = NOW, *, dated: bool = True) -> None:
     p._values.add(
         "pump",
         Envelope(
             point=point,
             value=value,
-            t_observed=at,
+            t_observed=at if dated else None,
             t_received=at,
             quality="good",
             source="measured",
@@ -257,6 +257,21 @@ async def test_a_charge_is_put_down_to_the_block_only_if_it_started_before_the_r
         await p._ask(Decision(BLOCK, "release", {}, 1, "a cheap hour"), NOW + timedelta(minutes=1))
         assert p.memory.effects == []
         assert [e["outcome"] for e in evaluated(tmp_path)] == [outcome]
+
+
+async def test_a_charge_seen_without_when_it_was_taken_is_the_blocks(tmp_path: Path) -> None:
+    """The demand comes in at minute 2, after the release was asked, but doesn't say when
+    the device took it: it may be from before, so the charge isn't the release's."""
+    async with await Database.open(tmp_path / "t.db") as db:
+        p = planner(db, tmp_path)
+        acting = Acting()
+        p._executor = cast(Any, acting)
+        reads(p, "hp1/demand", "idle")
+        await p._ask(Decision(BLOCK, "activate", {}, 1, "blocked until a cheap hour"), NOW)
+        at = NOW + timedelta(minutes=2)
+        acting.meanwhile.append(lambda: reads(p, "hp1/demand", "dhw", at, dated=False))
+        await p._ask(Decision(BLOCK, "release", {}, 1, "a cheap hour"), NOW + timedelta(minutes=1))
+        assert [e["outcome"] for e in evaluated(tmp_path)] == ["charged"]
 
 
 async def test_a_charge_that_ran_once_the_release_was_asked_is_the_releases(
