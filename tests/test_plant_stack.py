@@ -18,15 +18,14 @@ from plant.model import s16, signed
 from plant.scenario import Emitter
 from plant.vloop import simulate
 from simpump import SimPump
-from test_nibe_plugin import FAST_PLAIN, config, until
-from test_nibe_write import act, served
+from test_nibe_plugin import until
+from test_nibe_write import act, over_the_protocol, served
 from thermaestro_gateway.server import Gateway
 
 from thermaestro import clock
 from thermaestro.core import Key
 from thermaestro.nibe import profile
 from thermaestro.nibe.maps import load
-from thermaestro.nibe.plugin import NibePlugin
 from thermaestro.store import SettingMode
 
 
@@ -66,10 +65,11 @@ def test_the_core_reads_the_plant(tmp_path: Path) -> None:
 
 
 async def test_the_plant_drives_the_simulated_pump_in_real_time(
-    pump: SimPump, gateway: Gateway
+    pump: SimPump, keyed: Gateway, tmp_path: Path
 ) -> None:
     """The other speed: the plant behind SimPump and the Python gateway, in real time (the
-    plant a minute ahead every tenth of a second), read and written by the plugin."""
+    plant a minute ahead every tenth of a second), read and written by the plugin over the
+    Thermaestro gateway protocol."""
     plant = begin(draw(3))
     pump.registers = plant.registers
     pump.registers32 = plant.registers32
@@ -80,11 +80,7 @@ async def test_the_plant_drives_the_simulated_pump_in_real_time(
             plant.run(60)
 
     stepping = asyncio.create_task(ahead())
-    p = NibePlugin(
-        config(gateway, model="F1245"),
-        transport_config={"plain_config": FAST_PLAIN},
-        identify_timeout_s=5,
-    )
+    p = await over_the_protocol(keyed, tmp_path)
     try:
         async with served(p) as link:
             await until(lambda: p.envelope("hp1/dhw/temp.top").quality == "good")
