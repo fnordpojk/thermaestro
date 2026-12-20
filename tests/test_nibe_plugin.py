@@ -16,6 +16,7 @@ from thermaestro import clock
 from thermaestro.cap import Link, pair, serve
 from thermaestro.cap.conformance import run
 from thermaestro.cap.messages import Described, DeviceEvent, Read, Subscribe, Update
+from thermaestro.cap.model import Envelope
 from thermaestro.core import discover
 from thermaestro.nibe import logset, profile
 from thermaestro.nibe import plugin as nibe_plugin
@@ -725,6 +726,46 @@ async def test_a_value_stored_while_an_update_is_sent_is_sent_at_once(
     try:
         await until(lambda: len(updates) >= 2, timeout=5.0)
         assert [e.value for e in updates[1].values] == [12.3]
+    finally:
+        subscription.cancel()
+        await asyncio.gather(subscription, return_exceptions=True)
+
+
+async def test_what_goes_to_the_core_is_dated_by_when_the_pump_took_the_read(
+    plugin: NibePlugin, stocked: SimPump
+) -> None:
+    """A value is observed when the pump took the request it answers, not when the answer
+    came in: a late answer, to a request taken before a change, says nothing of after it.
+    Where the route didn't show when the pump took it, the value says nothing of when. So
+    for a register's point and for what is worked out from it."""
+    await until(lambda: value(plugin, "dhw/temp.start")[1] == "good")
+    stocked.pause(30.0)  # nothing more stored from the pump meanwhile
+    await asyncio.sleep(1.0)  # a read under way when it paused comes back first
+    updates: list[Update] = []
+
+    async def send(message: object) -> None:
+        if isinstance(message, Update):
+            updates.append(message)
+
+    # Normal's start, and the start of the mode the pump is in, worked out from the two.
+    points = ("hp1/dhw/x.nibe.47044", "hp1/dhw/temp.start")
+    subscription = asyncio.create_task(plugin.handle(Subscribe(id=7, points=points), send))
+
+    def sent(start: float) -> list[Envelope]:
+        return [e for u in updates for e in u.values if e.value == start]
+
+    try:
+        await until(lambda: len(updates) >= 1)
+        taken = clock.monotonic() - 2.0  # answers that came in 2 s after the pump took them
+        plugin._store(47041, (1, 0), taken)  # Normal
+        plugin._store(47044, (400, 0), taken)
+        await until(lambda: {e.point for e in sent(40.0)} == set(points))
+        for e in sent(40.0):
+            assert e.t_observed is not None
+            assert 1.9 < (e.t_received - e.t_observed).total_seconds() < 2.1
+        plugin._store(47044, (410, 0), None)  # over a route that didn't show it
+        await until(lambda: {e.point for e in sent(41.0)} == set(points))
+        assert all(e.t_observed is None for e in sent(41.0))
     finally:
         subscription.cancel()
         await asyncio.gather(subscription, return_exceptions=True)

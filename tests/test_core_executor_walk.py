@@ -13,6 +13,7 @@ from settingfake import SettingDevice
 from test_core_executor import OFFSET, Rig, audited, beating, covered, rig, until
 
 from thermaestro.core.events import Events
+from thermaestro.core.executor import Claim, Result
 from thermaestro.store import SettingMode
 
 HEATING = "dev:hp1/cs1/heating.offset"
@@ -107,6 +108,62 @@ async def test_a_step_waiting_its_turn_is_dropped_when_the_planner_keeps_the_off
         await asyncio.sleep(0.3)
         assert register(r) == 6
         assert sent(r.device) == [6]
+        assert HEATING not in r.executor._walking
+
+
+async def test_a_step_made_isnt_walked_on_when_the_planner_keeps_it_meanwhile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The planner keeps the offset where a step left it while the restore that made the
+    step is still recording it: the walk is over, and no further step comes."""
+    async with rig(tmp_path, {HEATING: "control"}, covered()) as r:
+        await r.executor.act(HEATING, "set", {"value": 6}, who="planner")
+        await r.executor.restore("no prices", [HEATING])
+        planner: list[asyncio.Task[Result]] = []
+        recording = r.executor._restored
+
+        async def meanwhile(ref: str) -> None:
+            if register(r) == 3 and not planner:
+                keep = r.executor.act(HEATING, "set", {"value": 3}, who="planner")
+                planner.append(asyncio.create_task(keep))
+                await asyncio.sleep(0.2)
+            await recording(ref)
+
+        monkeypatch.setattr(r.executor, "_restored", meanwhile)
+        r.clock[0] += 900
+        await until(recorded(r, 1))
+        [kept] = planner
+        assert (await kept).outcome == "unchanged"
+        r.clock[0] += 900
+        await asyncio.sleep(0.3)
+        assert sent(r.device) == [6, 3]
+        assert HEATING not in r.executor._walking
+
+
+async def test_shadow_doesnt_walk_on_when_the_planner_keeps_it_meanwhile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with rig(tmp_path, {HEATING: "shadow"}, covered()) as r:
+        await r.executor.act(HEATING, "set", {"value": 6}, who="planner")
+        await r.executor.restore("no prices", [HEATING])
+        planner: list[asyncio.Task[Result]] = []
+        saving = r.executor._save
+
+        async def meanwhile(claim: Claim) -> None:
+            if claim.setting == HEATING and claim.last == 3 and not planner:
+                keep = r.executor.act(HEATING, "set", {"value": 3}, who="planner")
+                planner.append(asyncio.create_task(keep))
+                await asyncio.sleep(0.2)
+            await saving(claim)
+
+        monkeypatch.setattr(r.executor, "_save", meanwhile)
+        r.clock[0] += 900
+        await until(lambda: len(planner) == 1 and planner[0].done())
+        assert planner[0].result().outcome == "unchanged"
+        await asyncio.sleep(0.1)
+        r.clock[0] += 900
+        await asyncio.sleep(0.3)
+        assert r.executor.claims[HEATING].last == 3
         assert HEATING not in r.executor._walking
 
 

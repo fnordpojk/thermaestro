@@ -663,24 +663,29 @@ class Executor:
                 self._walking.pop(ref, None)
                 continue
             if claim.mode != "control":
-                # Shadow restores as Active would, but writes nothing.
-                if still is not None and not still(ref):
-                    continue
-                step = self._walk_step(ref, claim) if walk else None
-                if step is not None and not self._due(ref, claim, control):
-                    self._walk_later(ref, why, claim, control)
-                    continue
-                if step is None:
-                    claim.active, claim.last, claim.last_t = False, None, None
-                else:
-                    self._took(claim, "set", {"value": step})
-                await self._save(claim)
-                if claim.changed:
-                    self._walk_later(ref, why, claim, control)
-                else:
-                    self._walking.pop(ref, None)
+                # Shadow restores as Active would, but writes nothing; under the lock, as the
+                # planner's decisions are, so one made meanwhile ends the walk for good.
+                async with self._lock(ref):
+                    if still is not None and not still(ref):
+                        continue
+                    step = self._walk_step(ref, claim) if walk else None
+                    if step is not None and not self._due(ref, claim, control):
+                        self._walk_later(ref, why, claim, control)
+                        continue
+                    if step is None:
+                        claim.active, claim.last, claim.last_t = False, None, None
+                    else:
+                        self._took(claim, "set", {"value": step})
+                    await self._save(claim)
+                    if claim.changed:
+                        self._walk_later(ref, why, claim, control)
+                    else:
+                        self._walking.pop(ref, None)
                 continue
             step = None
+            # The step and what follows from it, the next step or a retry, all under the lock:
+            # a decision the planner makes in between ends them, and nothing after brings
+            # them back.
             async with self._lock(ref):
                 if still is not None and not still(ref):
                     continue
@@ -731,17 +736,17 @@ class Executor:
                         claim.pending = None
                         await self._save(claim)
                     results[ref] = result
-            if claim.changed and claim.drift is None:
-                if step is not None and result.outcome in TAKEN and claim.pending is None:
-                    # A step taken: not a restore that failed, but one on its way.
-                    await self._restored(ref)
-                    self._walk_later(ref, why, claim, control)
+                if claim.changed and claim.drift is None:
+                    if step is not None and result.outcome in TAKEN and claim.pending is None:
+                        # A step taken: not a restore that failed, but one on its way.
+                        await self._restored(ref)
+                        self._walk_later(ref, why, claim, control)
+                    else:
+                        self._walking.pop(ref, None)
+                        await self._retry_later(ref, why, result.detail or result.outcome)
                 else:
                     self._walking.pop(ref, None)
-                    await self._retry_later(ref, why, result.detail or result.outcome)
-            else:
-                self._walking.pop(ref, None)
-                await self._restored(ref)
+                    await self._restored(ref)
         if results:
             on_its_way = {ref for ref in results if ref in self._walking}
             outcome = (

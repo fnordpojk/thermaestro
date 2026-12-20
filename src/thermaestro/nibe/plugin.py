@@ -155,8 +155,9 @@ class Sample:
     t: float
     """Monotonic seconds."""
     wall: datetime
-    """When it was read by the wall clock: the time its values say they were observed,
-    the same each time they are sent."""
+    """When it came in by the wall clock: the time its values say they were received, the
+    same each time they are sent. When they were observed is when the pump took the read
+    (`taken`), not this."""
     taken: float | None = None
     """When the pump took the request it answers (monotonic seconds; a push: when it came);
     None where the route didn't see that. An answer can come after a write's 0x6C and
@@ -1161,7 +1162,7 @@ class NibePlugin:
             point=path,
             value=held,
             unit=None,
-            t_observed=oldest.wall,
+            t_observed=_taken(self._samples[r] for r in read),
             t_received=oldest.wall,
             quality=quality,
             source=d.source,
@@ -1191,8 +1192,9 @@ class NibePlugin:
         for hold in self.blocks.values():
             if hold.get("register") == register:
                 value = hold["value"]
-        oldest = min((self._samples[r] for r in {d.inputs[0], register}), key=lambda s: s.t)
-        t, observed = oldest.t, oldest.wall
+        made_of = [self._samples[r] for r in {d.inputs[0], register}]
+        oldest = min(made_of, key=lambda s: s.t)
+        t, received = oldest.t, oldest.wall
         quality: Quality = "good"
         why = None
         if clock.monotonic() - t > POLLED_FRESHNESS_S:
@@ -1201,8 +1203,8 @@ class NibePlugin:
             point=path,
             value=bool(value) if d.switch else round(float(value), 1),
             unit=None if d.switch else d.unit,
-            t_observed=observed,
-            t_received=observed,
+            t_observed=_taken(made_of),
+            t_received=received,
             quality=quality,
             source=d.source,
             resolution=d.resolution,
@@ -1219,7 +1221,8 @@ class NibePlugin:
         if isinstance(brine, str):
             return _missing(path, now, brine)
         brine_in, brine_out, speed = brine
-        observed = max((self._samples[r] for r in d.inputs), key=lambda s: s.t).wall
+        made_of = [self._samples[r] for r in d.inputs]
+        received = max(made_of, key=lambda s: s.t).wall
         quality: Quality = "good"
         why: str | None = None
         value: float
@@ -1244,8 +1247,8 @@ class NibePlugin:
             point=path,
             value=value,
             unit=d.unit,
-            t_observed=observed,
-            t_received=observed,
+            t_observed=_taken(made_of),
+            t_received=received,
             quality=quality,
             source=d.source,
             resolution=d.resolution,
@@ -1267,7 +1270,6 @@ class NibePlugin:
         unit = self._unit(definition)
         if sample is None:
             return _missing(path, now, "not read yet")
-        observed = sample.wall
         if register.size is None:
             return _missing(path, now, "the register's size isn't known")
         if register.size.bits == 32 and self.high_word_first is None:
@@ -1307,8 +1309,8 @@ class NibePlugin:
             value=value,
             unit=unit if value is not None else None,
             raw=decoded.raw,
-            t_observed=observed,
-            t_received=observed,
+            t_observed=_taken((sample,)),
+            t_received=sample.wall,
             quality=quality,
             source=definition.source,
             resolution=1 / register.factor if definition.enum is None else None,
@@ -2534,6 +2536,20 @@ def _unless(answer: Armed | None, wanted: ArmResult) -> str | None:
         return ArmRefusal(answer.detail).name
     except ValueError:
         return str(answer.detail)
+
+
+def _taken(samples: Iterable[Sample]) -> datetime | None:
+    """When the pump took the oldest of these readings, by the wall clock: when a value made
+    from them was observed. None where the route didn't show when it took one: when an
+    answer came in says nothing of when it was read, as a reply can come late, to a request
+    taken before a change."""
+    oldest: datetime | None = None
+    for sample in samples:
+        if sample.taken is None:
+            return None
+        at = sample.wall - timedelta(seconds=sample.t - sample.taken)
+        oldest = at if oldest is None else min(oldest, at)
+    return oldest
 
 
 def _missing(path: str, now: datetime, why: str) -> Envelope:

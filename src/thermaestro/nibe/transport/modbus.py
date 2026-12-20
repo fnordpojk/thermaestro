@@ -110,6 +110,8 @@ class ModbusTransport:
                 if space == INPUT
                 else self._client.read_holding_registers
             )
+            # The pump reads the register once it has the request: no earlier than this.
+            sent = clock.monotonic()
             try:
                 async with asyncio.timeout(timeout):
                     answer = await read(number - 1, count=count, device_id=self.unit)
@@ -129,7 +131,7 @@ class ModbusTransport:
         else:
             first, second = answer.registers[0], 0
         data = first.to_bytes(2, "little") + second.to_bytes(2, "little")
-        return Reading(register, data, now, now, 0.0)
+        return Reading(register, data, sent, now, 0.0)
 
     async def identify(self) -> dict[str, str] | None:
         """Modbus's own device identification (function 0x2B/0x0E, the basic objects:
