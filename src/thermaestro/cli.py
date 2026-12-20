@@ -361,6 +361,12 @@ def _rig(args: argparse.Namespace) -> int:
     if pump is None:
         return 2
     gateway, psk = pump
+    if args.write and args.protocol == "nibegw":
+        sys.stderr.write(
+            "--write needs --protocol thermaestro-gw: plain NibeGW only reads, as it can't say"
+            " whether a change reached the pump\n"
+        )
+        return 2
     # Stored with Thermaestro's own state by default: in a container, the working directory
     # is gone at the next rebuild, and the log with it.
     out = args.out if args.out is not None else Layout.from_environment().state / "rig"

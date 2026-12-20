@@ -450,6 +450,34 @@ async def test_the_control_page_says_which_settings_the_gateway_puts_back(tmp_pa
         assert rows["dev:hp1/boost"] is False  # a trigger ends by itself
 
 
+async def test_a_setting_its_route_offers_for_shadow_only(tmp_path: Path) -> None:
+    """The page says why, and doesn't offer Active; asked anyway, Active is refused, and
+    Shadow is taken."""
+    device = SettingDevice()
+    why = "this route only reads"
+    device.settings = tuple(
+        s.model_copy(update={"shadow_only": why}) if s.path == "hp1/offset" else s
+        for s in device.settings
+    )
+    async with site(tmp_path, device) as (r, _, client):
+        headers = await login(client, "admin")
+        page = (await client.get("/setup/control")).text
+        assert page.count(f"Shadow only, not Active: {why}.") == 1
+        assert page.count('value="control" disabled') == 1
+        rows = {lv["setting"]: lv for lv in (await client.get("/api/v1/settings")).json()}
+        assert (rows[OFFSET]["shadow_only"], rows[MODE]["shadow_only"]) == (why, None)
+        active = await client.put(
+            f"/api/v1/settings/{OFFSET}/mode", json={"mode": "control"}, headers=headers
+        )
+        assert active.status_code == 400
+        assert why in active.json()["error"]
+        shadow = await client.put(
+            f"/api/v1/settings/{OFFSET}/mode", json={"mode": "shadow"}, headers=headers
+        )
+        assert shadow.status_code == 200
+        assert (await r.db.get(Control) or Control()).settings == {OFFSET: "shadow"}
+
+
 async def test_the_household_sees_the_settings_but_cant_switch_them(tmp_path: Path) -> None:
     async with site(tmp_path) as (_, _, client):
         await login(client, "kid")

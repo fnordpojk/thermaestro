@@ -378,6 +378,7 @@ class ControlOperations:
                         "kind": setting.kind,
                         "mode": control.settings.get(ref, "off"),
                         "unavailable": setting.unavailable,
+                        "shadow_only": setting.shadow_only,
                         "works": assume(setting).works,
                         "range": None
                         if limits is None
@@ -418,6 +419,9 @@ class ControlOperations:
         if mode not in MODES:
             raise AccountError(f"a controlled setting is {', '.join(MODES)}")
         self._setting(ref)
+        setting = self._executor().setting(ref)
+        if mode == "control" and setting is not None and setting.shadow_only:
+            raise AccountError(f"this setting can be in Shadow only: {setting.shadow_only}")
         await self._executor().set_mode(ref, mode, who=caller.principal.name)  # type: ignore[arg-type]
 
     async def confirm_setting_off(self, caller: "Caller", ref: str, features: list[str]) -> None:

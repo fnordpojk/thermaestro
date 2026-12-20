@@ -13,7 +13,7 @@ NibePi 1.0 stored its settings in another shape, which Thermaestro doesn't read:
 Thermaestro talks to the pump's gateway as NibePi does, and both can use it at once. NibePi sends its requests to the gateway's ports 10000 (reads) and 10001 (writes); the import sets Thermaestro up the same way.
 - **esphome-nibe** answers where each request came from, so nothing changes on the gateway.
 - **A gateway that sends only to fixed addresses**, such as openHAB's NibeGW: add Thermaestro's host as a target alongside NibePi's, and the port it sends to as the local port under Setup → Pump.
-- **The Thermaestro gateway protocol**, from [Thermaestro's fork of esphome-nibe](https://github.com/fnordpojk/esphome-nibe) or `thermaestro-gateway`, reports what happened to every request. It is set up under Setup → Pump, with the gateway's key.
+- **The Thermaestro gateway protocol**, from [Thermaestro's fork of esphome-nibe](https://github.com/fnordpojk/esphome-nibe) or `thermaestro-gateway`, reports what happened to every request. It is set up under Setup → Pump, with the gateway's key. Thermaestro changes the pump's settings only through it: over plain NibeGW it reads, and its settings can be tried out in Shadow.
 - **A serial port:** NibePi read the pump over RS485 on its own host. Thermaestro always goes through a gateway: run `thermaestro-gateway` there, once NibePi has stopped, since only one program can hold the port.
 
 ## 3. The MQTT broker
@@ -38,7 +38,7 @@ NibePi's control settings (price levels, offsets, the hot-water features) aren't
 
 ## 5. Run both for a while
 
-Thermaestro can run alongside NibePi in Shadow: it decides and shows what it would change, and changes nothing. **Shadow vs the pump** sets each decision alongside what the pump showed. Before you switch a setting to Active, turn off NibePi's feature for it, or the two fight over it: Thermaestro releases a setting another program changes.
+Thermaestro can run alongside NibePi in Shadow: it decides and shows what it would change, and changes nothing. That works over plain NibeGW as well. **Shadow vs the pump** sets each decision alongside what the pump showed. Active needs the Thermaestro gateway protocol: switch the gateway to it first. Before you switch a setting to Active, turn off NibePi's feature for it, or the two fight over it: Thermaestro releases a setting another program changes.
 
 ## 6. Stop NibePi, and review the pump's settings
 
@@ -46,7 +46,7 @@ NibePi changed some of the pump's settings and left them so: the hot-water perio
 
 1. **NibePi is stopped:** while it runs, it keeps writing.
 2. **Read the pump's settings:** each register NibePi is known to change, if the pump has it, with what NibePi did, its value now, its factory default, and its value before NibePi where NibePi stored it (the hot-water period). Restoring the hot-water period is recommended.
-3. Keep what you want kept: that is the default. Otherwise set a register to its default, to its value before NibePi, to NibePi's own heating offset, or to a value you enter. Each change needs the password again, and is read back and recorded.
+3. Keep what you want kept: that is the default. Otherwise set a register to its default, to its value before NibePi, to NibePi's own heating offset, or to a value you enter. Each change needs the password again, and is read back and recorded. Over plain NibeGW nothing is changed from here: set it in the pump's menus.
 4. For a setting Thermaestro changes, the heating offset or the hot-water mode, you can choose what Thermaestro restores it to instead. Once Thermaestro controls a setting, that is the only way: a direct change would only be reverted.
 5. **Compare every setting**, if you want: every setting the pump lets be changed, about 550 on an F1245, is read, about a second each, and those that differ from the factory default are listed with the same choices. Changes NibePi made that aren't on the list, such as values sent by hand, only show up here; an installer's or your own choice differs too.
 

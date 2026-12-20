@@ -4,7 +4,7 @@
 {% if error %}<p class="notice error">{{ error }}</p>{% endif %}
 
 {% for id, host, port in open_ports %}
-<p class="notice">{{ _("The pump's gateway at %(host)s takes plain NibeGW writes on port %(port)s: anyone on your network can change the pump's settings through it, not only Thermaestro. To close it, use a gateway that speaks the Thermaestro gateway protocol, give it a key, and turn its plain write port off.", host=host, port=port) }} <a href="/setup/pump">{{ _("Pump") }}</a></p>
+<p class="notice">{{ _("The pump's gateway at %(host)s speaks plain NibeGW, which can't say whether a change reached the pump: over it Thermaestro only reads, and its settings can be in Shadow, not Active. Its write port %(port)s lets anyone on your network change the pump's settings. To let Thermaestro change them, and to close that port, use a gateway that speaks the Thermaestro gateway protocol, give it a key, and turn its plain write port off.", host=host, port=port) }} <a href="/setup/pump">{{ _("Pump") }}</a></p>
 {% endfor %}
 
 {% if budgets %}
@@ -58,6 +58,7 @@
     {% if lv.active %}· {{ _("activated now") }}{% elif lv.last is not none %}· {{ _("set to %(value)s", value=lv.last) }}{% endif %}
     {% endif %}
   </p>
+  {% if lv.shadow_only %}<p class="notice">{{ _("Shadow only, not Active: %(why)s.", why=lv.shadow_only) }}</p>{% endif %}
   {% if lv.failsafe %}<p class="hint">{{ _("If Thermaestro stops responding for 15 minutes, the pump's gateway restores this to its original value.") }}</p>{% endif %}
   {% if lv.drift %}
   <p class="notice">{{ _("Released after a change made elsewhere: %(why)s. Thermaestro doesn't write over it.", why=lv.drift) }}</p>
@@ -83,7 +84,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>{{ _("Mode") }}
       <select name="mode">
-        {% for key, name in modes.items() %}<option value="{{ key }}"{% if key == lv.mode %} selected{% endif %}>{{ _(name) }}</option>{% endfor %}
+        {% for key, name in modes.items() %}<option value="{{ key }}"{% if key == lv.mode %} selected{% endif %}{% if key == "control" and lv.shadow_only and key != lv.mode %} disabled{% endif %}>{{ _(name) }}</option>{% endfor %}
       </select></label>
     <button type="submit">{{ _("Save") }}</button>
   </form>

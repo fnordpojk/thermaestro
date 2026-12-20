@@ -10,7 +10,7 @@ It is brand-neutral: heat pumps, sensors, meters, price sources and weather fore
 
 Built today:
 
-- **Nibe heat pumps.** F-series and related models through a gateway on the pump's accessory bus: plain NibeGW gateways such as esphome-nibe, or the Thermaestro gateway protocol, which reports what happened to every request. S-series over Modbus TCP, from Nibe's documentation, not yet tried on a real pump.
+- **Nibe heat pumps.** F-series and related models through a gateway on the pump's accessory bus. The Thermaestro gateway protocol reports what happened to every request, and Thermaestro changes settings only through it. Plain NibeGW gateways such as esphome-nibe are read, with every setting in Shadow to try out. S-series over Modbus TCP, from Nibe's documentation, not yet tried on a real pump.
 - **Every value with its quality.** A reading says whether it can be used, and why not, and its history is stored.
 - **Room and outdoor sensors** from Home Assistant or MQTT, each with its reporting rhythm learned.
 - **Electricity prices** without an account in much of Europe (Energy-Charts, Beneficial Apps' Nordic price sites, OMIE), from Tibber or ENTSO-E with your own token, and Octopus Agile in Great Britain. The price is built from its parts: spot price, surcharges, tax, grid fees and VAT. A grid company's rules are entered as data (a time-of-use price, a power charge, a subscribed power); Denmark's tariffs are read from Energi Data Service.

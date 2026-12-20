@@ -66,6 +66,16 @@ async def gateway(pump: SimPump) -> AsyncIterator[Gateway]:
 
 
 @pytest.fixture
+async def keyed(pump: SimPump) -> AsyncIterator[Gateway]:
+    """With a key and no fail-safe timeout, which it isn't offered without a state file:
+    what Thermaestro changes over it is made, and nothing armed."""
+    gateway = await _gateway(pump, TEST_PSK)
+    yield gateway
+    await pump.stop()
+    await gateway.close()
+
+
+@pytest.fixture
 async def gateway_with_psk(pump: SimPump, tmp_path: Path) -> AsyncIterator[Gateway]:
     """With a key, and a state file for the fail-safe timeout, which it is offered only with."""
     (tmp_path / "gateway").mkdir()

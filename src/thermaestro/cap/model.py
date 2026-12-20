@@ -379,6 +379,10 @@ class ControlledSetting(Model):
     """A feed into a sensor the device controls with."""
     unavailable: str | None = None
     """Why the controlled setting can't be used on this route, if it can't."""
+    shadow_only: str | None = None
+    """Why, on this route, the controlled setting can be in Shadow and not Active, if so:
+    Shadow decides on it and records what it would have done, writing nothing, so it can be
+    tried out; Active refuses each change with this (protocol 0.17)."""
 
     @model_validator(mode="after")
     def _lists_what_it_touches(self) -> Self:

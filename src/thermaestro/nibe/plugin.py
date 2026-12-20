@@ -32,7 +32,7 @@ import os
 import re
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
@@ -122,6 +122,12 @@ FAILSAFE_RETRY_S = 30.0
 """How soon a fail-safe timeout entry the gateway didn't confirm disarmed, or armed, is sent
 again: well within the shortest timeout (300 s), so an entry for a released value doesn't
 trigger, and one for the value the pump holds is there if Thermaestro stops responding."""
+PLAIN_READS_ONLY = (
+    "a plain NibeGW gateway only reads: it can't say whether a change reached the pump, nor"
+    " when a reply was read, so no change can be checked. Changes need the Thermaestro gateway"
+    " protocol: thermaestro-gateway, or the esphome-nibe fork that speaks it"
+)
+"""Why nothing is changed over plain NibeGW: what Shadow shows and Active refuses with."""
 COUNTERS = ("heat.produced", "elec.used")
 """Points that only count up, and start over from 0 at their register's size."""
 IDENTIFICATION = "x.nibe.identification"
@@ -196,7 +202,7 @@ class NibePlugin:
     ) -> None:
         self.gateway = gateway
         self.family = sprofile.S_SERIES if gateway.protocol == "modbus-tcp" else profile.BUS
-        if self.family.name == "bus":
+        if gateway.protocol == "thermaestro-gw":  # plain NibeGW only reads (PLAIN_READS_ONLY)
             self.features = ("subscribe", "write")
         self._poll_round = self.family.poll_round_s if poll_round_s is None else poll_round_s
         self._state = state
@@ -1381,7 +1387,17 @@ class NibePlugin:
         specs = self.family.settings(
             model, layout.points, self._snapshot().values, self.firmware, timeout=self._timeout()
         )
-        return {spec.path: spec for spec in [*specs, *self._retired(layout)]}
+        specs = [*specs, *self._retired(layout)]
+        if self._reads_only():
+            shadow = {"shadow_only": PLAIN_READS_ONLY}
+            specs = [replace(s, setting=s.setting.model_copy(update=shadow)) for s in specs]
+        return {spec.path: spec for spec in specs}
+
+    def _reads_only(self) -> bool:
+        """Whether the route only reads: one that can't say what became of a change (plain
+        NibeGW), nor when a reply was read, as replies can come in late."""
+        promises = self._transport.promises if self._transport else None
+        return promises is not None and promises.fate is FateKind.BEST_EFFORT
 
     def _timeout(self) -> bool:
         """Whether the gateway's fail-safe timeout covers this pump's controlled settings:
@@ -1403,6 +1419,8 @@ class NibePlugin:
                 raise Refused("no such controlled setting")
             if spec.setting.unavailable is not None:
                 raise Refused(spec.setting.unavailable)
+            if spec.setting.shadow_only is not None:
+                raise Refused(spec.setting.shadow_only)
             await send(Fate(id=request.id, stage="queued", t=_now()))
             outcome = await self._carry_out(spec, request)
         except Refused as e:
@@ -2248,6 +2266,8 @@ class NibePlugin:
         transport = self._transport
         if transport is None:
             raise Refused("not connected")
+        if self._reads_only():
+            raise Refused(PLAIN_READS_ONLY)
         if session is not None and not isinstance(transport, TgwClient):
             raise Refused("the route its restore was armed in is gone")
         frame = nibe.write_request(register, raw)
@@ -2310,14 +2330,8 @@ class NibePlugin:
             placed = self._placed_mode()
             self._placed_on = placed if placed != self._described_mode else None
             self._block_described = True
-        settings = [
-            spec.setting
-            for spec in self.family.settings(
-                model, layout.points, values, self.firmware, timeout=self._timeout()
-            )
-        ]
-        settings += [spec.setting for spec in self._retired(layout)]
-        return Described(id=id, nodes=tuple(nodes), points=tuple(points), settings=tuple(settings))
+        settings = tuple(spec.setting for spec in self._specs().values())
+        return Described(id=id, nodes=tuple(nodes), points=tuple(points), settings=settings)
 
     def _named(self) -> None:
         """The pump named its product after it was identified by the model set: the unit's

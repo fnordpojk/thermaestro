@@ -843,6 +843,9 @@ class Executor:
                 Result("dropped", "no such controlled setting, or its plugin isn't running"),
             )
         refusal = self._check(ref, setting, op, params, control, restoring, who)
+        if refusal is None and mode == "control" and not restoring and setting.shadow_only:
+            # Its route lets it be tried out in Shadow, and changes nothing.
+            refusal = setting.shadow_only
         claim = self.claims.get(ref)
         if refusal is None and claim is None:
             claim, refusal = await self._claim(ref, setting, mode)

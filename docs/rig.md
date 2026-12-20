@@ -13,7 +13,7 @@ thermaestro rig offset 192.0.2.10
 thermaestro rig block 192.0.2.10 --write
 ```
 
-The address and the connection options are the probe's ([probe.md](probe.md)): `--protocol`, `--key-file`, `--read-port`, `--write-port` (10000 by default), `--control-port`, `--local-port`, `--model`.
+The address and the connection options are the probe's ([probe.md](probe.md)): `--protocol`, `--key-file`, `--read-port`, `--write-port` (10000 by default), `--control-port`, `--local-port`, `--model`. `--write` needs `--protocol thermaestro-gw`: over plain NibeGW it only reads, as Thermaestro does.
 
 The checks:
 
@@ -21,7 +21,7 @@ The checks:
 |---|---|
 | `offset` | Sets climate system 1's heating offset one step up (down at +10), reads it back, and restores it. `--system N` for another climate system. |
 | `mode` | Changes the hot-water mode, reads it back, and restores it. By default it goes one mode lower (Luxury to Normal, Normal to Economy), or from Economy to Normal; `--mode eco`, `normal` or `lux` names one. |
-| `block` | Blocks the pump's built-in hot-water charges by lowering the current mode's start temperature: to 15 °C through a gateway with the fail-safe timeout, to 35 °C through plain NibeGW. It waits until the charge sensor falls below the real start temperature, where the pump would have started a charge, and watches 15 minutes more for one. Then it restores the start temperature and watches for the charge that should follow. |
+| `block` | Blocks the pump's built-in hot-water charges by lowering the current mode's start temperature: to 15 °C through a gateway with the fail-safe timeout, to 35 °C through one without it. It waits until the charge sensor falls below the real start temperature, where the pump would have started a charge, and watches 15 minutes more for one. Then it restores the start temperature and watches for the charge that should follow. |
 | `boost` | Starts one extra charge of hot water and watches it until it ends. |
 | `auxiliary` | Waits for the auxiliary heater to run, then sets its stop temperature as low as it goes, which keeps it off, and watches it stop. Then it restores the setting. `--setting max_power` tries the auxiliary heater's most power instead, set to 0. |
 | `pool` | A pool's start and stop temperatures, each changed and restored. `--pool 2` for the second pool. |

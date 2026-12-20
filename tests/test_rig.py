@@ -17,7 +17,7 @@ from plant.bus import SimBus
 from plant.model import STEP_S, s16, signed
 from plant.scenario import Pool
 from plant.vloop import every, simulate
-from simpump import SimPump
+from simpump import TEST_PSK, SimPump
 from test_nibe_plugin import PUMP
 from thermaestro_gateway.server import Gateway
 
@@ -594,21 +594,26 @@ def test_when_the_periodic_increase_is_due() -> None:
 
 
 async def test_the_command(
-    pump: SimPump, gateway: Gateway, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    pump: SimPump, keyed: Gateway, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pump.registers.update(PUMP)
     pump.registers[47394] = 0  # the pump's room control off
     pump.info_interval_s = 0.2
     monkeypatch.setattr("builtins.input", lambda prompt: "y")
     monkeypatch.setenv("STATE_DIRECTORY", str(tmp_path / "state"))
+    key = tmp_path / "key"
+    key.write_text(TEST_PSK.hex())
+    plain = ["rig", "offset", "127.0.0.1", "--read-port", str(keyed.ports["read"])]
+    # Plain NibeGW only reads: refused before anything is sent.
+    assert await asyncio.to_thread(main, [*plain, "--write"]) == 2
     argv = [
-        "rig",
-        "offset",
-        "127.0.0.1",
-        "--read-port",
-        str(gateway.ports["read"]),
-        "--write-port",
-        str(gateway.ports["write"]),
+        *plain,
+        "--protocol",
+        "thermaestro-gw",
+        "--control-port",
+        str(keyed.ports["control"]),
+        "--key-file",
+        str(key),
     ]
     assert await asyncio.to_thread(main, argv) == 0  # read-only
     assert pump.taken_writes == []

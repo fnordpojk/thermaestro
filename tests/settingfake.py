@@ -155,6 +155,8 @@ class SettingDevice:
 
     def __init__(self) -> None:
         self.registers = dict(REGISTERS)
+        self.settings: tuple[ControlledSetting, ...] = SETTINGS
+        """What it describes."""
         self.acts: list[Act] = []
         self.writes: list[Write] = []
         self.not_retained: set[str] = set()
@@ -207,7 +209,9 @@ class SettingDevice:
                         transport=self.transport,
                     ),
                 )
-                await send(Described(id=request.id, nodes=nodes, points=points, settings=SETTINGS))
+                await send(
+                    Described(id=request.id, nodes=nodes, points=points, settings=self.settings)
+                )
             case Read():
                 if request.after is not None:
                     self.read_after.append(request.after)

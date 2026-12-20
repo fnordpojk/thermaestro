@@ -127,6 +127,25 @@ async def test_a_setting_that_may_not_be_used(
         assert refusal == why
 
 
+async def test_a_setting_its_route_lets_be_in_shadow_only(tmp_path: Path) -> None:
+    """Shadow decides on it, as it would anywhere, so it can be tried out; in Active each
+    change is refused with the route's why, and nothing reaches the device."""
+    device = SettingDevice()
+    why = "this route can't say whether a change reached the device"
+    device.settings = tuple(
+        s.model_copy(update={"shadow_only": why}) if s.path == "hp1/offset" else s
+        for s in device.settings
+    )
+    async with rig(tmp_path, {OFFSET: "shadow"}, device=device) as r:
+        shadowed = await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
+        assert shadowed.outcome == "shadowed"
+        await r.executor.set_mode(OFFSET, "control", who="anna")
+        refused = await r.executor.act(OFFSET, "set", {"value": 3}, who="planner")
+        assert (refused.outcome, refused.detail) == ("refused", why)
+        assert device.acts == []
+        assert device.registers["x.fake.offset"] == -4
+
+
 async def test_a_setting_is_asked_only_what_its_kind_takes(tmp_path: Path) -> None:
     async with rig(tmp_path, {BLOCK: "control"}) as r:
         result = await r.executor.act(BLOCK, "set", {"value": 1}, who="planner")

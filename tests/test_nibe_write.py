@@ -45,9 +45,9 @@ from thermaestro.store import Control, Database, Layout, NibeGateway, Plugin, Se
 
 SCHEDULE = "the pump's hot-water schedule (menu 2.3)"
 PRICED = "the pump's Smart Price Adaption (with myUplink)"
-# The start the block lowers to: behind the gateway's fail-safe timeout, and over plain NibeGW.
+# The start the block lowers to: behind the gateway's fail-safe timeout, and without it.
 TIMED = 150
-PLAIN = 350
+UNTIMED = 350
 
 STOCK = {
     **PUMP,
@@ -231,7 +231,7 @@ async def routed(
         ("cs1/heating.offset", "set", {"value": 2}, 47011, 2),
         ("cs1/heating.offset", "set", {"value": -7}, 47011, -7),
         ("dhw/mode", "set", {"value": "eco"}, 47041, 0),
-        ("dhw/block", "activate", {}, 47044, PLAIN),
+        ("dhw/block", "activate", {}, 47044, TIMED),
         ("dhw/boost_once", "start", {}, 48132, 4),
         ("dhw/boost_once", "cancel", {}, 48132, 0),
         ("alarm.reset", "start", {}, 45171, 1),
@@ -251,13 +251,41 @@ async def test_each_setting_over_each_route(
     register: int,
     word: int,
 ) -> None:
-    if setting == "dhw/block" and request.node.callspec.params["routed"] == "thermaestro-gw":
-        word = TIMED
+    """Over the Thermaestro gateway protocol each is made; over plain NibeGW, which can't
+    say whether a change reached the pump, none is, and why is said."""
+    before = signed(stocked.registers.get(register, 0))
     async with served(routed) as link:
         fate = await act(link, setting, op, params)
+    if request.node.callspec.params["routed"] == "nibegw":
+        assert (fate.stage, fate.detail) == ("dropped", plugin_module.PLAIN_READS_ONLY)
+        assert stocked.taken_writes == []
+        assert signed(stocked.registers.get(register, 0)) == before
+        return
     assert fate.stage == "device_accepted", fate.detail
     assert [r for r, _ in stocked.taken_writes] == [register]
     assert signed(stocked.registers[register]) == word
+
+
+async def test_plain_nibegw_only_reads(stocked: SimPump, gateway: Gateway) -> None:
+    """Every setting is offered for Shadow only, saying why; nothing is written, neither a
+    setting's change nor a person's, nor a write that gets past the checks before it."""
+    p = plugin(gateway)
+    assert "write" not in p.features
+    async with served(p) as link:
+        described = await link.describe(timeout=5)
+        assert described.settings
+        assert {lv.shadow_only for lv in described.settings} == {plugin_module.PLAIN_READS_ONLY}
+        # Refused for the route before anything else is looked at, the pump asked nothing.
+        for setting, op, params in (
+            ("cs1/heating.offset", "set", {"value": 11}),
+            ("dhw/block", "activate", {}),
+        ):
+            fate = await act(link, setting, op, params)
+            assert (fate.stage, fate.detail) == ("dropped", plugin_module.PLAIN_READS_ONLY)
+        assert p.blocks == {}
+        with pytest.raises(plugin_module.Refused, match="only reads"):
+            await p._send_write(47011, 0)
+    assert stocked.taken_writes == []
 
 
 async def test_over_the_gateway_protocol(
@@ -681,10 +709,10 @@ async def required(link: Link, baseline: Value | None = -4) -> Fate:
     return fates[-1]
 
 
-async def test_a_change_that_needs_the_failsafe_isnt_made_on_plain_nibegw(
-    stocked: SimPump, gateway: Gateway
+async def test_a_change_that_needs_the_failsafe_isnt_made_on_a_gateway_without_one(
+    stocked: SimPump, keyed: Gateway, tmp_path: Path
 ) -> None:
-    async with served(plugin(gateway)) as link:
+    async with served(await over_the_protocol(keyed, tmp_path)) as link:
         fate = await required(link)
         unknown = await required(link, baseline=None)  # nothing to restore it to
     for found in (fate, unknown):
@@ -1360,8 +1388,8 @@ async def test_a_report_the_gateway_was_notified_of_isnt_sent_again(
     assert not [e for e in events if isinstance(e, FailsafeTriggered)]
 
 
-async def test_what_isnt_sent(stocked: SimPump, gateway: Gateway) -> None:
-    async with served(plugin(gateway)) as link:
+async def test_what_isnt_sent(stocked: SimPump, keyed: Gateway, tmp_path: Path) -> None:
+    async with served(await over_the_protocol(keyed, tmp_path)) as link:
         cases: list[tuple[str, Op, dict[str, Value], str]] = [
             ("cs1/heating.offset", "set", {"value": 11}, "outside the register's range"),
             ("cs1/heating.offset", "set", {"value": 1.5}, "isn't a step"),
@@ -1380,10 +1408,12 @@ async def test_what_isnt_sent(stocked: SimPump, gateway: Gateway) -> None:
     assert stocked.taken_writes == []
 
 
-async def test_a_refused_write_and_one_not_retained(stocked: SimPump, gateway: Gateway) -> None:
+async def test_a_refused_write_and_one_not_retained(
+    stocked: SimPump, keyed: Gateway, tmp_path: Path
+) -> None:
     stocked.refuse.add(47011)
     stocked.not_retained.add(47041)
-    async with served(plugin(gateway)) as link:
+    async with served(await over_the_protocol(keyed, tmp_path)) as link:
         refused = await act(link, "cs1/heating.offset", "set", {"value": 1})
         dropped = await act(link, "dhw/mode", "set", {"value": "eco"})
     assert (refused.stage, refused.detail) == ("device_refused", "0x6C = 0")
@@ -1391,8 +1421,8 @@ async def test_a_refused_write_and_one_not_retained(stocked: SimPump, gateway: G
     assert stocked.registers[47041] == 1
 
 
-async def test_the_hot_water_block(stocked: SimPump, gateway: Gateway) -> None:
-    p = plugin(gateway)
+async def test_the_hot_water_block(stocked: SimPump, keyed: Gateway, tmp_path: Path) -> None:
+    p = await over_the_protocol(keyed, tmp_path)
     async with served(p) as link:
         assert (await act(link, "dhw/block", "activate")).stage == "device_accepted"
         assert stocked.registers[47044] == 350
@@ -1419,14 +1449,14 @@ async def test_the_hot_water_block(stocked: SimPump, gateway: Gateway) -> None:
 
 
 async def test_whether_the_block_is_in_place(
-    stocked: SimPump, gateway: Gateway, monkeypatch: pytest.MonkeyPatch
+    stocked: SimPump, keyed: Gateway, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`dhw/x.nibe.block.held`: true while the start a block of this plugin's lowered reads the
     block's, whatever the mode now: in Economy, whose own start reads as low, and in Smart
     Control, which has none, it is still in place on Normal's; not once someone puts the
     start back. Asked after a time, read anew from the pump; asked after one its readings
     are already newer than, answered from them."""
-    p = plugin(gateway)
+    p = await over_the_protocol(keyed, tmp_path)
     point = "hp1/dhw/x.nibe.block.held"
 
     def held() -> object:
@@ -1488,13 +1518,13 @@ async def test_whether_the_block_is_in_place(
 
 @pytest.mark.parametrize("mode", [1, 0], ids=["normal", "economy_since"])
 async def test_an_answer_the_pump_took_before_a_read_is_no_reading_since(
-    stocked: SimPump, gateway: Gateway, mode: int
+    stocked: SimPump, keyed: Gateway, tmp_path: Path, mode: int
 ) -> None:
     """A reply that comes in after a read was asked, to a request the pump took before it:
     with the read anew unanswered, neither the start's point nor whether the block is in
     place is given as read since, from the value from before. Blocked in Normal and in
     Economy since, it is Normal's start that has to be read since, not Economy's."""
-    p = plugin(gateway)
+    p = await over_the_protocol(keyed, tmp_path)
     held, start = "hp1/dhw/x.nibe.block.held", "hp1/dhw/x.nibe.47044"
     async with served(p) as link:
         await act(link, "dhw/block", "activate")
@@ -1543,11 +1573,11 @@ async def test_a_release_the_pump_doesnt_keep_keeps_the_block(
 
 @pytest.mark.parametrize("mode", [0, 4], ids=["economy", "smart_control"])
 async def test_a_release_in_another_mode_is_read_on_the_start_it_restores(
-    stocked: SimPump, gateway: Gateway, mode: int
+    stocked: SimPump, keyed: Gateway, tmp_path: Path, mode: int
 ) -> None:
     """Blocked in Normal, released after the mode changed: whether it is still in place is
     read on Normal's start, which the release restores, not on the one the mode reads now."""
-    p = plugin(gateway)
+    p = await over_the_protocol(keyed, tmp_path)
     point = "hp1/dhw/x.nibe.block.held"
     async with served(p) as link:
         await act(link, "dhw/block", "activate")
@@ -1569,12 +1599,12 @@ async def test_a_release_in_another_mode_is_read_on_the_start_it_restores(
 
 @pytest.mark.parametrize("mode", [1, 0], ids=["normal", "economy"])
 async def test_a_release_read_gone_is_answered_from_the_start_that_said_so(
-    stocked: SimPump, gateway: Gateway, mode: int
+    stocked: SimPump, keyed: Gateway, tmp_path: Path, mode: int
 ) -> None:
     """The release read gone on the start it restored: whether the block is in place is
     answered from that reading, with the mode, which no longer decides it, unanswered. Asked
     as the core asks, after the pump accepted the release."""
-    p = plugin(gateway)
+    p = await over_the_protocol(keyed, tmp_path)
     point = "hp1/dhw/x.nibe.block.held"
     async with served(p) as link:
         await act(link, "dhw/block", "activate")
@@ -1602,7 +1632,8 @@ async def test_a_release_read_gone_is_answered_from_the_start_that_said_so(
 )
 async def test_a_read_since_asks_only_for_what_decides_the_point(
     stocked: SimPump,
-    gateway: Gateway,
+    keyed: Gateway,
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     point: str,
     mode: int,
@@ -1614,7 +1645,7 @@ async def test_a_read_since_asks_only_for_what_decides_the_point(
     mode and that mode's start, the mode read first, so a mode changed since the last poll
     picks the start it reads now. Each read waits its turn behind the polls: a check that
     read the other modes' starts too outran its window."""
-    p = plugin(gateway)
+    p = await over_the_protocol(keyed, tmp_path)
     async with served(p) as link:
         await act(link, "dhw/block", "activate")
         await until(lambda: p.envelope("hp1/dhw/x.nibe.block.held").value is True)
@@ -1789,11 +1820,11 @@ async def test_a_released_blocks_start_read_before_the_pump_is_identified_waits(
 
 @pytest.mark.parametrize("took", [True, False])
 async def test_a_release_whose_answer_was_lost_waits_for_a_reading(
-    stocked: SimPump, gateway: Gateway, monkeypatch: pytest.MonkeyPatch, took: bool
+    stocked: SimPump, keyed: Gateway, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, took: bool
 ) -> None:
     """No 0x6C came: the release may or may not have taken. The block is kept, released,
     until a reading says which: over where it took, still held where it didn't."""
-    p = plugin(gateway)
+    p = await over_the_protocol(keyed, tmp_path)
     send = p._send_write
 
     async def lost(register: int, raw: int, *, session: int | None = None) -> WriteOutcome:
@@ -1818,11 +1849,11 @@ async def test_a_release_whose_answer_was_lost_waits_for_a_reading(
 
 
 async def test_a_release_is_confirmed_only_by_a_reading_taken_after_it(
-    stocked: SimPump, gateway: Gateway
+    stocked: SimPump, keyed: Gateway, tmp_path: Path
 ) -> None:
     """An answer can come after the release's 0x6C and still carry the start from before it:
     what counts is when the pump took the request, and one the route didn't see doesn't."""
-    p = plugin(gateway)
+    p = await over_the_protocol(keyed, tmp_path)
     path = "hp1/dhw/block"
     async with served(p) as link:
         await act(link, "dhw/block", "activate")
@@ -1837,11 +1868,11 @@ async def test_a_release_is_confirmed_only_by_a_reading_taken_after_it(
 
 
 async def test_a_block_moved_waits_for_the_old_start_to_read_restored(
-    stocked: SimPump, gateway: Gateway
+    stocked: SimPump, keyed: Gateway, tmp_path: Path
 ) -> None:
     """Activated on Normal, the mode now Economy, and the pump accepts Normal's restore but
     keeps the block's start: Economy's isn't lowered, and the block stays on Normal's."""
-    p = plugin(gateway)
+    p = await over_the_protocol(keyed, tmp_path)
     async with served(p) as link:
         await act(link, "dhw/block", "activate")
         stocked.registers[47041] = 0
@@ -1855,13 +1886,13 @@ async def test_a_block_moved_waits_for_the_old_start_to_read_restored(
     assert p.blocks["hp1/dhw/block"]["register"] == 47044
 
 
-async def test_a_block_left_by_the_other_route_keeps_what_to_restore(
-    stocked: SimPump, gateway: Gateway, monkeypatch: pytest.MonkeyPatch
+async def test_a_block_left_without_the_failsafe_keeps_what_to_restore(
+    stocked: SimPump, keyed: Gateway, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Its start lowered over plain NibeGW (35 °C), activated again where the fail-safe
-    timeout would lower it further: the block is still in place, so whatever comes of the
+    """Its start lowered without a fail-safe timeout (35 °C), activated again where one
+    would lower it further: the block is still in place, so whatever comes of the
     activation, its release restores the start found before it, never the block's 35."""
-    p = plugin(gateway)
+    p = await over_the_protocol(keyed, tmp_path)
     async with served(p) as link:
         await act(link, "dhw/block", "activate")
         monkeypatch.setattr(p, "_timeout", lambda: True)
@@ -1872,11 +1903,11 @@ async def test_a_block_left_by_the_other_route_keeps_what_to_restore(
 
 
 async def test_a_persons_write_ends_a_block_whose_release_isnt_confirmed(
-    stocked: SimPump, gateway: Gateway
+    stocked: SimPump, keyed: Gateway, tmp_path: Path
 ) -> None:
     """Their value is theirs: the block and its fail-safe entries are over, so no release
     is sent over it, even of a start that reads as low as the block's."""
-    p = plugin(gateway)
+    p = await over_the_protocol(keyed, tmp_path)
     async with served(p) as link:
         await act(link, "dhw/block", "activate")
         stocked.not_retained.add(47044)
@@ -1899,11 +1930,13 @@ def test_a_start_reads_lowered_only_as_a_block_leaves_it() -> None:
     assert not lowered(40.0, {"value": 44.0})
 
 
-async def test_the_start_and_stop_under_standard_names(stocked: SimPump, gateway: Gateway) -> None:
+async def test_the_start_and_stop_under_standard_names(
+    stocked: SimPump, keyed: Gateway, tmp_path: Path
+) -> None:
     """The current mode's; while the block lowers the start, what its release restores;
     none in Smart Control. The pool's as they are."""
     stocked.registers.update({47047: 530, 47048: 500, 47049: 470})
-    p = plugin(gateway)
+    p = await over_the_protocol(keyed, tmp_path)
 
     def edges(node: str = "dhw") -> tuple[object, ...]:
         return tuple(p.envelope(f"hp1/{node}/temp.{e}").value for e in ("start", "stop"))
@@ -1927,17 +1960,17 @@ async def test_the_start_and_stop_under_standard_names(stocked: SimPump, gateway
 
 
 async def test_a_blocks_release_outlives_a_restart(
-    stocked: SimPump, gateway: Gateway, tmp_path: Path
+    stocked: SimPump, keyed: Gateway, tmp_path: Path
 ) -> None:
     async with await Database.open(tmp_path / "db.sqlite") as db:
         state = PluginStore(db, "pump")
-        async with served(plugin(gateway, state)) as link:
+        async with served(await over_the_protocol(keyed, tmp_path, state)) as link:
             assert (await act(link, "dhw/block", "activate")).stage == "device_accepted"
         assert stocked.registers[47044] == 350
         assert (await state.load())["blocks"] == {
             "hp1/dhw/block": {"register": 47044, "value": 45.0, "mode": 1}
         }
-        again = plugin(gateway, state)
+        again = await over_the_protocol(keyed, tmp_path, state)
         async with served(again) as link:
             assert (await act(link, "dhw/block", "release")).stage == "device_accepted"
             await stored_none(state)  # once a reading says it took
@@ -1951,11 +1984,13 @@ async def stored_none(state: PluginStore) -> None:
             await asyncio.sleep(0.05)
 
 
-async def test_the_block_moves_with_the_mode(stocked: SimPump, gateway: Gateway) -> None:
+async def test_the_block_moves_with_the_mode(
+    stocked: SimPump, keyed: Gateway, tmp_path: Path
+) -> None:
     """Activated on Normal, the mode goes to Economy: release restores Normal's start,
     activation lowers Economy's."""
     events: list[object] = []
-    async with served(plugin(gateway), events) as link:
+    async with served(await over_the_protocol(keyed, tmp_path), events) as link:
         await act(link, "dhw/block", "activate")
         stocked.registers[47041] = 0
         await until(lambda: any(isinstance(e, Described) for e in events))
@@ -1970,10 +2005,10 @@ async def test_the_block_moves_with_the_mode(stocked: SimPump, gateway: Gateway)
 
 
 async def test_an_activation_puts_a_stray_block_back_first(
-    stocked: SimPump, gateway: Gateway
+    stocked: SimPump, keyed: Gateway, tmp_path: Path
 ) -> None:
     """A block left activated on another mode's start is restored before the next one."""
-    p = plugin(gateway)
+    p = await over_the_protocol(keyed, tmp_path)
     async with served(p) as link:
         await act(link, "dhw/block", "activate")
         stocked.registers[47041] = 0
@@ -1982,9 +2017,11 @@ async def test_an_activation_puts_a_stray_block_back_first(
     assert p.blocks == {"hp1/dhw/block": {"register": 47045, "value": 42.0, "mode": 0}}
 
 
-async def test_a_block_the_pump_refuses_keeps_nothing(stocked: SimPump, gateway: Gateway) -> None:
+async def test_a_block_the_pump_refuses_keeps_nothing(
+    stocked: SimPump, keyed: Gateway, tmp_path: Path
+) -> None:
     """Refused, the block holds nothing, so no release later writes what wasn't changed."""
-    p = plugin(gateway)
+    p = await over_the_protocol(keyed, tmp_path)
     stocked.refuse.add(47044)
     async with served(p) as link:
         assert (await act(link, "dhw/block", "activate")).stage == "device_refused"
@@ -1995,11 +2032,11 @@ async def test_a_block_the_pump_refuses_keeps_nothing(stocked: SimPump, gateway:
 
 
 async def test_a_block_activated_again_and_refused_keeps_what_to_restore(
-    stocked: SimPump, gateway: Gateway
+    stocked: SimPump, keyed: Gateway, tmp_path: Path
 ) -> None:
     """Still activated when activated again (after a restart, say): a refusal then leaves it
     activated, and what its release restores is still the start found before it."""
-    p = plugin(gateway)
+    p = await over_the_protocol(keyed, tmp_path)
     async with served(p) as link:
         await act(link, "dhw/block", "activate")
         stocked.refuse.add(47044)
@@ -2009,11 +2046,11 @@ async def test_a_block_activated_again_and_refused_keeps_what_to_restore(
 
 
 async def test_a_stray_block_that_cant_be_restored_stops_the_next(
-    stocked: SimPump, gateway: Gateway
+    stocked: SimPump, keyed: Gateway, tmp_path: Path
 ) -> None:
     """Activated on Normal, the mode now Economy: if Normal's start can't be restored, Economy's
     isn't lowered, and the block stays on Normal's, to be restored later."""
-    p = plugin(gateway)
+    p = await over_the_protocol(keyed, tmp_path)
     async with served(p) as link:
         await act(link, "dhw/block", "activate")
         stocked.registers[47041] = 0
@@ -2069,27 +2106,27 @@ async def test_a_block_activated_again_the_failsafe_wont_arm_stays_as_it_was(
 
 
 async def test_a_stray_block_restored_meanwhile_isnt_written_again(
-    stocked: SimPump, gateway: Gateway
+    stocked: SimPump, keyed: Gateway, tmp_path: Path
 ) -> None:
     """Activated on Normal, someone set Normal's start, and the mode went to Economy: only
     Economy's start is written, and Normal's is left as they set it."""
-    p = plugin(gateway)
+    p = await over_the_protocol(keyed, tmp_path)
     async with served(p) as link:
         await act(link, "dhw/block", "activate")
         stocked.registers[47044] = 460
         stocked.registers[47041] = 0
         assert (await act(link, "dhw/block", "activate")).stage == "device_accepted"
     assert [r for r, _ in stocked.taken_writes] == [47044, 47045]
-    assert (stocked.registers[47044], stocked.registers[47045]) == (460, PLAIN)
+    assert (stocked.registers[47044], stocked.registers[47045]) == (460, UNTIMED)
     assert p.blocks == {"hp1/dhw/block": {"register": 47045, "value": 42.0, "mode": 0}}
 
 
 async def test_a_block_isnt_activated_on_a_mode_or_start_it_cant_read(
-    stocked: SimPump, gateway: Gateway, monkeypatch: pytest.MonkeyPatch
+    stocked: SimPump, keyed: Gateway, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The mode says which start the block lowers, and the start what its release
     restores: unread, or no good value, nothing is written."""
-    p = plugin(gateway)
+    p = await over_the_protocol(keyed, tmp_path)
     read = p._read
 
     async def mode_unread(register: int, after: float | None = None) -> tuple[int, int] | None:
@@ -2109,10 +2146,12 @@ async def test_a_block_isnt_activated_on_a_mode_or_start_it_cant_read(
     assert p.blocks == {}
 
 
-async def test_a_setting_writes_only_its_own_registers(stocked: SimPump, gateway: Gateway) -> None:
+async def test_a_setting_writes_only_its_own_registers(
+    stocked: SimPump, keyed: Gateway, tmp_path: Path
+) -> None:
     """The last check before a write: a register outside the setting, one never written, or a
     value the register can't take is refused, and nothing is sent; nor without a route."""
-    p = plugin(gateway)
+    p = await over_the_protocol(keyed, tmp_path)
     async with served(p):
         spec = p._specs()["hp1/cs1/heating.offset"]
         with pytest.raises(plugin_module.Refused, match="isn't one hp1/cs1/heating"):
@@ -2123,11 +2162,11 @@ async def test_a_setting_writes_only_its_own_registers(stocked: SimPump, gateway
         )
         with pytest.raises(plugin_module.Refused, match="47137 is never written"):
             await p._write(wider, 47137, 1)
-        with pytest.raises(plugin_module.Refused):
+        with pytest.raises(plugin_module.Refused, match="outside the register's range"):
             await p._write(spec, 47011, 99)
     assert stocked.taken_writes == []
     with pytest.raises(plugin_module.Refused, match="not connected"):
-        await plugin(gateway)._send_write(47011, 0)
+        await (await over_the_protocol(keyed, tmp_path))._send_write(47011, 0)
 
 
 async def test_another_clients_write_is_reported(stocked: SimPump, gateway: Gateway) -> None:
@@ -2135,8 +2174,7 @@ async def test_another_clients_write_is_reported(stocked: SimPump, gateway: Gate
     other = OtherClient("127.0.0.1", gateway.ports["read"], gateway.ports["write"])
     await other.start()
     try:
-        async with served(plugin(gateway), events) as link:
-            await act(link, "cs1/heating.offset", "set", {"value": 1})
+        async with served(plugin(gateway), events):
             other.write(47011, 0xFFFF_FFFE)
             await until(lambda: any(isinstance(e, ForeignWrite) for e in events))
             await asyncio.sleep(0.3)
@@ -2208,12 +2246,12 @@ async def test_another_clients_value_ends_a_hold_and_disarms_its_entries(
 
 
 async def test_a_persons_write_of_the_pumps_own_settings(
-    stocked: SimPump, gateway: Gateway
+    stocked: SimPump, keyed: Gateway, tmp_path: Path
 ) -> None:
     """Any writable register, even one no setting writes, read back though no point describes
     it; never the word order, a register a block has activated, or a value it doesn't take."""
     stocked.registers[47134] = 0  # the hot-water period, as NibePi's learning left it
-    p = plugin(gateway)
+    p = await over_the_protocol(keyed, tmp_path)
     async with served(p) as link:
         assert "write" in p.features
 
@@ -2247,8 +2285,8 @@ async def test_writes_wait_for_a_route_that_has_them() -> None:
     assert "write" not in s.features
 
 
-async def test_nothing_is_written_unasked(stocked: SimPump, gateway: Gateway) -> None:
-    async with served(plugin(gateway)):
+async def test_nothing_is_written_unasked(stocked: SimPump, keyed: Gateway, tmp_path: Path) -> None:
+    async with served(await over_the_protocol(keyed, tmp_path)):
         stocked.registers[47041] = 0  # what the block follows changes
         await asyncio.sleep(2.0)
     assert stocked.taken_writes == []
@@ -2284,22 +2322,29 @@ async def daemon(
     settings: dict[str, Any],
     started: Any,
     prepare: Any = None,
+    *,
+    plain: bool = False,
 ) -> None:
+    """Thermaestro run against the gateway: over the Thermaestro gateway protocol, with its
+    key, or over plain NibeGW."""
     lay = Layout(tmp_path / "config", tmp_path / "state")
     lay.config.mkdir()
     lay.startup.write_text(
         f'[web]\nlisten = "127.0.0.1"\nport = {free_port()}\nhttps_port = {free_port()}\n'
     )
     lay.state.mkdir(mode=0o700)
+    route: dict[str, Any] = {"host": "127.0.0.1", "read_port": gateway.ports["read"]}
+    if plain:
+        route["write_port"] = gateway.ports["write"]
+    else:
+        await SecretStore(lay.secrets).set("nibe.psk", TEST_PSK.hex())
+        route |= {
+            "protocol": "thermaestro-gw",
+            "control_port": gateway.ports["control"],
+            "psk": "nibe.psk",
+        }
     async with await Database.open(lay.database) as db:
-        gw = config(gateway)
-        await db.put(
-            Plugin(
-                plugin="nibe",
-                config={"host": gw.host, "read_port": gw.read_port, "write_port": gw.write_port},
-            ),
-            "pump",
-        )
+        await db.put(Plugin(plugin="nibe", config=route), "pump")
         # The household has confirmed the pump's built-in schedule and price adaption are off.
         confirmed = {f"pump:hp1/{lv}": (SCHEDULE, PRICED) for lv in settings}
         await db.put(
@@ -2314,7 +2359,8 @@ async def daemon(
         return NibePlugin(
             NibeGateway.model_validate(dict(context.config)),
             state=context.state,
-            transport_config={"plain_config": FAST_PLAIN},
+            secrets=context.secrets,
+            transport_config={"plain_config": FAST_PLAIN} if plain else {"tgw_config": FAST_TGW},
             identify_timeout_s=5,
             health_interval_s=0.5,
         )
@@ -2336,7 +2382,7 @@ async def daemon(
 
 
 async def test_the_executor_active_and_restoring(
-    stocked: SimPump, gateway: Gateway, tmp_path: Path
+    stocked: SimPump, keyed: Gateway, tmp_path: Path
 ) -> None:
     outcomes: dict[str, str] = {}
 
@@ -2358,7 +2404,7 @@ async def test_the_executor_active_and_restoring(
 
     await daemon(
         tmp_path,
-        gateway,
+        keyed,
         {
             "cs1/heating.offset": "control",
             "dhw/block": "control",
@@ -2380,7 +2426,7 @@ async def test_the_executor_active_and_restoring(
 
 
 async def test_the_room_control_must_be_off(
-    stocked: SimPump, gateway: Gateway, tmp_path: Path
+    stocked: SimPump, keyed: Gateway, tmp_path: Path
 ) -> None:
     stocked.registers[47394] = 1
     outcomes: list[str] = []
@@ -2391,8 +2437,28 @@ async def test_the_room_control_must_be_off(
         )
         outcomes.append(f"{result.outcome}: {result.detail}")
 
-    await daemon(tmp_path, gateway, {"cs1/heating.offset": "control"}, started)
+    await daemon(tmp_path, keyed, {"cs1/heating.offset": "control"}, started)
     assert outcomes == ["refused: hp1/cs1/x.nibe.47394 == 0 doesn't hold"]
+    assert stocked.taken_writes == []
+
+
+async def test_over_plain_nibegw_shadow_decides_and_active_is_refused(
+    stocked: SimPump, gateway: Gateway, tmp_path: Path
+) -> None:
+    """Shadow decides on what plain NibeGW offers, as it would over a gateway that can make
+    the change, so it can be tried out; Active is refused, with why, and nothing written."""
+    outcomes: list[str] = []
+
+    async def started(core: Core) -> None:
+        for setting in ("cs1/heating.offset", "dhw/mode"):
+            params: dict[str, Value] = {"value": -1 if "offset" in setting else "eco"}
+            result = await core.executor.act(f"pump:hp1/{setting}", "set", params, who="planner")
+            outcomes.append(f"{result.outcome}: {result.detail}")
+
+    modes = {"cs1/heating.offset": "shadow", "dhw/mode": "control"}
+    await daemon(tmp_path, gateway, modes, started, plain=True)
+    assert outcomes[0].startswith("shadowed")
+    assert outcomes[1] == f"refused: {plugin_module.PLAIN_READS_ONLY}"
     assert stocked.taken_writes == []
 
 
@@ -2418,7 +2484,7 @@ async def test_shadow_sends_nothing(stocked: SimPump, gateway: Gateway, tmp_path
         "auxiliary/stop_temp",
         "auxiliary/max_power",
     )
-    await daemon(tmp_path, gateway, dict.fromkeys(shadow, "shadow"), started)
+    await daemon(tmp_path, gateway, dict.fromkeys(shadow, "shadow"), started, plain=True)
     assert outcomes == ["shadowed"] * 5
     assert stocked.taken_writes == []
 
@@ -2442,7 +2508,7 @@ def test_settings_tried_on_a_pump_are_verified_on_that_model_and_firmware_only()
 
 
 async def test_a_pool_block_left_by_an_earlier_version_is_released(
-    stocked: SimPump, gateway: Gateway, tmp_path: Path
+    stocked: SimPump, keyed: Gateway, tmp_path: Path
 ) -> None:
     """An earlier version switched pool heating off and kept the block: the setting is offered
     again for its release only, and goes once released. Switched on meanwhile by someone
@@ -2453,7 +2519,7 @@ async def test_a_pool_block_left_by_an_earlier_version_is_released(
             await state.save({"blocks": {"hp1/pool1/block": {"register": 48094, "value": 1}}})
             stocked.registers[48094] = meanwhile
             stocked.taken_writes.clear()
-            p = plugin(gateway, state)
+            p = await over_the_protocol(keyed, tmp_path, state)
             async with served(p) as link:
                 offered = {lv.path for lv in (await link.describe(timeout=5)).settings}
                 assert "hp1/pool1/block" in offered
@@ -2471,7 +2537,7 @@ async def test_a_pool_block_left_by_an_earlier_version_is_released(
 
 
 async def test_an_upgrade_puts_back_a_pool_block_an_earlier_version_left(
-    stocked: SimPump, gateway: Gateway, tmp_path: Path
+    stocked: SimPump, keyed: Gateway, tmp_path: Path
 ) -> None:
     """Thermaestro stopped uncleanly with pool heating switched off, and starts again as a
     version without the pool block: the active claim and the plugin's block both settle, the
@@ -2497,7 +2563,7 @@ async def test_an_upgrade_puts_back_a_pool_block_an_earlier_version_left(
 
         (tmp_path / str(meanwhile)).mkdir()
         await daemon(
-            tmp_path / str(meanwhile), gateway, {"pool1/block": "control"}, started, left_active
+            tmp_path / str(meanwhile), keyed, {"pool1/block": "control"}, started, left_active
         )
         assert stocked.registers[48094] == 1
         assert [(r, v) for r, v in stocked.taken_writes] == ([(48094, 1)] if meanwhile == 0 else [])
