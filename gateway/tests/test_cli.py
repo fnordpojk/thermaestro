@@ -15,7 +15,9 @@ def test_defaults() -> None:
     }
     assert config.psk is None
     assert config.sources is None
+    assert config.rtscts is False
     assert level == "INFO"
+    assert parse(["/dev/ttyUSB0", "--rtscts"])[0].rtscts is True
 
 
 def test_ports_can_be_turned_off_and_constants_replaced() -> None:

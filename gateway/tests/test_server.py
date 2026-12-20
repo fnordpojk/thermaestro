@@ -1,6 +1,7 @@
 """The whole gateway, with a simulated pump on a pseudo-terminal and UDP clients on localhost."""
 
 import asyncio
+import termios
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from pathlib import Path
@@ -149,6 +150,23 @@ async def test_a_keyed_gateway_from_its_command_line_takes_no_plain_write(
     await gw.start()
     try:
         assert set(gw.ports) == {"read", "control"}
+    finally:
+        await gw.close()
+
+
+@pytest.mark.parametrize(("extra", "flow_control"), [([], False), (["--rtscts"], True)])
+async def test_hardware_flow_control_is_set_on_the_port_only_when_asked(
+    pump: Pump, extra: list[str], flow_control: bool
+) -> None:
+    """Some RS-485 adapters are wired for RTS/CTS; on one that isn't, flow control can hold
+    the replies to the pump back, so it is on only when asked for."""
+    config, _ = parse([pump.path, *extra])
+    gw = Gateway(replace(config, listen="127.0.0.1", read_port=0, write_port=0, control_port=0))
+    await gw.start()
+    try:
+        assert gw._serial is not None
+        cflag = termios.tcgetattr(gw._serial.fileno())[2]
+        assert bool(cflag & termios.CRTSCTS) is flow_control
     finally:
         await gw.close()
 

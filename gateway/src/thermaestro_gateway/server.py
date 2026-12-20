@@ -31,6 +31,8 @@ TICK_S = 0.1
 @dataclass(frozen=True, slots=True)
 class Config:
     serial_port: str
+    rtscts: bool = False
+    """Hardware flow control on the serial port, for an adapter wired for it."""
     listen: str = "0.0.0.0"  # noqa: S104  # a gateway serves the LAN
     read_port: int | None = 9999
     """The plain NibeGW read port; None disables it, 0 picks a free port (tests)."""
@@ -129,7 +131,13 @@ class Gateway:
     async def start(self) -> None:
         loop = asyncio.get_running_loop()
         # The serial port first: if it can't be opened, nothing else has been.
-        self._serial = serial.Serial(self.config.serial_port, BAUD, timeout=0, write_timeout=1)
+        self._serial = serial.Serial(
+            self.config.serial_port,
+            BAUD,
+            timeout=0,
+            write_timeout=1,
+            rtscts=self.config.rtscts,
+        )
         for name, port in (
             ("read", self.config.read_port),
             ("write", self.config.write_port if self.config.takes_plain_writes else None),

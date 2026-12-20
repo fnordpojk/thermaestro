@@ -39,6 +39,11 @@ def _port(value: int) -> int | None:
 def parse(argv: list[str] | None = None) -> tuple[Config, str]:
     ap = argparse.ArgumentParser(prog="thermaestro-gateway", description=__doc__)
     ap.add_argument("serial_port", help="the RS485 adapter, e.g. /dev/ttyUSB0 or /dev/serial0")
+    ap.add_argument(
+        "--rtscts",
+        action="store_true",
+        help="hardware flow control (RTS/CTS) on the serial port, for an adapter that needs it",
+    )
     ap.add_argument("--listen", default="0.0.0.0", help="address to listen on")  # noqa: S104
     ap.add_argument("--read-port", type=int, default=9999, help="plain NibeGW read port, 0 = off")
     ap.add_argument(
@@ -107,6 +112,7 @@ def parse(argv: list[str] | None = None) -> tuple[Config, str]:
             ap.error(f"{args.psk_file} must hold 32 bytes as 64 hex digits")
     config = Config(
         serial_port=args.serial_port,
+        rtscts=args.rtscts,
         listen=args.listen,
         read_port=_port(args.read_port),
         write_port=_port(args.write_port if args.write_port is not None else 0 if psk else 10000),
