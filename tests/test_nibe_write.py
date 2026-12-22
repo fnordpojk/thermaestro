@@ -1636,14 +1636,16 @@ async def test_a_release_in_another_mode_is_read_on_the_start_it_restores(
         stocked.registers[47041] = mode
         await until(lambda: p._samples[47041].words[0] & 0xFF == mode)
         stocked.not_retained.add(47044)
-        asked = datetime.now(UTC)
-        assert (await act(link, "dhw/block", "release")).stage == "device_accepted"
-        (held,) = (await link.read([point], after=asked, timeout=60)).values
+        # Asked as the core asks, after the pump accepted the release: a reading taken
+        # before then may be one from before the release reached the pump.
+        fate = await act(link, "dhw/block", "release")
+        assert fate.stage == "device_accepted"
+        (held,) = (await link.read([point], after=fate.t, timeout=60)).values
         assert (held.value, held.quality) == (True, "good")
         stocked.not_retained.clear()
-        asked = datetime.now(UTC)
-        assert (await act(link, "dhw/block", "release")).stage == "device_accepted"
-        (held,) = (await link.read([point], after=asked, timeout=60)).values
+        fate = await act(link, "dhw/block", "release")
+        assert fate.stage == "device_accepted"
+        (held,) = (await link.read([point], after=fate.t, timeout=60)).values
         assert (held.value, held.quality) == (False, "good")
         assert p.blocks == {}
     assert stocked.registers[47044] == 450
