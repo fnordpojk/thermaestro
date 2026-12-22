@@ -556,7 +556,11 @@ class NibePlugin:
         the same write, and its fail-safe timeout entries are disarmed, so a timeout of this
         plugin's never writes over that value. The block's own value, or the one its release
         restores (a fail-safe timeout's restore, which its report says), changes nothing
-        here."""
+        here. Nor does any over a route that only reads (plain NibeGW): what it shows may be a
+        write from before the block, or this plugin's own, come in late, as the core takes
+        it too."""
+        if self._reads_only():
+            return
         spec = self._specs().get(path)
         stored = self.blocks.get(path)
         if spec is None or stored is None or int(stored["register"]) != register:

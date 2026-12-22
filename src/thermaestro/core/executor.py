@@ -1661,8 +1661,15 @@ class Executor:
             return
         if not isinstance(message, ForeignWrite):
             return
+        # Over a route that can't tell (`checkable`), a write it shows may be one from before
+        # the change, or Thermaestro's own, come in late: it ends nothing, as no reading does.
         for ref, claim in self.claims.items():
-            if split(ref)[0] != instance or claim.mode != "control" or claim.drift is not None:
+            if (
+                split(ref)[0] != instance
+                or claim.mode != "control"
+                or claim.drift is not None
+                or not self.checkable(ref)
+            ):
                 continue
             setting = self.setting(ref)
             if setting is not None and claim.changed and message.datapoint in setting.touches:
@@ -1868,7 +1875,9 @@ class Executor:
         restore it, unless someone changed it since. Only a reading taken in this run says
         so: a plugin may send one taken before, which says nothing of what the earlier run
         changed. A change that was in flight was taken if the device reads it; where it
-        can't be read, it is taken as taken, so it is restored either way. The planner then
+        can't be read, it is taken as taken, so it is restored either way. Over a route that
+        can't tell (`checkable`), one a reading could tell stays in flight, and is restored
+        once a route that can reads which it is. The planner then
         sets what it wants again. A change sent in this run meanwhile is newer than what the
         earlier run left: it stands, and is restored as any other.
 
@@ -1924,7 +1933,7 @@ class Executor:
                     if done:
                         return
                     read = True  # still as left: a change since releases it (`_on_value`)
-            elif pending is not None:
+            elif pending is not None and not _readable(setting, pending["op"]):
                 claim.pending = None
                 self._assume(claim, pending["op"], pending["params"])
             why = "Thermaestro restarted without restoring this"

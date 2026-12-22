@@ -724,6 +724,66 @@ async def test_a_change_over_a_route_that_cant_tell_isnt_checked_by_a_reading(
         assert not r.executor.all_restored([OFFSET])
 
 
+async def test_a_change_in_flight_waits_over_a_route_that_cant_tell(tmp_path: Path) -> None:
+    """A change whose fate isn't known, left by a run over a route that could tell: a restart
+    over one that can't (plain NibeGW) keeps it in flight, as what was set before it, and
+    doesn't take it as taken. A route that can tell then reads which it is, and restores."""
+    modes: dict[str, SettingMode] = {OFFSET: "control"}
+    async with rig(tmp_path, modes, act_timeout_s=0.3) as r:
+        await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
+        r.device.quiet = True  # no reading comes to say what became of the next
+        r.device.stalled.add("hp1/offset")  # not taken, and never answered
+        r.clock[0] += 3600  # past the shortest time between two changes
+        lost = await r.executor.act(OFFSET, "set", {"value": 5}, who="planner")
+        assert lost.outcome == "timeout"
+        claim = r.executor.claims[OFFSET]
+        assert (claim.last, claim.pending) == (2, {"op": "set", "params": {"value": 5}})
+    device = r.device
+    device.quiet = False
+    device.stalled.clear()
+    device.transport = Promises(fate="best_effort", ack=Ack(means="accepted"))
+    device.refused = {"hp1/offset"}  # as such a route refuses every change
+    async with rig(tmp_path, modes, device) as r:
+        await until(lambda: any(e["what"] == "setting.restore" for e in audited(r)))
+        await asyncio.sleep(0.3)  # and readings pushed meanwhile
+        claim = r.executor.claims[OFFSET]
+        assert (claim.last, claim.pending, claim.drift) == (
+            2,
+            {"op": "set", "params": {"value": 5}},
+            None,
+        )
+        assert not r.executor.all_restored([OFFSET])
+    device.transport = Promises(fate="exact", ack=Ack(means="accepted"))
+    device.refused.clear()
+    async with rig(tmp_path, modes, device) as r:
+        claim = r.executor.claims[OFFSET]
+        await until(lambda: not claim.changed)
+        assert (claim.drift, claim.pending) == (None, None)
+        assert device.registers["x.fake.offset"] == -4
+
+
+async def test_over_a_route_that_cant_tell_no_write_it_sees_ends_what_is_to_restore(
+    tmp_path: Path,
+) -> None:
+    """A write of another client's, as such a route shows it, may be one from before the
+    change, or Thermaestro's own, come in late: it ends nothing, as no reading does there."""
+    modes: dict[str, SettingMode] = {BLOCK: "control", OFFSET: "control"}
+    async with rig(tmp_path, modes) as r:
+        await r.executor.act(BLOCK, "activate", who="planner")
+        await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
+    device = r.device
+    device.transport = Promises(fate="best_effort", ack=Ack(means="accepted"))
+    device.refused = {"hp1/block", "hp1/offset"}
+    async with rig(tmp_path, modes, device) as r:
+        await device.someone_writes("x.fake.start", 44, tell=True)
+        await device.someone_writes("x.fake.offset", 2, tell=True)
+        await asyncio.sleep(0.3)
+        block, offset = r.executor.claims[BLOCK], r.executor.claims[OFFSET]
+        assert (block.active, block.drift) == (True, None)
+        assert (offset.last, offset.drift) == (2, None)
+        assert not r.executor.all_restored([BLOCK, OFFSET])
+
+
 async def test_leaving_control_restores_the_setting(tmp_path: Path) -> None:
     async with rig(tmp_path, {OFFSET: "control"}) as r:
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")

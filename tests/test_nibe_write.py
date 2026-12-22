@@ -315,6 +315,31 @@ async def test_over_plain_nibegw_a_block_released_before_stays_whatever_it_reads
     assert stocked.taken_writes == []
 
 
+async def test_over_plain_nibegw_a_write_seen_ends_no_block(
+    stocked: SimPump, gateway: Gateway, tmp_path: Path
+) -> None:
+    """Activated before a restart, over a route that could tell: over plain NibeGW a write of
+    the register seen there may be one from before the block, or this plugin's own, come in
+    late. It is reported, and the block stays this plugin's, to restore."""
+    events: list[object] = []
+    other = OtherClient("127.0.0.1", gateway.ports["read"], gateway.ports["write"])
+    await other.start()
+    try:
+        async with await Database.open(tmp_path / "db.sqlite") as db:
+            state = PluginStore(db, "pump")
+            active = {"register": 47044, "value": 45.0, "mode": 1}
+            await state.save({"blocks": {"hp1/dhw/block": active}})
+            p = plugin(gateway, state)
+            async with served(p, events):
+                other.write(47044, 400)
+                await until(lambda: any(isinstance(e, ForeignWrite) for e in events))
+                await asyncio.sleep(0.3)
+                assert p.blocks == {"hp1/dhw/block": active}
+            assert (await state.load())["blocks"] == {"hp1/dhw/block": active}
+    finally:
+        other.close()
+
+
 async def test_over_the_gateway_protocol(
     stocked: SimPump, gateway_with_psk: Gateway, tmp_path: Path
 ) -> None:
