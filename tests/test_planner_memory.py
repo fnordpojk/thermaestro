@@ -225,6 +225,7 @@ async def test_the_offset_stays_within_three_steps_behind_plain_nibegw(tmp_path:
         found = p._setting_state("dev", ref, offset, Control())
         assert (found.low, found.high, found.current) == (-7, -1, -6)
         assert not found.failsafe
+        assert found.changed
         found = p._setting_state("dev", ref, offset, Control(), failsafe=True)
         assert (found.low, found.high, found.current) == (-10, 10, -6)
         assert found.failsafe

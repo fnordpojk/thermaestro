@@ -392,10 +392,14 @@ def _pools(plan: Plan, problem: Problem, now: Now) -> list[Decision]:
 
 
 def _changed(setting: SettingState) -> bool:
-    return setting.active or (
-        setting.current is not None
-        and setting.baseline is not None
-        and _number(setting.current) != _number(setting.baseline)
+    return (
+        setting.changed
+        or setting.active
+        or (
+            setting.current is not None
+            and setting.baseline is not None
+            and _number(setting.current) != _number(setting.baseline)
+        )
     )
 
 

@@ -81,6 +81,9 @@ class SettingState:
     baseline: Value | None = None
     """What it was found at; the device's value before Thermaestro takes control of it."""
     active: bool = False
+    changed: bool = False
+    """Whether the device may differ from how it was found because of Thermaestro, by what the
+    write path stored: also while a change's result isn't known, whatever `current` reads."""
     hold_until: datetime | None = None
     """Until when a new value would be refused: the least time between two changes."""
     failsafe: bool = False

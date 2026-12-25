@@ -214,6 +214,18 @@ def test_the_auxiliary_is_kept_off_where_the_plan_needs_none() -> None:
     assert decide(plan, pump, now(settings={stop.ref: stop})) == []
 
 
+def test_the_auxiliarys_power_with_an_unknown_change_is_restored() -> None:
+    """It reads as found, but a change of it may yet take: restored all the same."""
+    power = SettingState(
+        "pump:hp1/auxiliary/max_power", "setting", low=0, high=9, step=1, current=9, baseline=9
+    )
+    p = Problem((Slot(T0.timestamp()),) * 4, auxiliary=Auxiliary(kw=6.0, policy="pump"))
+    plan = Plan(True, systems={"pump:hp1/cs1": SystemPlan("pump:hp1/cs1", auxiliary_kw=[0.0])})
+    assert decide(plan, p, now(settings={power.ref: power})) == []
+    [d] = decide(plan, p, now(settings={power.ref: replace(power, changed=True)}))
+    assert (d.setting, d.op) == (power.ref, "restore")
+
+
 def test_a_pool_heats_when_the_plan_heats_it() -> None:
     scope = "pump:hp1/pool1"
     start = SettingState(f"{scope}/start_temp", "setting", low=5, high=35, step=0.5, current=22)

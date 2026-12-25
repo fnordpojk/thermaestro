@@ -45,11 +45,12 @@ class Nothing:
 
 
 def looked(tanks: set[str], at: datetime) -> Any:
-    """Two climate systems, only the first with a heating offset Thermaestro may set."""
+    """Two climate systems, only the first with a heating offset Thermaestro may set; each
+    tank's block it may set too."""
     return SimpleNamespace(
         tanks=dict.fromkeys(tanks),
         caps=SimpleNamespace(systems=dict.fromkeys([SYSTEM, "pump:hp1/cs2"])),
-        settings={OFFSET: None},
+        settings=dict.fromkeys([OFFSET, *(f"{tank}/block" for tank in tanks)]),
         now=at,
         zone="Europe/Stockholm",
     )
@@ -101,3 +102,14 @@ async def test_a_tank_come_since_the_last_look_is_looked_at_again(tmp_path: Path
         assert await p.check() is planned
         assert rounds == [True]
         assert checking.managed == [(frozenset({BLOCK, OFFSET}), NOW.timestamp())]
+
+
+async def test_a_block_the_round_had_no_say_in_isnt_said_to_be_managed(tmp_path: Path) -> None:
+    """Off, or released: the tank is there, but the round didn't decide on its block, and the
+    write path isn't told to leave it to the planner."""
+    async with await Database.open(tmp_path / "t.db") as db:
+        p, checking = planner(db, tmp_path, {TANK})
+        p.situation = looked({TANK}, NOW)
+        del p.situation.settings[BLOCK]
+        assert await p.check() is None
+        assert checking.managed == [(frozenset({OFFSET}), NOW.timestamp())]

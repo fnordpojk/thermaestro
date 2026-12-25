@@ -139,7 +139,7 @@ async def test_the_first_round_comes_once_the_plugins_are_up_not_at_the_next_slo
             looked = SimpleNamespace(
                 tanks={"pump:hp1/dhw": None},
                 caps=SimpleNamespace(systems={}),
-                settings={},
+                settings={"pump:hp1/dhw/block": None},
                 now=NOW,
                 zone=UTC,
             )

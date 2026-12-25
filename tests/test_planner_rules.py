@@ -1061,6 +1061,18 @@ def test_control_paused_restores_what_thermaestro_changed() -> None:
     assert rules.plan(situation(intents, temp=18.0, top=30.0)) == []
 
 
+def test_a_change_whose_result_isnt_known_is_restored_like_any_other() -> None:
+    """The offset reads as found, but a change of it is on its way or its answer was lost:
+    the device may have it yet, so a pause, or a room without a reading, restores it."""
+    unknown = SettingState(OFFSET, "setting", -10, 10, 1, current=0, baseline=0, changed=True)
+    paused = kinds.control_paused(NOW + timedelta(hours=2), principal="user:a", created=NOW)
+    for sit in (
+        situation([comfort_range(), paused], settings={OFFSET: unknown}),
+        situation([comfort_range()], temp=None, settings={OFFSET: unknown}),
+    ):
+        assert [(d.setting, d.op) for d in rules.plan(sit)] == [(OFFSET, "restore")]
+
+
 def test_a_spent_budget_leaves_only_the_top_ranks() -> None:
     expensive = prices(cheap_now=False)
     spent = rules.plan(
