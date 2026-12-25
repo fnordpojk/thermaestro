@@ -245,3 +245,48 @@ async def test_the_offset_stays_within_three_steps_behind_plain_nibegw(tmp_path:
         assert p._setting_state("dev", ref, offset, Control()).current == -8
         p._executor = cast(Any, SimpleNamespace(claims={}))
         assert p._setting_state("dev", ref, offset, Control()).current == -8
+
+
+async def test_a_pause_restores_a_change_whose_answer_was_lost(tmp_path: Path) -> None:
+    """The offset was sent +3 and the answer lost: the device last read as found, and may
+    have it yet. A pause restores it, by what is stored, not by what was read."""
+    from types import SimpleNamespace
+
+    from settingfake import SETTINGS
+    from test_planner_rules import NOW as THEN
+    from test_planner_rules import comfort_range, situation
+
+    from thermaestro.cap.model import Envelope
+    from thermaestro.core.executor import Claim
+    from thermaestro.intents import kinds
+    from thermaestro.planner import rules
+    from thermaestro.store import Control
+
+    offset = SETTINGS[0].model_copy(update={"path": "hp1/cs1/heating.offset"})
+    ref = f"{CS}/heating.offset"
+    async with await Database.open(tmp_path / "t.db") as db:
+        p = planner(db, tmp_path)
+        p._values.add(
+            "pump",
+            Envelope(
+                point="hp1/x.fake.offset",
+                value=0,
+                t_observed=NOW,
+                t_received=NOW,
+                quality="good",
+                source="measured",
+            ),
+        )
+        lost = Claim(ref, NOW.timestamp(), 0, "control")
+        lost.pending = {"op": "set", "params": {"value": 3}}
+        restored: dict[bool, list[tuple[str, str]]] = {}
+        for sent in (True, False):
+            p._executor = cast(Any, SimpleNamespace(claims={ref: lost}))
+            state = p._setting_state("pump", ref, offset, Control())
+            assert (state.current, state.baseline) == (0, 0)
+            until = THEN + timedelta(hours=2)
+            pause = kinds.control_paused(until, principal="user:a", created=THEN)
+            sit = situation([comfort_range(), pause], settings={ref: state})
+            restored[sent] = [(d.setting, d.op) for d in rules.plan(sit)]
+            lost.pending = None  # then: it never came, and nothing is changed
+        assert restored == {True: [(ref, "restore")], False: []}
