@@ -589,18 +589,36 @@ class Executor:
 
     async def set_mode(self, ref: str, mode: SettingMode, *, who: str) -> None:
         """Put a controlled setting Off, in Shadow or Active. Leaving Active restores it to
-        its original value; one that can't be yet stays as it is, pending, until it is."""
-        control = await self._control()
-        before = control.settings.get(ref, "off")
-        settings = {k: v for k, v in control.settings.items() if k != ref}
-        if mode != "off":
-            settings[ref] = mode
-        await self._db.put(control.model_copy(update={"settings": settings}))
-        await self._audit.record(
-            who, "setting.mode", details={"setting": ref, "from": before, "to": mode}
-        )
-        if before == "control" and mode != "control":
+        its original value; one that can't be yet stays as it is, pending, until it is.
+
+        The mode is changed on Control as stored then, so a change made to it meanwhile
+        stays. What is owed is the claim's: a claim changed in Active stays so, stored,
+        until it is restored, so Off or Shadow restores it whatever Control said before,
+        as after a change of mode cut short before its restore (a restart does too). Nor
+        does the restore wait on the audit log: should recording fail, the setting is
+        restored, and then the failure raised."""
+
+        def change(control: Control) -> Control:
+            settings = {k: v for k, v in control.settings.items() if k != ref}
+            if mode != "off":
+                settings[ref] = mode
+            return control.model_copy(update={"settings": settings})
+
+        stored, _ = await self._db.update(Control, change, Control())
+        before = stored.settings.get(ref, "off")
+        unrecorded: Exception | None = None
+        try:
+            await self._audit.record(
+                who, "setting.mode", details={"setting": ref, "from": before, "to": mode}
+            )
+        except Exception as e:  # noqa: BLE001 - raised once the setting is restored
+            unrecorded = e
+        claim = self.claims.get(ref)
+        owed = claim is not None and _owing(claim)
+        if mode != "control" and (before == "control" or owed):
             await self.restore(f"{who} took the controlled setting out of Active", [ref])
+        if unrecorded is not None:
+            raise unrecorded
         claim = self.claims.get(ref)
         if claim is not None and claim.mode != mode:
             if _owing(claim):
@@ -610,11 +628,14 @@ class Executor:
             await self._save(claim)
 
     async def confirm_off(self, ref: str, features: Collection[str], *, who: str) -> None:
-        """The household says these competing features of a controlled setting are switched off."""
-        control = await self._control()
-        confirmed = dict(control.confirmed_off)
-        confirmed[ref] = tuple(sorted(features))
-        await self._db.put(control.model_copy(update={"confirmed_off": confirmed}))
+        """The household says these competing features of a controlled setting are switched
+        off: changed on Control as stored then, so a change made to it meanwhile stays."""
+
+        def change(control: Control) -> Control:
+            confirmed = {**control.confirmed_off, ref: tuple(sorted(features))}
+            return control.model_copy(update={"confirmed_off": confirmed})
+
+        await self._db.update(Control, change, Control())
         await self._audit.record(
             who, "setting.confirm_off", details={"setting": ref, "features": sorted(features)}
         )

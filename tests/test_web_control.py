@@ -343,6 +343,30 @@ async def test_choosing_which_planner_drives(tmp_path: Path) -> None:
         assert 'action="/config/planner"' not in (await client.get("/setup/control")).text
 
 
+@pytest.mark.parametrize("first", ["mode", "planner"])
+async def test_a_setting_off_and_the_planner_chosen_at_once_are_both_kept(
+    tmp_path: Path, first: str
+) -> None:
+    """A setting switched Off and the optimizer chosen at the same moment: neither change
+    undoes the other, whichever comes first, so the setting doesn't go back to Active."""
+    async with site(tmp_path) as (r, _, client):
+        await r.db.put(Control(settings={OFFSET: "control"}))
+        headers = await login(client, "admin")
+        calls = {
+            "mode": lambda: client.put(
+                f"/api/v1/settings/{OFFSET}/mode", json={"mode": "off"}, headers=headers
+            ),
+            "planner": lambda: client.put(
+                "/api/v1/control/planner", json={"planner": "optimizer"}, headers=headers
+            ),
+        }
+        order = [first, *(k for k in calls if k != first)]
+        answers = await asyncio.gather(*(calls[k]() for k in order))
+        assert [a.status_code for a in answers] == [200, 200], [a.text for a in answers]
+        control = await r.db.get(Control) or Control()
+        assert (control.settings, control.planner) == ({}, "optimizer")
+
+
 class _NotPlannedYet:
     """A planner whose optimizer runs but hasn't planned a slot yet, as just after a start:
     no round, no situation, no notices."""

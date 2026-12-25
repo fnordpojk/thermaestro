@@ -1277,6 +1277,22 @@ class Database:
     async def put(self, config: Config, id: str = "") -> None:
         await self.run(lambda t: t.put(config, id))
 
+    async def update[S: Config](
+        self, model: type[S], change: Callable[[S], S], default: S, id: str = ""
+    ) -> tuple[S, S]:
+        """Change a configuration on what is stored as the change is made, in one
+        transaction, so one made meanwhile isn't undone: `change` gets what is stored
+        (`default` if nothing is) and gives what to store. Both, before and after. `change`
+        runs in the transaction: it only computes, never waits."""
+
+        def work(t: Transaction) -> tuple[S, S]:
+            before = t.get(model, id) or default
+            after = change(before)
+            t.put(after, id)
+            return before, after
+
+        return await self.run(work)
+
     async def delete(self, model: type[Config], id: str = "") -> bool:
         return await self.run(lambda t: t.delete(model, id))
 

@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager, closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from settingfake import SettingDevice
@@ -18,7 +19,7 @@ from thermaestro.cap.messages import Describe, FailsafeTriggered, Op
 from thermaestro.cap.model import Ack, Envelope, Promises, Value
 from thermaestro.core import AuditLog, Executor, Key, PluginHost, State, Values
 from thermaestro.core.events import Events
-from thermaestro.core.executor import _not_before, _Unrestored, left_changed
+from thermaestro.core.executor import TAKEN, _not_before, _Unrestored, left_changed
 from thermaestro.store import Control, Database, Plugin, SecretStore, SettingMode
 
 OFFSET = "dev:hp1/offset"
@@ -1484,6 +1485,104 @@ async def test_a_setting_taken_out_of_control_while_its_plugin_is_down_then_a_re
     async with rig(tmp_path, {}, device) as r:
         await until(lambda: not r.executor.claims[OFFSET].changed)
         assert device.registers["x.fake.offset"] == -4
+
+
+@pytest.mark.parametrize("first", ["off", "shadow", "confirm"])
+async def test_changes_to_control_made_at_once_are_all_kept(tmp_path: Path, first: str) -> None:
+    """Three people change Control at the same moment, each a different part of it: each
+    change is made on what is stored as it is made, so none undoes another, whichever comes
+    first, and all are there after a restart."""
+    modes: dict[str, SettingMode] = {OFFSET: "control", BLOCK: "control"}
+    async with rig(tmp_path, modes) as r:
+        changes = {
+            "off": lambda: r.executor.set_mode(OFFSET, "off", who="anna"),
+            "shadow": lambda: r.executor.set_mode(BLOCK, "shadow", who="ben"),
+            "confirm": lambda: r.executor.confirm_off("dev:hp1/mode", ["the schedule"], who="carl"),
+        }
+        order = [first, *(k for k in changes if k != first)]
+        await asyncio.gather(*(changes[k]() for k in order))
+    async with await Database.open(tmp_path / "t.db") as db:
+        control = await db.get(Control)
+    assert control is not None
+    assert control.settings == {BLOCK: "shadow"}
+    assert control.confirmed_off == {"dev:hp1/mode": ("the schedule",)}
+
+
+async def _changed(r: Rig, ref: str) -> None:
+    """Change a controlled setting in Active: activate the block, or set the offset to 2."""
+    if ref == BLOCK:
+        assert (await r.executor.act(BLOCK, "activate", who="planner")).outcome in TAKEN
+    else:
+        assert (await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")).outcome in TAKEN
+
+
+def _as_found(r: Rig, ref: str) -> bool:
+    if ref == BLOCK:
+        return r.device.active == set()
+    return r.device.registers["x.fake.offset"] == -4
+
+
+@pytest.mark.parametrize("ref", [OFFSET, BLOCK])
+async def test_taken_out_of_active_its_restore_doesnt_wait_on_the_audit_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ref: str
+) -> None:
+    """Off is stored, and the audit log fails to record it: the setting is restored all the
+    same, and the failure is still raised to whoever asked."""
+    async with rig(tmp_path, {ref: "control"}) as r:
+        await _changed(r, ref)
+        audit = r.executor._audit
+        record = audit.record
+
+        async def failing(who: str, what: str, **details: Any) -> None:
+            if what == "setting.mode":
+                raise OSError("no space left on the device")
+            await record(who, what, **details)
+
+        monkeypatch.setattr(audit, "record", failing)
+        with pytest.raises(OSError, match="no space left"):
+            await r.executor.set_mode(ref, "off", who="anna")
+        assert (await r.db.get(Control) or Control()).settings == {}
+        assert not r.executor.claims[ref].changed
+        assert _as_found(r, ref)
+
+
+@pytest.mark.parametrize("again", ["off", "restart"])
+@pytest.mark.parametrize("ref", [OFFSET, BLOCK])
+async def test_an_off_cut_short_is_restored_by_off_again_or_a_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ref: str, again: str
+) -> None:
+    """Off is stored, and the change is cut short before the setting is restored: Off again
+    restores it, though Control says Off already, as does a restart instead. What is owed is
+    the claim's, not what Control said before."""
+    async with rig(tmp_path, {ref: "control"}) as r:
+        await _changed(r, ref)
+        audit = r.executor._audit
+        record = audit.record
+        stuck = asyncio.Event()
+
+        async def hangs(who: str, what: str, **details: Any) -> None:
+            if what == "setting.mode":
+                stuck.set()
+                await asyncio.Event().wait()
+            await record(who, what, **details)
+
+        monkeypatch.setattr(audit, "record", hangs)
+        off = asyncio.create_task(r.executor.set_mode(ref, "off", who="anna"))
+        await stuck.wait()
+        off.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await off
+        monkeypatch.setattr(audit, "record", record)
+        assert (await r.db.get(Control) or Control()).settings == {}
+        assert r.executor.claims[ref].changed  # cut short before its restore
+        if again == "off":
+            await r.executor.set_mode(ref, "off", who="anna")
+            assert not r.executor.claims[ref].changed
+            assert _as_found(r, ref)
+            return
+    async with rig(tmp_path, {}, r.device) as r:
+        await until(lambda: not r.executor.claims[ref].changed)
+        assert _as_found(r, ref)
 
 
 async def test_a_watchdog_restore_that_failed_is_tried_again(tmp_path: Path) -> None:

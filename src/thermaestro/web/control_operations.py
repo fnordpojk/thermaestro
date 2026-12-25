@@ -511,18 +511,20 @@ class ControlOperations:
 
     async def set_planner(self, caller: "Caller", planner: str) -> None:
         """Let the rules or the optimizer drive. The optimizer drives only the intents whose
-        models have been validated; the rules the rest."""
+        models have been validated; the rules the rest. Changed on Control as stored then,
+        so a change made to it meanwhile (a setting switched Off) stays."""
         self._require(caller, "settings.control", step_up=True)
         if planner not in PLANNERS:
             raise AccountError(f"a planner is {' or '.join(PLANNERS)}")
-        control = await self.db.get(Control) or Control()
-        if control.planner == planner:
+        stored, _ = await self.db.update(
+            Control, lambda c: c.model_copy(update={"planner": planner}), Control()
+        )
+        if stored.planner == planner:
             return
-        await self.db.put(control.model_copy(update={"planner": planner}))
         await self.audit.record(
             caller.principal.name,
             "planner.choose",
-            details={"from": control.planner, "to": planner},
+            details={"from": stored.planner, "to": planner},
         )
 
     async def plan_ahead(self, caller: "Caller") -> dict[str, Any]:
