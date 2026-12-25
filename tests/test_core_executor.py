@@ -1523,26 +1523,35 @@ def _as_found(r: Rig, ref: str) -> bool:
 
 
 @pytest.mark.parametrize("ref", [OFFSET, BLOCK])
+@pytest.mark.parametrize("fails", ["the switch", "everything", "everything, once refused"])
 async def test_taken_out_of_active_its_restore_doesnt_wait_on_the_audit_log(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ref: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ref: str, fails: str
 ) -> None:
-    """Off is stored, and the audit log fails to record it: the setting is restored all the
-    same, and the failure is still raised to whoever asked."""
+    """Off is stored, and the audit log fails to record it, or to record anything, as with
+    a full disk: the setting is restored all the same, at once or, where the device refuses,
+    by a later try, and the failure is still raised to whoever asked."""
     async with rig(tmp_path, {ref: "control"}) as r:
         await _changed(r, ref)
         audit = r.executor._audit
         record = audit.record
 
         async def failing(who: str, what: str, **details: Any) -> None:
-            if what == "setting.mode":
+            if what == "setting.mode" or fails != "the switch":
                 raise OSError("no space left on the device")
             await record(who, what, **details)
 
         monkeypatch.setattr(audit, "record", failing)
+        if fails == "everything, once refused":
+            r.device.refused = {ref.partition(":")[2]}
         with pytest.raises(OSError, match="no space left"):
             await r.executor.set_mode(ref, "off", who="anna")
         assert (await r.db.get(Control) or Control()).settings == {}
-        assert not r.executor.claims[ref].changed
+        if r.device.refused:
+            assert r.executor.claims[ref].changed
+            r.device.refused = set()
+            await until(lambda: not r.executor.claims[ref].changed)
+        else:
+            assert (r.executor.claims[ref].changed, r.executor.claims[ref].mode) == (False, "off")
         assert _as_found(r, ref)
 
 

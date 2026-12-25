@@ -606,26 +606,27 @@ class Executor:
 
         stored, _ = await self._db.update(Control, change, Control())
         before = stored.settings.get(ref, "off")
-        unrecorded: Exception | None = None
+        failed: Exception | None = None
         try:
             await self._audit.record(
                 who, "setting.mode", details={"setting": ref, "from": before, "to": mode}
             )
         except Exception as e:  # noqa: BLE001 - raised once the setting is restored
-            unrecorded = e
+            failed = e
         claim = self.claims.get(ref)
         owed = claim is not None and _owing(claim)
         if mode != "control" and (before == "control" or owed):
-            await self.restore(f"{who} took the controlled setting out of Active", [ref])
-        if unrecorded is not None:
-            raise unrecorded
+            try:
+                await self.restore(f"{who} took the controlled setting out of Active", [ref])
+            except Exception as e:  # noqa: BLE001 - raised once the claim has its mode
+                failed = failed or e
         claim = self.claims.get(ref)
-        if claim is not None and claim.mode != mode:
-            if _owing(claim):
-                return
+        if claim is not None and claim.mode != mode and not _owing(claim):
             claim.mode = mode
             claim.active, claim.last, claim.last_t = False, None, None
             await self._save(claim)
+        if failed is not None:
+            raise failed
 
     async def confirm_off(self, ref: str, features: Collection[str], *, who: str) -> None:
         """The household says these competing features of a controlled setting are switched
