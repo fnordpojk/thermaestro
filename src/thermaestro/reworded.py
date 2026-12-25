@@ -141,7 +141,6 @@ REWORDED: dict[str, str] = {
     "nothing it could plan yet: every goal is with the rules": "nothing it could plan yet: every intent is with the rules",
     "off: the pump's own": "off: the pump's built-in",
     "put back as found": "restored to its original value",
-    "put back to %(value)s": "restored to %(value)s",
     "seen": "observed",
     "seen in its answers": "observed in its answers",
     "seen in running": "observed in operation",

@@ -45,10 +45,10 @@ async def confirm_off(request: Request, who: Logged, ref: str) -> Response:
 
 @router.post("/settings/{ref:path}/accept-drift")
 @action("setting.accept_drift")
-async def accept_drift(request: Request, who: Logged, ref: str) -> Response:
+async def accept_drift(request: Request, who: Logged, ref: str, drift: Text) -> Response:
     from .setup_pages import attempt
 
-    return await attempt(request, who, services(request).accept_drift(who, ref), "control")
+    return await attempt(request, who, services(request).accept_drift(who, ref, drift), "control")
 
 
 @router.post("/settings/{ref:path}/baseline")

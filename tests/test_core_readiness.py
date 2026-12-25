@@ -13,8 +13,8 @@ NOW = 2_000_000_000.0
 
 
 def executor(**kw: Any) -> Any:
-    state = {"planner": "running", "unrestored": 0, "in_flight": 0, "tasks_down": 0}
-    return SimpleNamespace(readiness=lambda: state | kw)
+    counts = dict.fromkeys(("unrestored", "restoring", "in_flight", "tasks_down"), 0)
+    return SimpleNamespace(readiness=lambda: {"planner": "running"} | counts | kw)
 
 
 def planner(age: float | None = 60.0, running: bool = True) -> Any:
@@ -67,6 +67,7 @@ async def test_ready_only_with_everything_running(tmp_path: Path) -> None:
             "history": "writing",
             "tasks_down": 0,
             "unrestored": 0,
+            "restoring": 0,
             "in_flight": 0,
         }
         assert ask(planner=planner(age=ROUND_S + 1))["ready"] is False  # no whole round
@@ -74,6 +75,8 @@ async def test_ready_only_with_everything_running(tmp_path: Path) -> None:
         assert ask(planner=planner(running=False))["tasks_down"] == 1
         assert ask(executor=executor(tasks_down=1))["ready"] is False  # a loop of the write path
         assert ask(executor=executor(unrestored=1))["ready"] is False
+        walking = ask(executor=executor(restoring=2))  # on their way back: nothing is wrong
+        assert (walking["ready"], walking["restoring"]) == (True, 2)
         down = cast(Any, SimpleNamespace(instances={"pump": pump(State.RESTARTING)}))
         assert ask(host=down)["devices_down"] == 1
         values.flushed = NOW - 181  # three of its periods and more

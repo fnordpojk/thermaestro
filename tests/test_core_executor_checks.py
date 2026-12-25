@@ -231,7 +231,8 @@ async def test_a_baseline_set_to_what_thermaestro_set_makes_it_as_found(tmp_path
 
 async def test_keeping_a_change_no_setting_has_is_nothing(tmp_path: Path) -> None:
     async with rig(tmp_path) as r:
-        await r.executor.accept_drift(OFFSET, who="anna")
+        refusal = await r.executor.accept_drift(OFFSET, "it reads 0, not 2 as set", who="anna")
+        assert refusal == "it isn't released: there is no change to keep"
         assert not any(e["what"] == "setting.drift_accepted" for e in audited(r))
 
 

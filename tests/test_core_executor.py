@@ -810,7 +810,8 @@ async def test_a_change_someone_else_made_lets_go_of_the_setting(tmp_path: Path)
         assert await r.executor.restore("Thermaestro is stopping") == {}
         assert r.device.registers["x.fake.offset"] == 0  # never written over
         await until(lambda: any(e["what"] == "setting.drift" for e in audited(r)))
-        await r.executor.accept_drift(OFFSET, who="anna")
+        kept = await r.executor.accept_drift(OFFSET, "it reads 0, not 2 as set", who="anna")
+        assert kept is None
         r.clock[0] += 901
         taken = await r.executor.act(OFFSET, "set", {"value": 1}, who="planner")
         assert taken.outcome == "verified"
@@ -1671,6 +1672,7 @@ async def test_how_the_write_path_stands(tmp_path: Path) -> None:
         assert r.executor.readiness() == {
             "planner": "not yet",
             "unrestored": 0,
+            "restoring": 0,
             "in_flight": 0,
             "tasks_down": 0,
         }
@@ -1681,7 +1683,13 @@ async def test_how_the_write_path_stands(tmp_path: Path) -> None:
         await until(
             lambda: (
                 r.executor.readiness()
-                == {"planner": "offline", "unrestored": 1, "in_flight": 0, "tasks_down": 0}
+                == {
+                    "planner": "offline",
+                    "unrestored": 1,
+                    "restoring": 0,
+                    "in_flight": 0,
+                    "tasks_down": 0,
+                }
             )
         )
 
@@ -1752,6 +1760,7 @@ async def test_a_restore_done_but_unanswered_is_resolved_by_reading(tmp_path: Pa
         assert r.executor.readiness() == {
             "planner": "not yet",
             "unrestored": 1,
+            "restoring": 0,
             "in_flight": 1,
             "tasks_down": 0,
         }

@@ -502,6 +502,89 @@ async def test_a_setting_its_route_offers_for_shadow_only(tmp_path: Path) -> Non
         assert (await r.db.get(Control) or Control()).settings == {OFFSET: "shadow"}
 
 
+async def test_a_setting_no_plugin_describes_can_still_be_switched_off(tmp_path: Path) -> None:
+    """Active, changed, and its plugin gone, or not describing it: it stays on the page, only
+    Off is taken, and it is restored once the plugin is back."""
+    async with site(tmp_path) as (r, _, client):
+        headers = await login(client, "admin")
+        await r.db.put(Control(settings={OFFSET: "control"}))
+        assert (await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")).outcome in (
+            "verified",
+            "delivered",
+        )
+        instance = r.host.instances["dev"]
+        await r.host.stop()
+        instance.described = None
+        r.host.instances.pop("dev")
+        rows = {lv["setting"]: lv for lv in (await client.get("/api/v1/settings")).json()}
+        assert list(rows) == [OFFSET]
+        row = rows[OFFSET]
+        assert (row["described"], row["mode"], row["standing"]) == (False, "control", "changed")
+        page = (await client.get("/setup/control")).text
+        assert "it can only be switched Off" in page
+        assert page.count('value="shadow" disabled') == 1
+        path = f"/api/v1/settings/{OFFSET}/mode"
+        refused = await client.put(path, json={"mode": "shadow"}, headers=headers)
+        assert refused.status_code == 400
+        assert (await r.db.get(Control) or Control()).settings == {OFFSET: "control"}
+        nothing = await client.put(
+            "/api/v1/settings/dev:hp1/nothing/mode", json={"mode": "off"}, headers=headers
+        )
+        assert nothing.status_code == 404
+        done = await client.put(path, json={"mode": "off"}, headers=headers)
+        assert done.status_code == 200, done.text
+        assert (await r.db.get(Control) or Control()).settings.get(OFFSET, "off") == "off"
+        assert r.device.registers["x.fake.offset"] == 2  # its device can't be reached yet
+        page = (await client.get("/setup/control")).text
+        assert "not restored to -4" in page
+        assert (await client.get("/plan")).status_code == 200
+
+
+async def test_the_control_page_says_how_a_setting_stands(tmp_path: Path) -> None:
+    """Restored only once it is; until then that it will be, and what the pump reads."""
+    async with site(tmp_path) as (r, _, client):
+        await login(client, "admin")
+        await r.db.put(Control(settings={OFFSET: "control"}))
+        await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
+        page = (await client.get("/setup/control")).text
+        assert "will be restored to -4" in page
+        assert "last read as 2" in page
+        r.device.refused.add("hp1/offset")
+        await r.executor.restore("no prices", [OFFSET])
+        page = (await client.get("/setup/control")).text
+        assert "not restored to -4" in page
+        assert "as it was found, or restored" not in page
+        r.device.refused.clear()
+        await r.executor.restore("no prices", [OFFSET])
+        page = (await client.get("/setup/control")).text
+        assert "as it was found, or restored" in page
+        assert "last read as -4" in page
+
+
+async def test_keeping_a_change_names_the_change(tmp_path: Path) -> None:
+    async with site(tmp_path) as (r, _, client):
+        headers = await login(client, "admin")
+        await r.db.put(Control(settings={OFFSET: "control"}))
+        await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
+        path = f"/api/v1/settings/{OFFSET}/accept-drift"
+        stale = await client.post(path, json={"drift": "it reads 0"}, headers=headers)
+        assert stale.status_code == 400
+        assert r.executor.claims[OFFSET].changed  # still to be restored
+        await asyncio.sleep(0.1)
+        await r.device.someone_writes("x.fake.offset", 0, tell=False)
+        async with asyncio.timeout(5):
+            while r.executor.claims[OFFSET].drift is None:
+                await asyncio.sleep(0.02)
+        drift = r.executor.claims[OFFSET].drift
+        page = (await client.get("/setup/control")).text
+        assert f'name="drift" value="{html.escape(drift or "")}"' in page
+        done = await form(
+            client, "/setup/control", f"/settings/{OFFSET}/accept-drift", drift=drift or ""
+        )
+        assert done.status_code == 303, done.text
+        assert OFFSET not in r.executor.claims
+
+
 async def test_the_household_sees_the_settings_but_cant_switch_them(tmp_path: Path) -> None:
     async with site(tmp_path) as (_, _, client):
         await login(client, "kid")

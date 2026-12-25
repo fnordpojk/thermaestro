@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Thermaestro 0.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-20 19:09+0100\n"
+"POT-Creation-Date: 2026-12-25 05:39+0100\n"
 "PO-Revision-Date: 2026-10-08 02:28+0200\n"
 "Last-Translator: \n"
 "Language: sv\n"
@@ -1658,6 +1658,9 @@ msgstr ""
 
 msgid "Its own control"
 msgstr "Egen styrning"
+
+msgid "Its plugin isn't describing this setting now: it can only be switched Off."
+msgstr "Tillägget beskriver inte den här inställningen just nu: den kan bara slås Av."
 
 msgid "Its rooms stayed in their comfort range throughout"
 msgstr "Rummen höll sig inom sitt komfortintervall hela tiden"
@@ -4199,6 +4202,9 @@ msgstr "larmas på"
 msgid "as NibePi had it; may be out of date"
 msgstr "som NibePi hade det; kan vara inaktuellt"
 
+msgid "as it was found, or restored"
+msgstr "som den var från början, eller återställd"
+
 msgid "as set in Home Assistant's MQTT integration"
 msgstr "som det är satt i Home Assistants MQTT-integration"
 
@@ -4251,6 +4257,10 @@ msgstr "tillsats"
 
 msgid "away until Sunday"
 msgstr "borta till söndag"
+
+#, python-format
+msgid "being restored to %(value)s"
+msgstr "håller på att återställas till %(value)s"
 
 msgid "blocked long enough: the pump may charge again"
 msgstr "spärrad länge nog: pumpen får ladda igen"
@@ -4556,6 +4566,9 @@ msgstr "orimligt"
 msgid "in Docker without a time zone set, usually UTC"
 msgstr "i Docker utan inställd tidszon, oftast UTC"
 
+msgid "in Shadow only: nothing was changed"
+msgstr "bara i Skugga: inget har ändrats"
+
 msgid "in a room"
 msgstr "i ett rum"
 
@@ -4601,6 +4614,9 @@ msgstr "dess husmodell har inte validerats"
 msgid "its offset isn't a controlled setting in use"
 msgstr "dess förskjutning är ingen inställning i bruk"
 
+msgid "its original value"
+msgstr "sitt ursprungliga värde"
+
 msgid "its standing loss and its week haven't been validated"
 msgstr "dess stilleståndsförlust och dess vecka har inte validerats"
 
@@ -4617,6 +4633,16 @@ msgstr "håller rummen nära %(temp)s °C"
 
 msgid "last heard"
 msgstr "senast hörd"
+
+#, python-format
+msgid "last read as %(value)s"
+msgstr "senast avläst som %(value)s"
+
+msgid "last read as activated"
+msgstr "senast avläst som aktiverad"
+
+msgid "last read as released"
+msgstr "senast avläst som släppt"
 
 #, python-format
 msgid "layer %(layer)s"
@@ -4769,6 +4795,10 @@ msgstr "inte höjd: %(why_label)s"
 msgid "not read yet"
 msgstr "inte läst än"
 
+#, python-format
+msgid "not restored to %(value)s yet: it is tried again"
+msgstr "inte återställd till %(value)s än: nya försök görs"
+
 msgid "not said yet"
 msgstr "inte angivet än"
 
@@ -4917,10 +4947,6 @@ msgstr "släppt"
 
 msgid "restarting"
 msgstr "startar om"
-
-#, python-format
-msgid "restored to %(value)s"
-msgstr "återställs till %(value)s"
 
 msgid "restored to its original value"
 msgstr "återställd till sitt ursprungliga värde"
@@ -5361,6 +5387,9 @@ msgstr "helger och helgdagar"
 msgid "what Thermaestro sets when it releases the setting; at first, the value it found"
 msgstr "det Thermaestro ställer in när det släpper inställningen; först det värde det hittade"
 
+msgid "what became of the last change isn't known yet"
+msgstr "vad som hände med den senaste ändringen är inte känt än"
+
 msgid "what its emitters give hasn't been validated"
 msgstr "vad dess radiatorer eller golv ger har inte validerats"
 
@@ -5372,6 +5401,10 @@ msgstr "dit värdena skickas"
 
 msgid "whether on different days"
 msgstr "om på olika dagar"
+
+#, python-format
+msgid "will be restored to %(value)s"
+msgstr "kommer att återställas till %(value)s"
 
 msgid "with a power limit only"
 msgstr "bara med en effektgräns"

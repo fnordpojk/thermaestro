@@ -199,11 +199,16 @@ async def write_device(
     return await services(request).write_device(who, instance, body.point, body.value, body.why)
 
 
+class Drift(BaseModel):
+    drift: str
+    """The change to keep, as `GET /settings` gave it."""
+
+
 @router.post("/settings/{ref:path}/accept-drift")
 @action("setting.accept_drift")
-async def accept_drift(ref: str, request: Request, who: Logged) -> dict[str, str]:
-    """Keep the change made elsewhere."""
-    await services(request).accept_drift(who, ref)
+async def accept_drift(ref: str, body: Drift, request: Request, who: Logged) -> dict[str, str]:
+    """Keep the change made elsewhere, that one only."""
+    await services(request).accept_drift(who, ref, body.drift)
     return {"status": "ok"}
 
 

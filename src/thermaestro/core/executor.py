@@ -32,6 +32,12 @@ included (a heating offset's step back too), first reads the device anew, and wa
 it can't be. A reading that doesn't say when the device took it may be from before the
 change, so it settles nothing, and never says someone else changed it.
 
+What is owed is told from what is stored, never from who asked: a setting changed in Active
+that Control says is Off or in Shadow is restored by the write path itself (`_modes`), also when
+the change of mode was cut short before its restore. A request reads the mode again just before
+its change is marked in flight, so one under way as the mode changes either isn't sent, or is
+there for the restore to find.
+
 A controlled setting is restored only once it is as found: a setting read back so, a block
 whose `held` point, read since its release, shows it gone, or, with no such point, released
 as the device accepted. One that isn't (its plugin down, the device refusing or not keeping
@@ -123,6 +129,9 @@ Thermaestro arms it: Shadow takes what it left as restored once Thermaestro has 
 longer."""
 ALIVE_S = 30.0
 """How often the write path stores that it is running, so a start knows how long it was away."""
+MODES_POLLS = 10
+"""How many polls between two looks at whether each claim has the mode Control stores: a change
+of mode sees to it by itself, so only one cut short waits for this."""
 RETRY_S = 10.0
 """How long a controlled setting that couldn't be restored waits to be tried again; each try
 that fails doubles it, up to the watchdog's period. Its plugin coming back tries it at once."""
@@ -208,6 +217,14 @@ ELSEWHERE = "the gateway's fail-safe timeout restored a value that isn't its bas
 AUTOMATIC = frozenset({"planner", "core", "mqtt"})
 """Principals that aren't a person acting: a controlled setting reserved for people is
 refused to them."""
+
+OUT_OF_ACTIVE = "the controlled setting was taken out of Active"
+MODE_CHANGED = "its mode was changed meanwhile"
+
+Standing = Literal["as_found", "changed", "restoring", "not_restored", "unknown"]
+"""How a controlled setting in Active, or on its way out of it, stands on the device: as it was
+found; changed, to be restored later; on its way back; not restored though it was tried or is
+overdue; or not known, a change's result not read yet."""
 
 OPS: dict[str, frozenset[str]] = {
     "setting": frozenset({"set"}),
@@ -344,6 +361,12 @@ class Executor:
         """Active blocks their plugin described anew whose move hasn't taken yet (`_move`)."""
         self._walking: dict[str, _Walk] = {}
         """Heating offsets walking back to their restore values, a step at a time (`_walk`)."""
+        self._leaving: dict[str, float] = {}
+        """Controlled settings changed in Active and taken out of it, not yet restored nor
+        walking back or tried again, by since when."""
+        self._reconciling: set[str] = set()
+        """What an earlier run left changed, while it is found out how it stands
+        (`_reconcile`)."""
         self._watched: set[str] = set()
         """What the watchdog restores, while it walks back: once all of it is as found, that
         is said."""
@@ -376,12 +399,14 @@ class Executor:
         await self._back_in_shadow()
         for ref, claim in self.claims.items():
             if claim.changed and claim.drift is None:
+                self._reconciling.add(ref)
                 self._spawn(self._reconcile(ref))
         self._loops = {
             "watchdog": self._spawn(self._watch()),
             "leases": self._spawn(self._leases()),
             "retries": self._spawn(self._retry()),
             "walks": self._spawn(self._walk()),
+            "modes": self._spawn(self._modes()),
         }
 
     async def _back_in_shadow(self) -> None:
@@ -429,24 +454,67 @@ class Executor:
     def readiness(self) -> dict[str, Any]:
         """How the write path stands: whether the planner sends its heartbeat (`not yet`,
         `running`, or `offline` for over the watchdog's period), how many controlled
-        settings couldn't be restored, and how many changes are in flight, their fate not
-        known yet."""
+        settings aren't restored though they were to be (it failed, is overdue, or its result
+        isn't known), how many are on their way back, and how many changes are in flight,
+        their fate not known yet."""
         if self.last_heartbeat is None:
             planner = "not yet"
         elif self._clock() - self.last_heartbeat > self._watchdog_s:
             planner = "offline"
         else:
             planner = "running"
+        standing = [self.standing(ref) for ref in self._to_restore()]
         return {
             "planner": planner,
-            "unrestored": len(self._unrestored),
+            "unrestored": sum(1 for s in standing if s != "restoring"),
+            "restoring": sum(1 for s in standing if s == "restoring"),
             "in_flight": sum(1 for c in self.claims.values() if c.pending is not None),
             "tasks_down": len(self.loops_down()),
         }
 
+    def _to_restore(self) -> set[str]:
+        """The controlled settings being restored on the device now, or waiting to be. What
+        Shadow walks back changes nothing on the device."""
+        found = set(self._unrestored)
+        for ref in (*self._walking, *self._leaving, *self._recovering):
+            claim = self.claims.get(ref)
+            if claim is not None and _owing(claim):
+                found.add(ref)
+        return found
+
+    def standing(self, ref: str) -> Standing:
+        """How a controlled setting stands on the device (`Standing`), by what is known now."""
+        claim = self.claims.get(ref)
+        if claim is None or (not _owing(claim) and ref not in self._unrestored):
+            return "as_found"
+        if ref in self._recovering or (ref in self._unrestored and claim.pending is not None):
+            return "unknown"
+        if ref in self._unrestored:
+            return "not_restored"
+        walk = self._walking.get(ref)
+        since = walk.due if walk is not None else self._leaving.get(ref)
+        if since is None:
+            return "unknown" if claim.pending is not None else "changed"
+        # Overdue once it has had as long as sending it and reading it back may take.
+        late = self._clock() - since > self._act_timeout_s + self._verify_s
+        return "not_restored" if late else "restoring"
+
+    def reads(self, ref: str) -> Value | None:
+        """What the device was last read to have for a controlled setting: its value, or
+        whether its block is in place; None where that isn't known."""
+        setting = self.setting(ref)
+        if setting is None:
+            return None
+        if setting.held is not None:
+            held = self._values.latest.get(Key(split(ref)[0], setting.held))
+            return held.value if held is not None and held.quality == "good" else None
+        found = self._readback(ref, setting)
+        return reading(found, setting.params.get("value")) if found is not None else None
+
     def loops_down(self) -> list[str]:
         """The loops of the write path that ended while it runs: the watchdog, the leases'
-        renewal, the retries of what couldn't be restored, the walks of heating offsets back."""
+        renewal, the retries of what couldn't be restored, the walks of heating offsets back,
+        the restores of what is out of Active."""
         return sorted(name for name, task in self._loops.items() if task.done())
 
     # --- Asking for a change ------------------------------------------------------------
@@ -592,11 +660,10 @@ class Executor:
         its original value; one that can't be yet stays as it is, pending, until it is.
 
         The mode is changed on Control as stored then, so a change made to it meanwhile
-        stays. What is owed is the claim's: a claim changed in Active stays so, stored,
-        until it is restored, so Off or Shadow restores it whatever Control said before,
-        as after a change of mode cut short before its restore (a restart does too). Nor
-        does the restore wait on the audit log: should recording fail, the setting is
-        restored, and then the failure raised."""
+        stays, and the claim then follows what is stored (`_follow_mode`). Whoever asks may be
+        gone before that: the write path sees to it by itself (`_modes`). Nor does the restore
+        wait on the audit log: should recording fail, the setting is restored, and then the
+        failure raised."""
 
         def change(control: Control) -> Control:
             settings = {k: v for k, v in control.settings.items() if k != ref}
@@ -613,20 +680,80 @@ class Executor:
             )
         except Exception as e:  # noqa: BLE001 - raised once the setting is restored
             failed = e
-        claim = self.claims.get(ref)
-        owed = claim is not None and _owing(claim)
-        if mode != "control" and (before == "control" or owed):
-            try:
-                await self.restore(f"{who} took the controlled setting out of Active", [ref])
-            except Exception as e:  # noqa: BLE001 - raised once the claim has its mode
-                failed = failed or e
-        claim = self.claims.get(ref)
-        if claim is not None and claim.mode != mode and not _owing(claim):
-            claim.mode = mode
-            claim.active, claim.last, claim.last_t = False, None, None
-            await self._save(claim)
+        try:
+            await self._follow_mode(ref, f"{who} took the controlled setting out of Active")
+        except Exception as e:  # noqa: BLE001 - raised below, the first of the two
+            failed = failed or e
         if failed is not None:
             raise failed
+
+    async def _follow_mode(self, ref: str, why: str) -> None:
+        """Bring a controlled setting's claim to the mode Control stores: changed in Active and
+        no longer there, it is restored first, and has its new mode once it is. The lock is
+        waited for before looking at what is owed: a request under way has then either marked
+        its change, or finds the new mode as it reads it again, and isn't sent."""
+        async with self._lock(ref):
+            claim = self.claims.get(ref)
+            owed = claim is not None and _owing(claim) and await self._stored_mode(ref) != "control"
+        failed: Exception | None = None
+        if owed:
+            self._leaving.setdefault(ref, self._clock())
+            try:
+                await self._restore(why, [ref], None, True, leaving=True)
+            except Exception as e:  # noqa: BLE001 - raised once the claim has its mode
+                failed = e
+        async with self._lock(ref):
+            mode = await self._stored_mode(ref)
+            claim = self.claims.get(ref)
+            if claim is not None and claim.mode != mode and not _owing(claim):
+                claim.mode = mode
+                claim.active, claim.last, claim.last_t = False, None, None
+                await self._save(claim)
+            if claim is None or not _owing(claim) or mode == "control" or self._under_way(ref):
+                self._leaving.pop(ref, None)
+        if failed is not None:
+            raise failed
+
+    async def _stored_mode(self, ref: str) -> SettingMode:
+        return (await self._control()).settings.get(ref, "off")
+
+    def _under_way(self, ref: str) -> bool:
+        """Whether something of the write path's own already sees to restoring it: a walk back,
+        a retry, a recovery, or the look after a restart."""
+        return (
+            ref in self._walking
+            or ref in self._unrestored
+            or ref in self._recovering
+            or ref in self._reconciling
+        )
+
+    async def _modes(self) -> None:
+        """Each claim follows the mode Control stores, whoever changed it and whatever became of
+        them: the change of mode may have been cut short once stored."""
+        while True:
+            await asyncio.sleep(MODES_POLLS * self._poll_s)
+            if not self.claims:
+                continue
+            failed: Exception | None = None
+            try:
+                control = await self._control()
+            except Exception as e:  # noqa: BLE001 - said below
+                control, failed = None, e
+            for ref, claim in list(self.claims.items()):
+                if control is None:
+                    break
+                if claim.mode == control.settings.get(ref, "off"):
+                    self._leaving.pop(ref, None)
+                elif not self._under_way(ref):
+                    try:
+                        await self._follow_mode(ref, OUT_OF_ACTIVE)
+                    except Exception as e:  # noqa: BLE001 - one never keeps the others waiting
+                        failed = e
+            if failed is not None:
+                failures.failed("modes", RESTORING, failed, logger=log)
+                await asyncio.sleep(min(RETRY_S, self._watchdog_s))
+            else:
+                failures.worked("modes")
 
     async def confirm_off(self, ref: str, features: Collection[str], *, who: str) -> None:
         """The household says these competing features of a controlled setting are switched
@@ -641,14 +768,23 @@ class Executor:
             who, "setting.confirm_off", details={"setting": ref, "features": sorted(features)}
         )
 
-    async def accept_drift(self, ref: str, *, who: str) -> None:
-        """The household keeps a change Thermaestro didn't make: the setting is released for
-        good, and Thermaestro takes control of it again from how it is now."""
-        claim = self.claims.pop(ref, None)
-        if claim is None:
-            return
-        await self._db.run(lambda t: _drop_claims(t, [ref]))
-        await self._audit.record(who, "setting.drift_accepted", details={"setting": ref})
+    async def accept_drift(self, ref: str, drift: str, *, who: str) -> str | None:
+        """The household keeps a change Thermaestro didn't make, `drift` as it was shown to
+        them: the setting is released for good, and Thermaestro takes control of it again from
+        how it is now. Only that change: a setting not released, or released for another one
+        since, stays as it is, with what is still to be restored. Why not, or None."""
+        async with self._lock(ref):
+            claim = self.claims.get(ref)
+            if claim is None or claim.drift is None:
+                return "it isn't released: there is no change to keep"
+            if claim.drift != drift:
+                return f"what was changed elsewhere is another change by now: {claim.drift}"
+            await self._db.run(lambda t: _drop_claims(t, [ref]))
+            del self.claims[ref]
+        await self._audit.record(
+            who, "setting.drift_accepted", details={"setting": ref, "drift": drift}
+        )
+        return None
 
     async def forget(self, refs: Collection[str] | None = None) -> None:
         """Drop what is stored of controlled settings that are as they were found, or were
@@ -691,7 +827,10 @@ class Executor:
         refs: Collection[str] | None,
         still: Callable[[str], bool] | None,
         walk: bool,
+        *,
+        leaving: bool = False,
     ) -> dict[str, Result]:
+        """`leaving`: only while Control says it isn't in Active, once its turn comes."""
         results: dict[str, Result] = {}
         control = await self._control()
         for ref, claim in list(self.claims.items()):
@@ -726,6 +865,8 @@ class Executor:
             # them back.
             async with self._lock(ref):
                 if still is not None and not still(ref):
+                    continue
+                if leaving and await self._stored_mode(ref) == "control":
                     continue
                 other = self._other_device(claim)
                 if other is not None:
@@ -812,9 +953,10 @@ class Executor:
         the planner walks it on from there rather than from its restore value. In Shadow
         too, as Active would."""
         left: list[str] = []
+        control = await self._control()
 
         def still(ref: str) -> bool:
-            if self._leaves(ref):
+            if self._leaves(ref, control):
                 left.append(ref)
                 return False
             return True
@@ -827,10 +969,13 @@ class Executor:
             )
         return results
 
-    def _leaves(self, ref: str) -> bool:
-        """Whether a stop leaves a controlled setting as it is (`stopping`)."""
+    def _leaves(self, ref: str, control: Control) -> bool:
+        """Whether a stop leaves a controlled setting as it is (`stopping`): never one out of
+        the mode it was changed in, which no planner decides on again."""
         claim = self.claims.get(ref)
         if claim is None or ref not in self._managed or not self.guarded(ref):
+            return False
+        if claim.mode != control.settings.get(ref, "off"):
             return False
         setting = self.setting(ref)
         offset = setting is not None and _offset(setting) and claim.changed
@@ -936,6 +1081,12 @@ class Executor:
                 return await self._record(
                     ref, op, params, who, why, mode, Result("refused", refusal)
                 )
+            # The mode again, with nothing waited for from here until the change is marked: one
+            # changed meanwhile is seen here, or else finds the change, and restores it.
+            if await self._stored_mode(ref) != mode:
+                return await self._record(
+                    ref, op, params, who, why, mode, Result("refused", MODE_CHANGED)
+                )
             self._walking.pop(ref, None)  # decided on again: no longer walking back
         found = self._found(ref, setting)
         if mode == "control" and claim.unit is None:
@@ -953,8 +1104,14 @@ class Executor:
         claim.pending = {"op": op, "params": params}
         self._unresolved.pop(ref, None)
         self._sent[ref] = self._clock()
-        await self._save(claim)
-        result = await self._send(ref, setting, op, params)
+        try:
+            await self._save(claim)
+            result = await self._send(ref, setting, op, params)
+        except BaseException:
+            # Cut short: its plugin may have it still, and the device take it for as long as
+            # the plugin's word is ever waited for. Only a reading after that says.
+            self._unresolved[ref] = self._written[ref] = self._clock() + self._act_timeout_s
+            raise
         self._written[ref] = self._clock()
         unknown = result.outcome in ("lost", "timeout") or (
             result.outcome == "unverifiable" and result.detail == GONE
@@ -1459,7 +1616,11 @@ class Executor:
             self._assume(claim, pending["op"], pending["params"])
             await self._save(claim)
             return None
-        back = await self._read_since(ref, setting, self._unresolved.get(ref, self._born))
+        since = self._unresolved.get(ref, self._born)
+        # Cut short, it may still be on its way (`_act`): until then a reading can say that the
+        # device took it, never that it didn't.
+        early = since > self._clock()
+        back = await self._read_since(ref, setting, min(since, self._clock()))
         # Meanwhile a reading the device pushed may have resolved it, or released it: that stands.
         if self.claims.get(ref) is not claim:
             return UNRESOLVED
@@ -1470,7 +1631,12 @@ class Executor:
         if back is None:
             return UNRESOLVED
         param = setting.params.get("value")
-        drift = self._settle(ref, claim, reading(back, param), param)
+        now = reading(back, param)
+        if early:
+            before = claim.last if claim.last is not None else claim.baseline
+            if _candidates(pending, param, now) is None or same(now, before, param):
+                return UNRESOLVED
+        drift = self._settle(ref, claim, now, param)
         if drift is not None:
             await self._record_drift(ref, claim)
             return drift
@@ -1893,6 +2059,22 @@ class Executor:
                 log.warning("%s: moving it, activating it again was %s", ref, activated.outcome)
 
     async def _reconcile(self, ref: str) -> None:
+        """What an earlier run left changed, seen to until it is known who restores it: a try
+        that fails is made again."""
+        wait = self._poll_s
+        try:
+            while True:
+                try:
+                    await self._left_changed(ref)
+                    return
+                except Exception as e:  # noqa: BLE001 - logged and raised as an event
+                    failures.failed("restore", RESTORING, e, where=ref, logger=log, moment=True)
+                await asyncio.sleep(wait)
+                wait = min(2 * wait, self._watchdog_s)
+        finally:
+            self._reconciling.discard(ref)
+
+    async def _left_changed(self, ref: str) -> None:
         """A controlled setting left changed by an earlier run: once its plugin is up,
         restore it, unless someone changed it since. Only a reading taken in this run says
         so: a plugin may send one taken before, which says nothing of what the earlier run
@@ -1908,7 +2090,8 @@ class Executor:
         of its plugin coming up, or sends its heartbeat without it, since the plugin, heard
         again, keeps the fail-safe timeout from triggering. Only a heartbeat from a look
         taken since its plugin came up says so: one before can't have observed the block's
-        tank. So too a heating offset, which the planner walks on from where it was left.
+        tank. So too a heating offset, which the planner walks on from where it was left. Not
+        one that is out of the mode it was changed in by now: no planner decides on that.
 
         Shadow, which changed nothing on the device, does as Active would: what it would
         have left to the planner waits for it, the rest is as found again."""
@@ -1960,7 +2143,8 @@ class Executor:
                 self._assume(claim, pending["op"], pending["params"])
             why = "Thermaestro restarted without restoring this"
             block = setting.kind == "block" and claim.active
-            if (block or _offset(setting)) and self.guarded(ref):
+            decided = await self._stored_mode(ref) == claim.mode
+            if decided and (block or _offset(setting)) and self.guarded(ref):
                 # Left under the fail-safe timeout: the planner takes control of it once its
                 # heartbeat says it manages it, and decides on it again; a block it doesn't
                 # want, it releases.
@@ -2002,7 +2186,9 @@ class Executor:
             pending, claim.pending = claim.pending, None
             self._unresolved.pop(ref, None)
             if pending is not None and _candidates(pending, param, now) is not None:
+                # As `_settle`: the shortest time between two changes counts from here.
                 claim.last = None if same(now, claim.baseline, param) else now
+                claim.last_t = self._clock()
             if same(now, claim.baseline, param):
                 claim.last, claim.last_t = None, None
                 await self._save(claim)
@@ -2022,7 +2208,6 @@ class Executor:
                 await self._alive()
             beat = self._beat
             if beat is not None and self._clock() - beat > self._watchdog_s:
-                self._beat = None
                 log.error(
                     "the planner hasn't sent its heartbeat: restoring every controlled setting"
                 )
@@ -2035,6 +2220,8 @@ class Executor:
                 except Exception as e:  # noqa: BLE001 - logged and raised as an event
                     failures.failed("watchdog", WATCHDOG, e, logger=log)
                 else:
+                    if self._beat == beat:  # else the planner is back
+                        self._beat = None
                     failures.worked("watchdog")
 
     async def _all_back(self, *, at_once: bool = False) -> None:
@@ -2196,6 +2383,14 @@ class Executor:
                 if self._clock() < due:
                     continue
                 async with self._lock(ref):
+                    # Again, now that its turn has come: restored or released meanwhile, there
+                    # is nothing to renew.
+                    if (
+                        self.claims.get(ref) is not claim
+                        or not _owing(claim)
+                        or ref in self._unrestored
+                    ):
+                        continue
                     result = await self._send(ref, setting, "renew", {})
                 self._renewed[ref] = self._clock()
                 if result.outcome not in TAKEN:

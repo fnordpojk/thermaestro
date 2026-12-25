@@ -48,23 +48,32 @@
 
 <section id="settings">
 <h2>{{ _("Settings") }}</h2>
-{% for lv in settings if not lv.unavailable and lv.setting.rpartition("/")[2] != "alarm.reset" %}
+{% for lv in settings if (not lv.unavailable or lv.mode != "off" or lv.standing != "as_found") and lv.setting.rpartition("/")[2] != "alarm.reset" %}
 <div class="setting">
   <h3>{{ lv.part }} · {{ lv.setting | setting }}</h3>
   <p>
     {{ _("Now:") }} <strong>{{ _(modes[lv.mode]) }}</strong>
-    {% if lv.claimed %}
-    · {{ _("restored to %(value)s", value=lv.baseline if lv.baseline is not none else "–") }}
-    {% if lv.active %}· {{ _("activated now") }}{% elif lv.last is not none %}· {{ _("set to %(value)s", value=lv.last) }}{% endif %}
+    {% if lv.claimed and not lv.drift %}
+    {% set original = lv.baseline if lv.baseline is not none else _("its original value") %}
+    {% if lv.standing != "as_found" or lv.mode == "shadow" %}{% if lv.active %}· {{ _("activated now") }}{% elif lv.last is not none %}· {{ _("set to %(value)s", value=lv.last) }}{% endif %}{% endif %}
+    {% if lv.standing == "changed" %}· {{ _("will be restored to %(value)s", value=original) }}
+    {% elif lv.standing == "restoring" %}· {{ _("being restored to %(value)s", value=original) }}
+    {% elif lv.standing == "not_restored" %}· <strong>{{ _("not restored to %(value)s yet: it is tried again", value=original) }}</strong>
+    {% elif lv.standing == "unknown" %}· <strong>{{ _("what became of the last change isn't known yet") }}</strong>
+    {% elif lv.mode == "shadow" %}· {{ _("in Shadow only: nothing was changed") }}
+    {% else %}· {{ _("as it was found, or restored") }}{% endif %}
     {% endif %}
+    {% if lv.reads is sameas true %}· {{ _("last read as activated") }}{% elif lv.reads is sameas false %}· {{ _("last read as released") }}{% elif lv.reads is not none %}· {{ _("last read as %(value)s", value=lv.reads) }}{% endif %}
   </p>
+  {% if not lv.described %}<p class="notice">{{ _("Its plugin isn't describing this setting now: it can only be switched Off.") }}</p>{% endif %}
   {% if lv.shadow_only %}<p class="notice">{{ _("Shadow only, not Active: %(why)s.", why=lv.shadow_only) }}</p>{% endif %}
   {% if lv.failsafe %}<p class="hint">{{ _("If Thermaestro stops responding for 15 minutes, the pump's gateway restores this to its original value.") }}</p>{% endif %}
   {% if lv.drift %}
   <p class="notice">{{ _("Released after a change made elsewhere: %(why)s. Thermaestro doesn't write over it.", why=lv.drift) }}</p>
-  {% if can("settings.control") %}
+  {% if can("settings.control") and lv.described %}
   <form method="post" action="/settings/{{ lv.setting }}/accept-drift" class="inline">
     <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="drift" value="{{ lv.drift }}">
     <button type="submit">{{ _("Keep the change, and take control from there") }}</button>
   </form>
   {% endif %}
@@ -84,7 +93,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>{{ _("Mode") }}
       <select name="mode">
-        {% for key, name in modes.items() %}<option value="{{ key }}"{% if key == lv.mode %} selected{% endif %}{% if key == "control" and lv.shadow_only and key != lv.mode %} disabled{% endif %}>{{ _(name) }}</option>{% endfor %}
+        {% for key, name in modes.items() %}<option value="{{ key }}"{% if key == lv.mode %} selected{% endif %}{% if key != lv.mode and ((key == "control" and lv.shadow_only) or (key != "off" and not lv.described)) %} disabled{% endif %}>{{ _(name) }}</option>{% endfor %}
       </select></label>
     <button type="submit">{{ _("Save") }}</button>
   </form>

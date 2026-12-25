@@ -4,8 +4,10 @@ says only that the web UI answers.
 Ready means all of: the planner sends its heartbeat and has made a whole round within two
 slots; every device plugin (one with controlled settings, or not described yet) is up, with
 a good reading of its own taken within `INPUT_S`; the value history is being written; no
-loop of the write path or the planner has ended; and every controlled setting that was to be
-restored is. In counts and states, no names: it answers without a login.
+loop of the write path or the planner has ended; and no controlled setting's restore has
+failed, is overdue, or has a result that isn't known. One on its way back, as a heating offset
+walking back over a few changes, is counted (`restoring`) and leaves it ready. In counts and
+states, no names: it answers without a login.
 """
 
 import math
@@ -36,7 +38,7 @@ def readiness(
     write: dict[str, Any] = (
         executor.readiness()
         if executor is not None
-        else {"planner": "none", "unrestored": 0, "in_flight": 0, "tasks_down": 0}
+        else {"planner": "none", "unrestored": 0, "restoring": 0, "in_flight": 0, "tasks_down": 0}
     )
     planning = planner.readiness(now) if planner is not None else None
     instances = host.instances.items() if host is not None else ()
@@ -74,5 +76,6 @@ def readiness(
         "history": history,
         "tasks_down": tasks,
         "unrestored": write["unrestored"],
+        "restoring": write["restoring"],
         "in_flight": write["in_flight"],
     }

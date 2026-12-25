@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-20 19:09+0100\n"
+"POT-Creation-Date: 2026-12-25 05:39+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1576,6 +1576,9 @@ msgid ""
 msgstr ""
 
 msgid "Its own control"
+msgstr ""
+
+msgid "Its plugin isn't describing this setting now: it can only be switched Off."
 msgstr ""
 
 msgid "Its rooms stayed in their comfort range throughout"
@@ -3959,6 +3962,9 @@ msgstr ""
 msgid "as NibePi had it; may be out of date"
 msgstr ""
 
+msgid "as it was found, or restored"
+msgstr ""
+
 msgid "as set in Home Assistant's MQTT integration"
 msgstr ""
 
@@ -4010,6 +4016,10 @@ msgid "auxiliary heater"
 msgstr ""
 
 msgid "away until Sunday"
+msgstr ""
+
+#, python-format
+msgid "being restored to %(value)s"
 msgstr ""
 
 msgid "blocked long enough: the pump may charge again"
@@ -4324,6 +4334,9 @@ msgstr ""
 msgid "in Docker without a time zone set, usually UTC"
 msgstr ""
 
+msgid "in Shadow only: nothing was changed"
+msgstr ""
+
 msgid "in a room"
 msgstr ""
 
@@ -4367,6 +4380,9 @@ msgstr ""
 msgid "its offset isn't a controlled setting in use"
 msgstr ""
 
+msgid "its original value"
+msgstr ""
+
 msgid "its standing loss and its week haven't been validated"
 msgstr ""
 
@@ -4382,6 +4398,16 @@ msgid "keeping the rooms near %(temp)s °C"
 msgstr ""
 
 msgid "last heard"
+msgstr ""
+
+#, python-format
+msgid "last read as %(value)s"
+msgstr ""
+
+msgid "last read as activated"
+msgstr ""
+
+msgid "last read as released"
 msgstr ""
 
 #, python-format
@@ -4535,6 +4561,10 @@ msgstr ""
 msgid "not read yet"
 msgstr ""
 
+#, python-format
+msgid "not restored to %(value)s yet: it is tried again"
+msgstr ""
+
 msgid "not said yet"
 msgstr ""
 
@@ -4680,10 +4710,6 @@ msgid "released"
 msgstr ""
 
 msgid "restarting"
-msgstr ""
-
-#, python-format
-msgid "restored to %(value)s"
 msgstr ""
 
 msgid "restored to its original value"
@@ -5124,6 +5150,9 @@ msgid ""
 "it found"
 msgstr ""
 
+msgid "what became of the last change isn't known yet"
+msgstr ""
+
 msgid "what its emitters give hasn't been validated"
 msgstr ""
 
@@ -5134,6 +5163,10 @@ msgid "where the values go"
 msgstr ""
 
 msgid "whether on different days"
+msgstr ""
+
+#, python-format
+msgid "will be restored to %(value)s"
 msgstr ""
 
 msgid "with a power limit only"

@@ -1164,5 +1164,6 @@ async def test_ready_is_apart_from_alive(site: Site) -> None:
         "history": "not running",
         "tasks_down": 0,
         "unrestored": 0,
+        "restoring": 0,
         "in_flight": 0,
     }

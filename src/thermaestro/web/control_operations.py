@@ -16,6 +16,7 @@ from .. import clock
 from ..auth import AccountError, Forbidden
 from ..auth.permissions import PERMISSIONS
 from ..cap.defaults import assume
+from ..core.events import mark
 from ..intents import Forbidden as IntentForbidden
 from ..intents import Intent, Preset
 from ..intents import NotFound as IntentNotFound
@@ -40,6 +41,7 @@ LEADS = (1, 3, 6)
 """Hours ahead the optimizer's predictions of the rooms are checked at."""
 SHADOW_DAYS = 30
 """How far back Shadow's decisions are shown alongside the pump."""
+NOT_DESCRIBED = mark("Its plugin isn't describing this setting now: it can only be switched Off.")
 STARTED_S = 15 * 60
 """How long a charge Shadow would have started is drawn: the wait for its effect."""
 
@@ -347,7 +349,9 @@ class ControlOperations:
         """Every controlled setting the plugins offer, with its mode, what it was found at,
         what Thermaestro last set, any change made elsewhere, its competing features and
         whether each is confirmed off, whether a fail-safe timeout in its route restores it,
-        and the day's writes against the budget."""
+        how it stands on the device and what that was last read to have, and the day's writes
+        against the budget. Then each one no plugin describes now that isn't Off, or that
+        Thermaestro has changed: it can still be switched Off."""
         caller.principal.require("config.read")
         control = await self.db.get(Control) or Control()
         executor = self.executor
@@ -375,6 +379,7 @@ class ControlOperations:
                 out.append(
                     {
                         "setting": ref,
+                        "described": True,
                         "kind": setting.kind,
                         "mode": control.settings.get(ref, "off"),
                         "unavailable": setting.unavailable,
@@ -393,13 +398,53 @@ class ControlOperations:
                         "last": claim.last if claim else None,
                         "active": claim.active if claim else False,
                         "drift": claim.drift if claim else None,
+                        "standing": executor.standing(ref) if executor is not None else "as_found",
+                        "reads": executor.reads(ref) if executor is not None else None,
                         "failsafe": setting.kind in ("setting", "block")
                         and setting.path.split("/")[0] in covered,
                         "writes_today": used,
                         "budget": soft,
                     }
                 )
+        for ref in sorted(self._kept(control) - {row["setting"] for row in out}):
+            claim = executor.claims.get(ref) if executor is not None else None
+            instance_id = ref.split(":", 1)[0]
+            if executor is not None and instance_id not in budgets:
+                budgets[instance_id] = await executor.budget(instance_id)
+            used, soft = budgets.get(instance_id, (0, control.soft_budget))
+            out.append(
+                {
+                    "setting": ref,
+                    "described": False,
+                    "kind": None,
+                    "mode": control.settings.get(ref, "off"),
+                    "unavailable": None,
+                    "shadow_only": None,
+                    "works": True,
+                    "range": None,
+                    "choices": None,
+                    "competing": [],
+                    "claimed": claim is not None,
+                    "baseline": claim.baseline if claim else None,
+                    "last": claim.last if claim else None,
+                    "active": claim.active if claim else False,
+                    "drift": claim.drift if claim else None,
+                    "standing": executor.standing(ref) if executor is not None else "as_found",
+                    "reads": None,
+                    "failsafe": False,
+                    "writes_today": used,
+                    "budget": soft,
+                }
+            )
         return out
+
+    def _kept(self, control: Control) -> set[str]:
+        """The controlled settings Thermaestro is to decide on or still has to restore, by what
+        is stored, whether or not a plugin describes them."""
+        claims = self.executor.claims if self.executor is not None else {}
+        return {ref for ref, mode in control.settings.items() if mode != "off"} | {
+            ref for ref, claim in claims.items() if claim.changed
+        }
 
     def _setting(self, ref: str) -> None:
         from .operations import NotFound
@@ -414,12 +459,17 @@ class ControlOperations:
 
     async def set_setting_mode(self, caller: "Caller", ref: str, mode: str) -> None:
         """Set a controlled setting Off, Shadow or Active. Leaving Active restores it to its
-        original value."""
+        original value. One no plugin describes now, its plugin down or removed, can still be
+        switched Off, and is restored once its device is back."""
         self._require(caller, "settings.control", step_up=True)
         if mode not in MODES:
             raise AccountError(f"a controlled setting is {', '.join(MODES)}")
-        self._setting(ref)
         setting = self._executor().setting(ref)
+        if setting is None:
+            if ref not in self._kept(await self.db.get(Control) or Control()):
+                self._setting(ref)
+            if mode != "off":
+                raise AccountError(NOT_DESCRIBED)
         if mode == "control" and setting is not None and setting.shadow_only:
             raise AccountError(f"this setting can be in Shadow only: {setting.shadow_only}")
         await self._executor().set_mode(ref, mode, who=caller.principal.name)  # type: ignore[arg-type]
@@ -435,12 +485,14 @@ class ControlOperations:
             raise AccountError(f"{ref} has no competing feature {', '.join(unknown)}")
         await self._executor().confirm_off(ref, features, who=caller.principal.name)
 
-    async def accept_drift(self, caller: "Caller", ref: str) -> None:
-        """Keep a change made elsewhere: the controlled setting is released for good, and
-        Thermaestro takes control of it again from how it is now."""
+    async def accept_drift(self, caller: "Caller", ref: str, drift: str) -> None:
+        """Keep a change made elsewhere, `drift` as `settings` gave it: the controlled setting
+        is released for good, and Thermaestro takes control of it again from how it is now."""
         self._require(caller, "settings.control", step_up=True)
         self._setting(ref)
-        await self._executor().accept_drift(ref, who=caller.principal.name)
+        refusal = await self._executor().accept_drift(ref, drift, who=caller.principal.name)
+        if refusal is not None:
+            raise AccountError(refusal)
 
     async def set_baseline(self, caller: "Caller", ref: str, value: Any) -> None:
         """The restore value of a controlled setting of the `setting` kind, chosen by a person:
