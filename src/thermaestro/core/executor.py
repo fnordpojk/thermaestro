@@ -687,11 +687,14 @@ class Executor:
         if failed is not None:
             raise failed
 
-    async def _follow_mode(self, ref: str, why: str) -> None:
+    async def _follow_mode(
+        self, ref: str, why: str, still: Callable[[str], bool] | None = None
+    ) -> None:
         """Bring a controlled setting's claim to the mode Control stores: changed in Active and
         no longer there, it is restored first, and has its new mode once it is. The lock is
         waited for before looking at what is owed: a request under way has then either marked
-        its change, or finds the new mode as it reads it again, and isn't sent."""
+        its change, or finds the new mode as it reads it again, and isn't sent. `still`: whether
+        to restore it, once its turn comes."""
         async with self._lock(ref):
             claim = self.claims.get(ref)
             owed = claim is not None and _owing(claim) and await self._stored_mode(ref) != "control"
@@ -699,7 +702,7 @@ class Executor:
         if owed:
             self._leaving.setdefault(ref, self._clock())
             try:
-                await self._restore(why, [ref], None, True, leaving=True)
+                await self._restore(why, [ref], still, True, leaving=True)
             except Exception as e:  # noqa: BLE001 - raised once the claim has its mode
                 failed = e
         async with self._lock(ref):
@@ -746,7 +749,10 @@ class Executor:
                     self._leaving.pop(ref, None)
                 elif not self._under_way(ref):
                     try:
-                        await self._follow_mode(ref, OUT_OF_ACTIVE)
+                        # One the change of mode has tried by its turn is left to `_retry`.
+                        await self._follow_mode(
+                            ref, OUT_OF_ACTIVE, lambda ref: not self._under_way(ref)
+                        )
                     except Exception as e:  # noqa: BLE001 - one never keeps the others waiting
                         failed = e
             if failed is not None:
@@ -830,7 +836,8 @@ class Executor:
         *,
         leaving: bool = False,
     ) -> dict[str, Result]:
-        """`leaving`: only while Control says it isn't in Active, once its turn comes."""
+        """`leaving`: only while it is still owed and Control says it isn't in Active, once its
+        turn comes."""
         results: dict[str, Result] = {}
         control = await self._control()
         for ref, claim in list(self.claims.items()):
@@ -866,7 +873,7 @@ class Executor:
             async with self._lock(ref):
                 if still is not None and not still(ref):
                     continue
-                if leaving and await self._stored_mode(ref) == "control":
+                if leaving and (not _owing(claim) or await self._stored_mode(ref) == "control"):
                     continue
                 other = self._other_device(claim)
                 if other is not None:

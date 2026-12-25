@@ -13,7 +13,7 @@ from typing import Any, cast
 import httpx
 import pytest
 from settingfake import SettingDevice
-from test_core_executor import OFFSET, Rig, rig
+from test_core_executor import OFFSET, Rig, rig, until
 from test_web import ADMIN_PASSWORD, FAST, KEY, ORIGIN, csrf_of, form
 
 from thermaestro.auth import Accounts, AddressLimiter, SetupCode
@@ -546,6 +546,7 @@ async def test_the_control_page_says_how_a_setting_stands(tmp_path: Path) -> Non
         await login(client, "admin")
         await r.db.put(Control(settings={OFFSET: "control"}))
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
+        await until(lambda: r.executor.reads(OFFSET) == 2)  # the device's own reading is in
         page = (await client.get("/setup/control")).text
         assert "will be restored to -4" in page
         assert "last read as 2" in page
@@ -556,6 +557,7 @@ async def test_the_control_page_says_how_a_setting_stands(tmp_path: Path) -> Non
         assert "as it was found, or restored" not in page
         r.device.refused.clear()
         await r.executor.restore("no prices", [OFFSET])
+        await until(lambda: r.executor.reads(OFFSET) == -4)
         page = (await client.get("/setup/control")).text
         assert "as it was found, or restored" in page
         assert "last read as -4" in page

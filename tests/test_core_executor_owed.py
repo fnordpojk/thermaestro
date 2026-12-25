@@ -151,6 +151,52 @@ async def test_taken_out_of_active_its_restore_doesnt_hang_on_who_asked(
         assert r.executor.claims[ref].changed
 
 
+@pytest.mark.parametrize("ref", [OFFSET, BLOCK])
+@pytest.mark.parametrize("taken", [True, False])
+async def test_a_restore_under_way_isnt_made_twice(tmp_path: Path, ref: str, taken: bool) -> None:
+    """The device is slow to answer the restore a change of mode asked for, and the write path
+    looks meanwhile: it is sent once. Refused, it is tried again when that is due, not at once."""
+    async with rig(tmp_path, {ref: "control"}, watchdog_s=60.0) as r:
+        await _changed(r, ref)
+        r.device.delay_s = MODES_S
+        if not taken:
+            r.device.refused.add(ref.partition(":")[2])
+        await r.executor.set_mode(ref, "off", who="anna")
+        r.device.delay_s = 0.0
+        await asyncio.sleep(MODES_S)
+        assert len(r.device.acts) == 2  # the change, and its restore
+        assert len([e for e in audited(r) if e["what"] == "setting.restore"]) == 1
+        assert r.executor.claims[ref].changed is not taken
+
+
+async def test_restored_by_another_just_before_its_turn_nothing_is_done(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two decided on the same restore, and the other's is done as this one's turn comes."""
+    async with rig(tmp_path, {OFFSET: "control"}, watchdog_s=60.0) as r:
+        await _changed(r, OFFSET)
+        restoring = Executor._restore
+        results: list[Any] = []
+
+        async def twice(self: Executor, why: str, *args: Any, **kw: Any) -> Any:
+            lock = self._lock(OFFSET)
+            await lock.acquire()  # the other has its turn first
+            mine = asyncio.create_task(restoring(self, why, *args, **kw))
+            await asyncio.sleep(0.1)  # this one has seen it owed, and waits
+            claim = self.claims[OFFSET]
+            await self._act(OFFSET, "set", {"value": -4}, "core", why, restoring=True)
+            assert not claim.changed
+            lock.release()
+            results.append(await mine)
+            return results[-1]
+
+        monkeypatch.setattr(Executor, "_restore", twice)
+        await r.executor.set_mode(OFFSET, "off", who="anna")
+        assert results == [{}]
+        assert not any(e["what"] == "setting.restore" for e in audited(r))
+        assert _as_found(r, OFFSET)
+
+
 async def test_back_in_active_before_its_restore_a_setting_stays(tmp_path: Path) -> None:
     """Taken out of Active and put back while the setting is busy: what is stored when the
     restore's turn comes counts, and that is Active."""
