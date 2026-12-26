@@ -28,6 +28,7 @@ to its original value, if it still holds what Thermaestro wrote. What it did is 
 import asyncio
 import contextlib
 import logging
+import math
 import os
 import re
 from collections import Counter
@@ -136,6 +137,10 @@ REGISTER = re.compile(r"^x\.nibe\.(\d+)$")
 """What an S-series pump answers to Modbus's device identification, as text."""
 WRITE_TIMEOUT_S = 30.0
 """The longest a write waits for its turn on the bus and the pump's answer."""
+WRITE_BY_S = 20.0
+"""How long after it was asked for a change may still be sent. With the longest a write
+takes it is over within the minute the core takes a request to need, so one it has given
+up on never lands later. What restores may always be sent."""
 FATES: dict[WriteResult, FateStage] = {
     WriteResult.ACCEPTED: "device_accepted",
     WriteResult.REFUSED: "device_refused",
@@ -295,6 +300,8 @@ class NibePlugin:
         self._failsafe_lock = asyncio.Lock()
         self._failsafe_stops: list[Callable[[], None]] = []
         self._act_lock = asyncio.Lock()
+        self._write_by = math.inf
+        """Until when the request being carried out may send a change (`WRITE_BY_S`)."""
         self._mine: Counter[bytes] = Counter()
         """The write requests this plugin has on their way, to tell other clients' apart."""
         self.writes_sent = 0
@@ -373,12 +380,15 @@ class NibePlugin:
                 Error(id=getattr(request, "id", None), code="unsupported", detail="not offered")
             )
             return
+        write_by = clock.monotonic() + WRITE_BY_S
         await asyncio.shield(self._identified)
         if isinstance(request, Act):
             async with self._act_lock:  # one change at a time: the bus carries one anyway
+                self._write_by = write_by
                 await self._act(request, send)
         elif isinstance(request, Write):
             async with self._act_lock:
+                self._write_by = write_by
                 await self._write_register(request, send)
         elif isinstance(request, Describe):
             await send(self.describe(request.id))
@@ -1446,6 +1456,7 @@ class NibePlugin:
                 raw = encode(model.register(register), request.value)
             except EncodeError as e:
                 raise Refused(str(e)) from None
+            self._in_time()
             outcome = await self._send_write(register, raw)
         except Refused as e:
             log.info("write %s not sent: %s", request.point, e)
@@ -1496,7 +1507,7 @@ class NibePlugin:
         if kind == "one_shot" and op == "start" and spec.start is not None:
             return await self._write(spec, spec.register, spec.start)
         if kind == "one_shot" and op == "cancel" and spec.cancel is not None:
-            return await self._write(spec, spec.register, spec.cancel)
+            return await self._write(spec, spec.register, spec.cancel, undo=True)
         if kind == "block" and op == "activate" and spec.retired:
             raise Refused("no longer activated; offered only to release what was activated before")
         if kind == "block" and op == "activate":
@@ -1610,7 +1621,7 @@ class NibePlugin:
                 clock.monotonic(),
                 (),
             )
-        outcome = await self._write(spec, int(stored["register"]), stored["value"])
+        outcome = await self._write(spec, int(stored["register"]), stored["value"], undo=True)
         if outcome.result in (WriteResult.ACCEPTED, WriteResult.UNKNOWN):
             # Accepted isn't applied, and an unknown fate may be either: the block stays this
             # plugin's, and its fail-safe timeout armed, until a reading the pump takes after
@@ -1705,7 +1716,7 @@ class NibePlugin:
                 raise unprotected
             return await self._write(spec, spec.register, value)
         if written == back:
-            outcome = await self._write(spec, spec.register, value)
+            outcome = await self._write(spec, spec.register, value, undo=True)
             if outcome.result is WriteResult.ACCEPTED:
                 await self._disarm(spec.path)
             return outcome
@@ -2252,10 +2263,11 @@ class NibePlugin:
         value: float | int,
         *,
         session: int | None = None,
+        undo: bool = False,
     ) -> WriteOutcome:
         """Write one of the controlled setting's own registers; never one outside it, nor one
         that is never written. `session`: the gateway session its restore was armed in, the
-        only one it is sent in."""
+        only one it is sent in. `undo`: it restores, so it is never too late."""
         model, _ = self._pump()
         if register is None or f"x.nibe.{register}" not in spec.setting.touches:
             raise Refused(f"register {register} isn't one {spec.path} changes")
@@ -2265,7 +2277,14 @@ class NibePlugin:
             raw = encode(model.register(register), value)
         except EncodeError as e:
             raise Refused(str(e)) from None
+        if not undo:
+            self._in_time()
         return await self._send_write(register, raw, session=session)
+
+    def _in_time(self) -> None:
+        """Refuse a change whose turn came so late that who asked may have given it up."""
+        if clock.monotonic() > self._write_by:
+            raise Refused("its turn came too late: nothing was sent")
 
     async def _send_write(
         self, register: int, raw: int, *, session: int | None = None

@@ -756,7 +756,8 @@ async def test_a_change_in_flight_waits_over_a_route_that_cant_tell(tmp_path: Pa
         assert not r.executor.all_restored([OFFSET])
     device.transport = Promises(fate="exact", ack=Ack(means="accepted"))
     device.refused.clear()
-    async with rig(tmp_path, modes, device) as r:
+    # Once what was in flight at the restart can't land any more.
+    async with rig(tmp_path, modes, device, act_timeout_s=0.3) as r:
         claim = r.executor.claims[OFFSET]
         await until(lambda: not claim.changed)
         assert (claim.drift, claim.pending) == (None, None)
@@ -810,7 +811,9 @@ async def test_a_change_someone_else_made_lets_go_of_the_setting(tmp_path: Path)
         assert await r.executor.restore("Thermaestro is stopping") == {}
         assert r.device.registers["x.fake.offset"] == 0  # never written over
         await until(lambda: any(e["what"] == "setting.drift" for e in audited(r)))
-        kept = await r.executor.accept_drift(OFFSET, "it reads 0, not 2 as set", who="anna")
+        await until(lambda: r.executor.reads(OFFSET) == 0)
+        shown = r.executor.change(OFFSET) or ""
+        kept = await r.executor.accept_drift(OFFSET, shown, who="anna")
         assert kept is None
         r.clock[0] += 901
         taken = await r.executor.act(OFFSET, "set", {"value": 1}, who="planner")
@@ -1658,7 +1661,8 @@ async def test_a_change_in_flight_that_never_came_isnt_taken_for_someone_elses(
             "INSERT INTO claim_inflight (setting, op, params) VALUES (?, 'set', ?)",
             (OFFSET, json.dumps({"value": 3})),
         )
-    async with rig(tmp_path, {OFFSET: "control"}, device) as r:
+    # Once what was in flight at the restart can't land any more.
+    async with rig(tmp_path, {OFFSET: "control"}, device, act_timeout_s=0.3) as r:
         await until(lambda: not r.executor.claims[OFFSET].changed)
         assert device.registers["x.fake.offset"] == -4
         claim = r.executor.claims[OFFSET]
@@ -1924,6 +1928,7 @@ async def test_a_reading_pushed_while_the_device_is_read_anew(tmp_path: Path) ->
             r.device.unanswered.clear()
             if other is not None:
                 r.device.registers["x.fake.offset"] = other  # the pump's menu
+                await asyncio.sleep(0.4)  # what was in flight can't land over it any more
             r.device.push_before_read = True
             results = await r.executor.restore("Thermaestro is stopping")
             if other is None:

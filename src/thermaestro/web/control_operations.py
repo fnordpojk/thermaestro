@@ -398,6 +398,7 @@ class ControlOperations:
                         "last": claim.last if claim else None,
                         "active": claim.active if claim else False,
                         "drift": claim.drift if claim else None,
+                        "change": executor.change(ref) if executor else None,
                         "standing": executor.standing(ref) if executor is not None else "as_found",
                         "reads": executor.reads(ref) if executor is not None else None,
                         "failsafe": setting.kind in ("setting", "block")
@@ -429,6 +430,7 @@ class ControlOperations:
                     "last": claim.last if claim else None,
                     "active": claim.active if claim else False,
                     "drift": claim.drift if claim else None,
+                    "change": executor.change(ref) if executor else None,
                     "standing": executor.standing(ref) if executor is not None else "as_found",
                     "reads": None,
                     "failsafe": False,
@@ -485,12 +487,12 @@ class ControlOperations:
             raise AccountError(f"{ref} has no competing feature {', '.join(unknown)}")
         await self._executor().confirm_off(ref, features, who=caller.principal.name)
 
-    async def accept_drift(self, caller: "Caller", ref: str, drift: str) -> None:
-        """Keep a change made elsewhere, `drift` as `settings` gave it: the controlled setting
+    async def accept_drift(self, caller: "Caller", ref: str, change: str) -> None:
+        """Keep a change made elsewhere, `change` as `settings` gave it: the controlled setting
         is released for good, and Thermaestro takes control of it again from how it is now."""
         self._require(caller, "settings.control", step_up=True)
         self._setting(ref)
-        refusal = await self._executor().accept_drift(ref, drift, who=caller.principal.name)
+        refusal = await self._executor().accept_drift(ref, change, who=caller.principal.name)
         if refusal is not None:
             raise AccountError(refusal)
 

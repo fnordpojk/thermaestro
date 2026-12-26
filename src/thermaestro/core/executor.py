@@ -32,11 +32,19 @@ included (a heating offset's step back too), first reads the device anew, and wa
 it can't be. A reading that doesn't say when the device took it may be from before the
 change, so it settles nothing, and never says someone else changed it.
 
+A request that is over may still land: its plugin, or the gateway behind it, may have it when
+whoever asked is gone, the connection ends, no result is known or Thermaestro restarts
+(`_Fate`). Until the time a plugin has for it is up (`act_timeout_s`, which plugins keep to),
+a reading can say that the device took it, never that it didn't. Nor is a block taken as
+restored by a release sent meanwhile, as a plugin may carry out the two in any order: the
+release is sent at once, and the block looked at again when the activation can't come any more.
+
 What is owed is told from what is stored, never from who asked: a setting changed in Active
 that Control says is Off or in Shadow is restored by the write path itself (`_modes`), also when
 the change of mode was cut short before its restore. A request reads the mode again just before
 its change is marked in flight, so one under way as the mode changes either isn't sent, or is
-there for the restore to find.
+there for the restore to find. In Active again, what only the change of mode asked for ends:
+the steps back and the retries still to come. What anything else asked for goes on.
 
 A controlled setting is restored only once it is as found: a setting read back so, a block
 whose `held` point, read since its release, shows it gone, or, with no such point, released
@@ -70,10 +78,12 @@ import asyncio
 import contextlib
 import json
 import logging
+import math
 import re
+import secrets
 from collections.abc import Callable, Collection, Coroutine, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any, Literal, TypeGuard
@@ -212,6 +222,10 @@ GONE = "the plugin's connection ended before it could be read back"
 LOST = "the plugin's connection ended before it said what became of it"
 UNKNOWN = "the plugin doesn't know what became of it"
 UNRESOLVED = "what became of its last change isn't known yet"
+UNDESCRIBED = "its plugin doesn't describe it now"
+NOT_RUNNING = "its plugin isn't running"
+UNREAD = "it hasn't been read since Thermaestro started"
+UNREADABLE = "it can't be read now, so what would be kept isn't known"
 ELSEWHERE = "the gateway's fail-safe timeout restored a value that isn't its baseline"
 
 AUTOMATIC = frozenset({"planner", "core", "mqtt"})
@@ -270,6 +284,13 @@ class Claim:
     unit: dict[str, str] | None = None
     """The identity of the device on which Thermaestro took control of it, where its
     plugin gives one."""
+    incident: str = field(default_factory=lambda: secrets.token_hex(8))
+    """Which change made elsewhere `drift` is, however alike two read. Not stored: after a
+    restart it is another, so what was shown before is looked at again."""
+
+    def let_go(self, why: str) -> None:
+        """Released, for a change Thermaestro didn't make."""
+        self.drift, self.incident = why, secrets.token_hex(8)
 
     @property
     def changed(self) -> bool:
@@ -288,6 +309,8 @@ class _Unrestored:
     why: str
     tries: int = 0
     due: float = 0.0
+    leaving: bool = False
+    """Only because it was taken out of Active: over once it is in Active again."""
 
 
 @dataclass
@@ -298,6 +321,19 @@ class _Walk:
     why: str
     said: tuple[tuple[str, dict[str, Any]], ...]
     due: float
+    leaving: bool = False
+    """As `_Unrestored.leaving`."""
+
+
+@dataclass(frozen=True, slots=True)
+class _Fate:
+    """From when a reading says what became of a change whose result isn't known."""
+
+    since: float
+    """One of the value it set: taken."""
+    landed: float
+    """One of any other: it didn't arrive, and no longer can. Of the value before, nothing
+    changed; else someone else changed it, and the change won't come over theirs."""
 
 
 def split(ref: str) -> tuple[str, str]:
@@ -350,7 +386,8 @@ class Executor:
         self._unrestored: dict[str, _Unrestored] = {}
         self._loops: dict[str, asyncio.Task[None]] = {}
         """The loops the write path runs while it does, by name."""
-        self._unresolved: dict[str, float] = {}
+        self._fates: dict[str, _Fate] = {}
+        """Changes whose result isn't known, by from when a reading says it (`_fate`)."""
         self._recovering: dict[str, object] = {}
         """Per controlled setting, the restore a fail-safe timeout may have made with another
         value, while it is still to be resolved and set back (`_after_restore`): a newer
@@ -367,13 +404,14 @@ class Executor:
         self._reconciling: set[str] = set()
         """What an earlier run left changed, while it is found out how it stands
         (`_reconcile`)."""
+        self._held_up: dict[str, float] = {}
+        """Those of them that can't be looked at (not described, not read), by since when."""
         self._watched: set[str] = set()
         """What the watchdog restores, while it walks back: once all of it is as found, that
         is said."""
         self._alive_saved = 0.0
         self._born = self._clock()
-        """A change in flight from an earlier run is resolved by any reading since this."""
-        """Changes whose fate isn't known, by when that was found: a reading after it says."""
+        """What an earlier run left is looked at by readings since this."""
         self._tasks: set[asyncio.Task[None]] = set()
         self._listening = False
         self._started = False
@@ -399,8 +437,7 @@ class Executor:
         await self._back_in_shadow()
         for ref, claim in self.claims.items():
             if claim.changed and claim.drift is None:
-                self._reconciling.add(ref)
-                self._spawn(self._reconcile(ref))
+                self._look_again(ref)
         self._loops = {
             "watchdog": self._spawn(self._watch()),
             "leases": self._spawn(self._leases()),
@@ -476,7 +513,8 @@ class Executor:
         """The controlled settings being restored on the device now, or waiting to be. What
         Shadow walks back changes nothing on the device."""
         found = set(self._unrestored)
-        for ref in (*self._walking, *self._leaving, *self._recovering):
+        held_up = [ref for ref, since in self._held_up.items() if self._late(since)]
+        for ref in (*self._walking, *self._leaving, *self._recovering, *held_up):
             claim = self.claims.get(ref)
             if claim is not None and _owing(claim):
                 found.add(ref)
@@ -491,13 +529,18 @@ class Executor:
             return "unknown"
         if ref in self._unrestored:
             return "not_restored"
+        if ref in self._held_up and self._late(self._held_up[ref]):
+            return "not_restored"
         walk = self._walking.get(ref)
         since = walk.due if walk is not None else self._leaving.get(ref)
         if since is None:
             return "unknown" if claim.pending is not None else "changed"
-        # Overdue once it has had as long as sending it and reading it back may take.
-        late = self._clock() - since > self._act_timeout_s + self._verify_s
-        return "not_restored" if late else "restoring"
+        return "not_restored" if self._late(since) else "restoring"
+
+    def _late(self, since: float) -> bool:
+        """Whether a restore due at `since` is overdue: it has had as long as sending it and
+        reading it back may take."""
+        return self._clock() - since > self._act_timeout_s + self._verify_s
 
     def reads(self, ref: str) -> Value | None:
         """What the device was last read to have for a controlled setting: its value, or
@@ -712,23 +755,43 @@ class Executor:
                 claim.mode = mode
                 claim.active, claim.last, claim.last_t = False, None, None
                 await self._save(claim)
+            if mode == "control":
+                await self._active_again(ref)
             if claim is None or not _owing(claim) or mode == "control" or self._under_way(ref):
                 self._leaving.pop(ref, None)
         if failed is not None:
             raise failed
 
+    async def _active_again(self, ref: str) -> None:
+        """Under its lock, a controlled setting in Active: what was still to come only because
+        it had been taken out of it is over, and the planner decides on it as it is. One an
+        earlier run left, and not touched since, is looked at as at a start in Active."""
+        walk, unrestored = self._walking.get(ref), self._unrestored.get(ref)
+        if walk is not None and walk.leaving:
+            del self._walking[ref]
+        elif unrestored is None or not unrestored.leaving:
+            return
+        if unrestored is not None and unrestored.leaving:
+            await self._restored(ref)
+        claim = self.claims.get(ref)
+        if claim is not None and _owing(claim) and ref not in self._sent:
+            self._look_again(ref)
+
+    def _only_leaving(self, ref: str) -> bool:
+        """Whether nothing but a change of mode has it walking back or tried again."""
+        under_way = (self._walking.get(ref), self._unrestored.get(ref))
+        return all(one is None or one.leaving for one in under_way)
+
     async def _stored_mode(self, ref: str) -> SettingMode:
         return (await self._control()).settings.get(ref, "off")
+
+    def _owned(self, ref: str) -> bool:
+        return ref in self._walking or ref in self._unrestored
 
     def _under_way(self, ref: str) -> bool:
         """Whether something of the write path's own already sees to restoring it: a walk back,
         a retry, a recovery, or the look after a restart."""
-        return (
-            ref in self._walking
-            or ref in self._unrestored
-            or ref in self._recovering
-            or ref in self._reconciling
-        )
+        return self._owned(ref) or ref in self._recovering or ref in self._reconciling
 
     async def _modes(self) -> None:
         """Each claim follows the mode Control stores, whoever changed it and whatever became of
@@ -747,6 +810,17 @@ class Executor:
                     break
                 if claim.mode == control.settings.get(ref, "off"):
                     self._leaving.pop(ref, None)
+                    walk, unrestored = self._walking.get(ref), self._unrestored.get(ref)
+                    if (walk and walk.leaving) or (unrestored and unrestored.leaving):
+                        try:
+                            async with self._lock(ref):
+                                if await self._stored_mode(ref) == "control":
+                                    await self._active_again(ref)
+                        except Exception as e:  # noqa: BLE001 - as below
+                            failed = e
+                elif ref in self._reconciling:
+                    if _owing(claim):
+                        self._leaving.setdefault(ref, self._born)  # on its way since the start
                 elif not self._under_way(ref):
                     try:
                         # One the change of mode has tried by its turn is left to `_retry`.
@@ -774,17 +848,48 @@ class Executor:
             who, "setting.confirm_off", details={"setting": ref, "features": sorted(features)}
         )
 
-    async def accept_drift(self, ref: str, drift: str, *, who: str) -> str | None:
-        """The household keeps a change Thermaestro didn't make, `drift` as it was shown to
-        them: the setting is released for good, and Thermaestro takes control of it again from
-        how it is now. Only that change: a setting not released, or released for another one
-        since, stays as it is, with what is still to be restored. Why not, or None."""
+    def change(self, ref: str) -> str | None:
+        """Which change made elsewhere a controlled setting is released for, with what the
+        device was last read to have: what is shown, and named again to keep it
+        (`accept_drift`). None where it isn't released."""
+        claim = self.claims.get(ref)
+        if claim is None or claim.drift is None:
+            return None
+        return f"{claim.incident}:{json.dumps(self.reads(ref))}"
+
+    async def accept_drift(self, ref: str, change: str, *, who: str) -> str | None:
+        """The household keeps a change Thermaestro didn't make, `change` as it was shown to
+        them (`change`): the setting is released for good, and Thermaestro takes control of it
+        again from how it is now. Only that change, and only while the device, read anew, still
+        has what was shown: a setting not released, released for another change since, however
+        alike, or moved on stays as it is, with what is still to be restored. Why not, or
+        None."""
         async with self._lock(ref):
-            claim = self.claims.get(ref)
+            claim, setting = self.claims.get(ref), self.setting(ref)
             if claim is None or claim.drift is None:
                 return "it isn't released: there is no change to keep"
-            if claim.drift != drift:
-                return f"what was changed elsewhere is another change by now: {claim.drift}"
+            drift, incident = claim.drift, claim.incident
+            shown, _, value = change.partition(":")
+            try:
+                expected = json.loads(value)
+            except ValueError:
+                shown = ""  # not one shown by `change`
+            if shown != incident:
+                return f"what was changed elsewhere is another change by now: {drift}"
+            if setting is None:
+                return UNREADABLE
+            now = self.reads(ref)
+            readback = setting.verify.point if setting.verify.kind == "readback" else None
+            point, param = setting.held or readback, setting.params.get("value")
+            if point is not None and self.checkable(ref):
+                back = await self._read_point(ref, point, self._clock())
+                if back is None:
+                    return UNREADABLE
+                now = back.value if setting.held is not None else reading(back, param)
+            if self.claims.get(ref) is not claim or claim.incident != incident:
+                return "what was changed elsewhere is another change by now"
+            if not same(expected, now, param):
+                return f"it reads {now} by now, which isn't what was shown"
             await self._db.run(lambda t: _drop_claims(t, [ref]))
             del self.claims[ref]
         await self._audit.record(
@@ -813,6 +918,7 @@ class Executor:
         still: Callable[[str], bool] | None = None,
         said: tuple[tuple[str, dict[str, Any]], ...] = (),
         walk: bool = True,
+        leaving: bool = False,
     ) -> dict[str, Result]:
         """Restore controlled settings to their original values: release blocks, set
         settings to their baselines. Nothing a person changed meanwhile is written over. One
@@ -820,10 +926,11 @@ class Executor:
         `still`, only a controlled setting for which it holds once its turn comes. `said`:
         the reason's parts, as for `act`. `walk`: a heating offset further from its restore
         value than one change moves it walks back (`ROUND_STEPS`); without, as at a stop,
-        when no later step may come, it is restored in one."""
+        when no later step may come, it is restored in one. `leaving`: only because it was
+        taken out of Active, so not once it is in Active again."""
         token = _SAID.set(said)
         try:
-            return await self._restore(why, refs, still, walk)
+            return await self._restore(why, refs, still, walk, leaving=leaving)
         finally:
             _SAID.reset(token)
 
@@ -837,7 +944,8 @@ class Executor:
         leaving: bool = False,
     ) -> dict[str, Result]:
         """`leaving`: only while it is still owed and Control says it isn't in Active, once its
-        turn comes."""
+        turn comes, and for each step or retry that follows. Where something else has it
+        restored already, that goes on whatever the mode."""
         results: dict[str, Result] = {}
         control = await self._control()
         for ref, claim in list(self.claims.items()):
@@ -873,8 +981,13 @@ class Executor:
             async with self._lock(ref):
                 if still is not None and not still(ref):
                     continue
-                if leaving and (not _owing(claim) or await self._stored_mode(ref) == "control"):
+                if leaving and not _owing(claim):
                     continue
+                if leaving and await self._stored_mode(ref) == "control":
+                    await self._active_again(ref)
+                    continue
+                only = leaving and self._only_leaving(ref)
+                due: float | None = None
                 other = self._other_device(claim)
                 if other is not None:
                     await self._drifted(ref, other)
@@ -888,13 +1001,16 @@ class Executor:
                     unresolved = await self._resolve_now(ref, claim, setting)
                     if unresolved is not None:
                         results[ref] = result = Result("refused", unresolved)
+                        if unresolved == UNRESOLVED and setting.kind == "block":
+                            await self._undo(ref, setting, why)
+                            due = self._fate(ref).landed
                     elif not claim.changed:
                         results[ref] = result = Result("unchanged")
                 if ref not in results:
                     if walk and not claim.active:
                         step = self._walk_step(ref, claim)
                     if step is not None and not self._due(ref, claim, control):
-                        self._walk_later(ref, why, claim, control)
+                        self._walk_later(ref, why, claim, control, leaving=only)
                         continue  # its next step isn't due yet
                     try:
                         if claim.active:
@@ -926,10 +1042,12 @@ class Executor:
                     if step is not None and result.outcome in TAKEN and claim.pending is None:
                         # A step taken: not a restore that failed, but one on its way.
                         await self._restored(ref)
-                        self._walk_later(ref, why, claim, control)
+                        self._walk_later(ref, why, claim, control, leaving=only)
                     else:
                         self._walking.pop(ref, None)
-                        await self._retry_later(ref, why, result.detail or result.outcome)
+                        await self._retry_later(
+                            ref, why, result.detail or result.outcome, leaving=only, due=due
+                        )
                 else:
                     self._walking.pop(ref, None)
                     await self._restored(ref)
@@ -950,6 +1068,17 @@ class Executor:
                 details={ref: r.outcome for ref, r in results.items()},
             )
         return results
+
+    async def _undo(self, ref: str, setting: ControlledSetting, why: str) -> None:
+        """Release a block whose activation may still land, at once: a plugin that carries out
+        one request after the other then undoes it. The activation stays in flight all the
+        same, as another plugin may be done with the release first."""
+        self._sent[ref] = self._clock()
+        try:
+            result = await self._send(ref, setting, "release", {})
+            await self._record(ref, "release", {}, "core", why, "control", result)
+        except Exception as e:  # noqa: BLE001 - logged and raised as an event; tried again
+            failures.failed("restore", RESTORING, e, where=ref, logger=log, moment=True)
 
     async def stopping(self, why: str) -> dict[str, Result]:
         """Restore controlled settings as Thermaestro stops, in one change each, as no later
@@ -1051,7 +1180,9 @@ class Executor:
                 return await self._record(ref, op, params, who, why, mode, refused)
             claim.mode = mode
             claim.active, claim.last, claim.last_t = False, None, None
-        if claim.pending is not None:
+        # Asked to be activated again, a block's earlier activation landing changes nothing.
+        again = op == "activate" and claim.pending is not None and claim.pending["op"] == op
+        if claim.pending is not None and not again:
             # Its fate first: a value read before it can't say whether it is back.
             unresolved = await self._resolve_now(ref, claim, setting)
             if unresolved is not None:
@@ -1109,23 +1240,30 @@ class Executor:
         # Stored before it is sent: a process that stops before its fate is known still
         # knows the device may have taken it.
         claim.pending = {"op": op, "params": params}
-        self._unresolved.pop(ref, None)
+        self._fates.pop(ref, None)
         self._sent[ref] = self._clock()
         try:
             await self._save(claim)
             result = await self._send(ref, setting, op, params)
         except BaseException:
             # Cut short: its plugin may have it still, and the device take it for as long as
-            # the plugin's word is ever waited for. Only a reading after that says.
-            self._unresolved[ref] = self._written[ref] = self._clock() + self._act_timeout_s
+            # the plugin's word is ever waited for.
+            cut = self._clock()
+            landed = self._written[ref] = cut + self._act_timeout_s
+            self._fates[ref] = _Fate(cut, landed)
             raise
         self._written[ref] = self._clock()
         unknown = result.outcome in ("lost", "timeout") or (
             result.outcome == "unverifiable" and result.detail == GONE
         )
-        if unknown and _readable(setting, op):
-            # A reading after now says what became of it (`_on_value`), or the next start.
-            self._unresolved[ref] = self._clock()
+        landing = setting.kind == "block" and op == "activate"
+        if unknown and (landing or _readable(setting, op)):
+            # A reading after now says what became of it (`_on_value`), or the next start; that
+            # it didn't arrive, one from when what a gateway may still have is over.
+            now = self._clock()
+            self._fates[ref] = _Fate(now, now + self._act_timeout_s)
+            if landing:
+                self._assume(claim, op, params)
         else:
             claim.pending = None
             if unknown:
@@ -1498,6 +1636,9 @@ class Executor:
             result = await self._verify(link, instance, setting, op, params, final.t)
             if final.stage == "device_accepted":
                 return replace(result, accepted=final.t)
+            if result.outcome == "not_retained":
+                # Nobody accepted it: what it reads may be from before it lands.
+                return Result("timeout", final.detail or UNKNOWN)
             return result
         finally:
             self._writing.discard(ref)
@@ -1601,14 +1742,64 @@ class Executor:
         mine = _candidates(claim.pending, param, now)
         before = claim.last if claim.last is not None else claim.baseline
         claim.pending = None
-        self._unresolved.pop(ref, None)
+        self._fates.pop(ref, None)
         if mine is not None:
             claim.last = None if same(mine, claim.baseline, param) else mine
             claim.last_t = self._clock()
             self._renewed[ref] = claim.last_t
         elif not same(now, before, param):
-            claim.drift = f"it reads {now}, neither {sent} as sent nor {before}"
+            claim.let_go(f"it reads {now}, neither {sent} as sent nor {before}")
             return claim.drift
+        return None
+
+    def _fate(self, ref: str) -> _Fate:
+        """From when a reading says what became of the controlled setting's change in flight.
+        One an earlier run left was sent before this one began, by a process that is gone: it
+        lands within the time a plugin has for it, counted from then."""
+        landed = self._born + self._act_timeout_s
+        return self._fates.get(ref) or _Fate(self._born, landed)
+
+    def _telling(self, ref: str) -> float:
+        """Since when a reading asked for now is to be taken, to say the most."""
+        fate, now = self._fate(ref), self._clock()
+        return max((t for t in (fate.since, fate.landed) if t <= now), default=now)
+
+    def _tells(
+        self, ref: str, claim: Claim, back: Envelope, param: Param | None, asked: float
+    ) -> bool:
+        """Whether a reading, taken when it says or else since `asked`, says what became of the
+        change in flight."""
+        assert claim.pending is not None  # noqa: S101 - the caller checks
+        now, fate = reading(back, param), self._fate(ref)
+        at = back.t_observed.timestamp() if back.t_observed is not None else asked
+        arrived = _candidates(claim.pending, param, now) is not None
+        before = claim.last if claim.last is not None else claim.baseline
+        return at >= fate.landed or (arrived and not same(now, before, param))
+
+    async def _resolve_block(
+        self, ref: str, claim: Claim, setting: ControlledSetting
+    ) -> str | None:
+        """`_resolve_now` for a block's activation: in place, it was taken; not in place, it
+        wasn't once it no longer can come. Where that can't be read, it is taken as activated
+        by then, so it is restored either way."""
+        pending, asked = claim.pending, self._telling(ref)
+        back = await self._read_point(ref, setting.held, asked)
+        if self.claims.get(ref) is not claim:
+            return UNRESOLVED
+        if claim.drift is not None:
+            return claim.drift
+        if claim.pending is not pending:
+            return None
+        held = back.value if back is not None else None
+        if held is not True and asked < self._fate(ref).landed:
+            return UNRESOLVED
+        claim.pending = None
+        self._fates.pop(ref, None)
+        if held is False:
+            claim.active = False
+        else:
+            self._took(claim, "activate", {})
+        await self._save(claim)
         return None
 
     async def _resolve_now(self, ref: str, claim: Claim, setting: ControlledSetting) -> str | None:
@@ -1617,17 +1808,16 @@ class Executor:
         yet (its plugin down, no fresh value), or None."""
         assert claim.pending is not None  # noqa: S101 - the caller checks
         pending = claim.pending
+        if setting.kind == "block" and pending["op"] == "activate":
+            return await self._resolve_block(ref, claim, setting)
         if not _readable(setting, pending["op"]):
             claim.pending = None
-            self._unresolved.pop(ref, None)
+            self._fates.pop(ref, None)
             self._assume(claim, pending["op"], pending["params"])
             await self._save(claim)
             return None
-        since = self._unresolved.get(ref, self._born)
-        # Cut short, it may still be on its way (`_act`): until then a reading can say that the
-        # device took it, never that it didn't.
-        early = since > self._clock()
-        back = await self._read_since(ref, setting, min(since, self._clock()))
+        asked = self._telling(ref)
+        back = await self._read_since(ref, setting, asked)
         # Meanwhile a reading the device pushed may have resolved it, or released it: that stands.
         if self.claims.get(ref) is not claim:
             return UNRESOLVED
@@ -1635,15 +1825,10 @@ class Executor:
             return claim.drift
         if claim.pending is not pending:
             return None
-        if back is None:
-            return UNRESOLVED
         param = setting.params.get("value")
-        now = reading(back, param)
-        if early:
-            before = claim.last if claim.last is not None else claim.baseline
-            if _candidates(pending, param, now) is None or same(now, before, param):
-                return UNRESOLVED
-        drift = self._settle(ref, claim, now, param)
+        if back is None or not self._tells(ref, claim, back, param, asked):
+            return UNRESOLVED
+        drift = self._settle(ref, claim, reading(back, param), param)
         if drift is not None:
             await self._record_drift(ref, claim)
             return drift
@@ -1674,16 +1859,21 @@ class Executor:
 
     async def confirm_blocks(self) -> None:
         """Before the planner decides: each block still to be moved, moved (`_move`); then
-        each block in Active that names a `held` point, checked against the device
-        (`_confirm`), so the planner decides from what the device has."""
+        each block in Active whose activation's result isn't known, settled where it can be
+        now, and each that names a `held` point, checked against the device (`_confirm`), so
+        the planner decides from what the device has."""
         for ref in sorted(self._unmoved):
             await self._move(ref)
         for ref in list(self.claims):
             setting = self.setting(ref)
-            if setting is None or setting.held is None:
+            if setting is None or setting.kind != "block":
                 continue
             async with self._lock(ref):
-                await self._confirm(ref, setting)
+                claim = self.claims.get(ref)
+                if claim is not None and claim.pending is not None and _owing(claim):
+                    await self._resolve_now(ref, claim, setting)
+                if setting.held is not None:
+                    await self._confirm(ref, setting)
 
     async def _confirm(
         self, ref: str, setting: ControlledSetting, asked: bool | None = None
@@ -1702,7 +1892,7 @@ class Executor:
             claim is None
             or claim.mode != "control"
             or claim.drift is not None
-            or claim.pending is not None
+            or (claim.pending is not None and asked is None)
             or setting.kind != "block"
         ):
             return
@@ -1710,6 +1900,10 @@ class Executor:
         if back is None or not isinstance(back.value, bool):
             return
         held = back.value
+        if held and claim.pending is not None:
+            claim.pending = None  # it landed
+            self._fates.pop(ref, None)
+            await self._save(claim)
         if held == claim.active:
             return
         believed = claim.active
@@ -1822,8 +2016,9 @@ class Executor:
             param = setting.params.get("value")
             now = reading(envelope, param)
             if claim.pending is not None:
-                since = self._unresolved.get(ref)
-                if since is not None and observed > since:
+                fate = self._fates.get(ref)
+                known = fate is not None and observed > fate.since
+                if known and self._tells(ref, claim, envelope, param, observed):
                     drift = self._settle(ref, claim, now, param)
                     if drift is not None:
                         self._spawn(self._record_drift(ref, claim))
@@ -1866,6 +2061,12 @@ class Executor:
                 or not self.checkable(ref)
             ):
                 continue
+            if (
+                claim.pending is not None
+                and ref not in self._writing
+                and self._clock() < self._fate(ref).landed
+            ):
+                continue  # a change still on its way may come over it: a reading after says
             setting = self.setting(ref)
             if setting is not None and claim.changed and message.datapoint in setting.touches:
                 self._spawn(self._drifted(ref, f"another client wrote {message.datapoint}"))
@@ -1915,16 +2116,16 @@ class Executor:
                     claim.last = None
                     claim.last_t = self._clock()
                     claim.pending = None
-                    self._unresolved.pop(ref, None)
+                    self._fates.pop(ref, None)
                     if put:
                         # Any of them may be what the device holds: a reading resolves which.
                         claim.pending = {"op": "set", "params": {"value": put[-1], "or": put}}
-                        self._unresolved[ref] = triggered
+                        self._fates[ref] = _Fate(triggered, triggered)
                         token = self._recovering[ref] = object()
                         self._spawn(self._after_restore(ref, claim, token))
                     await self._save(claim)
             elif claim is not None and message.outcome == "skipped" and claim.drift is None:
-                claim.drift = f"while Thermaestro was offline, it was changed to {message.found}"
+                claim.let_go(f"while Thermaestro was offline, it was changed to {message.found}")
                 await self._record_drift(ref, claim)
         args = {"setting": ref, "found": message.found}
         await self._audit.record(
@@ -2030,7 +2231,7 @@ class Executor:
         claim = self.claims.get(ref)
         if claim is None or claim.drift is not None:
             return
-        claim.drift = why
+        claim.let_go(why)
         await self._record_drift(ref, claim)
 
     async def _record_drift(self, ref: str, claim: Claim) -> None:
@@ -2055,6 +2256,8 @@ class Executor:
             released = await self._act(ref, "release", {}, "core", why)
             if released.outcome not in TAKEN | {"shadowed"}:
                 log.warning("%s: moving it, the release was %s", ref, released.outcome)
+                if released.detail == UNRESOLVED:
+                    return  # its activation may still land: tried again before the next round
                 if released.outcome in ("dropped", "refused") or not self.claims[ref].active:
                     # Not to be done as asked, or read as gone after all: nothing to try
                     # again. A plugin that comes back describes it anew if it still moved.
@@ -2073,13 +2276,30 @@ class Executor:
             while True:
                 try:
                     await self._left_changed(ref)
+                    if ref not in self._unrestored:
+                        await self._restored(ref)  # nor is it said any more, by any run
                     return
                 except Exception as e:  # noqa: BLE001 - logged and raised as an event
+                    self._held_up.setdefault(ref, self._clock())
                     failures.failed("restore", RESTORING, e, where=ref, logger=log, moment=True)
                 await asyncio.sleep(wait)
                 wait = min(2 * wait, self._watchdog_s)
         finally:
             self._reconciling.discard(ref)
+            self._held_up.pop(ref, None)
+
+    def _look_again(self, ref: str) -> None:
+        self._reconciling.add(ref)
+        self._spawn(self._reconcile(ref))
+
+    async def _hold_up(self, ref: str, why: str) -> None:
+        """What an earlier run left changed can't be looked at now: waited for, and said to be
+        unrestored once that is overdue."""
+        since = self._held_up.setdefault(ref, self._clock())
+        if since > -math.inf and self._late(since):
+            self._held_up[ref] = -math.inf  # said once
+            log.warning("%s was left changed, and can't be restored: %s", ref, why)
+            await self._say_not_back(ref, why)
 
     async def _left_changed(self, ref: str) -> None:
         """A controlled setting left changed by an earlier run: once its plugin is up,
@@ -2098,7 +2318,11 @@ class Executor:
         again, keeps the fail-safe timeout from triggering. Only a heartbeat from a look
         taken since its plugin came up says so: one before can't have observed the block's
         tank. So too a heating offset, which the planner walks on from where it was left. Not
-        one that is out of the mode it was changed in by now: no planner decides on that.
+        one that is out of the mode it was changed in by now: no planner decides on that,
+        unless it is back in it before its restore began.
+
+        One its plugin doesn't describe, or that isn't read, is waited for however long, and
+        counted and raised as not restored once that is overdue (`_hold_up`).
 
         Shadow, which changed nothing on the device, does as Active would: what it would
         have left to the planner waits for it, the rest is as found again."""
@@ -2122,6 +2346,9 @@ class Executor:
             instance, _ = split(ref)
             found = self._host.instances.get(instance)
             if setting is None or found is None or found.link is None:
+                up_now = found is not None and found.state is State.UP
+                if not shadow:
+                    await self._hold_up(ref, UNDESCRIBED if up_now else NOT_RUNNING)
                 continue
             # When its plugin came up, as the host saw it, not when this first looked.
             first = self._clock() if first is None else first
@@ -2141,17 +2368,22 @@ class Executor:
                 if not read:
                     done = await self._since_restart(ref, claim, setting)
                     if done is None:
-                        continue  # no reading taken in this run yet
+                        await self._hold_up(ref, UNREAD)
+                        continue  # no reading taken in this run that says yet
                     if done:
                         return
                     read = True  # still as left: a change since releases it (`_on_value`)
+            elif setting.kind == "block":
+                pass  # its restore, or the planner's next round, sees to a change in flight
             elif pending is not None and not _readable(setting, pending["op"]):
                 claim.pending = None
                 self._assume(claim, pending["op"], pending["params"])
+            self._held_up.pop(ref, None)
             why = "Thermaestro restarted without restoring this"
-            block = setting.kind == "block" and claim.active
+            block = setting.kind == "block"
             decided = await self._stored_mode(ref) == claim.mode
-            if decided and (block or _offset(setting)) and self.guarded(ref):
+            left = (block or _offset(setting)) and self.guarded(ref)
+            if decided and left:
                 # Left under the fail-safe timeout: the planner takes control of it once its
                 # heartbeat says it manages it, and decides on it again; a block it doesn't
                 # want, it releases.
@@ -2171,7 +2403,10 @@ class Executor:
                         if block
                         else "the planner didn't take control of a heating offset left changed"
                     )
-            await self.restore(why, [ref], still=unsent)
+            # One the planner would have had in Active is restored only for being out of it.
+            await self.restore(why, [ref], still=unsent, leaving=left and not decided)
+            if left and not decided and _owing(claim) and not self._owned(ref):
+                continue  # in Active again as its turn came
             return
 
     async def _since_restart(
@@ -2182,16 +2417,19 @@ class Executor:
         it is still to be restored; None while there is no such reading."""
         param = setting.params.get("value")
         async with self._lock(ref):
-            back = await self._read_since(ref, setting, self._born)
+            asked = self._telling(ref) if claim.pending is not None else self._born
+            back = await self._read_since(ref, setting, asked)
             if self.claims.get(ref) is not claim or claim.drift is not None:
                 return True
             if not claim.changed:
                 return True
             if back is None:
                 return None
+            if claim.pending is not None and not self._tells(ref, claim, back, param, asked):
+                return None  # it may still be on its way
             now = reading(back, param)
             pending, claim.pending = claim.pending, None
-            self._unresolved.pop(ref, None)
+            self._fates.pop(ref, None)
             if pending is not None and _candidates(pending, param, now) is not None:
                 # As `_settle`: the shortest time between two changes counts from here.
                 claim.last = None if same(now, claim.baseline, param) else now
@@ -2202,7 +2440,7 @@ class Executor:
                 return True
             if not same(now, claim.last, param):
                 was = claim.last if claim.last is not None else claim.baseline
-                claim.drift = f"after a restart it reads {now}, not {was}"
+                claim.let_go(f"after a restart it reads {now}, not {was}")
                 await self._record_drift(ref, claim)
                 return True
             await self._save(claim)
@@ -2267,7 +2505,11 @@ class Executor:
                     # Made only if it is still walking once its turn comes: a request of the
                     # planner's may have the setting meanwhile, and end the walk.
                     await self.restore(
-                        walk.why, [ref], said=walk.said, still=partial(self._still_walking, walk)
+                        walk.why,
+                        [ref],
+                        said=walk.said,
+                        still=partial(self._still_walking, walk),
+                        leaving=walk.leaving,
                     )
                 except Exception as e:  # noqa: BLE001 - logged and raised as an event
                     failures.failed("restore", RESTORING, e, where=ref, logger=log, moment=True)
@@ -2314,13 +2556,17 @@ class Executor:
             return True
         return claim.last_t + self._hold(ref, control) - HOLD_SLACK_S <= self._clock()
 
-    def _walk_later(self, ref: str, why: str, claim: Claim, control: Control) -> None:
-        """Its next step back, once the shortest time between two changes has passed."""
+    def _walk_later(
+        self, ref: str, why: str, claim: Claim, control: Control, *, leaving: bool = False
+    ) -> None:
+        """Its next step back, once the shortest time between two changes has passed.
+        `leaving`: only for being out of Active."""
         start = claim.last_t if claim.last_t is not None else self._clock()
         due = start + self._hold(ref, control) - HOLD_SLACK_S
-        self._walking[ref] = _Walk(why, _SAID.get(), due)
+        self._walking[ref] = _Walk(why, _SAID.get(), due, leaving)
         unrestored = self._unrestored.get(ref)
         if unrestored is not None:
+            unrestored.leaving = unrestored.leaving and leaving
             unrestored.due = max(unrestored.due, due)  # not tried before it may be
 
     async def _retry(self) -> None:
@@ -2340,7 +2586,10 @@ class Executor:
                     # Made only if it is still to be restored once its turn comes: the planner
                     # may have taken it again meanwhile.
                     await self.restore(
-                        unrestored.why, [ref], still=partial(self._still_unrestored, unrestored)
+                        unrestored.why,
+                        [ref],
+                        still=partial(self._still_unrestored, unrestored),
+                        leaving=unrestored.leaving,
                     )
                 except Exception as e:  # noqa: BLE001 - logged and raised as an event
                     failures.failed("restore", RESTORING, e, where=ref, logger=log, moment=True)
@@ -2351,14 +2600,29 @@ class Executor:
             if split(ref)[0] == instance:
                 unrestored.due = 0.0
 
-    async def _retry_later(self, ref: str, why: str, detail: str) -> None:
-        unrestored = self._unrestored.setdefault(ref, _Unrestored(why))
+    async def _retry_later(
+        self,
+        ref: str,
+        why: str,
+        detail: str,
+        *,
+        leaving: bool = False,
+        due: float | None = None,
+    ) -> None:
+        """Tried again at `due`, else after a wait that doubles. `leaving`: only for being out
+        of Active."""
+        unrestored = self._unrestored.setdefault(ref, _Unrestored(why, leaving=leaving))
+        unrestored.leaving = unrestored.leaving and leaving
         unrestored.tries += 1
         doublings = min(unrestored.tries - 1, RETRY_DOUBLINGS)
-        unrestored.due = self._clock() + min(self._watchdog_s, RETRY_S * 2**doublings)
+        wait = min(self._watchdog_s, RETRY_S * 2**doublings)
+        unrestored.due = self._clock() + wait if due is None else due
         log.warning(
             "%s couldn't be restored to its original value (%s): it is tried again", ref, detail
         )
+        await self._say_not_back(ref, detail)
+
+    async def _say_not_back(self, ref: str, detail: str) -> None:
         if self.events is not None:
             args = {"setting": ref, "why": detail}
             what = Raise("setting.not_back", ref, NOT_BACK, args)

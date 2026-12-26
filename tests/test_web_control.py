@@ -569,7 +569,7 @@ async def test_keeping_a_change_names_the_change(tmp_path: Path) -> None:
         await r.db.put(Control(settings={OFFSET: "control"}))
         await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
         path = f"/api/v1/settings/{OFFSET}/accept-drift"
-        stale = await client.post(path, json={"drift": "it reads 0"}, headers=headers)
+        stale = await client.post(path, json={"change": "a:0"}, headers=headers)
         assert stale.status_code == 400
         assert r.executor.claims[OFFSET].changed  # still to be restored
         await asyncio.sleep(0.1)
@@ -577,14 +577,52 @@ async def test_keeping_a_change_names_the_change(tmp_path: Path) -> None:
         async with asyncio.timeout(5):
             while r.executor.claims[OFFSET].drift is None:
                 await asyncio.sleep(0.02)
-        drift = r.executor.claims[OFFSET].drift
+        await until(lambda: r.executor.reads(OFFSET) == 0)
+        change = r.executor.change(OFFSET) or ""
         page = (await client.get("/setup/control")).text
-        assert f'name="drift" value="{html.escape(drift or "")}"' in page
+        assert f'name="change" value="{html.escape(change)}"' in page
         done = await form(
-            client, "/setup/control", f"/settings/{OFFSET}/accept-drift", drift=drift or ""
+            client, "/setup/control", f"/settings/{OFFSET}/accept-drift", change=change
         )
         assert done.status_code == 303, done.text
         assert OFFSET not in r.executor.claims
+
+
+async def test_a_change_from_a_page_left_open_isnt_kept(tmp_path: Path) -> None:
+    """The offset moved on after the page was loaded, or was changed again to the same value
+    after an earlier change was kept: neither is the change that was shown."""
+    async with site(tmp_path) as (r, _, client):
+        headers = await login(client, "admin")
+        await r.db.put(Control.model_validate({"settings": {OFFSET: "control"}, "min_hold_s": 0}))
+        path = f"/api/v1/settings/{OFFSET}/accept-drift"
+
+        async def shown(value: int) -> dict[str, object]:
+            async with asyncio.timeout(5):
+                while True:
+                    rows = (await client.get("/api/v1/settings", headers=headers)).json()
+                    [row] = [s for s in rows if s["setting"] == OFFSET]
+                    if row["drift"] is not None and row["reads"] == value:
+                        return {"drift": row["drift"], "change": row.get("change")}
+                    await asyncio.sleep(0.02)
+
+        async def changed_to(value: int) -> dict[str, object]:
+            await r.executor.act(OFFSET, "set", {"value": 2}, who="planner")
+            await asyncio.sleep(0.1)
+            await r.device.someone_writes("x.fake.offset", value, tell=False)
+            return await shown(value)
+
+        first = await changed_to(0)
+        await r.device.someone_writes("x.fake.offset", 5, tell=False)
+        await shown(5)
+        moved = await client.post(path, json=first, headers=headers)
+        assert moved.status_code == 400, moved.text
+        await r.device.someone_writes("x.fake.offset", 0, tell=False)
+        kept = await client.post(path, json=await shown(0), headers=headers)
+        assert kept.status_code == 200, kept.text
+        again = await changed_to(0)
+        stale = await client.post(path, json=first, headers=headers)
+        assert stale.status_code == 400, stale.text
+        assert (await client.post(path, json=again, headers=headers)).status_code == 200
 
 
 async def test_the_household_sees_the_settings_but_cant_switch_them(tmp_path: Path) -> None:

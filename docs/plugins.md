@@ -153,6 +153,8 @@ Every request carries an `id` the core chooses, and everything that answers it c
 
 An `act` or a `write` is answered by its fates, in order: optionally `queued`, then optionally `sent`, then one final stage: `device_accepted`, `device_refused`, `dropped` or `unknown`. Accepted isn't applied: whether a change took is the core's to decide, using the controlled setting's `verify`, or for a `write` a read of the point.
 
+The core may have several acts with a plugin at once, and doesn't assume they are carried out in the order they were sent: a `release` can be done before the `activate` sent ahead of it. Nor does it take an act it no longer waits for (cut short, the connection ended, the fate `unknown`, the core restarted) as one that won't happen. For 60 seconds it takes a reading to say that such an act was done, never that it wasn't or that someone else's change stands, and it restores what turns up in that time. So a plugin must be done with an act, or have given it up, within 60 seconds of receiving it or of the last fate it sent for it, along with anything its connection has queued. An act whose turn comes too late for that ends with `dropped`, unless it restores something, which may always be done.
+
 ### Errors
 
 A plugin answers a request it can't serve with `error`, with the code `version`, `unsupported` or `invalid`. Two requests have their own way to fail instead:

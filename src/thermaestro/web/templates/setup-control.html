@@ -73,7 +73,7 @@
   {% if can("settings.control") and lv.described %}
   <form method="post" action="/settings/{{ lv.setting }}/accept-drift" class="inline">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="drift" value="{{ lv.drift }}">
+    <input type="hidden" name="change" value="{{ lv.change }}">
     <button type="submit">{{ _("Keep the change, and take control from there") }}</button>
   </form>
   {% endif %}

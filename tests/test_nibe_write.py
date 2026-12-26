@@ -1460,6 +1460,36 @@ async def test_what_isnt_sent(stocked: SimPump, keyed: Gateway, tmp_path: Path) 
     assert stocked.taken_writes == []
 
 
+async def test_a_change_whose_turn_comes_too_late_isnt_sent(
+    stocked: SimPump, keyed: Gateway, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Behind another request for so long that the core may have given up on it, a change
+    isn't sent any more. What restores still is, and so is a change whose turn comes in time."""
+    p = await over_the_protocol(keyed, tmp_path)
+    async with served(p) as link:
+
+        async def held_back(setting: str, op: Op, params: dict[str, Value]) -> Fate:
+            async with p._act_lock:  # another request is being carried out
+                asked = asyncio.create_task(act_from(link, setting, op, params, -4))
+                await asyncio.sleep(0.5)
+            return await asked
+
+        in_time = await held_back("cs1/heating.offset", "set", {"value": 3})
+        assert in_time.stage == "device_accepted"
+        assert (await act(link, "dhw/block", "activate")).stage == "device_accepted"
+        monkeypatch.setattr(plugin_module, "WRITE_BY_S", 0.2)
+        sent = p.writes_sent
+        late = await held_back("cs1/heating.offset", "set", {"value": 5})
+        assert (late.stage, late.detail) == ("dropped", "its turn came too late: nothing was sent")
+        assert p.writes_sent == sent
+        assert signed(stocked.registers[47011]) == 3
+        released = await held_back("dhw/block", "release", {})
+        assert released.stage == "device_accepted"
+        restored = await held_back("cs1/heating.offset", "set", {"value": -4})
+        assert restored.stage == "device_accepted"
+        assert signed(stocked.registers[47011]) == -4
+
+
 async def test_a_refused_write_and_one_not_retained(
     stocked: SimPump, keyed: Gateway, tmp_path: Path
 ) -> None:
