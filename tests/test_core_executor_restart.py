@@ -104,7 +104,7 @@ async def test_a_holds_change_in_flight_at_a_crash_is_released_after_a_restart(
         await r.executor.stop()
     getattr(device, how).clear()
     assert device.active == {"hp1/block"}
-    async with rig(tmp_path, {BLOCK: "control"}, device) as r:
+    async with rig(tmp_path, {BLOCK: "control"}, device, act_timeout_s=1.0) as r:
         await until(lambda: not r.executor.claims[BLOCK].changed)
         assert device.active == set()
     assert device.acts[-1].op == "release"

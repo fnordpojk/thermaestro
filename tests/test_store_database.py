@@ -51,6 +51,8 @@ HOUSE = 48
 """The migration that made the house model three lags and its rooms the median."""
 HEATING = 49
 """The migration that reworded the heating reasons to say what an offset is compared with."""
+OUTSTANDING = 51
+"""The migration that keeps the requests that may still come apart from the one in flight."""
 
 
 def back(raw: sqlite3.Connection, version: int) -> None:
@@ -1556,3 +1558,39 @@ async def test_what_the_migrations_renamed_is_known_once(tmp_path: Path) -> None
         assert db.renamed["levers.control"] == "settings.control"
     async with await Database.open(path) as db:
         assert db.renamed == {}
+
+
+async def test_a_change_in_flight_may_still_come(tmp_path: Path) -> None:
+    """In flight as Thermaestro is updated: kept as in flight, and as one that may still come.
+    A one-shot leaves nothing to restore, and isn't."""
+    path = tmp_path / "thermaestro.db"
+    async with await Database.open(path):
+        pass
+    with closing(sqlite3.connect(path, autocommit=True)) as raw:
+        raw.execute("DROP TABLE claim_outstanding")
+        raw.execute(f"PRAGMA user_version = {OUTSTANDING - 1}")
+        raw.executemany(
+            "INSERT INTO claim_inflight (setting, op, params) VALUES (?, ?, ?)",
+            [
+                ("dev:hp1/block", "activate", "{}"),
+                ("dev:hp1/boost", "start", "{}"),
+                ("dev:hp1/offset", "set", '{"value": 2}'),
+            ],
+        )
+    for _ in range(2):  # and only once
+        async with await Database.open(path) as db:
+
+            def read(t: Transaction) -> tuple[int, list[Any]]:
+                return (
+                    t.execute("SELECT count(*) FROM claim_inflight").fetchone()[0],
+                    t.execute(
+                        "SELECT setting, op, params FROM claim_outstanding ORDER BY setting"
+                    ).fetchall(),
+                )
+
+            inflight, outstanding = await db.run(read)
+        assert inflight == 3
+        assert [tuple(row) for row in outstanding] == [
+            ("dev:hp1/block", "activate", "{}"),
+            ("dev:hp1/offset", "set", '{"value": 2}'),
+        ]

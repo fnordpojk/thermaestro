@@ -85,12 +85,14 @@ async def test_a_change_still_on_its_way_at_a_restart_is_restored_once_it_lands(
     async with rig(tmp_path, {OFFSET: "control"}, watchdog_s=60.0) as r:
         await cut_short(r, OFFSET)
         await put_mode(r, OFFSET, mode)
-        async with next_run(r, act_timeout_s=60.0) as executor:
+        async with next_run(r, act_timeout_s=3.0) as executor:
             await asyncio.sleep(0.4)
             assert r.device.registers["x.fake.offset"] == -4  # not there yet
             assert executor.claims[OFFSET].changed
             assert executor.standing(OFFSET) != "as_found"
             lands(r, "set", value=2)
+            await until(lambda: r.device.registers["x.fake.offset"] == -4)
+            assert executor.claims[OFFSET].changed  # until no more can come
             await until(lambda: not executor.claims[OFFSET].changed)
             assert r.device.registers["x.fake.offset"] == -4
             assert executor.claims[OFFSET].drift is None
@@ -130,8 +132,7 @@ async def test_a_change_the_gateway_still_had_is_restored(tmp_path: Path, ended:
         await r.executor.set_mode(OFFSET, "off", who="anna")
         assert r.executor.claims[OFFSET].changed
         lands(r, "set", value=2)
-        await until(lambda: r.executor.claims[OFFSET].last == 2)
-        r.clock[0] += 11  # a retry is due
+        await until(lambda: r.device.registers["x.fake.offset"] == -4)  # as it is read
         await until(lambda: not r.executor.claims[OFFSET].changed)
         assert r.device.registers["x.fake.offset"] == -4
         assert r.executor.claims[OFFSET].drift is None

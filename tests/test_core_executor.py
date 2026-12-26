@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import json
+import math
 import sqlite3
 import time
 from collections.abc import AsyncIterator, Callable
@@ -19,7 +20,7 @@ from thermaestro.cap.messages import Describe, FailsafeTriggered, Op
 from thermaestro.cap.model import Ack, Envelope, Promises, Value
 from thermaestro.core import AuditLog, Executor, Key, PluginHost, State, Values
 from thermaestro.core.events import Events
-from thermaestro.core.executor import TAKEN, _not_before, _Unrestored, left_changed
+from thermaestro.core.executor import TAKEN, Delivery, _not_before, _Unrestored, left_changed
 from thermaestro.store import Control, Database, Plugin, SecretStore, SettingMode
 
 OFFSET = "dev:hp1/offset"
@@ -635,6 +636,7 @@ async def test_a_block_is_left_to_what_already_decides_it(tmp_path: Path, waitin
         claim = r.executor.claims[BLOCK]
         if waiting == "pending":
             claim.pending = {"op": "activate", "params": {}}
+            claim.outstanding.append(Delivery("activate", {}))  # it may still come
         else:
             claim.drift = "someone else changed it"
         await r.executor.confirm_blocks()
@@ -698,7 +700,7 @@ async def test_over_a_route_that_cant_tell_nothing_read_ends_what_is_to_restore(
         assert lapses(r) == []
     device.transport = Promises(fate="exact", ack=Ack(means="accepted"))
     device.refused.clear()
-    async with rig(tmp_path, modes, device) as r:
+    async with rig(tmp_path, modes, device, act_timeout_s=1.0) as r:
         # Read again, as anywhere: the block released; the offset as found is restored, or
         # released as someone else's change, by whichever reading comes first.
         await until(lambda: not r.executor.claims[BLOCK].active)
@@ -1641,7 +1643,9 @@ async def test_a_change_cut_off_after_the_device_took_it_is_restored_after_a_res
         with contextlib.suppress(asyncio.CancelledError):
             await acting
         await r.executor.stop()
-    async with rig(tmp_path, {OFFSET: "control"}, device) as r:
+    async with rig(tmp_path, {OFFSET: "control"}, device, act_timeout_s=2.0) as r:
+        await until(lambda: device.registers["x.fake.offset"] == -4)  # at once
+        assert r.executor.claims[OFFSET].changed  # and it may still come
         await until(lambda: not r.executor.claims[OFFSET].changed)
         assert device.registers["x.fake.offset"] == -4
         assert r.executor.claims[OFFSET].drift is None
@@ -1727,7 +1731,9 @@ async def test_a_change_whose_connection_ends_is_restored_after_a_restart(
             "lost"
         )
         await r.executor.stop()
-    async with rig(tmp_path, {OFFSET: "control"}, device) as r:
+    async with rig(tmp_path, {OFFSET: "control"}, device, act_timeout_s=2.0) as r:
+        await until(lambda: device.registers["x.fake.offset"] == -4)  # at once
+        assert r.executor.claims[OFFSET].changed  # and it may still come
         await until(lambda: not r.executor.claims[OFFSET].changed)
         assert device.registers["x.fake.offset"] == -4
         assert r.executor.claims[OFFSET].drift is None
@@ -1827,7 +1833,7 @@ async def test_a_restore_right_after_a_lost_change_reads_the_device_afresh(
 ) -> None:
     """The device took the change and the connection ended; the value read before it is
     all there is. Restoring reads the device anew, rather than take that value for it."""
-    async with rig(tmp_path, {OFFSET: "control"}) as r:
+    async with rig(tmp_path, {OFFSET: "control"}, act_timeout_s=2.0) as r:
         r.device.quiet = True  # nothing new comes by itself
         r.device.cut_off.add("hp1/offset")
         cut = r.host.instances["dev"].link
@@ -1838,7 +1844,9 @@ async def test_a_restore_right_after_a_lost_change_reads_the_device_afresh(
         results = await r.executor.restore("Thermaestro is stopping")
         assert results[OFFSET].outcome == "verified"
         assert r.device.registers["x.fake.offset"] == -4
-        assert r.executor.all_restored([OFFSET])
+        assert not r.executor.all_restored([OFFSET])  # it may still come
+        await until(lambda: r.executor.all_restored([OFFSET]))
+        assert r.device.registers["x.fake.offset"] == -4
 
 
 async def test_a_lost_change_with_no_way_to_the_device_stays_unrestored(tmp_path: Path) -> None:
@@ -1865,7 +1873,7 @@ async def test_a_lost_change_with_no_way_to_the_device_stays_unrestored(tmp_path
             assert await left_changed(r.db) == [OFFSET]
             await r.executor.stop()
         device.quiet = False
-        async with rig(path, {}, device) as r:
+        async with rig(path, {}, device, act_timeout_s=1.0) as r:
             await until(lambda: not r.executor.claims[OFFSET].changed)
             assert device.registers["x.fake.offset"] == -4
             assert r.executor.claims[OFFSET].drift is None
@@ -1885,7 +1893,7 @@ async def test_a_restore_right_after_an_unanswered_change_reads_the_device_afres
         results = await r.executor.restore("Thermaestro is stopping")
         assert results[OFFSET].outcome == "verified"
         assert r.device.registers["x.fake.offset"] == -4
-        assert r.executor.all_restored([OFFSET])
+        await until(lambda: r.executor.all_restored([OFFSET]))  # once it can't come
 
 
 async def test_after_a_restart_only_a_reading_taken_since_counts(tmp_path: Path) -> None:
@@ -1902,7 +1910,7 @@ async def test_after_a_restart_only_a_reading_taken_since_counts(tmp_path: Path)
             assert result.outcome == how
             await r.executor.stop()
         device.stale["x.fake.offset"] = -4  # as it read before the change
-        async with rig(path, {OFFSET: "control"}, device) as r:
+        async with rig(path, {OFFSET: "control"}, device, act_timeout_s=1.0) as r:
             assert r.host.values.latest[Key("dev", "hp1/x.fake.offset")].value == -4
             await asyncio.sleep(0.5)  # rounds of restoring that find no reading since
             assert r.executor.claims[OFFSET].changed
@@ -1928,13 +1936,14 @@ async def test_a_reading_pushed_while_the_device_is_read_anew(tmp_path: Path) ->
             r.device.unanswered.clear()
             if other is not None:
                 r.device.registers["x.fake.offset"] = other  # the pump's menu
+                r.executor._look_due[OFFSET] = math.inf  # the restore finds it, not the look
                 await asyncio.sleep(0.4)  # what was in flight can't land over it any more
             r.device.push_before_read = True
             results = await r.executor.restore("Thermaestro is stopping")
             if other is None:
                 assert results[OFFSET].outcome == "verified"
                 assert r.device.registers["x.fake.offset"] == -4
-                assert r.executor.all_restored([OFFSET])
+                await until(lambda: r.executor.all_restored([OFFSET]))
             else:
                 assert results[OFFSET].outcome == "refused"
                 assert r.executor.claims[OFFSET].drift == "it reads 0, neither 2 as sent nor -4"
@@ -1977,6 +1986,7 @@ async def test_a_reading_that_doesnt_say_when_it_was_taken_says_nothing_of_a_cha
         r.executor._on_value("dev", offset_reads(2, dated=False))
         await asyncio.sleep(0.1)
         assert claim.drift is None
+        await until(lambda: not claim.outstanding)  # the 5 can't come again by now
         r.executor._on_value("dev", offset_reads(2, dated=True))
         await asyncio.sleep(0.1)
         assert claim.drift == "it reads 2, not 5 as set"

@@ -163,6 +163,9 @@ class SettingDevice:
         """Setting paths whose writes are accepted and then dropped."""
         self.refused: set[str] = set()
         self.delay_s = 0.0
+        self.late: asyncio.Event | None = None
+        """What a write taken while this is set waits for, queued: then the plugin does it,
+        whoever asked for it still there or not."""
         self.active: set[str] = set()
         self.cut_off: set[str] = set()
         """Setting paths whose next write is taken, and then the connection ends."""
@@ -284,8 +287,11 @@ class SettingDevice:
         if setting is None:
             await send(Fate(id=request.id, stage="dropped", t=now(), detail="no such setting"))
             return
+        late = self.late
         await send(Fate(id=request.id, stage="queued", t=now()))
         await asyncio.sleep(self.delay_s)
+        if late is not None:
+            await late.wait()
         if request.setting in self.stalled:
             await asyncio.Event().wait()
         if request.setting in self.cut_off or request.setting in self.unanswered:

@@ -1122,6 +1122,18 @@ MIGRATIONS: tuple[str | Callable[[sqlite3.Connection], None], ...] = (
         at REAL NOT NULL
     ) STRICT;
     """,
+    # 51: requests that may still reach a device, apart from what it holds; one in flight may
+    """
+    CREATE TABLE IF NOT EXISTS claim_outstanding (
+        id INTEGER PRIMARY KEY,
+        setting TEXT NOT NULL,
+        op TEXT NOT NULL,
+        params TEXT NOT NULL
+    ) STRICT;
+    INSERT INTO claim_outstanding (setting, op, params)
+    SELECT setting, op, params FROM claim_inflight
+    WHERE op IN ('set', 'feed', 'activate', 'release');
+    """,
 )
 VERSION = len(MIGRATIONS)
 
