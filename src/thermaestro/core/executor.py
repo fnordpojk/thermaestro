@@ -2061,15 +2061,11 @@ class Executor:
                 or not self.checkable(ref)
             ):
                 continue
-            if (
-                claim.pending is not None
-                and ref not in self._writing
-                and self._clock() < self._fate(ref).landed
-            ):
-                continue  # a change still on its way may come over it: a reading after says
             setting = self.setting(ref)
             if setting is not None and claim.changed and message.datapoint in setting.touches:
-                self._spawn(self._drifted(ref, f"another client wrote {message.datapoint}"))
+                why = f"another client wrote {message.datapoint}"
+                over = claim.pending is None and ref not in self._writing
+                self._spawn(self._drifted(ref, why) if over else self._overlapped(ref, why))
 
     async def _triggered(self, ref: str, message: FailsafeTriggered) -> None:
         """A fail-safe timeout in the controlled setting's route triggered while Thermaestro
@@ -2226,6 +2222,27 @@ class Executor:
         finally:
             if mine(ref):
                 self._recovering.pop(ref, None)
+
+    async def _overlapped(self, ref: str, why: str) -> None:
+        """Another client's write, seen while a change of Thermaestro's own was under way:
+        which came last is read once that request is over. Where it can't be read, the setting
+        is released, as nothing is written over a change of someone else's. One whose change
+        may still land is left to the reading that settles it (`_Fate`)."""
+        async with self._lock(ref):
+            claim, setting = self.claims.get(ref), self.setting(ref)
+            if claim is None or setting is None or not claim.changed or claim.drift is not None:
+                return
+            if claim.pending is not None and self._clock() < self._fate(ref).landed:
+                return
+            block, param = setting.kind == "block", setting.params.get("value")
+            point = setting.held if block else setting.verify.point
+            back = await self._read_point(ref, point, self._clock())
+            if back is not None and claim.pending is None:
+                before = claim.last if claim.last is not None else claim.baseline
+                now, mine = (back.value, claim.active) if block else (reading(back, param), before)
+                if same(now, mine, param):
+                    return
+            await self._drifted(ref, why)
 
     async def _drifted(self, ref: str, why: str) -> None:
         claim = self.claims.get(ref)

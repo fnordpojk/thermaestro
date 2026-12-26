@@ -19,6 +19,7 @@ from test_core_executor_owed import HEATING, LEFT, cancelled, put_mode
 from thermaestro.cap.messages import Act, FailsafeTriggered
 from thermaestro.core import Executor
 from thermaestro.core.events import Events
+from thermaestro.core.executor import Result
 from thermaestro.store import SettingMode
 
 STEP_S = 900.0
@@ -165,6 +166,66 @@ async def test_someone_elses_value_before_a_change_lands_isnt_the_last_word(
             await until(lambda: claim.drift is not None)
             assert r.device.registers["x.fake.offset"] == 0
             assert len(r.device.acts) == 1
+
+
+@pytest.mark.parametrize("last", ["ours", "theirs"])
+async def test_a_write_seen_during_a_request_is_judged_by_what_stands_after_it(
+    tmp_path: Path, last: str
+) -> None:
+    """Another client's write is seen while a change is under way. The change landing after
+    it, the setting is still Thermaestro's to restore; theirs coming last, it is released."""
+    async with rig(tmp_path, {OFFSET: "control"}, watchdog_s=60.0) as r:
+        r.device.delay_s = 0.4
+        acting = asyncio.create_task(_changed(r, OFFSET))
+        await until(lambda: bool(r.device.acts))
+        if last == "theirs":
+            await until(lambda: r.device.registers["x.fake.offset"] == 2)
+        await r.device.someone_writes("x.fake.offset", 0, tell=True)
+        await acting
+        r.device.delay_s = 0.0
+        claim = r.executor.claims[OFFSET]
+        if last == "theirs":
+            await until(lambda: claim.drift is not None)
+        else:
+            await asyncio.sleep(0.3)
+            assert claim.drift is None
+        await r.executor.set_mode(OFFSET, "off", who="anna")
+        assert r.device.registers["x.fake.offset"] == (0 if last == "theirs" else -4)
+
+
+async def test_a_write_seen_after_a_change_landed_releases_with_nothing_pushed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The device pushes no reading: the write seen is looked into all the same."""
+    async with rig(tmp_path, {OFFSET: "control"}, watchdog_s=60.0) as r:
+        r.device.quiet = True
+        verify = r.executor._verify
+
+        async def then_theirs(*args: Any) -> Result:
+            result = await verify(*args)
+            await r.device.someone_writes("x.fake.offset", 0, tell=True)
+            await asyncio.sleep(0.1)  # seen before the request is over
+            assert OFFSET in r.executor._writing
+            return result
+
+        monkeypatch.setattr(r.executor, "_verify", then_theirs)
+        await _changed(r, OFFSET)
+        claim = r.executor.claims[OFFSET]
+        await until(lambda: claim.drift == "another client wrote x.fake.offset")
+
+
+async def test_a_block_activated_over_a_write_seen_is_still_restored(tmp_path: Path) -> None:
+    async with rig(tmp_path, {BLOCK: "control"}, watchdog_s=60.0) as r:
+        r.device.delay_s = 0.4
+        acting = asyncio.create_task(_changed(r, BLOCK))
+        await until(lambda: bool(r.device.acts))
+        await r.device.someone_writes("x.fake.start", 44, tell=True)
+        await acting
+        r.device.delay_s = 0.0
+        await asyncio.sleep(0.3)
+        assert r.executor.claims[BLOCK].drift is None
+        await r.executor.set_mode(BLOCK, "off", who="anna")
+        assert r.device.active == set()
 
 
 @pytest.mark.parametrize("held", [True, False], ids=["read", "unreadable"])
