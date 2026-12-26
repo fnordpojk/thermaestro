@@ -41,7 +41,15 @@ reading ends that, not even one of the value it set, which someone else may have
 newer request, as a plugin may carry out two in any order. So a setting restored meanwhile is
 restored at once and still owed: when nothing outstanding can come any more, the device is read
 anew, and restored again if one came (`_look`, `_late_requests`). Until then a value none of the
-requests set isn't taken for the last word of someone else's.
+requests set isn't taken for the last word of someone else's. Nor does releasing the setting for
+someone else's change end one: come after that change, it is Thermaestro's to restore (`_came`).
+
+Whatever writes the same register has its turn one after the other, by whatever name it is asked
+for, until it is read back and what it means for the claims is stored (`_lock`).
+
+A block nothing can read is in place for certain only once its activation was accepted, with no
+release still able to come after it. Otherwise it is one to restore and one to activate again,
+both, until a request the device accepts says which (`_presume`).
 
 What is owed is told from what is stored, never from who asked: a setting changed in Active
 that Control says is Off or in Shadow is restored by the write path itself (`_modes`), also when
@@ -129,6 +137,9 @@ OFFSET_REACH = 3.0
 """How far from its restore value a heating offset may be left behind, in steps: a few
 degrees of water. Further needs the fail-safe timeout in its route, armed to restore it,
 when it is written."""
+MAYBE_GONE = "maybe_gone"
+"""In the parameters of an activation pending: what became of the block isn't known and nothing can
+read it, so it is restored as one in place, and activated as one that isn't."""
 BEYOND_REACH = (
     f"more than {OFFSET_REACH:g} steps from its restore value, with no fail-safe timeout in its"
     " route to restore it"
@@ -226,6 +237,7 @@ GONE = "the plugin's connection ended before it could be read back"
 LOST = "the plugin's connection ended before it said what became of it"
 UNKNOWN = "the plugin doesn't know what became of it"
 UNRESOLVED = "what became of its last change isn't known yet"
+STRAY = "a change a person made of it may still come"
 UNDESCRIBED = "its plugin doesn't describe it now"
 NOT_RUNNING = "its plugin isn't running"
 UNREAD = "it hasn't been read since Thermaestro started"
@@ -322,6 +334,11 @@ class Claim:
         self.drift, self.incident = why, secrets.token_hex(8)
 
     @property
+    def maybe_gone(self) -> bool:
+        """Whether it is a block taken as in place that may not be, with nothing to read it by."""
+        return self.pending is not None and MAYBE_GONE in self.pending["params"]
+
+    @property
     def changed(self) -> bool:
         """Whether the device may differ from how it was found because of Thermaestro, or come
         to."""
@@ -356,6 +373,41 @@ class _Walk:
     """As `_Unrestored.leaving`."""
 
 
+class _Turn:
+    """One operation's turn at everything it writes: the locks of all of it, taken in the same
+    order by everyone. What that is may change while waiting (a plugin describes a setting anew),
+    so it is looked at again once taken."""
+
+    def __init__(self, locks: dict[str, asyncio.Lock], keys: Callable[[], list[str]]) -> None:
+        self._locks, self._keys = locks, keys
+        self._held: list[asyncio.Lock] = []
+
+    async def acquire(self) -> None:
+        while True:
+            keys = self._keys()
+            try:
+                for key in keys:
+                    lock = self._locks.setdefault(key, asyncio.Lock())
+                    await lock.acquire()
+                    self._held.append(lock)
+            except BaseException:
+                self.release()
+                raise
+            if self._keys() == keys:
+                return
+            self.release()
+
+    def release(self) -> None:
+        while self._held:
+            self._held.pop().release()
+
+    async def __aenter__(self) -> None:
+        await self.acquire()
+
+    async def __aexit__(self, *_: object) -> None:
+        self.release()
+
+
 def split(ref: str) -> tuple[str, str]:
     instance, _, path = ref.partition(":")
     return instance, path
@@ -388,6 +440,10 @@ class Executor:
         self._poll_s = poll_s
         self.claims: dict[str, Claim] = {}
         self._locks: dict[str, asyncio.Lock] = {}
+        self._strays: dict[str, float] = {}
+        """Per register, until when a person's write whose result isn't known may still come."""
+        self._wrote: dict[str, float] = {}
+        """Per register, from when a reading shows what a person's write left there."""
         self._generation: dict[str, int] = {}
         self._writing: set[str] = set()
         self._written: dict[str, float] = {}
@@ -547,6 +603,8 @@ class Executor:
     def standing(self, ref: str) -> Standing:
         """How a controlled setting stands on the device (`Standing`), by what is known now."""
         claim = self.claims.get(ref)
+        if claim is not None and _waits(claim):
+            return "unknown"
         if claim is None or (not _owing(claim) and ref not in self._unrestored):
             return "as_found"
         if ref in self._recovering or (ref in self._unrestored and claim.unsettled):
@@ -625,8 +683,42 @@ class Executor:
         """A person's change of one of the device's built-in settings (`point`, under
         `x.<plugin>`): sent, read back and recorded like a controlled setting's."""
         ref = f"{instance}:{point}"
-        async with self._lock(ref):
+        datapoint = point.rpartition("/")[2]
+        if self._under(instance, datapoint)[0] is not None:
+            # Refused at once, not after waiting for its turn: nothing is waited for before
+            # `_write` finds the same.
             return await self._write(ref, instance, point, value, who, why)
+        async with self._lock(ref, datapoint):
+            return await self._write(ref, instance, point, value, who, why)
+
+    def _under(self, instance: str, datapoint: str) -> tuple[str | None, dict[str, Claim]]:
+        """The claims over a register a person writes, which start afresh after it; or why it may
+        not be written."""
+        under: dict[str, Claim] = {}
+        for ref, claim in self.claims.items():
+            setting, (on, path) = self.setting(ref), split(ref)
+            if on != instance or setting is None or datapoint not in setting.touches:
+                continue
+            if _waits(claim) or not self._over(claim):
+                return f"{path}: a change made earlier may still come", {}
+            if claim.drift is not None:  # released: the household decides that apart
+                continue
+            if claim.mode == "control":
+                return f"{path} is Active: change its restore value instead", {}
+            under[ref] = claim
+        return None, under
+
+    async def _retire(self, under: dict[str, Claim]) -> None:
+        """Drop what was stored over a register a person wrote, so Thermaestro takes control
+        afresh from the new value: only the claims it was looked at with, as they were then."""
+        gone = [
+            ref
+            for ref, claim in under.items()
+            if self.claims.get(ref) is claim and claim.mode != "control" and claim.drift is None
+        ]
+        for ref in gone:
+            del self.claims[ref]
+        await self._db.run(lambda t: _drop_claims(t, gone))
 
     async def set_baseline(self, ref: str, value: Value, *, who: str) -> str | None:
         """Set the restore value of a controlled setting of the `setting` kind: a value a
@@ -775,7 +867,7 @@ class Executor:
         async with self._lock(ref):
             mode = await self._stored_mode(ref)
             claim = self.claims.get(ref)
-            if claim is not None and claim.mode != mode and not _owing(claim):
+            if claim is not None and claim.mode != mode and not (_owing(claim) or _waits(claim)):
                 claim.mode = mode
                 claim.active, claim.last, claim.last_t = False, None, None
                 await self._save(claim)
@@ -900,8 +992,8 @@ class Executor:
                 shown = ""  # not one shown by `change`
             if shown != incident:
                 return f"what was changed elsewhere is another change by now: {drift}"
-            if claim.outstanding and not self._over(claim):
-                return UNRESOLVED  # it may still come over what would be kept
+            if _waits(claim) or not self._over(claim):
+                return UNRESOLVED  # it may come over what would be kept, or have come
             if setting is None:
                 return UNREADABLE
             readback = setting.verify.point if setting.verify.kind == "readback" else None
@@ -925,16 +1017,15 @@ class Executor:
         """Drop what is stored of controlled settings that are as they were found, or were
         released, so the next request takes control of them afresh, with a new baseline: the
         pump test tool, between runs."""
-        gone = [
-            ref
-            for ref, claim in self.claims.items()
-            if (refs is None or ref in refs)
-            and not (claim.changed and claim.drift is None)
-            and self._over(claim)
-        ]
-        for ref in gone:
-            del self.claims[ref]
-        await self._db.run(lambda t: _drop_claims(t, gone))
+        for ref in list(self.claims) if refs is None else list(refs):
+            async with self._lock(ref):  # never under a request that has it
+                claim = self.claims.get(ref)
+                if claim is None or (claim.changed and claim.drift is None):
+                    continue
+                if _waits(claim) or not self._over(claim):
+                    continue
+                del self.claims[ref]
+                await self._db.run(partial(_drop_claims, refs=[ref]))
 
     async def restore(
         self,
@@ -1205,14 +1296,6 @@ class Executor:
                 return await self._record(ref, op, params, who, why, mode, refused)
             claim.mode = mode
             claim.active, claim.last, claim.last_t = False, None, None
-        again = (
-            op == "activate"
-            and setting.held is None
-            and claim.pending is not None
-            and claim.pending["op"] == op
-            and not claim.active
-        )
-        """Cut short, and nothing can read whether it came: asked again, it is sent again."""
         if claim.unsettled and mode == "control" and not restoring:  # a restore has looked
             # What the device holds first: a value read before the change in flight can't say.
             # A block is activated or released again whatever became of that one: what may still
@@ -1223,6 +1306,9 @@ class Executor:
                     ref, op, params, who, why, mode, Result("refused", unresolved)
                 )
         coming = op == "release" and any(d.op == "activate" for d in claim.outstanding)
+        # Nothing can read whether it is in place, and it may not be, or not stay so.
+        going = claim.maybe_gone or any(d.op == "release" for d in claim.outstanding)
+        again = op == "activate" and going and self._blind(ref, setting)
         if not (coming or again) and self._unchanged(claim, setting, op, params):
             if not restoring:
                 # Wanted where it is: whatever was to restore it before is over, a walk back,
@@ -1273,6 +1359,7 @@ class Executor:
             self._recovering.pop(ref, None)  # this change is newer than any recovery
         # Stored before it is sent: a process that stops before its fate is known still
         # knows the device may have taken it.
+        unsure = claim.pending if claim.maybe_gone else None
         claim.pending = {"op": op, "params": params}
         delivery = Delivery(op, params)
         if setting.kind != "one_shot":
@@ -1286,6 +1373,7 @@ class Executor:
             # the plugin's word is ever waited for.
             cut = self._written[ref] = self._clock()
             self._leave(claim, delivery, cut + self._act_timeout_s)
+            claim.pending = unsure or claim.pending
             raise
         self._written[ref] = self._clock()
         unknown = result.outcome in ("lost", "timeout") or (
@@ -1309,6 +1397,8 @@ class Executor:
                 self._assume(claim, op, params)
             elif result.outcome in TAKEN:
                 self._took(claim, op, params, asked)
+            else:
+                claim.pending = unsure  # not done: as little known as before
         await self._save(claim)
         resolved = claim.pending is None and result.outcome in TAKEN
         if resolved and not restoring and ref in self._unrestored:
@@ -1343,25 +1433,9 @@ class Executor:
         if hello is None or "write" not in hello.features:
             return await done(Result("refused", "its plugin doesn't take writes"))
         datapoint = point.rpartition("/")[2]
-        under: list[str] = []
-        for other, claim in self.claims.items():
-            setting = self.setting(other)
-            if split(other)[0] != instance or setting is None or datapoint not in setting.touches:
-                continue
-            if not self._over(claim):
-                return await done(
-                    Result("refused", f"{split(other)[1]}: a change made earlier may still come")
-                )
-            if claim.drift is not None:  # released: the household decides that apart
-                continue
-            if claim.mode == "control":
-                return await done(
-                    Result(
-                        "refused",
-                        f"{split(other)[1]} is Active: change its restore value instead",
-                    )
-                )
-            under.append(other)
+        refusal, under = self._under(instance, datapoint)
+        if refusal is not None:
+            return await done(Result("refused", refusal))
         control = await self._control()
         written = await self._db.run(lambda t: _count(t, ref, self._clock() - DAY_S))
         if written >= control.guard:
@@ -1374,28 +1448,36 @@ class Executor:
             if observed is not None and observed.quality == "good"
             else None
         )
+        register = _register(instance, datapoint)
+        earlier = self._strays.get(register, 0.0)
+        self._strays[register] = math.inf
         self._writing.add(ref)
+        final, result, refused = None, None, False
         try:
-            final = None
             try:
                 async for fate in link.write(point, value, timeout=self._act_timeout_s):
                     final = fate
             except TimeoutError:
                 return await done(Result("timeout", "the plugin didn't say what became of it"))
             except (Closed, CapError) as e:
+                refused = isinstance(e, CapError)
                 return await done(Result("dropped", f"the plugin's connection: {e}"))
             if final is None or final.stage == "dropped":
+                refused = final is not None
                 return await done(Result("dropped", final.detail if final else None), found)
             if final.stage == "device_refused":
+                refused = True
                 return await done(Result("device_refused", final.detail), found)
             result = await self._read_back(link, point, value, final.t)
         finally:
             self._writing.discard(ref)
-        if result.outcome in TAKEN:
-            # Thermaestro takes control of them afresh, from the new value.
-            for other in under:
-                self.claims.pop(other, None)
-            await self._db.run(lambda t: _drop_claims(t, under))
+            # As for a controlled setting's: only the plugin's word ends it, not what is read.
+            said = refused or (final is not None and final.stage == "device_accepted")
+            now = self._clock()
+            self._strays[register] = earlier if said else now + self._act_timeout_s
+            self._wrote[register] = max(now, self._strays[register])
+            if not refused and (not said or result is None or result.outcome in TAKEN):
+                await self._retire(under)
         return await done(result, found)
 
     async def _read_back(self, link: Link, point: str, value: float, accepted: datetime) -> Result:
@@ -1483,8 +1565,13 @@ class Executor:
             if feature.name not in control.confirmed_off.get(ref, ()):
                 return f"{feature.name} may be on: confirm it's switched off"
         instance, _ = split(ref)
+        strays = [self._strays.get(_register(instance, t), 0.0) for t in setting.touches]
+        if max(strays, default=0.0) > self._clock():
+            return STRAY
         for other, held in self.claims.items():
-            if other == ref or split(other)[0] != instance or held.drift is not None:
+            if other == ref or split(other)[0] != instance:
+                continue
+            if held.drift is not None and not _waits(held):
                 continue
             other_setting = self.setting(other)
             if other_setting is not None and set(other_setting.touches) & set(setting.touches):
@@ -1595,6 +1682,13 @@ class Executor:
         baseline: Value | None = None
         if setting.needs_baseline and setting.kind != "block":
             found = self._readback(ref, setting)
+            wrote = max(
+                (self._wrote.get(_register(split(ref)[0], t), 0.0) for t in setting.touches),
+                default=0.0,
+            )
+            if wrote and not (found and found.t_observed and found.t_observed.timestamp() > wrote):
+                found = await self._read_since(ref, setting, wrote)
+                self._written[ref] = max(wrote, self._written.get(ref, 0.0))
             if found is None:
                 return None, "no baseline: its value can't be read now"
             baseline = reading(found, setting.params.get("value"))
@@ -1624,7 +1718,7 @@ class Executor:
         found = self._readback(claim.setting, setting)
         if found is None:
             return False
-        if claim.last_t is not None and (
+        if (claim.last_t is not None or claim.setting in self._written) and (
             found.t_observed is None or found.t_observed.timestamp() <= self._set_at(claim)
         ):
             # Read before Thermaestro last set it back to its baseline, or not known to be
@@ -1839,18 +1933,73 @@ class Executor:
             claim.outstanding = []
         return None
 
-    def _presume(self, claim: Claim, *, over: bool) -> None:
+    def _presume(self, ref: str, claim: Claim, *, over: bool) -> None:
         """What nothing can read is taken as the state from which restoring is still needed:
         the change in flight as taken, and once no request can come any more, each that would
-        have left it changed as having come."""
+        have left it changed as having come. A block that may as well not be in place is that
+        too (`Claim.maybe_gone`): an activation not accepted, or a release that may have come
+        after it. Over a route that never says what was accepted, an activation sent whole is
+        taken as taken, rather than sent again for good."""
         pending, claim.pending = claim.pending, None
-        if pending is not None:
+        came = {d.op for d in claim.outstanding} if over else set()
+        unsure = ("release" if claim.active else "activate") in came
+        if pending is not None and pending["op"] == "activate":
+            unsure = (
+                unsure or MAYBE_GONE in pending["params"] or not claim.active or self.checkable(ref)
+            )
+        elif pending is not None:
             self._assume(claim, pending["op"], pending["params"])
         if over:
             for d in claim.outstanding:
-                if d.changes(claim.baseline):
+                if d.op != "activate" and d.changes(claim.baseline):
                     self._took(claim, d.op, d.params)
             claim.outstanding = []
+        if unsure:
+            claim.active = True
+            claim.pending = {"op": "activate", "params": {MAYBE_GONE: True}}
+
+    def _blind(self, ref: str, setting: ControlledSetting) -> bool:
+        """Whether it is a block nothing can read to be in place or not."""
+        return setting.kind == "block" and (setting.held is None or not self.checkable(ref))
+
+    def _read_by(self, ref: str, setting: ControlledSetting) -> str | None:
+        """The point that says what the device holds; None where nothing can."""
+        if setting.kind == "block":
+            return None if self._blind(ref, setting) else setting.held
+        return setting.verify.point if _readable(setting, "set") else None
+
+    async def _came(self, ref: str, claim: Claim, setting: ControlledSetting) -> bool:
+        """A setting released for someone else's change, with requests of Thermaestro's that
+        might have come after it and can't any more: the device, read since, says. One of
+        theirs, it stays released. One of Thermaestro's, the release is withdrawn, and it is
+        restored as any other; so too where nothing can read it. Whether it is known. Under
+        its lock."""
+        late = [d for d in claim.outstanding if d.changes(claim.baseline)]
+        point, param = self._read_by(ref, setting), setting.params.get("value")
+        mine: Delivery | None = late[-1]
+        if self._other_device(claim) is not None:
+            mine = None  # nothing of Thermaestro's to restore on this one
+        elif point is not None:
+            since = max(self._written.get(ref, self._born), *(d.landed for d in claim.outstanding))
+            back = await self._read_point(ref, point, since)
+            if back is None or self.claims.get(ref) is not claim:
+                return False
+            if setting.kind == "block":
+                if not isinstance(back.value, bool):
+                    return False
+                mine = mine if back.value else None
+            else:
+                now = reading(back, param)
+                mine = next((d for d in late if same(now, d.params.get("value"), param)), None)
+        claim.pending, claim.outstanding = None, []
+        if mine is not None:
+            log.warning("%s: a change made earlier came after %s", ref, claim.drift)
+            claim.drift = None
+            self._took(claim, mine.op, mine.params)
+            if ref not in self._sent:
+                self._look_again(ref)  # left by an earlier run: seen to as at a start
+        await self._save(claim)
+        return True
 
     async def _look(
         self, ref: str, claim: Claim, setting: ControlledSetting, *, restoring: bool = False
@@ -1861,11 +2010,9 @@ class Executor:
         lock. Once no request can come any more, only a reading since then settles it."""
         block, pending = setting.kind == "block", claim.pending
         over = self._over(claim)
-        point = setting.held if block else setting.verify.point
-        if (block and not self.checkable(ref)) or (not block and not _readable(setting, "set")):
-            point = None
+        point = self._read_by(ref, setting)
         if point is None:
-            self._presume(claim, over=over)
+            self._presume(ref, claim, over=over)
             await self._save(claim)
             return None
         since = self._written.get(ref, self._born)
@@ -1923,7 +2070,10 @@ class Executor:
                         if self.claims.get(ref) is not claim or not self._over(claim):
                             continue
                         setting = self.setting(ref)
-                        if not _owing(claim):  # none would leave it changed, or it is released
+                        if _waits(claim):
+                            if setting is None or not await self._came(ref, claim, setting):
+                                continue
+                        elif not _owing(claim):  # none would leave it changed
                             claim.outstanding = []
                             await self._save(claim)
                         elif setting is None or (
@@ -2178,7 +2328,8 @@ class Executor:
         was offline. Restored, the setting is as found: a reading of its baseline isn't
         someone else's change, and one that came first and released the setting is taken
         back. Skipped, someone else's value stands, as Thermaestro's own reading would have
-        found. Refused or not answered, the setting is still as Thermaestro set it. A change
+        found; what may still come over it stays Thermaestro's to restore (`_came`). Refused
+        or not answered, the setting is still as Thermaestro set it. A change
         Thermaestro sent after the timeout triggered (or, where when isn't known, after the
         report came in) isn't the one the report is about: that stands.
 
@@ -2796,8 +2947,16 @@ class Executor:
 
     # --- Helpers ----------------------------------------------------------------------
 
-    def _lock(self, ref: str) -> asyncio.Lock:
-        return self._locks.setdefault(ref, asyncio.Lock())
+    def _lock(self, ref: str, datapoint: str | None = None) -> _Turn:
+        """The turn of an operation on a controlled setting, or on a register a person writes
+        (`datapoint`): one at a time for the setting, and for every register it writes."""
+
+        def keys() -> list[str]:
+            setting = self.setting(ref) if datapoint is None else None
+            touches = (datapoint,) if datapoint else setting.touches if setting else ()
+            return sorted({ref, *(_register(split(ref)[0], t) for t in touches)})
+
+        return _Turn(self._locks, keys)
 
     def _readback(self, ref: str, setting: ControlledSetting) -> Envelope | None:
         if setting.verify.kind != "readback" or setting.verify.point is None:
@@ -2900,11 +3059,7 @@ class Executor:
 async def left_changed(db: Database) -> list[str]:
     """The controlled settings an earlier run left changed, which a start restores."""
     claims = await db.run(_load_claims)
-    return sorted(
-        ref
-        for ref, claim in claims.items()
-        if claim.mode == "control" and claim.changed and claim.drift is None
-    )
+    return sorted(ref for ref, claim in claims.items() if _owing(claim) or _waits(claim))
 
 
 def same(a: Value | None, b: Value | None, param: Param | None = None) -> bool:
@@ -2976,6 +3131,18 @@ def _readable(setting: ControlledSetting, op: Op) -> bool:
 def _owing(claim: Claim) -> bool:
     """Whether a controlled setting is still to be restored from Active."""
     return claim.mode == "control" and claim.changed and claim.drift is None
+
+
+def _waits(claim: Claim) -> bool:
+    """Whether a setting released for someone else's change has a request of Thermaestro's that
+    may have come over that change, or may yet, and hasn't been looked at since it can't."""
+    late = any(d.changes(claim.baseline) for d in claim.outstanding)
+    return claim.mode == "control" and claim.drift is not None and late
+
+
+def _register(instance: str, datapoint: str) -> str:
+    """A device's register as what writes it takes its turn by: no setting's name."""
+    return f"{instance}#{datapoint}"
 
 
 def _offset(setting: ControlledSetting) -> bool:

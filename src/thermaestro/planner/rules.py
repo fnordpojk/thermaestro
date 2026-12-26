@@ -771,7 +771,7 @@ def _block_capped(
         sit.memory.blocked_since[scope] = sit.now
     elif not want and not expensive:
         sit.memory.blocked_since.pop(scope, None)  # a new block may begin
-    if want and not block.active:
+    if want and (not block.active or block.maybe_gone):
         return [Decision(block.ref, "activate", rank=_price(sit), **said(part(R.BLOCK_EXPENSIVE)))]
     if want or not block.active:
         return []
@@ -828,7 +828,9 @@ def _storage(
         sit.memory.blocked_since[scope] = sit.now
     elif not want:
         sit.memory.blocked_since.pop(scope, None)  # a new block may begin
-    if want and not block.active and sit.demand != "dhw":  # a charge under way is let finish
+    if (
+        want and (not block.active or block.maybe_gone) and sit.demand != "dhw"
+    ):  # a charge under way is let finish
         if ahead is None:
             blocked = part(R.BLOCK_UNTIL_CHEAP)
         elif ahead[1] is None:

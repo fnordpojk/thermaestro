@@ -507,6 +507,19 @@ def test_the_block_holds_the_pumps_own_charges_off_by_default() -> None:
     assert block(rules.plan(situation(intents, settings=blocked(), memory=long_ago))) == []
 
 
+@pytest.mark.parametrize("failsafe", [True, False])
+def test_a_block_that_may_not_be_in_place_is_activated_again_or_released(failsafe: bool) -> None:
+    """Nothing can read it: wanted, it is asked for again, and not wanted, released."""
+    intents = [minimum(40.0), price_on()]
+    dear = prices(cheap_now=False)
+    unsure = blocked(failsafe=failsafe)
+    unsure[BLOCK] = replace(unsure[BLOCK], maybe_gone=True)
+    wanted = situation(intents, top=48.0, charge=44.0, settings=unsure, price=dear)
+    assert block(rules.plan(wanted)) == [("activate", PRICE_RANK)]
+    cold = situation(intents, top=40.5, charge=38.0, settings=unsure, price=dear)
+    assert block(rules.plan(cold)) == [("release", 1)]
+
+
 def test_the_periodic_increase_must_run_at_most_seven_days_apart() -> None:
     intents = [minimum(40.0), price_on()]
 

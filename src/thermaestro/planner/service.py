@@ -1092,6 +1092,7 @@ class Planner:
             baseline=baseline,
             active=claim.active if claim is not None else False,
             changed=claim.changed if claim is not None else False,
+            maybe_gone=claim.maybe_gone if claim is not None else False,
             hold_until=hold_until,
             failsafe=failsafe,
         )

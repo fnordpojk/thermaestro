@@ -166,6 +166,11 @@ class SettingDevice:
         self.late: asyncio.Event | None = None
         """What a write taken while this is set waits for, queued: then the plugin does it,
         whoever asked for it still there or not."""
+        self.late_read: asyncio.Event | None = None
+        """What the next read asked for one after a time waits for, its values taken already:
+        an answer slow to come."""
+        self.late_write: asyncio.Event | None = None
+        """As `late`, for a person's write."""
         self.active: set[str] = set()
         self.cut_off: set[str] = set()
         """Setting paths whose next write is taken, and then the connection ends."""
@@ -222,7 +227,11 @@ class SettingDevice:
                     for sub, (pushed, paths) in list(self._subscriptions.items()):
                         await pushed(Update(id=sub, values=tuple(map(self.envelope, paths))))
                     await asyncio.sleep(3 * PUSH_S)  # the core takes the push in first
-                await send(Values(id=request.id, values=tuple(map(self.envelope, request.points))))
+                read = tuple(map(self.envelope, request.points))
+                if request.after is not None and self.late_read is not None:
+                    late, self.late_read = self.late_read, None
+                    await late.wait()
+                await send(Values(id=request.id, values=read))
             case Subscribe():
                 self._subscriptions[request.id] = (send, tuple(request.points))
                 try:
@@ -332,6 +341,11 @@ class SettingDevice:
         register = request.point.removeprefix("hp1/")
         if register not in self.registers:
             await send(Fate(id=request.id, stage="dropped", t=now(), detail="no such register"))
+            return
+        if self.late_write is not None:
+            await self.late_write.wait()
+        if request.point in self.refused:
+            await send(Fate(id=request.id, stage="device_refused", t=now()))
             return
         await send(Fate(id=request.id, stage="device_accepted", t=now()))
         self.registers[register] = request.value  # type: ignore[assignment]
