@@ -83,8 +83,9 @@ class World:
     """Its gateway has a fail-safe timeout."""
     fated: Fated = field(default_factory=Fated)
     readable: str = "yes"
-    """`yes`, `old` (only readings from an hour ago), `untimed`, `slow`, `no`, or `lying`: what it
-    had `STALE_S` ago, given as read now."""
+    """`yes`, `old` (only readings from an hour ago), `untimed`, `lagging` (after 3 s, in time for
+    whoever asked), `slow` (after 12 s, when they have given up), `no`, or `lying`: what it had
+    `STALE_S` ago, given as read now."""
     tank: bool = False
     """It has a tank, for a planner to decide by."""
     top: float = WARM
@@ -128,7 +129,7 @@ class World:
         """Whether a read asked for from `start` on would have been answered by `end`, from then."""
         if register in self.knowledge.blind:
             return False
-        takes = {"yes": 0.1, "untimed": 0.1, "slow": 12.1}
+        takes = {"yes": 0.1, "untimed": 0.1, "slow": 12.1, "lagging": 3.1}
         ends = [t for t, _ in self.readability[1:]] + [math.inf]
         return any(
             how in takes and min(end, until) - max(start, since) >= takes[how]
@@ -292,13 +293,13 @@ class Connected:
                     await send(Error(id=request.id, code="invalid"))
                     return
                 read = [self._envelope(p) for p in request.points]
-                await asyncio.sleep(12.0 if world.readable == "slow" else 0.05)
+                await asyncio.sleep({"slow": 12.0, "lagging": 3.0}.get(world.readable, 0.05))
                 await send(Answer(id=request.id, values=tuple(e for e, _ in read)))
                 for _, told in read:
                     told(True)
             case Subscribe():
                 while True:
-                    if world.readable not in ("no", "slow"):
+                    if world.readable not in ("no", "slow", "lagging"):
                         read = [self._envelope(p) for p in request.points]
                         await send(Update(id=request.id, values=tuple(e for e, _ in read)))
                         for _, told in read:

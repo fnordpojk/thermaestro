@@ -85,7 +85,9 @@ def categories(ref: str) -> dict[str, tuple[Step, ...]]:
         ),
         "interruption": (("cancel",), ("cut",), ("stop",), ("kill",)),
         "description": (("withdraw", path), ("describe", path), ("move", path)),
-        "reading": tuple(("read", how) for how in ("old", "untimed", "slow", "no", "yes")),
+        "reading": tuple(
+            ("read", how) for how in ("old", "untimed", "slow", "lagging", "no", "yes")
+        ),
         "others": (
             ("other", register, OTHERS[register][0], "unseen"),
             ("other", register, OTHERS[register][0], "told"),
@@ -172,7 +174,7 @@ def triples(ref: str, base: str) -> Iterator[list[Step]]:
         yield _combined(ref, base, events)
 
 
-DIRECTED = ("same", "released", "kept")
+DIRECTED = ("same", "released", "kept", "asked")
 
 
 def directed(ref: str, mechanism: str) -> Iterator[list[Step]]:
@@ -183,7 +185,8 @@ def directed(ref: str, mechanism: str) -> Iterator[list[Step]]:
     `same`: someone else sets the very value of a change still to come. `released`: a restoration
     still to come when the setting is changed anew, which takes a restart or a cut connection
     between them. `kept`: a person keeps someone else's change while one through Thermaestro is
-    still to come."""
+    still to come. `asked`: Off while a new change waits for a look at the device, which an earlier
+    one of unknown fate asks for."""
     register, active, act = (
         R_START if ref == BLOCK else R_OFFSET,
         ("mode", ref, "control"),
@@ -206,6 +209,13 @@ def directed(ref: str, mechanism: str) -> Iterator[list[Step]]:
                 (off, ("rest", 0.5), ("kill",)),
                 (off, ("rest", 0.5), ("cut",)),
             )
+        ]
+    elif mechanism == "asked":
+        again = ("act", ref, "set", OURS[ref][1]) if ref == OFFSET else act
+        cores = [
+            [fate, act, ("rest", rest), ok, ("read", "lagging"), again, ("rest", 0.5), off]
+            for off in (("mode", ref, "off"), ("mode", ref, "shadow"))
+            for fate, rest in ((("fate", "unknown", 25.0), 10.0), (("fate", "cut", 0.05), 30.0))
         ]
     else:
         told = ("other", register, OTHERS[register][0], "told")
@@ -239,7 +249,7 @@ PLANNED: dict[str, tuple[Step, ...]] = {
     "mode": (("mode", BLOCK, "off"), ("mode", BLOCK, "shadow"), ("mode", BLOCK, "control")),
     "interruption": (("cut",), ("stop",), ("kill",)),
     "description": (("withdraw", "hp1/block"), ("describe", "hp1/block")),
-    "reading": tuple(("read", how) for how in ("no", "slow", "old", "yes")),
+    "reading": tuple(("read", how) for how in ("no", "slow", "lagging", "old", "yes")),
     "others": (
         ("write", R_START, 44),
         ("other", R_START, 41, "told"),

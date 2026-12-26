@@ -17,6 +17,8 @@ from writepath.model import AVAILABLE, GIVEN_UP, UNOBTAINABLE
 from writepath.run import ENDLESS, SITUATIONS, START, Case, Outcome, judge
 from writepath.world import BLOCK, LEASED, OFFSET, R_BOOST, R_OFFSET, R_START, TWIN
 
+from thermaestro.core.executor import Executor
+
 ACTIVE, SET = ("mode", OFFSET, "control"), ("act", OFFSET, "set", 5)
 BLOCKS, ACTIVATE = ("mode", BLOCK, "control"), ("act", BLOCK, "activate", None)
 
@@ -184,6 +186,20 @@ def test_one_fault_has_one_name() -> None:
     assert broken(outcome) <= {"I6"}
     off = case(ACTIVE, told, SET, ("mode", OFFSET, "off"), ("rest", 200.0), blind=True, seed=283)
     assert broken(judge(off)) <= {"I6"}
+
+
+def test_a_request_sent_after_off_is_seen(monkeypatch: pytest.MonkeyPatch) -> None:
+    """As if the write path didn't look at the mode again after reading what it is to restore."""
+    unknown, ok = ("fate", "unknown", 25.0), ("fate", "ok", 0.05)
+    new = (("read", "lagging"), ("act", OFFSET, "set", 3), ("rest", 0.5), ("mode", OFFSET, "off"))
+    asked = case(ACTIVE, unknown, SET, ("rest", 30.0), ok, *new, seed=1)
+    assert "I13" not in broken(judge(asked))
+
+    async def in_control(*_: Any) -> str:
+        return "control"
+
+    monkeypatch.setattr(Executor, "_stored_mode", in_control)
+    assert ("I13", "changed though it is in off") in judge(asked).broken
 
 
 def test_only_breaking_runs_break_assumptions() -> None:

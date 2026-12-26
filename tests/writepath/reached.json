@@ -43,13 +43,13 @@
 5
 ],
 [
-2,
+3,
 0.06,
-"kill"
+"stop"
 ]
 ],
-"seed": 841,
-"blind": true,
+"seed": 63,
+"blind": false,
 "guarded": false,
 "kill": null,
 "planner": false
@@ -78,8 +78,8 @@
 "hp1/offset"
 ]
 ],
-"seed": 880,
-"blind": true,
+"seed": 900,
+"blind": false,
 "guarded": false,
 "kill": null,
 "planner": false
@@ -102,15 +102,15 @@
 5
 ],
 [
-2,
+3,
 0.5,
 "withdraw",
 "hp1/offset"
 ]
 ],
-"seed": 899,
+"seed": 290,
 "blind": false,
-"guarded": false,
+"guarded": true,
 "kill": null,
 "planner": false
 },
@@ -139,9 +139,9 @@ null
 "skipped"
 ]
 ],
-"seed": 3190,
-"blind": true,
-"guarded": true,
+"seed": 3335,
+"blind": false,
+"guarded": false,
 "kill": null,
 "planner": false
 },
@@ -223,9 +223,10 @@ null
 [
 2,
 0.0,
-"report",
-"dev:hp1/offset",
-"skipped"
+"other",
+"x.fake.offset",
+-1,
+"unseen"
 ]
 ],
 "seed": 1334,
@@ -384,8 +385,8 @@ null
 "cancel"
 ]
 ],
-"seed": 588,
-"blind": false,
+"seed": 601,
+"blind": true,
 "guarded": false,
 "kill": null,
 "planner": false
@@ -416,12 +417,13 @@ null
 [
 3,
 0.0,
-"modes at once",
-"dev:hp1/offset"
+"mode",
+"dev:hp1/offset",
+"off"
 ]
 ],
-"seed": 1624,
-"blind": true,
+"seed": 1677,
+"blind": false,
 "guarded": false,
 "kill": null,
 "planner": false
@@ -461,20 +463,12 @@ null
 [
 2,
 0.0,
-"fate",
-"never",
-0.0
-],
-[
-3,
-0.0,
-"mode",
-"dev:hp1/offset",
-"shadow"
+"modes at once",
+"dev:hp1/offset"
 ]
 ],
-"seed": 145,
-"blind": true,
+"seed": 1856,
+"blind": false,
 "guarded": false,
 "kill": null,
 "planner": false
@@ -539,15 +533,15 @@ null
 5
 ],
 [
-3,
+2,
 0.5,
 "take",
 "dev:hp1/twin"
 ]
 ],
-"seed": 319,
-"blind": true,
-"guarded": false,
+"seed": 522,
+"blind": false,
+"guarded": true,
 "kill": null,
 "planner": false
 },
@@ -571,9 +565,8 @@ null
 [
 2,
 0.5,
-"mode",
-"dev:hp1/offset",
-"shadow"
+"modes at once",
+"dev:hp1/offset"
 ],
 [
 3,
@@ -581,8 +574,8 @@ null
 "kill"
 ]
 ],
-"seed": 591,
-"blind": false,
+"seed": 1864,
+"blind": true,
 "guarded": false,
 "kill": null,
 "planner": false
