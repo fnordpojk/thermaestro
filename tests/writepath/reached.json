@@ -1,0 +1,637 @@
+{
+"restarted with a person's write to come": {
+"steps": [
+[
+4,
+0.0,
+"write",
+"x.fake.offset",
+0
+],
+[
+5,
+0.5,
+"fate",
+"slow",
+20.0
+]
+],
+"seed": 0,
+"blind": false,
+"guarded": false,
+"kill": [
+"sent",
+1
+],
+"planner": false
+},
+"restarted with a change to come": {
+"steps": [
+[
+0,
+0.0,
+"mode",
+"dev:hp1/offset",
+"control"
+],
+[
+1,
+0.0,
+"act",
+"dev:hp1/offset",
+"set",
+5
+],
+[
+2,
+0.06,
+"kill"
+]
+],
+"seed": 841,
+"blind": true,
+"guarded": false,
+"kill": null,
+"planner": false
+},
+"withdrawn with a change to come": {
+"steps": [
+[
+0,
+0.0,
+"mode",
+"dev:hp1/offset",
+"control"
+],
+[
+1,
+0.0,
+"act",
+"dev:hp1/offset",
+"set",
+5
+],
+[
+2,
+0.06,
+"withdraw",
+"hp1/offset"
+]
+],
+"seed": 880,
+"blind": true,
+"guarded": false,
+"kill": null,
+"planner": false
+},
+"withdrawn while changed": {
+"steps": [
+[
+0,
+0.0,
+"mode",
+"dev:hp1/offset",
+"control"
+],
+[
+1,
+0.0,
+"act",
+"dev:hp1/offset",
+"set",
+5
+],
+[
+2,
+0.5,
+"withdraw",
+"hp1/offset"
+]
+],
+"seed": 899,
+"blind": false,
+"guarded": false,
+"kill": null,
+"planner": false
+},
+"skipped with a change to come": {
+"steps": [
+[
+0,
+0.0,
+"mode",
+"dev:hp1/block",
+"control"
+],
+[
+1,
+0.0,
+"act",
+"dev:hp1/block",
+"activate",
+null
+],
+[
+2,
+0.06,
+"report",
+"dev:hp1/block",
+"skipped"
+]
+],
+"seed": 3190,
+"blind": true,
+"guarded": true,
+"kill": null,
+"planner": false
+},
+"unread long after a release with a change to come": {
+"steps": [
+[
+0,
+0.0,
+"mode",
+"dev:hp1/offset",
+"control"
+],
+[
+1,
+0.0,
+"fate",
+"late",
+55.0
+],
+[
+2,
+0.0,
+"act",
+"dev:hp1/offset",
+"set",
+5
+],
+[
+5,
+0.0,
+"read",
+"no"
+],
+[
+6,
+0.0,
+"other",
+"x.fake.offset",
+-1,
+"told"
+],
+[
+7,
+0.5,
+"mode",
+"dev:hp1/offset",
+"off"
+],
+[
+8,
+0.0,
+"rest",
+200.0
+]
+],
+"seed": 6439,
+"blind": true,
+"guarded": false,
+"kill": null,
+"planner": false
+},
+"a change landed over someone else's": {
+"steps": [
+[
+0,
+0.0,
+"mode",
+"dev:hp1/offset",
+"control"
+],
+[
+1,
+0.0,
+"act",
+"dev:hp1/offset",
+"set",
+5
+],
+[
+2,
+0.0,
+"report",
+"dev:hp1/offset",
+"skipped"
+]
+],
+"seed": 1334,
+"blind": false,
+"guarded": true,
+"kill": null,
+"planner": false
+},
+"someone else's same value with a change to come": {
+"steps": [
+[
+0,
+0.0,
+"mode",
+"dev:hp1/offset",
+"control"
+],
+[
+2,
+0.0,
+"act",
+"dev:hp1/offset",
+"set",
+5
+],
+[
+3,
+0.06,
+"other",
+"x.fake.offset",
+5,
+"unseen"
+]
+],
+"seed": 4749,
+"blind": false,
+"guarded": false,
+"kill": null,
+"planner": false
+},
+"activated with a release to come": {
+"steps": [
+[
+0,
+0.0,
+"mode",
+"dev:hp1/block",
+"control"
+],
+[
+1,
+0.0,
+"price",
+"high"
+],
+[
+3,
+0.0,
+"fate",
+"unknown",
+25.0
+],
+[
+4,
+30.0,
+"kill"
+],
+[
+5,
+0.0,
+"pause"
+],
+[
+6,
+30.0,
+"planner",
+false
+]
+],
+"seed": 531,
+"blind": false,
+"guarded": true,
+"kill": null,
+"planner": true
+},
+"a change landed after its restoration": {
+"steps": [
+[
+3,
+0.5,
+"act",
+"dev:hp1/block",
+"release",
+null
+]
+],
+"seed": 723,
+"blind": false,
+"guarded": false,
+"kill": null,
+"planner": false
+},
+"written over what a person's write was to come to": {
+"steps": [
+[
+2,
+0.0,
+"write",
+"x.fake.offset",
+0
+],
+[
+4,
+0.5,
+"write",
+"x.fake.offset",
+0
+]
+],
+"seed": 0,
+"blind": false,
+"guarded": false,
+"kill": [
+"sent",
+1
+],
+"planner": false
+},
+"taken out of Active and cut short": {
+"steps": [
+[
+0,
+0.0,
+"mode",
+"dev:hp1/offset",
+"control"
+],
+[
+1,
+0.0,
+"act",
+"dev:hp1/offset",
+"set",
+5
+],
+[
+2,
+0.5,
+"mode",
+"dev:hp1/offset",
+"shadow"
+],
+[
+3,
+0.0,
+"cancel"
+]
+],
+"seed": 588,
+"blind": false,
+"guarded": false,
+"kill": null,
+"planner": false
+},
+"taken out of Active with the audit log failing": {
+"steps": [
+[
+0,
+0.0,
+"mode",
+"dev:hp1/offset",
+"control"
+],
+[
+1,
+0.0,
+"act",
+"dev:hp1/offset",
+"set",
+5
+],
+[
+2,
+0.5,
+"audit",
+"once"
+],
+[
+3,
+0.0,
+"modes at once",
+"dev:hp1/offset"
+]
+],
+"seed": 1624,
+"blind": true,
+"guarded": false,
+"kill": null,
+"planner": false
+},
+"two changes of mode at once": {
+"steps": [
+[
+4,
+0.0,
+"modes at once",
+"dev:hp1/block"
+]
+],
+"seed": 339,
+"blind": false,
+"guarded": false,
+"kill": null,
+"planner": false
+},
+"taken out of Active with a request on its way": {
+"steps": [
+[
+0,
+0.0,
+"mode",
+"dev:hp1/offset",
+"control"
+],
+[
+1,
+0.0,
+"act",
+"dev:hp1/offset",
+"set",
+5
+],
+[
+2,
+0.0,
+"fate",
+"never",
+0.0
+],
+[
+3,
+0.0,
+"mode",
+"dev:hp1/offset",
+"shadow"
+]
+],
+"seed": 145,
+"blind": true,
+"guarded": false,
+"kill": null,
+"planner": false
+},
+"kept with a change to come": {
+"steps": [
+[
+0,
+0.0,
+"mode",
+"dev:hp1/offset",
+"control"
+],
+[
+1,
+0.0,
+"act",
+"dev:hp1/offset",
+"set",
+3
+],
+[
+4,
+0.5,
+"move",
+"hp1/offset"
+],
+[
+5,
+30.0,
+"take",
+"dev:hp1/twin"
+],
+[
+8,
+0.06,
+"keep",
+"dev:hp1/offset"
+]
+],
+"seed": 11611,
+"blind": true,
+"guarded": false,
+"kill": null,
+"planner": false
+},
+"Active again before it was restored": {
+"steps": [
+[
+0,
+0.0,
+"mode",
+"dev:hp1/offset",
+"control"
+],
+[
+1,
+0.0,
+"act",
+"dev:hp1/offset",
+"set",
+5
+],
+[
+3,
+0.5,
+"take",
+"dev:hp1/twin"
+]
+],
+"seed": 319,
+"blind": true,
+"guarded": false,
+"kill": null,
+"planner": false
+},
+"restarted out of Active, still changed": {
+"steps": [
+[
+0,
+0.0,
+"mode",
+"dev:hp1/offset",
+"control"
+],
+[
+1,
+0.0,
+"act",
+"dev:hp1/offset",
+"set",
+5
+],
+[
+2,
+0.5,
+"mode",
+"dev:hp1/offset",
+"shadow"
+],
+[
+3,
+0.0,
+"kill"
+]
+],
+"seed": 591,
+"blind": false,
+"guarded": false,
+"kill": null,
+"planner": false
+},
+"protection needs a release that is held up": {
+"steps": [
+[
+0,
+0.0,
+"mode",
+"dev:hp1/block",
+"control"
+],
+[
+1,
+0.0,
+"price",
+"high"
+],
+[
+2,
+0.0,
+"rest",
+25.0
+],
+[
+3,
+0.0,
+"fate",
+"late",
+55.0
+],
+[
+4,
+0.0,
+"top",
+39.0
+],
+[
+5,
+0.0,
+"rest",
+300.0
+]
+],
+"seed": 13,
+"blind": true,
+"guarded": true,
+"kill": null,
+"planner": true
+}
+}

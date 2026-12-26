@@ -1,0 +1,65 @@
+# What the write path promises
+
+The write path takes a decision, by a person or the planner, to a register of a device, and restores it afterward. These are its promises. They are stated about the device and about what Thermaestro was told, never about the code. `run.py` checks them against `model.py`; tests must not be weakened to fit the code.
+
+**Terms**
+
+- A request is **outstanding** from just before it is sent until its plugin says for certain what became of it, or its delivery deadline has passed.
+- Thermaestro is **responsible** for a register while a request of its own has changed it, or still could, and nothing has settled that.
+- A **party** is a person, or one controlled setting.
+- **Evidence** is a final word on a request, or a reading. A reading is recent enough only if the device was read after the last moment at which anything could have changed the register. A reading without a time, or from before that, proves nothing.
+
+| | Promise | Checked by |
+|---|---|---|
+| **I1** | No outstanding request is forgotten, whoever made it and whatever its kind. That it can't arrive any more doesn't say whether it arrived: that stays unknown until there is evidence | I3, I4, I8, I9, I11, I15: what follows when one is |
+| **I2** | It is stored before it is sent. Killed at any moment, the next run has every obligation and exclusion of the last | the `kills` runs: killed at each commit and each request |
+| **I3** | A register belongs to the requests and obligations that targeted it when they were sent. A plugin that goes away, or describes its settings anew, releases nothing | what is sent to a register another setting must restore |
+| **I4** | While a request to a register is outstanding, no other is sent, also not by the same party. A decision that a later one replaced isn't sent after it | what is sent while one may still come, and in what order they were decided |
+| **I5** | A person's verified change is never undone by an older request or an older restore value | the value left on the device |
+| **I6** | Someone else's change, once Thermaestro was told of it or has read it, isn't written over. The latest reliably established value is the one to restore, ordered by evidence. Where it can't be told whose a value is, only a release for protection may write | the value left on the device |
+| **I7** | Whatever Thermaestro is responsible for is restored within a bounded time, in Off, in Shadow, and in Active when protection needs it, once deliveries are over and the device can be reached and read | how long it stays changed |
+| **I8** | Nothing is said to be restored, or as found, while Thermaestro is responsible for it | what it says, against the device |
+| **I9** | It says it isn't ready while a restoration has failed, is overdue or has an unknown result, and not while one goes as it should | what it says, against the device |
+| **I10** | A request is left out as unnecessary only if every value the device could have, by the evidence, is the one wanted | results `unchanged`, against the evidence |
+| **I11** | Uncertainty ends only by evidence, never by a restart, a repeated question, a mode change or time alone. A person may confirm how something is: that is kept as their word, never as a reading | what it says, against the evidence |
+| **I12** | A restore value has a known origin: found by a recent enough reading, set by a person or someone else, or chosen. One that Thermaestro set isn't one, though its number may be the same | who last set the value restored |
+| **I13** | A request decided in one mode isn't sent once another is stored. It counts as sent when it is handed to the plugin's connection; from then on it is outstanding (I1). Changes to the stored modes at the same time all survive | requests against the stored mode; stored modes |
+| **I14** | What was found on one device is never written to another | **not checked here**: there is one device in `world.py` |
+| **I15** | A result claims no more than is known: "not done" only if it can't have been done | results against the device and the evidence |
+| **I16** | Exclusion ends once the obligations that compete for a register are resolved and the change is otherwise permitted: a person and the planner can use it again | everything is tried once more at the end of each run |
+| **I17** | One failure, in a setting, the audit log or a single use of the database, doesn't stop another restoration. When storage is lost altogether, nothing new is changed, and what is in place is still restored | failing storage and audit log; tasks that end, errors, runs without end |
+| **I18** | A restoration owed isn't handed over or dropped silently: not by keeping a change, by a new description, a migration, pruning, a configuration change or an administrative action | keeping a change, new descriptions, restarts. **Not checked here**: migrations, pruning |
+| **I19** | A failure never adds to what Thermaestro may change | changes while storage is down |
+| **I20** | Protection comes before every other decision: no older, retried, queued or outstanding one defeats it without that being found and corrected | the real planner on a tank that comes to need heat, and a pause |
+
+## What is assumed
+
+| | Assumption | What the `breaking` runs do |
+|---|---|---|
+| **A1** | A plugin and its gateway carry out a request within 60 seconds of their last word on it, or never | carry it out after 90 seconds |
+| **A2** | "Accepted" and "refused" are true | accept, and do nothing |
+| **A3** | A reading's time isn't later than when the device was read | give an old value as read now |
+
+The plugin and the gateway have to be shown to keep these: that the write path works if they do is only half of it. Until then, what breaks without them counts against a release too.
+
+## What only the device shows
+
+Some violations are nothing Thermaestro was told of. They are never excused: each is reported with its cause.
+
+- *nothing could have shown it*: only this one is beyond Thermaestro;
+- *it was read, and fits a request of Thermaestro's as well*;
+- *a reading would have shown it, and none was asked for*;
+- *a reading was asked for, and given up on before the answer*;
+- *it was shown only afterward*.
+
+One it was shown in time, and that only someone else can have made, counts as a plain violation.
+
+## The files
+
+- `known.json`: every way known to break a promise, each with the shortest case. **They are open defects.** `python -m writepath.search release` fails while it holds any.
+- `bounded.json`: for each case every test run tries, what it breaks. A case may stop breaking something, never start to.
+- `reached.json`: for each thing that went wrong before, a case in which it comes about.
+
+## What isn't tried
+
+More than one device; migrations; changes to the configuration; two people; the gateway's own code and the real plugin; clocks that jump.

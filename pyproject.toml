@@ -103,6 +103,8 @@ select = [
 # tests look at small local files (a socket's mode, a connection file) directly, use
 # invented passwords, and poll for what another task or process does, with a deadline.
 "**/tests/**" = ["S101", "S311", "ASYNC240", "S105", "S106", "ASYNC109", "ASYNC110"]
+# A command-line tool prints.
+"tests/writepath/search.py" = ["T201"]
 # A timeout here is the wait for each answer: an act's fates come one at a time, each
 # with its own wait, which a timeout around the whole call can't express.
 "src/thermaestro/cap/client.py" = ["ASYNC109"]
