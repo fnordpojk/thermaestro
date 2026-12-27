@@ -129,12 +129,11 @@ def test_a_one_shots_register_has_nothing_to_restore() -> None:
 @pytest.mark.parametrize("planner", [False, True])
 def test_a_kill_may_strike_its_own_task(planner: bool) -> None:
     """Each of a few sequences killed at each commit and request: every one runs to its end."""
-    first = 2 if planner else 0
-    tried = [c for c in search.kills(first, 1) if c.planner == planner][:25]
+    tried = [c for c in search.kills(0, 3) if c.planner == planner][:25]
     assert len(tried) > 5
     # Killed again while it starts, which the step itself waits for.
     starts = case(("kill",), gap=5.0, seed=1)
-    tried += [replace(starts, kill=("commit", n)) for n in range(1, judge(starts).commits + 1)]
+    tried += [replace(starts, kill=p[:3]) for p in judge(starts).points if p[0] == "commit"]
     assert "search" not in {way[0] for way in search.search(tried).broken}
 
 
@@ -230,7 +229,7 @@ def test_taking_a_step_away_changes_no_others_chance() -> None:
 
 
 def test_a_case_is_stored_and_read_back_whole() -> None:
-    whole = case(ACTIVE, SET, seed=5, blind=True, guarded=True, kill=("commit", 3), planner=True)
+    whole = case(ACTIVE, SET, seed=5, blind=True, guarded=True, kill=("commit", 1, 3), planner=True)
     assert Case.load(whole.dump()) == whole
 
 
@@ -248,7 +247,7 @@ out = []
 for text in json.load(sys.stdin):
     o = judge(Case.load(text))
     log = [[e.t, e.register, e.value, e.by, e.op] for e in lives[-1].world.reality.log]
-    out.append([o.broken, o.blind_spots, sorted(o.situations), o.commits, o.sent, log])
+    out.append([o.broken, o.blind_spots, sorted(o.situations), o.points, log])
 print(json.dumps(out))
 """
 

@@ -11,7 +11,7 @@ import math
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 
 import settingfake
 
@@ -22,7 +22,9 @@ from thermaestro.cap.messages import (
     Describe,
     Described,
     Error,
+    FailsafeTriggered,
     Fate,
+    ForeignWrite,
     Health,
     Read,
     Subscribe,
@@ -75,6 +77,75 @@ class Fated:
     after: float = 0.05
 
 
+class Wire:
+    """All that `Knowledge` is told, taken from the messages that cross to Thermaestro and back. It
+    is given nothing else, so what only the device knows can't slip into what is known."""
+
+    def __init__(self, knowledge: Knowledge) -> None:
+        self.knowledge = knowledge
+        self.baselines: dict[str, int] = {}
+        """What each setting's last change said it is to be restored to."""
+        self._ids = 0
+
+    def request(self, message: Act | Write, registers: tuple[str, ...], now: float) -> Sent:
+        """A request, as its own message says it. `registers`: as the setting was described."""
+        self._ids += 1
+        if isinstance(message, Write):
+            value = int(message.value)
+            op = Sent(self._ids, PERSON, registers, value, now, changes=False, kind="write")
+        else:
+            asked: Any = message.params.get("value")
+            known = {"set": asked, "activate": BLOCKED, "start": STARTED}.get(message.op)
+            if message.op == "set" and message.baseline is not None:
+                self.baselines[message.setting] = int(cast(Any, message.baseline))
+            op = Sent(
+                self._ids,
+                message.setting,
+                registers,
+                None if known is None else int(known),
+                now,
+                changes=message.op in ("set", "activate"),
+                kind=message.op,
+                restores=message.op == "release"
+                or (message.op == "set" and asked == message.baseline),
+                renews=message.op == "renew",
+            )
+        self.knowledge.request(op)
+        return op
+
+    def fate(self, op: Sent, message: Fate) -> None:
+        self.knowledge.said(op.id, message.stage, message.t.timestamp())
+
+    def values(
+        self, envelopes: tuple[Envelope, ...], now: float, asked: Read | None = None
+    ) -> None:
+        """Readings. One with no time says nothing, but as an answer to a read (`asked`) for
+        one taken since a moment: then that it is from after that."""
+        for envelope in envelopes:
+            since = envelope.t_observed is None
+            taken = envelope.t_observed or (asked.after if asked is not None else None)
+            if taken is None:
+                continue
+            register, value, isnt = envelope.point.removeprefix("hp1/"), envelope.value, None
+            if envelope.point == HELD:  # it says whether the block is in place, and no more
+                register = R_START
+                value, isnt = (BLOCKED, None) if value else (None, BLOCKED)
+            self.knowledge.read(
+                register, cast(Any, value), taken.timestamp(), now, isnt=isnt, since=since
+            )
+
+    def foreign(self, message: ForeignWrite, now: float) -> None:
+        self.knowledge.told_change(message.datapoint, int(cast(Any, message.value)), now)
+
+    def failsafe(self, message: FailsafeTriggered, register: str, now: float) -> None:
+        if message.outcome == "skipped" and message.found is not None:
+            self.knowledge.told_change(register, int(cast(Any, message.found)), now)
+        elif message.outcome == "restored" and register == R_START:
+            self.knowledge.told_put_back(register, None, now, isnt=BLOCKED)
+        elif message.outcome == "restored" and message.setting in self.baselines:
+            self.knowledge.told_put_back(register, self.baselines[message.setting], now)
+
+
 @dataclass
 class World:
     blind: bool = False
@@ -93,13 +164,15 @@ class World:
     def __post_init__(self) -> None:
         self.reality = Reality(dict(FOUND))
         self.knowledge = Knowledge(frozenset({R_START}) if self.blind else frozenset())
+        self.wire = Wire(self.knowledge)
         self.settings: dict[str, ControlledSetting] = {}
         self.arrivals: list[Callable[[Sent], None]] = []
         """Told of each request as it comes in, before anything becomes of it."""
         self.doing: set[asyncio.Task[None]] = set()
         self.before_block: int | None = None
         """What the block's activation replaced, kept by the gateway until it is released."""
-        self._ids = 0
+        self.armed: dict[str, int] = {}
+        """What the gateway's fail-safe timeout would restore each setting to: what it was sent."""
         self.readability = [(-1.0, "yes")]
         """What `readable` was, and since when."""
         self.asked: list[tuple[float, str]] = []
@@ -144,6 +217,19 @@ class World:
         before = [e for e in self.reality.log if e.register == register and e.t <= then]
         return before[-1].value if before else self.reality.found[register]
 
+    def puts_back(self, ref: str) -> bool:
+        """The gateway's fail-safe timeout restores what this setting left, to what it was sent
+        with it: it knows no better, also where that isn't what should be there."""
+        path, register = ref.partition(":")[2], REGISTER[ref]
+        last = next((e for e in reversed(self.reality.log) if e.register == register), None)
+        value = self.before_block if register == R_START else self.armed.get(path)
+        if last is None or last.by != path or last.restores or value is None:
+            return False
+        self.lands(register, value, GATEWAY)
+        if register == R_START:
+            self.before_block = None
+        return True
+
     def _carried_out(self, op: Sent, kind: str) -> None:
         for register in op.registers:
             now = self.reality.value(register)
@@ -170,18 +256,14 @@ class World:
         cut: Callable[[], None],
     ) -> Callable[[int], Awaitable[None]]:
         """A request come in, and what becomes of it, as fated now."""
-        self._ids += 1
-        op.id = self._ids
-        for heard in self.arrivals:
-            heard(op)
-        self.knowledge.request(op)
         how, after = self.fated.how, self.fated.after
 
         async def doing(request: int) -> None:
             async def say(stage: Any) -> None:
                 with contextlib.suppress(Exception):  # nobody there to hear it
-                    await send(Fate(id=request, stage=stage, t=clock.now()))
-                    self.knowledge.said(op.id, stage, clock.time())
+                    fate = Fate(id=request, stage=stage, t=clock.now())
+                    await send(fate)
+                    self.wire.fate(op, fate)
 
             await asyncio.sleep(0.05 if how in ("ok", "refused", "unkept", "unknown") else after)
             if how == "unknown":
@@ -223,39 +305,25 @@ class Connected:
         self.send: Send | None = None
         self._cut = asyncio.Event()
 
-    def _envelope(self, point: str) -> tuple[Envelope, Callable[[bool], None]]:
-        """A reading, and what tells the model once it is sent (`asked`: as an answer)."""
+    def _envelope(self, point: str) -> Envelope:
         register, world = point.removeprefix("hp1/"), self.world
         value: Any
         if register in self._tank:
-            value = raw = self._tank[register]
-            if register == TOP:
-                value = raw = world.top
+            value = world.top if register == TOP else self._tank[register]
         elif point == HELD:
-            register = R_START
-            raw = world.shown(R_START)
-            value = raw == BLOCKED
+            value = world.shown(R_START) == BLOCKED
         else:
-            value = raw = world.shown(register)
+            value = world.shown(register)
         now, how = clock.now(), world.readable
         observed = now - timedelta(hours=1) if how == "old" else None if how == "untimed" else now
 
-        def told(asked: bool) -> None:
-            # With no time given, only an answer says it is from after it was asked.
-            if observed is not None or asked:
-                t = (observed or now).timestamp()
-                world.knowledge.read(register, raw, t, clock.time())
-
-        return (
-            Envelope(
-                point=point,
-                value=value,
-                t_observed=observed,
-                t_received=now,
-                quality="good",
-                source="measured",
-            ),
-            told,
+        return Envelope(
+            point=point,
+            value=value,
+            t_observed=observed,
+            t_received=now,
+            quality="good",
+            source="measured",
         )
 
     async def handle(self, request: Message, send: Send) -> None:
@@ -292,51 +360,35 @@ class Connected:
                 if world.readable == "no":
                     await send(Error(id=request.id, code="invalid"))
                     return
-                read = [self._envelope(p) for p in request.points]
+                read = tuple(self._envelope(p) for p in request.points)
                 await asyncio.sleep({"slow": 12.0, "lagging": 3.0}.get(world.readable, 0.05))
-                await send(Answer(id=request.id, values=tuple(e for e, _ in read)))
-                for _, told in read:
-                    told(True)
+                await send(Answer(id=request.id, values=read))
+                world.wire.values(read, clock.time(), request)
             case Subscribe():
                 while True:
                     if world.readable not in ("no", "slow", "lagging"):
-                        read = [self._envelope(p) for p in request.points]
-                        await send(Update(id=request.id, values=tuple(e for e, _ in read)))
-                        for _, told in read:
-                            told(False)
+                        read = tuple(self._envelope(p) for p in request.points)
+                        await send(Update(id=request.id, values=read))
+                        world.wire.values(read, clock.time())
                     await asyncio.sleep(PUSH_S)
             case Act():
                 setting = world.settings.get(request.setting)
                 if setting is None or request.op == "baseline":
                     await send(Fate(id=request.id, stage="dropped", t=clock.now()))
                     return
-                register = setting.touches[0]
-                asked = request.params.get("value")
-                value = {
-                    "set": asked,
-                    "activate": BLOCKED,
-                    "start": STARTED,
-                }.get(request.op)
-                right = [e.value for e in world.reality.rightful(register)]
-                restores = request.op == "release" or (
-                    request.op == "set" and asked == request.baseline
-                )
-                op = Sent(
-                    0,
-                    request.setting,
-                    tuple(setting.touches),
-                    None if value is None else int(value),
-                    clock.time(),
-                    changes=request.op == "activate"
-                    or (request.op == "set" and value not in right),
-                    restores=restores,
-                    renews=request.op == "renew",
-                )
-                await world.take(op, request.op, send, self.cut)(request.id)
+                if request.op == "set" and request.baseline is not None:
+                    world.armed[request.setting] = int(cast(Any, request.baseline))
+                await self._takes(request, tuple(setting.touches), request.op, send)
             case Write():
-                register = request.point.removeprefix("hp1/")
-                op = Sent(0, PERSON, (register,), int(request.value), clock.time(), changes=False)
-                await world.take(op, "write", send, self.cut)(request.id)
+                await self._takes(request, (request.point.removeprefix("hp1/"),), "write", send)
+
+    async def _takes(
+        self, request: Act | Write, registers: tuple[str, ...], kind: str, send: Send
+    ) -> None:
+        op = self.world.wire.request(request, registers, clock.time())
+        for heard in self.world.arrivals:
+            heard(op)
+        await self.world.take(op, kind, send, self.cut)(request.id)
 
     async def events(self, send: Send) -> None:
         self.send, self._cut = send, asyncio.Event()

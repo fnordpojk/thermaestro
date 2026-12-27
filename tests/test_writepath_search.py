@@ -32,10 +32,17 @@ def test_each_known_defect_is_still_there(known: dict[str, Any]) -> None:
 
 @pytest.mark.parametrize("part", range(PARTS))
 def test_no_case_breaks_anything_it_didnt(part: int) -> None:
-    before = search.read_back(json.loads((HERE / "bounded.json").read_text()))[part::PARTS]
-    tried = search.bounded()[part::PARTS]
-    worse = search.worse(before, search.search(tried).each)
-    assert not worse, "\n".join(f"{ways}\n{tried[n].dump()}" for n, ways in worse.items())
+    """Nor is any added, gone or killed at something else unsaid: a change to the write path that
+    does that finds the lists anew (`python -m writepath.search known`), and says so."""
+    before = search.read_back(json.loads((HERE / "bounded.json").read_text()))
+    tried = search.bounded()
+    now = search.search(tried[part::PARTS]).each
+    names = {case.id for case in tried}
+    mine = {id: came for id, came in before.items() if id in now or id not in names}
+    compared = search.compare(mine, now)
+    said = f"{compared}\n" + "\n".join(compared.lines())
+    assert not compared.lines(), said
+    assert not compared.added, said
 
 
 @pytest.mark.parametrize("situation", SITUATIONS)

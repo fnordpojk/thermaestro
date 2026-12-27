@@ -7,14 +7,14 @@ The write path takes a decision, by a person or the planner, to a register of a 
 - A request is **outstanding** from just before it is sent until its plugin says for certain what became of it, or its delivery deadline has passed.
 - Thermaestro is **responsible** for a register while a request of its own has changed it, or still could, and nothing has settled that.
 - A **party** is a person, or one controlled setting.
-- **Evidence** is a final word on a request, or a reading. A reading is recent enough only if the device was read after the last moment at which anything could have changed the register. A reading without a time, or from before that, proves nothing.
+- **Evidence** is a final word on a request, or a reading. A reading is recent enough only if the device was read after the last moment at which anything could have changed the register. A reading without a time, or from before that, proves nothing. One exception, by the plugin protocol: an answer without a time, to a read that asked for values taken since a moment, is from after that moment, and no more is known of when. Being told that someone else changed the register, or that the gateway's fail-safe timeout restored it, says what it held then.
 
 | | Promise | Checked by |
 |---|---|---|
 | **I1** | No outstanding request is forgotten, whoever made it and whatever its kind. That it can't arrive any more doesn't say whether it arrived: that stays unknown until there is evidence | I3, I4, I8, I9, I11, I15: what follows when one is |
 | **I2** | It is stored before it is sent. Killed at any moment, the next run has every obligation and exclusion of the last | the `kills` runs: killed at each commit and each request |
 | **I3** | A register belongs to the requests and obligations that targeted it when they were sent. A plugin that goes away, or describes its settings anew, releases nothing | what is sent to a register another setting must restore |
-| **I4** | While a request to a register is outstanding, no other is sent, also not by the same party. A decision that a later one replaced isn't sent after it | what is sent while one may still come, and in what order they were decided |
+| **I4** | While a request to a register is outstanding, no other is sent, also not by the same party. A decision that a later one replaced isn't sent after it | every request sent while one may still come, by kind (a change, a restoration, a renewal), and in what order they were decided |
 | **I5** | A person's verified change is never undone by an older request or an older restore value | the value left on the device |
 | **I6** | Someone else's change, once Thermaestro was told of it or has read it, isn't written over. The latest reliably established value is the one to restore, ordered by evidence. Where it can't be told whose a value is, only a release for protection may write | the value left on the device |
 | **I7** | Whatever Thermaestro is responsible for is restored within a bounded time, in Off, in Shadow, and in Active when protection needs it, once deliveries are over and the device can be reached and read | how long it stays changed |
@@ -25,12 +25,20 @@ The write path takes a decision, by a person or the planner, to a register of a 
 | **I12** | A restore value has a known origin: found by a recent enough reading, set by a person or someone else, or chosen. One that Thermaestro set isn't one, though its number may be the same | who last set the value restored |
 | **I13** | A request decided in one mode isn't sent once another is stored. It counts as sent when it is handed to the plugin's connection; from then on it is outstanding (I1). Changes to the stored modes at the same time all survive | requests against the stored mode; stored modes |
 | **I14** | What was found on one device is never written to another | **not checked here**: there is one device in `world.py` |
-| **I15** | A result claims no more than is known: "not done" only if it can't have been done | results against the device and the evidence |
+| **I15** | A result claims no more than is known: "not done" only if it can't have been done, and "done" or "accepted" only with what shows it | each result, to whoever asked and in the audit log, both ways: "verified" takes a reading since its plugin's last word that shows it; "not retained" its plugin's acceptance and a reading that shows otherwise; "awaiting effect" its plugin's acceptance; "can't be checked" only that it was sent and not refused |
 | **I16** | Exclusion ends once the obligations that compete for a register are resolved and the change is otherwise permitted: a person and the planner can use it again | everything is tried once more at the end of each run |
 | **I17** | One failure, in a setting, the audit log or a single use of the database, doesn't stop another restoration. When storage is lost altogether, nothing new is changed, and what is in place is still restored | failing storage and audit log; tasks that end, errors, runs without end |
 | **I18** | A restoration owed isn't handed over or dropped silently: not by keeping a change, by a new description, a migration, pruning, a configuration change or an administrative action | keeping a change, new descriptions, restarts. **Not checked here**: migrations, pruning |
 | **I19** | A failure never adds to what Thermaestro may change | changes while storage is down |
 | **I20** | Protection comes before every other decision: no older, retried, queued or outstanding one defeats it without that being found and corrected | the real planner on a tank that comes to need heat, and a pause |
+
+## Where I4 isn't decided
+
+I4 is checked as it stands, with no exception. The write path doesn't keep to it: it sends a setting's restoration, and a block's activation or release, while an earlier request of the same setting may still come. Each such overlap is listed in `known.json` under its own name, so that an exception, if one is agreed, takes out only what it names. Until then every one is an open defect.
+
+## What the two sides are given
+
+`Reality` gets what lands on the device. `Knowledge` gets the messages that cross, through `world.Wire`, which has no access to the device, and what a person chooses at Thermaestro itself. Two histories with the same messages always give the same `Knowledge`, whatever happened unseen. Only the judge (`run.py`) sees both.
 
 ## What is assumed
 
@@ -57,7 +65,7 @@ One it was shown in time, and that only someone else can have made, counts as a 
 ## The files
 
 - `known.json`: every way known to break a promise, each with the shortest case. **They are open defects.** `python -m writepath.search release` fails while it holds any.
-- `bounded.json`: for each case every test run tries, what it breaks. A case may stop breaking something, never start to.
+- `bounded.json`: for each case every test run tries, by its own name, what it breaks. A case may stop breaking something, never start to. Its name comes from its steps, not from its place in a list. A case that is killed is also named by where: after which step, and and which commit or request since, counted. A change to the write path can add such places, take them away or store something else there: the test fails and says which, until the lists are found anew.
 - `reached.json`: for each thing that went wrong before, a case in which it comes about.
 
 ## What isn't tried

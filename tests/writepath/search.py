@@ -12,7 +12,9 @@ To see what a change to the write path does, case by case, on the same cases:
     python -m writepath.search bounded random:0:5000 --save before.json
     python -m writepath.search bounded random:0:5000 --against before.json
 
-It names each case that breaks something it didn't, also where others already broke the same.
+It names each case that breaks something it didn't, also where others already broke the same. A case
+is known by what it is, not by its place among the others. Where Thermaestro can be killed depends
+on the write path itself, so a change to that adds and removes cases: those are named too.
 
 `known` finds the known defects anew (`known.json`, `bounded.json`, `reached.json`); `release` lists
 them, and fails while there are any.
@@ -76,10 +78,8 @@ def kills(first: int, count: int, longest: int = 8) -> Iterator[Case]:
         planner = seed % 3 == 2
         make = events.planned_at_random if planner else events.at_random
         case = _variant(seed, make(10_000 + seed, min(longest, 8)), planner=planner)
-        whole = judge(case)
-        for what, most in (("commit", whole.commits), ("sent", whole.sent)):
-            for n in range(1, most + 1):
-                yield replace(case, kill=(what, n))
+        for what, step, n, there in judge(case).points:
+            yield replace(case, kill=(what, step, n), there=there)
 
 
 def every(make: Callable[[], Iterator[Case]]) -> Callable[..., Iterator[Case]]:
@@ -150,12 +150,21 @@ def attempt(case: Case) -> tuple[Case, Outcome]:
         return case, judge(case)
     except (Exception, asyncio.CancelledError) as e:  # noqa: BLE001 - its own fault is said as one
         text = "".join(traceback.format_exception(e))[-1500:]
-        return case, Outcome([("search", text)], [], set(), 0, 0)
+        return case, Outcome([("search", text)], [], set())
 
 
 def _short(job: tuple[Case, Broken, bool]) -> tuple[Broken, Case]:
     case, broken, unseen = job
     return broken, shorten(case, broken, unseen=unseen)
+
+
+@dataclass(frozen=True)
+class Came:
+    """What came of a case: what it broke, and what went unseen."""
+
+    ways: list[Broken]
+    there: str = ""
+    """What was stored or sent where it was killed."""
 
 
 @dataclass
@@ -165,13 +174,13 @@ class Found:
     broken: dict[Broken, list[Case]] = field(default_factory=lambda: defaultdict(list))
     spots: dict[Broken, list[Case]] = field(default_factory=lambda: defaultdict(list))
     reached: dict[str, int] = field(default_factory=lambda: dict.fromkeys(SITUATIONS, 0))
-    each: list[list[Broken]] = field(default_factory=list)
-    """Every case's own, in their order: what it broke, and what went unseen."""
+    each: dict[str, "Came"] = field(default_factory=dict)
+    """Every case's own, by its `id`."""
 
     def add(self, case: Case, outcome: Outcome) -> None:
         self.count += 1
         self.failed += bool(outcome.broken)
-        self.each.append(sorted({*outcome.broken, *outcome.blind_spots}))
+        self.each[case.id] = Came(sorted({*outcome.broken, *outcome.blind_spots}), case.there)
         for way in outcome.broken:
             self.broken[way].append(case)
         for way in outcome.blind_spots:
@@ -188,25 +197,56 @@ def search(tried: Iterable[Case], pool: ProcessPoolExecutor | None = None) -> Fo
     return found
 
 
-def worse(before: list[list[Broken]], now: list[list[Broken]]) -> dict[int, list[Broken]]:
+@dataclass
+class Compared:
+    """What a change to the write path does, on the cases there were and those there are now."""
+
+    worse: dict[str, list[Broken]]
     """The cases that break something they didn't."""
-    assert len(before) == len(now), "not the same cases"
-    found = {}
-    for n, (old, new) in enumerate(zip(before, now, strict=True)):
-        if more := [way for way in new if way not in old]:
-            found[n] = more
-    return found
+    added: dict[str, list[Broken]]
+    """New ones, and what each breaks."""
+    removed: list[str]
+    moved: dict[str, tuple[str, str]]
+    """Killed at the same place as before, where something else is stored or sent now."""
+
+    def __str__(self) -> str:
+        breaking = sum(map(bool, self.added.values()))
+        return (
+            f"{len(self.worse)} cases break something they didn't; {len(self.added)} cases are new"
+            f" ({breaking} break something), {len(self.removed)} are gone, and {len(self.moved)}"
+            " are killed at something else"
+        )
+
+    def lines(self) -> list[str]:
+        ways = [("newly broken", self.worse), ("new", self.added)]
+        out = [f"{what}: {id}: {of}" for what, cases_ in ways for id, of in cases_.items() if of]
+        out += [f"gone: {id}" for id in self.removed]
+        return out + [f"moved: {id}: {was} -> {now}" for id, (was, now) in self.moved.items()]
 
 
-def stored(each: list[list[Broken]]) -> dict[str, Any]:
-    ways = sorted({way for case in each for way in case}, key=_order)
-    broke = {n: [ways.index(w) for w in case] for n, case in enumerate(each) if case}
-    return {"cases": len(each), "ways": ways, "broke": broke}
+def compare(before: dict[str, Came], now: dict[str, Came]) -> Compared:
+    both = [id for id in now if id in before]
+    more = {id: [w for w in now[id].ways if w not in before[id].ways] for id in both}
+    return Compared(
+        {id: ways for id, ways in more.items() if ways},
+        {id: came.ways for id, came in now.items() if id not in before},
+        [id for id in before if id not in now],
+        {id: (before[id].there, now[id].there) for id in both if before[id].there != now[id].there},
+    )
 
 
-def read_back(text: dict[str, Any]) -> list[list[Broken]]:
+def stored(each: dict[str, Came]) -> dict[str, Any]:
+    ways = sorted({way for came in each.values() for way in came.ways}, key=_order)
+    number = {way: n for n, way in enumerate(ways)}
+    cases_ = {
+        id: [came.there, *(number[w] for w in came.ways)] for id, came in sorted(each.items())
+    }
+    return {"ways": ways, "cases": cases_}
+
+
+def read_back(text: dict[str, Any]) -> dict[str, Came]:
     ways = [(w[0], w[1]) for w in text["ways"]]
-    return [[ways[i] for i in text["broke"].get(str(n), [])] for n in range(text["cases"])]
+    return {id: Came([ways[n] for n in of], there) for id, (there, *of) in text["cases"].items()}
 
 
 HERE = Path(__file__).parent
@@ -237,8 +277,11 @@ def know(pool: ProcessPoolExecutor) -> None:
         tried = cases(what)
         outcomes = list(pool.map(attempt, tried, chunksize=8))
         if what == "bounded":
-            each = [sorted({*o.broken, *o.blind_spots}) for _, o in outcomes]
-            (HERE / "bounded.json").write_text(json.dumps(stored(each)) + "\n")
+            found = Found()
+            for case, outcome in outcomes:
+                found.add(case, outcome)
+            text = json.dumps(stored(found.each), indent=0).replace(",\n", ",")
+            (HERE / "bounded.json").write_text(text.replace('],"', '],\n"') + "\n")
         for case, outcome in outcomes:
             for unseen, broken in ((False, outcome.broken), (True, outcome.blind_spots)):
                 for way in broken:
@@ -378,16 +421,13 @@ def main() -> int:
         Path(args.save).write_text(json.dumps({what: o["each"] for what, o in out.items()}))
     if args.against:
         before = json.loads(Path(args.against).read_text())
-        new = 0
+        worse = 0
         for what, o in out.items():
             now = read_back(json.loads(json.dumps(o["each"])))
-            for n, ways in worse(read_back(before[what]), now).items():
-                new += 1
-                print(
-                    f"newly broken: {what} number {n}:", *(" ".join(w) for w in ways), sep="\n    "
-                )
-        print(f"\n{new} cases break something they didn't")
-        return 1 if new else 0
+            compared = compare(read_back(before[what]), now)
+            print(f"\n{what}: {compared}", *compared.lines(), sep="\n  ")
+            worse += len(compared.worse) + sum(map(bool, compared.added.values()))
+        return 1 if worse else 0
     return 1 if any(o["broken"] for o in out.values()) else 0
 
 

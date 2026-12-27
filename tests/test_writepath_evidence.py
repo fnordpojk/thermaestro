@@ -1,0 +1,396 @@
+"""The write path's checker, on what it takes as known and what it must not let pass: it may know
+nothing Thermaestro wasn't told, must use all that it was, and holds what is said to be done to it.
+"""
+
+import inspect
+import json
+import random
+from collections.abc import Callable
+from dataclasses import replace
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+from writepath import run, search, world
+from writepath.model import OTHER, PERSON, Knowledge, Landed, Reality, Sent
+from writepath.run import Case, judge
+from writepath.search import Came
+from writepath.world import BLOCK, BLOCKED, HELD, OFFSET, R_OFFSET, R_START, Wire, World
+
+from thermaestro.cap.messages import Act, FailsafeTriggered, Fate, ForeignWrite, Read, Write
+from thermaestro.cap.model import Envelope
+from thermaestro.core.executor import Executor, Result
+
+T0 = 1_767_571_200.0
+ACTIVE, SET = ("mode", OFFSET, "control"), ("act", OFFSET, "set", 5)
+BLOCKS, ACTIVATE = ("mode", BLOCK, "control"), ("act", BLOCK, "activate", None)
+OFF, CUT, OK = ("mode", OFFSET, "off"), ("fate", "cut", 0.05), ("fate", "ok", 0.05)
+
+
+def case(*steps: tuple[Any, ...], gap: float = 0.5, **kw: Any) -> Case:
+    """Then a while with nothing: at the end of a run everything is made to work again."""
+    steps = (*steps, ("rest", 45.0))
+    return Case(tuple((n, gap, *step) for n, step in enumerate(steps)), **kw)
+
+
+def broken(outcome: run.Outcome) -> set[str]:
+    return {invariant for invariant, _ in outcome.broken}
+
+
+def at(t: float) -> datetime:
+    return datetime.fromtimestamp(T0 + t, UTC)
+
+
+def reading(point: str, value: Any, t: float | None) -> Envelope:
+    return Envelope(
+        point=point,
+        value=value,
+        t_observed=None if t is None else at(t),
+        t_received=at(t or 0.0),
+        quality="good",
+        source="measured",
+    )
+
+
+def sets(wire: Wire, value: int, t: float, *, baseline: int = -4) -> Sent:
+    act = Act(id=1, setting="hp1/offset", op="set", params={"value": value}, baseline=baseline)
+    return wire.request(act, (R_OFFSET,), T0 + t)
+
+
+# --- It knows no more than Thermaestro was told -------------------------------------------
+
+
+@pytest.mark.parametrize("unseen", [5, 0, None])
+def test_what_nobody_told_changes_nothing_known(unseen: int | None) -> None:
+    """Someone else set it to the very value asked for next, to another, or not at all."""
+    known = []
+    for value in (unseen, None):
+        there = World()
+        there.wire.values((reading("hp1/x.fake.offset", -4, 0.0),), T0)
+        if value is not None:
+            there.reality.log.append(Landed(T0 + 1.0, R_OFFSET, value, OTHER))
+        op = sets(there.wire, 5, 2.0)
+        assert op.changes
+        assert there.knowledge.unsettled(R_OFFSET) == [op]
+        known.append(there.knowledge)
+    assert known[0] == known[1]
+
+
+def test_the_wire_is_given_messages_and_nothing_of_the_device() -> None:
+    for method in (Wire.request, Wire.fate, Wire.values, Wire.foreign, Wire.failsafe):
+        names = set(inspect.signature(method).parameters)
+        assert names <= {
+            "self",
+            "message",
+            "op",
+            "registers",
+            "register",
+            "now",
+            "envelopes",
+            "asked",
+        }
+    assert "reality" not in inspect.getsource(Wire).lower()
+    # And there is no other way in: a person's choice, made at Thermaestro itself, apart.
+    for source in (
+        inspect.getsource(run),
+        inspect.getsource(World),
+        inspect.getsource(world.Connected),
+    ):
+        for way in ("read(", "told_change(", "told_put_back(", "said(", "request("):
+            assert f"knowledge.{way}" not in source
+
+
+def test_whatever_crossed_says_all_that_is_known(monkeypatch: pytest.MonkeyPatch) -> None:
+    """What was sent and told, fed to another model, gives the same: with no device behind it."""
+    heard: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
+    lives = []
+    begins = run.Life.__post_init__
+
+    def listening(life: run.Life) -> None:
+        begins(life)
+        lives.append(life)
+        heard.clear()
+        for name in ("request", "fate", "values", "foreign", "failsafe"):
+            monkeypatch.setattr(life.world.wire, name, _hears(name, getattr(life.world.wire, name)))
+        monkeypatch.setattr(
+            life.world.knowledge, "told_choice", _hears("choice", life.world.knowledge.told_choice)
+        )
+        monkeypatch.setattr(
+            life.world.knowledge, "killed", _hears("killed", life.world.knowledge.killed)
+        )
+
+    def _hears(name: str, does: Callable[..., Any]) -> Callable[..., Any]:
+        def hear(*args: Any, **kwargs: Any) -> Any:
+            heard.append((name, args, kwargs))
+            return does(*args, **kwargs)
+
+        return hear
+
+    monkeypatch.setattr(run.Life, "__post_init__", listening)
+    for tried in (*search.cases("random:0:12"), *search.cases("planned:0:4")):
+        judge(tried)
+        life = lives[-1]
+        again = Wire(Knowledge(life.world.knowledge.blind))
+        for name, args, kwargs in heard:
+            if name == "fate":  # of the same request, as this one has it
+                args = (next(o for o in again.knowledge.sent if o.id == args[0].id), args[1])
+            to = again.knowledge if name in ("choice", "killed") else again
+            getattr(to, "told_choice" if name == "choice" else name)(*args, **kwargs)
+        assert again.knowledge == life.world.knowledge
+
+
+def test_a_blocks_own_point_says_no_more_than_whether_it_is_in_place() -> None:
+    known = Knowledge()
+    wire = Wire(known)
+    wire.values((reading(HELD, False, 1.0),), T0 + 1.0)
+    assert known.possible(R_START, T0 + 2.0) is None
+    assert known.rules_out(R_START, BLOCKED, T0 + 2.0)
+    assert not known.rules_out(R_START, 41, T0 + 2.0)
+    wire.values((reading(HELD, True, 3.0),), T0 + 3.0)
+    assert known.possible(R_START, T0 + 4.0) == {BLOCKED}
+
+
+def test_the_gateway_restores_what_it_was_sent_right_or_not() -> None:
+    """It isn't told what should be there."""
+    there = World()
+    there.armed["hp1/offset"] = -4
+    there.reality.log.append(Landed(T0, R_OFFSET, 0, OTHER))
+    there.reality.log.append(Landed(T0 + 1, R_OFFSET, 5, "hp1/offset"))
+    assert there.puts_back(OFFSET)
+    assert there.reality.value(R_OFFSET) == -4
+    assert not there.puts_back(OFFSET)  # nothing of the setting's is left to restore
+
+
+# --- A reading with no time ---------------------------------------------------------------
+
+
+def test_a_reading_with_no_time_is_from_after_what_was_asked_for_and_no_later() -> None:
+    known = Knowledge()
+    wire = Wire(known)
+    untimed = (reading("hp1/x.fake.offset", -4, None),)
+    point = ("hp1/x.fake.offset",)
+    wire.values(untimed, T0 + 50.0)  # pushed
+    wire.values(untimed, T0 + 50.0, Read(id=1, points=point))  # asked for, whenever taken
+    assert known.readings == {}
+    wire.values(untimed, T0 + 50.0, Read(id=1, points=point, after=at(20.0)))
+    assert [r.observed for r in known.readings[R_OFFSET]] == [T0 + 20.0]
+
+
+def test_a_reading_with_no_time_settles_only_what_was_over_when_it_was_asked_for() -> None:
+    for asked, settled in ((30.0, False), (61.0, True)):
+        known = Knowledge()
+        wire = Wire(known)
+        op = sets(wire, 5, 0.0)
+        read = Read(id=2, points=("hp1/x.fake.offset",), after=at(asked))
+        wire.values((reading("hp1/x.fake.offset", 5, None),), T0 + 100.0, read)
+        assert known.settled(op, R_OFFSET) is settled
+
+
+# --- It uses all that Thermaestro was told ------------------------------------------------
+
+
+def test_someone_elses_change_told_of_is_what_it_holds() -> None:
+    known = Knowledge()
+    wire = Wire(known)
+    wire.values((reading("hp1/x.fake.offset", -4, 0.0),), T0)
+    wire.foreign(ForeignWrite(t=at(1.0), unit="hp1", datapoint=R_OFFSET, value=0), T0 + 1.0)
+    assert known.possible(R_OFFSET, T0 + 2.0) == {0}
+    wire.values((reading("hp1/x.fake.offset", 3, 5.0),), T0 + 5.0)
+    assert known.possible(R_OFFSET, T0 + 6.0) == {3}
+
+
+def test_a_change_told_of_while_a_request_is_out_leaves_both_possible() -> None:
+    for accepted in (False, True):
+        known = Knowledge()
+        wire = Wire(known)
+        op = sets(wire, 5, 0.0)
+        wire.foreign(ForeignWrite(t=at(1.0), unit="hp1", datapoint=R_OFFSET, value=0), T0 + 1.0)
+        if accepted:  # which of the two came last, nothing says
+            wire.fate(op, Fate(id=1, stage="device_accepted", t=at(2.0)))
+        assert known.possible(R_OFFSET, T0 + 3.0) == {0, 5}
+
+
+def test_what_the_gateway_said_it_restored_is_what_it_holds() -> None:
+    known = Knowledge()
+    wire = Wire(known)
+    wire.fate(sets(wire, 5, 0.0), Fate(id=1, stage="device_accepted", t=at(0.1)))
+    assert known.possible(R_OFFSET, T0 + 1.0) == {5}
+    report = FailsafeTriggered(t=at(2.0), setting="hp1/offset", outcome="restored")
+    wire.failsafe(report, R_OFFSET, T0 + 2.0)
+    assert known.possible(R_OFFSET, T0 + 3.0) == {-4}
+    assert not known.changes  # nobody else's
+
+
+def test_what_was_asked_for_and_is_known_to_be_otherwise_isnt_unchanged() -> None:
+    """The review's: -4 read, someone else's 0 told, -4 asked for and left out as unnecessary."""
+    told, back = ("other", R_OFFSET, 0, "told"), ("act", OFFSET, "set", -4)
+    outcome = judge(case(ACTIVE, ("rest", 6.0), told, back, gap=0.1))
+    assert ("I10", "set left out as unnecessary, on what doesn't show it") in outcome.broken
+
+
+def test_a_change_is_judged_by_the_last_value_known_to_be_theirs() -> None:
+    known = Knowledge()
+    wire = Wire(known)
+    wire.values((reading("hp1/x.fake.offset", -4, 0.0),), T0)
+    write = wire.request(Write(id=1, point="hp1/x.fake.offset", value=0), (R_OFFSET,), T0 + 1.0)
+    wire.fate(write, Fate(id=1, stage="device_accepted", t=at(1.1)))
+    assert write.by == PERSON
+    assert sets(wire, -4, 2.0, baseline=0).changes  # -4 isn't theirs any more
+    assert not sets(wire, 0, 3.0, baseline=0).changes
+
+
+# --- What is said to be done --------------------------------------------------------------
+
+
+def _says(monkeypatch: pytest.MonkeyPatch, method: str, was: str, now: str) -> None:
+    real = getattr(Executor, method)
+
+    async def lies(self: Executor, *args: Any, **kwargs: Any) -> Result:
+        done: Result = await real(self, *args, **kwargs)
+        return replace(done, outcome=now) if done.outcome == was else done  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Executor, method, lies)
+
+
+REFUSED = ("fate", "refused", 0.05)
+UNSHOWN = "and nothing told to Thermaestro shows it"
+
+
+@pytest.mark.parametrize("method", ["write", "_send"])
+@pytest.mark.parametrize("now", ["verified", "not_retained", "awaiting_effect", "unverifiable"])
+def test_a_refused_request_isnt_done(
+    monkeypatch: pytest.MonkeyPatch, method: str, now: str
+) -> None:
+    """The review's first, and the same of a controlled setting."""
+    asked = [("write", R_OFFSET, 1)] if method == "write" else [ACTIVE, SET]
+    tried = case(REFUSED, *asked)
+    assert judge(tried).broken == []
+    _says(monkeypatch, method, "device_refused", now)
+    assert ("I15", f"said to be {now}, {UNSHOWN}") in judge(tried).broken
+
+
+def test_a_request_nobody_could_check_isnt_said_to_be_more() -> None:
+    """Its connection ended before it could be read back: that claims nothing."""
+    cut = case(ACTIVE, ("fate", "unknown", 25.0), SET, ("cut",), seed=44)
+    assert "I15" not in broken(judge(cut))
+
+
+def test_what_was_never_sent_isnt_done(monkeypatch: pytest.MonkeyPatch) -> None:
+    _says(monkeypatch, "_act", "unchanged", "verified")
+    assert ("I15", f"said to be verified, {UNSHOWN}") in judge(case(ACTIVE, SET, SET)).broken
+
+
+def test_accepted_isnt_verified(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without a reading taken since. A block's activation says only that it was accepted."""
+    tried = case(BLOCKS, ACTIVATE)
+    assert judge(tried).broken == []
+    _says(monkeypatch, "_send", "timeout", "verified")
+    unread = case(ACTIVE, ("read", "old"), SET, gap=1.0)
+    assert ("I15", f"said to be verified, {UNSHOWN}") in judge(unread).broken
+
+
+def test_a_restorations_own_result_is_judged_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nobody is given it: the audit log is."""
+    tried = case(ACTIVE, SET, ("rest", 1.0), REFUSED, OFF)
+    assert "I15" not in broken(judge(tried))
+    _says(monkeypatch, "_send", "device_refused", "verified")
+    assert ("I15", f"said to be verified, {UNSHOWN}") in judge(tried).broken
+
+
+def test_a_block_said_not_to_be_activated_wasnt(monkeypatch: pytest.MonkeyPatch) -> None:
+    """What it asks for has no value of its own: that hid all of a block's results."""
+    _says(monkeypatch, "act", "awaiting_effect", "dropped")
+    said = ("I15", "said to be dropped, and it may have been done")
+    assert said in judge(case(BLOCKS, ACTIVATE)).broken
+
+
+def test_what_the_write_path_does_by_itself_isnt_what_was_asked_for() -> None:
+    """It activates a block described anew again: asked for then, that is truly unchanged."""
+    path = "hp1/block"
+    moved = case(BLOCKS, ACTIVATE, ("withdraw", path), ("describe", path), ACTIVATE, guarded=True)
+    steps = tuple((n, 0.0 if n > 2 else 0.5, *step[2:]) for n, step in enumerate(moved.steps))
+    assert "I15" not in broken(judge(replace(moved, steps=steps)))
+
+
+# --- One request at a time ----------------------------------------------------------------
+
+
+def test_a_settings_own_requests_dont_overlap_unseen() -> None:
+    """The review's: activated twice, 1.6 s apart, with nothing said of the first: its connection
+    ended, and it may come for a minute yet."""
+    twice = case(BLOCKS, CUT, ACTIVATE, ("rest", 1.6), OK, ACTIVATE, blind=True, seed=1)
+    how = "a setting's change sent while a setting's change of its own may still come"
+    assert ("I4", how) in judge(twice).broken
+
+
+def test_a_release_during_its_own_activation_has_a_name_of_its_own() -> None:
+    release = ("act", BLOCK, "release", None)
+    overlaps = judge(case(BLOCKS, CUT, ACTIVATE, ("rest", 1.6), OK, release)).broken
+    how = "a setting's restoration sent while a setting's change of its own may still come"
+    assert ("I4", how) in overlaps
+
+
+# --- A person's choice --------------------------------------------------------------------
+
+
+def test_a_value_chosen_before_the_change_is_theirs_too() -> None:
+    chosen = case(ACTIVE, ("choose", OFFSET, -3), SET, gap=0.0, seed=295, blind=True)
+    assert judge(chosen).broken == []
+    reality = Reality({R_OFFSET: -4})
+    reality.choices.append(Landed(1.0, R_OFFSET, -3, PERSON))
+    assert reality.rightful(R_OFFSET)[-1].value == -4  # nothing was restored to it yet
+    reality.log.append(Landed(2.0, R_OFFSET, 0, OTHER))
+    reality.goes_back_to(R_OFFSET, -3)
+    assert reality.rightful(R_OFFSET)[-1].value == 0  # and a later change is the one that counts
+
+
+# --- Each case's name ---------------------------------------------------------------------
+
+
+def test_a_case_keeps_its_name_whatever_the_others_are() -> None:
+    ids = {c.id for c in search.cases("random:0:40")}
+    assert len(ids) == 40
+    assert {c.id for c in search.cases("random:20:40")} & ids == {
+        c.id for c in search.cases("random:20:20")
+    }
+    one = search.cases("random:0:1")[0]
+    assert Case.load(one.dump()).id == one.id
+    assert replace(one, blind=not one.blind).id != one.id
+
+
+def test_a_commit_more_in_one_step_renames_no_other_steps_kills(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tried = case(ACTIVE, SET, ("rest", 1.0), OFF)
+    before = judge(tried).points
+    real = run.Life._act
+
+    async def stores_more(life: run.Life, *args: Any) -> None:
+        await life.alive.run(lambda t: None)
+        await real(life, *args)
+
+    monkeypatch.setattr(run.Life, "_act", stores_more)
+    after = judge(tried).points
+    for step in (0, 3):
+        assert [p for p in before if p[1] == step] == [p for p in after if p[1] == step]
+    assert len([p for p in after if p[1] == 1]) == len([p for p in before if p[1] == 1]) + 1
+
+
+def test_what_became_of_the_cases_is_all_said() -> None:
+    way = ("I4", "x")
+    before = {"a": Came([]), "b": Came([way]), "c 1": Came([], "claims"), "d": Came([])}
+    now = {"a": Came([way]), "b": Came([]), "c 1": Came([], "acts"), "e": Came([way])}
+    found = search.compare(before, now)
+    assert found.worse == {"a": [way]}
+    assert found.added == {"e": [way]}
+    assert found.removed == ["d"]
+    assert found.moved == {"c 1": ("claims", "acts")}
+    assert len(found.lines()) == 4
+    assert search.read_back(json.loads(json.dumps(search.stored(now)))) == now
+
+
+def test_the_listed_cases_are_in_no_order_that_counts() -> None:
+    tried = search.cases("random:0:6")
+    random.Random(1).shuffle(tried)
+    shuffled = search.search(tried).each
+    assert search.compare(search.search(search.cases("random:0:6")).each, shuffled).lines() == []
