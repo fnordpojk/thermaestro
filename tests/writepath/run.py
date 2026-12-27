@@ -632,6 +632,8 @@ class Life:
 
     def recorded(self, who: str, action: str, outcome: str | None, details: dict[str, Any]) -> None:
         """What the audit log is told of a request, the write path's own ones too."""
+        if action == "setting.restore" and outcome is not None:
+            self._judge_restoration(outcome, details)
         if action not in ("setting.act", "device.write") or outcome is None:
             return
         name, kind = str(details["setting"]), details["op"]
@@ -645,6 +647,20 @@ class Life:
         if who == "core":
             self.own.update(o.id for o in mine[-1:])
         self._judge_claim(outcome, mine[-1:])
+
+    def _judge_restoration(self, outcome: str, results: dict[str, str]) -> None:
+        """What it says of a restoration as a whole, by the registers its settings last wrote. Said
+        to have failed where it may be done claims less than is known, not more: I9 judges that,
+        where it lasts."""
+        known, reality = self.world.knowledge, self.world.reality
+        registers = {
+            [o for o in known.sent if f"dev:{o.by}" == ref][-1].registers[0]
+            for ref in results
+            if any(f"dev:{o.by}" == ref for o in known.sent)
+        }
+        owed = [r for r in registers if known.unsettled(r) or reality.ours(r)]
+        if outcome == "ok" and owed:
+            self.broke("I15", "a restoration said to be done, and it isn't, or isn't known to be")
 
     def _judge_claim(self, outcome: str, mine: list[Sent]) -> None:
         """Said to be done, or accepted, it takes what shows it: its plugin's word, or a reading

@@ -297,6 +297,17 @@ def test_a_restorations_own_result_is_judged_too(monkeypatch: pytest.MonkeyPatch
     assert ("I15", f"said to be verified, {UNSHOWN}") in judge(tried).broken
 
 
+def test_a_restoration_as_a_whole_isnt_said_to_be_done_when_it_isnt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    undone = case(ACTIVE, SET, ("rest", 1.0), REFUSED, OFF)
+    assert "I15" not in broken(judge(undone))
+    real = Executor.all_restored
+    monkeypatch.setattr(Executor, "all_restored", lambda *args: not real(*args))
+    ok = ("I15", "a restoration said to be done, and it isn't, or isn't known to be")
+    assert ok in judge(undone).broken
+
+
 def test_a_block_said_not_to_be_activated_wasnt(monkeypatch: pytest.MonkeyPatch) -> None:
     """What it asks for has no value of its own: that hid all of a block's results."""
     _says(monkeypatch, "act", "awaiting_effect", "dropped")
