@@ -593,9 +593,6 @@ class Life:
 
     def storage_fails(self) -> None:
         if self.storage != "ok":
-            for m in self.made:  # what became of it won't be said there any more
-                if _here() in m.calls:
-                    m.said |= {"log", "stored"}
             if self.storage == "once":
                 self.storage = "ok"
             raise sqlite3.OperationalError("the database couldn't be written")

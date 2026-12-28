@@ -422,6 +422,23 @@ def test_every_way_into_the_write_path_is_a_call_of_its_own() -> None:
             assert getattr(run._Executor, name) is not method, name
 
 
+def test_a_use_of_the_database_that_fails_hides_no_request() -> None:
+    """Something else in the same call: what is said of the request is still of that request."""
+    steps = (
+        (0, 0.0, "mode", "dev:hp1/block", "control"),
+        (1, 0.0, "price", "high"),
+        (2, 61.0, "fate", "never", 0.0),
+        (10, 0.0, "mode", "dev:hp1/block", "off"),
+        (14, 21.0, "fate", "unknown", 25.0),
+        (15, 0.0, "fate", "slow", 20.0),
+        (16, 61.0, "fate", "refused", 0.05),
+        (18, 0.0, "storage", "once"),
+        (19, 30.0, "price", "high"),
+    )
+    outcome = judge(Case(steps, seed=1071, guarded=True, planner=True))
+    assert ("I15", f"said to be verified, {UNSHOWN}") not in outcome.broken
+
+
 def test_what_the_planner_is_told_at_the_end_is_judged_too(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
