@@ -20,7 +20,7 @@ from thermaestro.cap.messages import Act, FailsafeTriggered
 from thermaestro.core import Executor
 from thermaestro.core.events import Events
 from thermaestro.core.executor import Result
-from thermaestro.store import SettingMode
+from thermaestro.store import SettingMode, Transaction
 
 STEP_S = 900.0
 
@@ -517,6 +517,18 @@ async def elsewhere(r: Rig, value: int) -> str:
     return shown
 
 
+async def released(r: Rig, ref: str) -> None:
+    """Once the database has it that the setting is released."""
+
+    def stored(t: Transaction) -> bool:
+        found = t.execute("SELECT drift FROM claims WHERE setting = ?", (ref,)).fetchone()
+        return found is not None and found[0] is not None
+
+    async with asyncio.timeout(5):
+        while not await r.db.run(stored):
+            await asyncio.sleep(0.01)
+
+
 async def test_a_later_change_in_the_same_words_isnt_the_one_shown(tmp_path: Path) -> None:
     async with rig(tmp_path, {OFFSET: "control"}, watchdog_s=1e6, min_hold_s=0) as r:
         await _changed(r, OFFSET)
@@ -608,6 +620,7 @@ async def test_a_change_shown_before_a_restart_is_looked_at_again(tmp_path: Path
     async with rig(tmp_path, {OFFSET: "control"}, act_timeout_s=1.0, watchdog_s=1e6) as r:
         await _changed(r, OFFSET)
         shown = await elsewhere(r, 0)
+        await released(r, OFFSET)
         async with next_run(r, act_timeout_s=1.0) as executor:
             assert await executor.accept_drift(OFFSET, shown, who="anna") is not None
             assert executor.claims[OFFSET].drift is not None
