@@ -19,7 +19,7 @@ from test_core_executor_owed import HEATING, LEFT, cancelled, put_mode
 from thermaestro.cap.messages import Act, FailsafeTriggered
 from thermaestro.core import Executor
 from thermaestro.core.events import Events
-from thermaestro.core.executor import Result
+from thermaestro.core.executor import Claim, Result
 from thermaestro.store import SettingMode
 
 STEP_S = 900.0
@@ -602,6 +602,23 @@ async def test_a_change_that_cant_be_read_now_isnt_kept(tmp_path: Path) -> None:
         assert refused == "it can't be read now, so what would be kept isn't known"
         r.device.stale.clear()
         assert await r.executor.accept_drift(OFFSET, shown, who="anna") is None
+
+
+@pytest.mark.xfail(reason="a task of its own stores it", raises=AssertionError)
+async def test_a_change_shown_right_before_a_stop_is_stored(tmp_path: Path) -> None:
+    """On a disk that takes a moment. What is shown is stored, or a stop waits for it."""
+    async with rig(tmp_path, {OFFSET: "control"}, act_timeout_s=1.0, watchdog_s=1e6) as r:
+        await _changed(r, OFFSET)
+        save = r.executor._save
+
+        async def slowly(claim: Claim) -> None:
+            await asyncio.sleep(0.2)
+            await save(claim)
+
+        r.executor._save = slowly  # type: ignore[method-assign]
+        await elsewhere(r, 0)
+        async with next_run(r, act_timeout_s=1.0) as executor:
+            assert executor.claims[OFFSET].drift is not None
 
 
 async def test_a_change_shown_before_a_restart_is_looked_at_again(tmp_path: Path) -> None:

@@ -14,10 +14,14 @@ said too, as a blind spot.
 """
 
 import math
+from collections.abc import Collection
 from dataclasses import dataclass, field
 
 DELIVERY_S = 60.0
 """How long after its plugin's last word on it a request may still be carried out."""
+
+ROUNDED_S = 1e-3
+"""A message gives a time in whole microseconds: a little before what it is the time of."""
 
 PERSON, OTHER, GATEWAY = "person", "other", "gateway"
 """A person through Thermaestro; someone else, at the device or by another program; and the
@@ -144,12 +148,25 @@ class Reading:
     since: bool = False
     """Taken at some time from `observed` on: an answer with no time of its own, to a read that
     asked for one taken since then."""
+    others: frozenset[int] = frozenset()
+    """Of a write someone reports: what it may have written instead of `value`."""
+    until: bool = False
+    """Of a write someone reports, not saying when: at some time up to `observed`."""
+
+    @property
+    def either(self) -> set[int]:
+        return self.values or set()
+
+    @property
+    def values(self) -> set[int] | None:
+        """All it may have been. None: anything."""
+        return None if self.value is None else {self.value, *self.others}
 
     def shows(self, value: int) -> bool:
-        return self.value == value
+        return self.values == {value}
 
     def rules_out(self, value: int) -> bool:
-        return self.isnt == value if self.value is None else self.value != value
+        return self.isnt == value if self.values is None else value not in self.values
 
 
 @dataclass
@@ -203,18 +220,37 @@ class Knowledge:
         ):
             self.theirs.setdefault(register, []).append((observed, value))
 
-    def told_change(self, register: str, value: int, now: float) -> None:
-        self.changes.setdefault(register, []).append(Reading(now, now, value))
-        self.theirs.setdefault(register, []).append((now, value))
+    def told_change(
+        self, register: str, value: int, now: float, observed: float | None = None
+    ) -> None:
+        """`observed`: when it was made, where that isn't when it was told."""
+        at = now if observed is None else observed
+        self.changes.setdefault(register, []).append(Reading(at, now, value))
+        self.theirs.setdefault(register, []).append((at, value))
 
     def told_choice(self, register: str, value: int, now: float) -> None:
         """A person chose what it is to go back to."""
         self.theirs.setdefault(register, []).append((now, value))
 
     def told_put_back(
-        self, register: str, value: int | None, now: float, isnt: int | None = None
+        self,
+        register: str,
+        values: Collection[int] | None,
+        now: float,
+        triggered: float | None = None,
+        isnt: int | None = None,
     ) -> None:
-        self.put_back.setdefault(register, []).append(Reading(now, now, value, isnt))
+        """The gateway restored it when its timeout `triggered`, which may be long before this was
+        told; where it doesn't say, at some time until now. `values`: each it may have written."""
+        at, until = (now, True) if triggered is None else (triggered, False)
+        first = min(values) if values else None
+        put = Reading(at, now, first, isnt, others=frozenset(values or ()), until=until)
+        self.put_back.setdefault(register, []).append(put)
+        # A reading of it, come in before this was told, was taken for someone else's change.
+        read = {r.observed for r in self.readings.get(register, []) if _from(put, r)}
+        self.theirs[register] = [
+            (t, v) for t, v in self.theirs.get(register, []) if t not in read or v not in put.either
+        ]
 
     def killed(self, now: float, lost_s: float) -> None:
         """What it was told in the last moments may not have been stored."""
@@ -283,12 +319,14 @@ class Knowledge:
             for c in told.get(register, [])
             if c.told <= before
         ]
+        undated = [w for w in writes if w.until]
+        writes = [w for w in writes if not w.until]
         shown = [*(r for r in self.seen(register) if r.told <= before), *writes]
         last = max(shown, key=lambda r: (r.observed, r.told), default=None)
         found: set[int] | None = None
         isnt, since, bound = None, -math.inf, False
         if last is not None:
-            found = {last.value} if last.value is not None else None
+            found = last.values
             isnt, since, bound = last.isnt, last.observed, last.since
         for op in self.on(register):
             if op.t > before or op.renews or op.final != "device_accepted":
@@ -299,7 +337,12 @@ class Knowledge:
                 since, bound = op.ended, False
                 for w in writes:
                     if op.t <= w.observed <= op.ended:  # either may have come last
-                        found = found | {w.value} if found and w.value is not None else None
+                        found = found | w.values if found and w.values is not None else None
+        for w in undated:
+            if w.observed > since:  # before or after what was last seen, nothing says
+                found = found | w.values if found is not None and w.values is not None else None
+                without = w.isnt == isnt or (w.values is not None and isnt not in w.values)
+                isnt = isnt if without else None
         for op in self.on(register):
             if op.t <= before and not op.renews and op.final is None and op.deadline > since:
                 if op.value is None:
@@ -316,7 +359,8 @@ class Knowledge:
         """Whether someone else's change was shown to Thermaestro as one: told of, or read with a
         value no request of its own can explain. The same value as one of its own shows nothing."""
         register, value = change.register, change.value
-        if any(c.value == value and c.told >= change.t for c in self.changes.get(register, [])):
+        told = self.changes.get(register, [])
+        if any(c.value == value and c.observed >= change.t - ROUNDED_S for c in told):
             return True
         return any(
             r.shows(value) and r.observed >= change.t and not self.explained(register, r)
@@ -324,14 +368,20 @@ class Knowledge:
         )
 
     def explained(self, register: str, r: Reading) -> bool:
-        """Whether a request of its own can have left what was read."""
-        return any(
+        """Whether a request of its own can have left what was read, or the gateway restoring what
+        one did."""
+        return any(_from(put, r) for put in self.put_back.get(register, [])) or any(
             o.t <= r.observed
             and o.value == r.value
             and o.final not in ("device_refused", "dropped")
             for o in self.on(register)
             if is_setting(o.by)
         )
+
+
+def _from(put: Reading, r: Reading) -> bool:
+    """Whether a reading may show what the gateway restored."""
+    return r.value in put.either and (put.until or r.observed >= put.observed)
 
 
 # --- Both ---------------------------------------------------------------------------------
@@ -352,7 +402,8 @@ def why_unseen(
     shown it at some time between; `asked`: whether it asked for one. To be asked once everything
     late has come too."""
     register, value = change.register, change.value
-    told = [c for c in knowledge.changes.get(register, []) if c.told >= change.t]
+    changes = knowledge.changes.get(register, [])
+    told = [c for c in changes if c.observed >= change.t - ROUNDED_S]
     if any(c.value == value and c.told <= at for c in told):
         return MISREAD
     seen = [r for r in knowledge.seen(register) if r.shows(value) and r.observed >= change.t]

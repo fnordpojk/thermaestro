@@ -215,10 +215,49 @@ def test_what_the_gateway_said_it_restored_is_what_it_holds() -> None:
     wire = Wire(known)
     wire.fate(sets(wire, 5, 0.0), Fate(id=1, stage="device_accepted", t=at(0.1)))
     assert known.possible(R_OFFSET, T0 + 1.0) == {5}
-    report = FailsafeTriggered(t=at(2.0), setting="hp1/offset", outcome="restored")
-    wire.failsafe(report, R_OFFSET, T0 + 2.0)
+    wire.failsafe(restored(2.0, 2.0), R_OFFSET, T0 + 2.0)
     assert known.possible(R_OFFSET, T0 + 3.0) == {-4}
     assert not known.changes  # nobody else's
+
+
+def restored(told: float, triggered: float | None, **said: Any) -> FailsafeTriggered:
+    when = None if triggered is None else at(triggered)
+    outcome = said.pop("outcome", "restored")
+    return FailsafeTriggered(
+        t=at(told), setting="hp1/offset", outcome=outcome, triggered=when, **said
+    )
+
+
+@pytest.mark.parametrize("put", [[-4, 0], [-4], -4, None])
+def test_a_report_come_late_says_what_was_so_when_it_triggered(put: Any) -> None:
+    """The review's: restored at 2 s, 0 read at 5 s, and the report only at 8 s."""
+    known = Knowledge()
+    wire = Wire(known)
+    wire.fate(sets(wire, 5, 0.0), Fate(id=1, stage="device_accepted", t=at(0.1)))
+    wire.values((reading("hp1/x.fake.offset", 0, 5.0),), T0 + 5.0)
+    assert known.possible(R_OFFSET, T0 + 6.0) == {0}
+    wire.failsafe(restored(8.0, 2.0, put=put), R_OFFSET, T0 + 8.0)
+    assert known.possible(R_OFFSET, T0 + 9.0) == {0}
+
+
+def test_every_value_the_gateway_may_have_written_is_possible() -> None:
+    for triggered, possible in ((2.0, {-4, 0}), (None, {-4, 0, 5})):  # when isn't always known
+        known = Knowledge()
+        wire = Wire(known)
+        wire.fate(sets(wire, 5, 0.0), Fate(id=1, stage="device_accepted", t=at(0.1)))
+        wire.failsafe(restored(8.0, triggered, put=[-4, 0]), R_OFFSET, T0 + 8.0)
+        assert known.possible(R_OFFSET, T0 + 9.0) == possible
+        wire.values((reading("hp1/x.fake.offset", 0, 10.0),), T0 + 10.0)
+        assert known.possible(R_OFFSET, T0 + 11.0) == {0}
+
+
+def test_someone_elses_value_the_gateway_found_is_from_when_it_looked() -> None:
+    known = Knowledge()
+    wire = Wire(known)
+    wire.values((reading("hp1/x.fake.offset", 3, 5.0),), T0 + 5.0)
+    found = restored(8.0, 2.0, outcome="skipped", found=1)
+    wire.failsafe(found, R_OFFSET, T0 + 8.0)
+    assert known.possible(R_OFFSET, T0 + 9.0) == {3}
 
 
 def test_what_was_asked_for_and_is_known_to_be_otherwise_isnt_unchanged() -> None:
@@ -242,12 +281,15 @@ def test_a_change_is_judged_by_the_last_value_known_to_be_theirs() -> None:
 # --- What is said to be done --------------------------------------------------------------
 
 
-def _says(monkeypatch: pytest.MonkeyPatch, method: str, was: str, now: str) -> None:
+def _says(
+    monkeypatch: pytest.MonkeyPatch, method: str, was: str, now: str, op: str | None = None
+) -> None:
     real = getattr(Executor, method)
 
     async def lies(self: Executor, *args: Any, **kwargs: Any) -> Result:
         done: Result = await real(self, *args, **kwargs)
-        return replace(done, outcome=now) if done.outcome == was else done  # type: ignore[arg-type]
+        lying = done.outcome == was and (op is None or args[1] == op)
+        return replace(done, outcome=now) if lying else done  # type: ignore[arg-type]
 
     monkeypatch.setattr(Executor, method, lies)
 
@@ -306,6 +348,144 @@ def test_a_restoration_as_a_whole_isnt_said_to_be_done_when_it_isnt(
     monkeypatch.setattr(Executor, "all_restored", lambda *args: not real(*args))
     ok = ("I15", "a restoration said to be done, and it isn't, or isn't known to be")
     assert ok in judge(undone).broken
+
+
+def _logs(monkeypatch: pytest.MonkeyPatch, op: str, was: str, now: str) -> None:
+    """In the audit log and what is stored, and nowhere else."""
+    real: Any = Executor._record
+
+    async def lies(self: Executor, ref: str, did: str, *args: Any, **kwargs: Any) -> Result:
+        *before, result = args[:5]
+        said = replace(result, outcome=now) if (did, result.outcome) == (op, was) else result
+        await real(self, ref, did, *before, said, *args[5:], **kwargs)
+        true: Result = result
+        return true
+
+    monkeypatch.setattr(Executor, "_record", lies)
+
+
+@pytest.mark.parametrize("now", ["refused", "device_refused", "dropped", "unchanged", "shadowed"])
+def test_what_was_done_isnt_logged_as_not_done(monkeypatch: pytest.MonkeyPatch, now: str) -> None:
+    tried = case(ACTIVE, SET)
+    assert judge(tried).broken == []
+    _logs(monkeypatch, "set", "verified", now)
+    said = ("I15", f"said to be {now}, and it may have been done")
+    assert said in judge(tried).broken
+
+
+@pytest.mark.parametrize("told", ["log", "asked"])
+def test_a_release_that_was_done_isnt_said_to_be_refused(
+    monkeypatch: pytest.MonkeyPatch, told: str
+) -> None:
+    tried = case(BLOCKS, ACTIVATE, ("rest", 5.0), ("act", BLOCK, "release", None))
+    assert judge(tried).broken == []
+    if told == "log":
+        _logs(monkeypatch, "release", "verified", "device_refused")
+    else:
+        _says(monkeypatch, "act", "verified", "device_refused", op="release")
+    said = ("I15", "said to be device_refused, and it may have been done")
+    assert said in judge(tried).broken
+
+
+@pytest.mark.parametrize("told", ["log", "asked"])
+def test_an_older_requests_evidence_doesnt_speak_for_one_in_shadow(
+    monkeypatch: pytest.MonkeyPatch, told: str
+) -> None:
+    """The same change, done and read back in Active before: in Shadow nothing was sent."""
+    shadow = ("mode", OFFSET, "shadow")
+    tried = case(ACTIVE, SET, ("rest", 10.0), shadow, ("rest", 10.0), SET)
+    assert "I15" not in broken(judge(tried))
+    if told == "log":
+        _logs(monkeypatch, "set", "shadowed", "verified")
+    else:
+        _says(monkeypatch, "act", "shadowed", "verified")
+    assert ("I15", f"said to be verified, {UNSHOWN}") in judge(tried).broken
+
+
+def test_every_way_into_the_write_path_is_a_call_of_its_own() -> None:
+    """A stop leaves a restoration unanswered, and the same task then changes a mode: what is said
+    of that isn't of the older request."""
+    twin, unknown = ("take", world.TWIN), ("fate", "unknown", 25.0)
+    steps = (
+        (7, 0.0, *ACTIVE),
+        (8, 0.0, "move", "hp1/offset"),
+        (11, 0.0, "act", OFFSET, "set", 3),
+        (12, 0.06, *unknown),
+        (13, 0.0, *twin),
+        (16, 0.5, "stop"),
+        (17, 5.0, "modes at once", BLOCK),
+    )
+    said = ("I15", "said to be unchanged, and it may have been done")
+    assert said not in judge(Case(steps, seed=1029)).broken
+    for name, method in inspect.getmembers(Executor, inspect.iscoroutinefunction):
+        if not name.startswith("_"):
+            assert getattr(run._Executor, name) is not method, name
+
+
+def test_what_the_planner_is_told_at_the_end_is_judged_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It asks for the same again and again: false only then."""
+    tried = case(ACTIVE, SET, seed=2)
+    assert judge(tried).broken == []
+    real, insists = run.Life._insist, []
+
+    async def insisting(life: run.Life) -> None:
+        insists.append(life)
+        _says(monkeypatch, "act", "unchanged", "verified")
+        await real(life)
+
+    monkeypatch.setattr(run.Life, "_insist", insisting)
+    assert ("I15", f"said to be verified, {UNSHOWN}") in judge(tried).broken
+    assert insists
+
+
+def test_a_restoration_that_is_done_isnt_said_to_have_failed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    done = case(ACTIVE, SET, ("rest", 10.0), OFF)
+    assert judge(done).broken == []
+    monkeypatch.setattr(Executor, "all_restored", lambda *_: False)
+    assert ("I15", "a restoration said to have failed, and it is done") in judge(done).broken
+
+
+# --- Protection ---------------------------------------------------------------------------
+
+ANEW = ("I20", "blocked anew, with protection known to need it gone")
+
+
+@pytest.mark.parametrize("since", [0.5, 2.04, 40.0])
+def test_nothing_is_blocked_anew_once_a_pause_is_stored(since: float) -> None:
+    """The review's, 2.04 s after it: no time is allowed for one that wasn't sent yet."""
+    paused = case(BLOCKS, ("pause",), ("rest", since), ACTIVATE, planner=True, seed=1)
+    assert ANEW in judge(paused).broken
+
+
+@pytest.mark.parametrize("on_its_way", [0.05, 25.0])
+def test_one_handed_over_before_the_pause_isnt_blocked_anew(on_its_way: float) -> None:
+    """However long it takes to land. It is to be released again, which I20 also asks."""
+    asked = (BLOCKS, ("fate", "late", on_its_way), ACTIVATE, ("pause",))
+    assert ANEW not in judge(case(*asked, planner=True, seed=1)).broken
+
+
+def test_what_counts_is_when_it_was_handed_over_not_when_it_came() -> None:
+    there = World(tank=True)
+    life = run.Life(None, None, there, case(planner=True))  # type: ignore[arg-type]
+    life.modes[BLOCK] = ("control", T0)
+    life.protect["pause"] = T0 + 10.0
+    op = Sent(
+        id=1,
+        by="hp1/block",
+        kind="activate",
+        registers=(R_START,),
+        value=BLOCKED,
+        t=T0 + 12.0,
+        changes=True,
+    )
+    for handed, anew in ((9.99, False), (10.01, True)):
+        life.broken.clear()
+        life._arrives_from_a_setting(op, R_START, T0 + 12.0, T0 + handed)
+        assert (ANEW in life.broken) is anew
 
 
 def test_a_block_said_not_to_be_activated_wasnt(monkeypatch: pytest.MonkeyPatch) -> None:

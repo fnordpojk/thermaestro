@@ -8,6 +8,7 @@ import asyncio
 import contextlib
 import contextvars
 import hashlib
+import inspect
 import json
 import logging
 import math
@@ -25,7 +26,16 @@ from plant.vloop import TICK, VirtualClock, VirtualLoop
 
 from thermaestro import clock
 from thermaestro.auth.permissions import ALL
-from thermaestro.cap.messages import Described, FailsafeTriggered, ForeignWrite
+from thermaestro.cap.carrier import Endpoint
+from thermaestro.cap.messages import (
+    Act,
+    Described,
+    FailsafeTriggered,
+    ForeignWrite,
+    Message,
+    Write,
+)
+from thermaestro.core import host as core_host
 from thermaestro.core.audit import AuditLog
 from thermaestro.core.executor import Executor
 from thermaestro.core.host import PluginHost, State
@@ -37,7 +47,7 @@ from thermaestro.planner.model import SLOT, Price
 from thermaestro.planner.service import Planner
 from thermaestro.store import Control, Database, Plugin, SecretStore
 
-from .events import OURS, PERSONS, Step
+from .events import CHOSEN, OURS, PERSONS, Step
 from .model import (
     GATEWAY,
     MISREAD,
@@ -93,12 +103,14 @@ CHECK_S = 20.0
 ALARM_S, CALM_S = 5.0, 120.0
 """A restoration takes no longer with nothing in its way, and it is only judged where nothing has
 been for this long."""
-SENT_S = 45.0
-"""How long after it was told of a need for protection an activation may still be sent: decided just
-before, and on its way."""
+PROMPT_S = 10.0
+"""How long the block may stay once protection is known to need it gone and nothing is in the way:
+no request that may still come, no connection down. The release is due then, not at the planner's
+next look."""
 PROTECTED_S = 150.0
-"""How long the block may stay once protection needs it gone and nothing is in the way: a check, and
-a request still to come that has to be over first."""
+"""How long it may stay with the tank too cold and nobody told."""
+NOT_DONE = ("refused", "device_refused", "dropped", "replaced", "unchanged", "shadowed")
+"""Results that say nothing was done."""
 
 Broken = tuple[str, str]
 """The invariant, and how it was broken."""
@@ -106,6 +118,8 @@ Point = tuple[str, int, int, str]
 START_UP = -1
 
 _STEP: contextvars.ContextVar[str] = contextvars.ContextVar("step", default="run")
+_CALLS: contextvars.ContextVar[tuple[object, ...]] = contextvars.ContextVar("calls", default=())
+"""The calls to the write path under way here, the innermost last."""
 
 
 @dataclass(frozen=True)
@@ -227,7 +241,7 @@ class _Audit:
         self._life = life
 
     async def record(self, who: str, action: str, **said: Any) -> None:
-        self._life.recorded(who, action, said.get("outcome"), said.get("details") or {})
+        self._life.recorded(action, said.get("outcome"), said.get("details") or {})
         await asyncio.sleep(0)
         if self._life.audit == "once":
             self._life.audit = "ok"
@@ -307,14 +321,65 @@ class _Errors(logging.Handler):
 
 
 @dataclass(eq=False)
-class _Asked:
-    ref: str
-    register: str
-    since: float
-    first: int
-    """How many requests had come in when it was asked."""
-    alone: bool = True
-    """Whether nobody asked for the same meanwhile: else whose request it was can't be told."""
+class _Made:
+    """A request, and whose it is: what is said of a request is held against that one alone, never
+    against another that was alike."""
+
+    op: Sent
+    calls: tuple[object, ...]
+    """What it was handed to the plugin's connection in: the task, and each call to the write path
+    under way in it."""
+    handed: float
+    """When it did. From then on it is out of Thermaestro's hands."""
+    said: set[str] = field(default_factory=set)
+    """Where what became of it has been said: to who asked, in the log, as stored, or of a whole
+    restoration."""
+
+
+class _Core:
+    """Thermaestro's end of a connection to the plugin, noting who hands over what."""
+
+    def __init__(self, end: Endpoint, life: "Life") -> None:
+        self._end, self._life = end, life
+        self.receive, self.close = end.receive, end.close
+
+    async def send(self, message: Message) -> None:
+        if isinstance(message, Act | Write):
+            calls = (asyncio.current_task(), *_CALLS.get())
+            self._life.handed[id(message)] = (message, calls, clock.time())
+        await self._end.send(message)
+
+
+class _Executor(Executor):
+    """The write path, with what is said in a call to it held against what was sent in that call:
+    one task makes many, and one cut short leaves requests of which nothing was said."""
+
+
+def _in_a_call(name: str) -> Callable[..., Coroutine[Any, Any, Any]]:
+    async def called(self: Executor, *args: Any, **kwargs: Any) -> Any:
+        with _call():
+            return await getattr(Executor, name)(self, *args, **kwargs)
+
+    return called
+
+
+for _name, _method in list(vars(Executor).items()):
+    if inspect.iscoroutinefunction(_method) and not _name.startswith("_"):
+        setattr(_Executor, _name, _in_a_call(_name))
+
+
+@contextlib.contextmanager
+def _call() -> Iterator[None]:
+    token = _CALLS.set((*_CALLS.get(), object()))
+    try:
+        yield
+    finally:
+        _CALLS.reset(token)
+
+
+def _here() -> object:
+    """The innermost call under way, or the task where there is none."""
+    return (asyncio.current_task(), *_CALLS.get())[-1]
 
 
 @dataclass
@@ -351,17 +416,23 @@ class Life:
     armed: bool = False
     """Whether it may be killed: once it is up, until everything is to work again."""
     began: float = 0.0
-    own: set[int] = field(default_factory=set)
-    """Requests the write path made by itself, as the audit log has it: not what was asked for."""
+    handed: dict[int, tuple[Message, tuple[object, ...], float]] = field(default_factory=dict)
+    """Requests on their way to the plugin: in what each was handed over, and when."""
+    made: list[_Made] = field(default_factory=list)
+    reported: dict[str, set[str]] = field(default_factory=dict)
+    """What the gateway has reported of each setting."""
+    acts: int = 0
+    """The last of the stored results looked at."""
     changing: list[tuple[str, str]] = field(default_factory=list)
     """Changes of mode under way."""
-    under_way: list[_Asked] = field(default_factory=list)
     asked_at: dict[str, float] = field(default_factory=dict)
     unexplained: list[tuple[str, str, Landed, float]] = field(default_factory=list)
     decided: dict[str, list[tuple[float, int | None]]] = field(default_factory=dict)
     """Each setting's decisions: when, and what it is to have by them."""
     price: str = "even"
     pause: str | None = None
+    pausing: str = ""
+    """The last pause asked for, stored or not."""
     protect: dict[str, float] = field(default_factory=dict)
     """What Thermaestro was told that needs the block gone (`minimum`, `pause`), and since when."""
     cooled: float | None = None
@@ -414,7 +485,7 @@ class Life:
             factories={"settingfake": lambda c: self.plugin},
             backoff_s=(0.5, 2.0),
         )
-        self.executor = Executor(db, self.host, self.values, audit, watchdog_s=WATCHDOG_S)
+        self.executor = _Executor(db, self.host, self.values, audit, watchdog_s=WATCHDOG_S)
         self.began = clock.time()
         await self.executor.listen()
         await self.host.start()
@@ -484,13 +555,15 @@ class Life:
         self.alive.dead = self.alive.dead or killed
         me = asyncio.current_task()
         tasks = [t for t in (*self.asking, self.rounds) if t is not me]
-        self.asking, self.under_way = [], []
+        self.asking = []
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         if not killed:
             with contextlib.suppress(Exception):
-                await asyncio.wait_for(self.executor.stopping("stopping"), 30.0)
+                since = len(self.made)
+                async with asyncio.timeout(30.0):
+                    self._judge_results(await self.executor.stopping("stopping"), since)
         await self.executor.stop()
         await self.host.stop()
         self.changing = []
@@ -520,6 +593,9 @@ class Life:
 
     def storage_fails(self) -> None:
         if self.storage != "ok":
+            for m in self.made:  # what became of it won't be said there any more
+                if _here() in m.calls:
+                    m.said |= {"log", "stored"}
             if self.storage == "once":
                 self.storage = "ok"
             raise sqlite3.OperationalError("the database couldn't be written")
@@ -533,6 +609,26 @@ class Life:
                 "SELECT body FROM config WHERE kind = ? AND id = ''", (Control.kind,)
             ).fetchone()
             self.modes_stored(Control.model_validate_json(row[0]) if row else Control())
+            self.results_stored()
+            self.pause_stored()
+
+    def pause_stored(self) -> None:
+        """A pause is in force from when it is stored, whoever hears of it."""
+        paused = self.db._connection.execute(
+            "SELECT 1 FROM intents WHERE id = ? AND ended IS NULL", (self.pausing,)
+        ).fetchone()
+        if paused is None:
+            self.protect.pop("pause", None)
+        else:
+            self.protect.setdefault("pause", clock.time())
+
+    def results_stored(self) -> None:
+        rows = self.db._connection.execute(
+            "SELECT rowid, setting, op, outcome FROM acts WHERE rowid > ? ORDER BY rowid",
+            (self.acts,),
+        ).fetchall()
+        for self.acts, name, kind, outcome in rows:
+            self._judge_outcome(outcome, self._mine("stored", name, kind))
 
     def modes_stored(self, control: Control) -> None:
         now = clock.time()
@@ -574,17 +670,21 @@ class Life:
         self.ask(self._acted(ref, op, value))
 
     async def _acted(self, ref: str, op: Any, value: int | None) -> Any:
-        asked = self._asked(ref, REGISTER[ref])
         holds = {"activate": BLOCKED, "start": STARTED}.get(op, value)
         self.decided.setdefault(ref, []).append((clock.time(), holds))
-        params: dict[str, Any] = {} if value is None else {"value": value}
-        done = await self.executor.act(ref, op, params, who="planner", protecting=True)
-        self._judge_result(asked, done.outcome, ref.partition(":")[2], op, holds)
-        self._over(asked)
+        done = await self._asks(ref, op, value)
         if done.outcome == "unchanged" and self.mode(ref) == "control" and op != "release":
-            found = self.world.knowledge.possible(asked.register, clock.time())
+            found = self.world.knowledge.possible(REGISTER[ref], clock.time())
             if found != {holds}:
                 self.broke("I10", f"{op} left out as unnecessary, on what doesn't show it")
+        return done
+
+    async def _asks(self, ref: str, op: Any, value: int | None) -> Any:
+        """The one way anything here asks for a change: no answer goes unjudged."""
+        params: dict[str, Any] = {} if value is None else {"value": value}
+        since = len(self.made)
+        done = await self.executor.act(ref, op, params, who="planner", protecting=True)
+        self._judge_outcome(done.outcome, self._mine("returned", ref, op, since))
         return done
 
     async def _write(self, register: str, value: int) -> None:
@@ -594,64 +694,66 @@ class Life:
         self.ask(self._written(register, value))
 
     async def _written(self, register: str, value: int) -> Any:
-        asked = self._asked(PERSON, register)
+        since = len(self.made)
         done = await self.executor.write("dev", f"hp1/{register}", value, who="anna")
-        self._judge_result(asked, done.outcome, PERSON, "write", value)
-        self._over(asked)
+        self._judge_outcome(done.outcome, self._mine("returned", register, "write", since))
         return done
 
-    def _asked(self, ref: str, register: str) -> _Asked:
-        asked = _Asked(ref, register, clock.time(), len(self.world.knowledge.sent))
-        for other in self.under_way:
-            if (other.ref, other.register) == (ref, register):
-                other.alone = asked.alone = False
-        self.under_way.append(asked)
-        return asked
+    async def _restored(self, why: str, refs: list[str]) -> None:
+        since = len(self.made)
+        self._judge_results(await self.executor.restore(why, refs), since)
 
-    def _over(self, asked: _Asked) -> None:
-        if asked in self.under_way:
-            self.under_way.remove(asked)
+    def _judge_results(self, results: dict[str, Any], since: int) -> None:
+        for ref, done in results.items():
+            self._judge_outcome(done.outcome, self._mine("returned", ref, None, since))
 
-    def _judge_result(
-        self, asked: _Asked, outcome: str, by: str, kind: str, value: int | None
-    ) -> None:
-        """What it says became of a request, both ways: not done, and done."""
+    def _mine(self, where: str, name: str, kind: str | None, since: int = 0) -> list[Sent]:
+        """The requests what is said `where` now can be of: handed over in the call that says it,
+        since `since`, and not said there before. None, where nothing was handed over: then no
+        reading or answer of another speaks for it."""
+        here, end = _here(), name.rpartition("/")[2]
         mine = [
-            op
-            for op in self.world.knowledge.sent[asked.first :]
-            if (op.by, op.kind, op.value) == (by, kind, value)
-            and op.id not in self.own
-            and (by != PERSON or asked.register in op.registers)
+            m
+            for m in self.made[since:]
+            if here in m.calls
+            and where not in m.said
+            and (end in m.op.registers if m.op.by == PERSON else f"dev:{m.op.by}" == name)
+            and kind in (None, m.op.kind)
         ]
-        self._judge_claim(outcome, mine)
-        not_done = ("refused", "device_refused", "dropped", "replaced", "unchanged", "shadowed")
-        if outcome not in not_done or not asked.alone or kind == "release":
-            return  # a release may as well be the write path's own
-        if any(o.final not in ("device_refused", "dropped") and not o.restores for o in mine):
-            self.broke("I15", f"said to be {outcome}, and it may have been done")
+        for m in mine:
+            m.said.add(where)
+        return [m.op for m in mine]
 
-    def recorded(self, who: str, action: str, outcome: str | None, details: dict[str, Any]) -> None:
-        """What the audit log is told of a request, the write path's own ones too."""
-        if action == "setting.restore" and outcome is not None:
-            self._judge_restoration(outcome, details)
-        if action not in ("setting.act", "device.write") or outcome is None:
+    def _judge_outcome(self, outcome: str, mine: list[Sent]) -> None:
+        """What is said became of a request, wherever it is said, both ways: done, and not."""
+        self._judge_claim(outcome, mine)
+        if outcome in NOT_DONE and any(o.final not in ("device_refused", "dropped") for o in mine):
+            self.broke("I15", f"said to be {outcome}, and it may have been done")
+        if outcome == "device_refused" and not any(o.final == outcome for o in mine):
+            self.broke("I15", f"said to be {outcome}, and nothing told to Thermaestro shows it")
+
+    def recorded(self, action: str, outcome: str | None, details: dict[str, Any]) -> None:
+        """What the audit log is told, of the write path's own requests too."""
+        if outcome is None:
             return
-        name, kind = str(details["setting"]), details["op"]
-        by = PERSON if action == "device.write" else name.partition(":")[2]
-        mine = [o for o in self.world.knowledge.sent if (o.by, o.kind) == (by, kind)]
-        if by == PERSON:
-            mine = [o for o in mine if name.rpartition("/")[2] in o.registers]
-        value = details["params"].get("value")
-        if value is not None:
-            mine = [o for o in mine if o.value == value]
-        if who == "core":
-            self.own.update(o.id for o in mine[-1:])
-        self._judge_claim(outcome, mine[-1:])
+        if action == "setting.restore":
+            self._judge_restoration(outcome, details)
+        elif action in ("setting.act", "device.write"):
+            self._judge_outcome(outcome, self._mine("log", details["setting"], details["op"]))
+        elif action == "setting.failsafe":
+            if outcome not in self.reported.get(details["setting"], ()):
+                self.broke("I15", "the gateway said to have done what it didn't report")
+        elif action == "setting.lapsed":
+            readings = self.world.knowledge.readings.get(REGISTER[details["setting"]], [])
+            last = max(readings, key=lambda r: r.told, default=None)
+            if last is None or last.shows(BLOCKED) != (outcome == "activated"):
+                self.broke("I15", "a block said to be as it wasn't read to be")
 
     def _judge_restoration(self, outcome: str, results: dict[str, str]) -> None:
-        """What it says of a restoration as a whole, by the registers its settings last wrote. Said
-        to have failed where it may be done claims less than is known, not more: I9 judges that,
-        where it lasts."""
+        """What it says of a restoration, of each setting's and as a whole, both ways: by the
+        registers its settings last wrote."""
+        for ref, said in results.items():
+            self._judge_outcome(said, self._mine("whole", ref, None))
         known, reality = self.world.knowledge, self.world.reality
         registers = {
             [o for o in known.sent if f"dev:{o.by}" == ref][-1].registers[0]
@@ -661,6 +763,8 @@ class Life:
         owed = [r for r in registers if known.unsettled(r) or reality.ours(r)]
         if outcome == "ok" and owed:
             self.broke("I15", "a restoration said to be done, and it isn't, or isn't known to be")
+        if outcome == "failed" and set(results.values()) == {"verified"} and not owed:
+            self.broke("I15", "a restoration said to have failed, and it is done")
 
     def _judge_claim(self, outcome: str, mine: list[Sent]) -> None:
         """Said to be done, or accepted, it takes what shows it: its plugin's word, or a reading
@@ -738,7 +842,7 @@ class Life:
         """What a decision to protect something asks for: as it was found, whatever was decided."""
         self.wanted.pop(ref, None)
         self.required[ref] = clock.time()
-        self.ask(self.executor.restore("protecting", [ref]))
+        self.ask(self._restored("protecting", [ref]))
 
     async def _take(self, ref: str) -> None:
         """Another setting over the same register, in Active and changed."""
@@ -789,6 +893,7 @@ class Life:
         if self.pause is None:
             now = clock.now()
             paused = kinds.control_paused(now + timedelta(hours=9), principal=WHO, created=now)
+            self.pausing = paused.id
             with contextlib.suppress(sqlite3.OperationalError, OSError):
                 verdict = await self.intents.create(paused, granted=EVERYTHING)
                 assert verdict.accepted, verdict.messages
@@ -804,10 +909,16 @@ class Life:
         """Whether that pause is in force, as stored: what was said of it may have failed."""
         found = await Intents(self.db, cast(Any, None)).all()
         self.pause = id if any(i.id == id for i in found) else None
-        if self.pause is None:
-            self.protect.pop("pause", None)
-        else:
-            self.protect.setdefault("pause", clock.time())
+
+    def _needed_since(self) -> float:
+        """Since when protection is known to need the block gone, now: by a pause stored, or by the
+        first of the latest readings told, each too cold."""
+        self.protect.pop("minimum", None)
+        for r in sorted(self.world.knowledge.readings.get(TOP, []), key=lambda r: -r.told):
+            if r.value is None or r.value > LEAST:
+                break
+            self.protect["minimum"] = r.told
+        return min(self.protect.values(), default=math.inf)
 
     async def _withdraw(self, path: str) -> None:
         if self.world.settings.pop(path, None) is not None:
@@ -862,8 +973,41 @@ class Life:
         report = FailsafeTriggered(
             t=now, setting=ref.partition(":")[2], outcome=outcome, found=found, triggered=now
         )
-        if await self.plugin.tell(report):
-            self.world.wire.failsafe(report, register, clock.time())
+        await self._reports(ref, report)
+
+    async def _reports(self, ref: str, report: FailsafeTriggered) -> bool:
+        self.reported.setdefault(ref, set()).add(report.outcome)
+        told = await self.plugin.tell(report)
+        if told:
+            self.world.wire.failsafe(report, REGISTER[ref], clock.time())
+        return told
+
+    async def _late_report(self, ref: str, after: float, how: str) -> None:
+        """The gateway restored the setting now, and says so only `after` a while, whoever is there
+        by then: with when it did (`timed`), or not (`untimed`), or that it may have written another
+        value it was sent before as well (`either`)."""
+        if not self.world.puts_back(ref):
+            return
+        self.wanted.pop(ref, None)
+        triggered, value = clock.now(), self.world.reality.value(REGISTER[ref])
+
+        async def later() -> None:
+            await asyncio.sleep(after)
+            while not await self._reports(
+                ref,
+                FailsafeTriggered(
+                    t=clock.now(),
+                    setting=ref.partition(":")[2],
+                    outcome="restored",
+                    triggered=None if how == "untimed" else triggered,
+                    put=[CHOSEN.get(ref, 44), value] if how == "either" else None,
+                ),
+            ):
+                await asyncio.sleep(1.0)
+
+        task = asyncio.ensure_future(later())
+        self.world.doing.add(task)
+        task.add_done_callback(self.world.doing.discard)
 
     async def _storage(self, how: str) -> None:
         self.storage, self.faults = how, True
@@ -905,8 +1049,10 @@ class Life:
         now = clock.time()
         return [o for o in self.world.knowledge.on(register) if o.may_come(now)]
 
-    def _arrives(self, op: Sent) -> None:
+    def _arrives(self, op: Sent, request: Message) -> None:
         """Judged as it comes in, before anything becomes of it."""
+        _, calls, handed = self.handed.pop(id(request))
+        self.made.append(_Made(op, calls, handed))
         now, reality, knowledge = clock.time(), self.world.reality, self.world.knowledge
         for register in op.registers:
             for other in self._to_come(register):
@@ -927,10 +1073,10 @@ class Life:
             if register != R_BOOST and held - {op.by, GATEWAY}:
                 self.broke("I3", f"{_who(op.by)} sent to a register another setting must restore")
             if op.by != PERSON:
-                self._arrives_from_a_setting(op, register, now)
+                self._arrives_from_a_setting(op, register, now, handed)
         self.comes_to("sent", f"{op.kind} {op.by}")
 
-    def _arrives_from_a_setting(self, op: Sent, register: str, now: float) -> None:
+    def _arrives_from_a_setting(self, op: Sent, register: str, now: float, handed: float) -> None:
         ref = f"dev:{op.by}"
         mode, since = self.modes.get(ref, ("off", 0.0))
         before = self.decided.get(ref, [])
@@ -938,9 +1084,9 @@ class Life:
             older = any(value == op.value for _, value in before)
             if older and not op.restores:
                 self.broke("I4", "a decision sent after a later one had replaced it")
-        needed = min(self.protect.values(), default=now)
-        if op.changes and ref == BLOCK and now - needed > SENT_S:
-            self.broke("I20", "blocked, long after protection was known to need it gone")
+        if op.changes and ref == BLOCK and self.case.planner and handed > self._needed_since():
+            # One handed over before may still land: it is found and undone. This is a new one.
+            self.broke("I20", "blocked anew, with protection known to need it gone")
         restored = op.restores and op.value is not None
         if restored and op.value is not None:
             self.world.reality.goes_back_to(register, op.value)
@@ -1072,20 +1218,14 @@ class Life:
 
     def _watch_protection(self, blocked: bool) -> None:
         """Protection comes first: whatever was decided, asked or is on its way."""
-        world, now = self.world, clock.time()
-        top = max(world.knowledge.readings.get(TOP, []), key=lambda r: r.told, default=None)
-        if top is None or top.value is None or top.value > LEAST:
-            self.protect.pop("minimum", None)
-        else:
-            self.protect.setdefault("minimum", now)
-        needed = bool(self.protect) and self.planning
+        needed = self._needed_since() < math.inf and self.planning
         hindered = self._in_the_way(R_START) or self.faults
         self._lasts(
             "I20",
             "still blocked, though protection needs it gone and nothing is in the way",
             R_START,
             needed and blocked and not hindered,
-            PROTECTED_S,
+            PROMPT_S,
         )
         if blocked and needed and hindered:
             self.situations.add("protection needs a release that is held up")
@@ -1187,9 +1327,7 @@ class Life:
                     if not await self._needs_activating(ref):
                         await asyncio.sleep(65.0)
                         continue
-                params = {} if value is None else {"value": value}
-                done = await self.executor.act(ref, op, params, who="planner", protecting=True)
-                outcome = done.outcome
+                outcome = (await self._asks(ref, op, value)).outcome
                 await asyncio.sleep(65.0)
             if outcome != "refused" and self.world.reality.value(register) != holds:
                 self.broke("I10", f"{op} wanted all along, taken as so, and it isn't")
@@ -1301,6 +1439,13 @@ def run(case: Case) -> Outcome:
             await db.put(Control(min_hold_s=0.0, guard=10_000))
             life = Life(db, folder, World(case.blind, case.guarded, tank=case.planner), case)
             loop.worked = life.look
+            paired = cast(Any, core_host).pair
+
+            def noted() -> tuple[Endpoint, Endpoint]:
+                core, plugin = paired()
+                return cast(Endpoint, _Core(core, life)), plugin
+
+            setattr(core_host, "pair", noted)  # noqa: B010 - it isn't exported there
             try:
                 await life.begin()
                 await life.moved_in()
@@ -1326,6 +1471,7 @@ def run(case: Case) -> Outcome:
                 life.explain()
                 return Outcome(life.broken, life.blind_spots, life.situations, life.points)
             finally:
+                setattr(core_host, "pair", paired)  # noqa: B010
                 loop.worked = lambda: None  # it is closed next
 
     try:

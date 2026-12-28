@@ -1,0 +1,6 @@
+[
+{"invariant": "I4", "how": "a restoration sent after its deadline", "test": "test_nibe_write.py::test_a_restoration_whose_turn_comes_too_late_isnt_sent"},
+{"invariant": "I4", "how": "a request's deadline counted only from when the plugin receives it", "test": "test_nibe_write.py::test_a_request_received_too_late_isnt_sent"},
+{"invariant": "I15", "how": "an activation said to be refused, with another register of it restored", "test": "test_nibe_write.py::test_an_activation_done_in_part_isnt_said_to_be_refused"},
+{"invariant": "I2", "how": "someone else's change shown, and lost when Thermaestro stops at once", "test": "test_core_executor_late.py::test_a_change_shown_right_before_a_stop_is_stored"}
+]

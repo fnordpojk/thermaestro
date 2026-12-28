@@ -135,15 +135,25 @@ class Wire:
             )
 
     def foreign(self, message: ForeignWrite, now: float) -> None:
-        self.knowledge.told_change(message.datapoint, int(cast(Any, message.value)), now)
+        made = message.t.timestamp()
+        self.knowledge.told_change(message.datapoint, int(cast(Any, message.value)), now, made)
 
     def failsafe(self, message: FailsafeTriggered, register: str, now: float) -> None:
+        """What the gateway did when its timeout triggered, not when it could say so. It names each
+        value it may have written (`put`); where it doesn't, it is the one it was last sent."""
+        triggered = None if message.triggered is None else message.triggered.timestamp()
         if message.outcome == "skipped" and message.found is not None:
-            self.knowledge.told_change(register, int(cast(Any, message.found)), now)
-        elif message.outcome == "restored" and register == R_START:
-            self.knowledge.told_put_back(register, None, now, isnt=BLOCKED)
-        elif message.outcome == "restored" and message.setting in self.baselines:
-            self.knowledge.told_put_back(register, self.baselines[message.setting], now)
+            self.knowledge.told_change(register, int(cast(Any, message.found)), now, triggered)
+        elif message.outcome == "restored":
+            put: Any = message.put
+            baseline = self.baselines.get(message.setting)
+            if put is not None:
+                values = [int(v) for v in (put if isinstance(put, list) else [put])]
+            else:
+                values = [baseline] if baseline is not None and register != R_START else []
+            if values or register == R_START:
+                isnt = None if values else BLOCKED
+                self.knowledge.told_put_back(register, values, now, triggered, isnt)
 
 
 @dataclass
@@ -166,7 +176,7 @@ class World:
         self.knowledge = Knowledge(frozenset({R_START}) if self.blind else frozenset())
         self.wire = Wire(self.knowledge)
         self.settings: dict[str, ControlledSetting] = {}
-        self.arrivals: list[Callable[[Sent], None]] = []
+        self.arrivals: list[Callable[[Sent, Act | Write], None]] = []
         """Told of each request as it comes in, before anything becomes of it."""
         self.doing: set[asyncio.Task[None]] = set()
         self.before_block: int | None = None
@@ -387,7 +397,7 @@ class Connected:
     ) -> None:
         op = self.world.wire.request(request, registers, clock.time())
         for heard in self.world.arrivals:
-            heard(op)
+            heard(op, request)
         await self.world.take(op, kind, send, self.cut)(request.id)
 
     async def events(self, send: Send) -> None:

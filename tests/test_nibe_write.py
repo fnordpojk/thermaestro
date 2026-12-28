@@ -1490,6 +1490,58 @@ async def test_a_change_whose_turn_comes_too_late_isnt_sent(
         assert signed(stocked.registers[47011]) == -4
 
 
+@pytest.mark.xfail(reason="a restoration has no deadline", raises=AssertionError)
+async def test_a_restoration_whose_turn_comes_too_late_isnt_sent(
+    stocked: SimPump, keyed: Gateway, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Who asked goes by the deadline: past it, the next request may be on its way."""
+    p = await over_the_protocol(keyed, tmp_path)
+    async with served(p) as link:
+        assert (await act(link, "dhw/block", "activate")).stage == "device_accepted"
+        monkeypatch.setattr(plugin_module, "WRITE_BY_S", 0.2)
+        sent = p.writes_sent
+        async with p._act_lock:  # another request is being carried out
+            asked = asyncio.create_task(act(link, "dhw/block", "release"))
+            await asyncio.sleep(0.5)
+        assert (await asked).stage == "dropped"
+        assert p.writes_sent == sent
+
+
+@pytest.mark.xfail(reason="its deadline starts as the plugin receives it", raises=AssertionError)
+async def test_a_request_received_too_late_isnt_sent(
+    stocked: SimPump, keyed: Gateway, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Handed over in time, to a plugin that was busy: it was on its way all that while."""
+    p = await over_the_protocol(keyed, tmp_path)
+    async with served(p) as link:
+        monkeypatch.setattr(plugin_module, "WRITE_BY_S", 0.2)
+        handle = p.handle
+
+        async def behind(request: Message, send: Send) -> None:
+            await asyncio.sleep(0.5)
+            await handle(request, send)
+
+        monkeypatch.setattr(p, "handle", behind)
+        assert (await act(link, "cs1/heating.offset", "set", {"value": 3})).stage == "dropped"
+        assert p.writes_sent == 0
+
+
+@pytest.mark.xfail(reason="only its last register is said", raises=AssertionError)
+async def test_an_activation_done_in_part_isnt_said_to_be_refused(
+    stocked: SimPump, keyed: Gateway, tmp_path: Path
+) -> None:
+    """The mode changed, so it restores one start temperature and lowers another."""
+    async with served(await over_the_protocol(keyed, tmp_path)) as link:
+        assert (await act(link, "dhw/block", "activate")).stage == "device_accepted"
+        assert stocked.registers[47044] != 450
+        stocked.registers[47041] = 2
+        stocked.refuse.add(47043)
+        fate = await act(link, "dhw/block", "activate")
+        if stocked.registers[47044] != 450:
+            pytest.fail("the first part wasn't done")
+        assert fate.stage not in ("device_refused", "dropped")
+
+
 async def test_a_refused_write_and_one_not_retained(
     stocked: SimPump, keyed: Gateway, tmp_path: Path
 ) -> None:

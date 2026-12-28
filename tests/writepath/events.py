@@ -240,6 +240,21 @@ def directed(ref: str, mechanism: str) -> Iterator[list[Step]]:
                 yield _numbered([*steps, ("rest", 200.0)], [0.5] * (len(steps) + 1))
 
 
+REPORTS = ("timed", "untimed", "either")
+
+
+def reports(ref: str, how: str) -> Iterator[list[Step]]:
+    """The gateway restores the setting, and says so only later: with anything else before it does,
+    in between, or after it said so."""
+    for event in (event for of in categories(ref).values() for event in of):
+        for after in (6.0, 45.0):
+            before: list[Step] = [("mode", ref, "control"), change(ref), ("rest", 1.0)]
+            late: Step = ("late report", ref, after, how)
+            for steps in ([event, late], [late, event], [late, ("rest", after), event]):
+                whole = [*before, *steps, ("rest", 200.0)]
+                yield _numbered(whole, [0.5] * len(whole))
+
+
 # --- With the real planner ----------------------------------------------------------------
 
 PLANNED: dict[str, tuple[Step, ...]] = {

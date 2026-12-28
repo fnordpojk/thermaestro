@@ -8,6 +8,7 @@ breaking something, never start to.
 import json
 import os
 import random
+import re
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -51,6 +52,19 @@ def test_what_went_wrong_before_still_comes_about(situation: str) -> None:
     assert situation in judge(Case.load(json.dumps(REACHED[situation]))).situations
 
 
+def test_a_defect_shown_by_a_test_elsewhere_holds_a_release_up_too() -> None:
+    """Each test that is expected to fail is listed, and what is listed is such a test."""
+    listed = {k["test"] for k in json.loads((HERE / "elsewhere.json").read_text())}
+    marked = {
+        f"{file.name}::{name}"
+        for file in HERE.parent.glob("test_*.py")
+        for name in re.findall(
+            r"^@pytest\.mark\.xfail\(.*\)\n(?:async )?def (\w+)", file.read_text(), re.MULTILINE
+        )
+    }
+    assert marked == listed
+
+
 @pytest.mark.nightly
 def test_a_long_search_finds_nothing_new() -> None:
     """Everything there is of each kind, and new ones by chance."""
@@ -63,6 +77,7 @@ def test_a_long_search_finds_nothing_new() -> None:
         "pairs",
         "triples",
         "directed",
+        "reports",
         "planned-around",
     ]
     listed = {(k["invariant"], k["how"]) for k in KNOWN}

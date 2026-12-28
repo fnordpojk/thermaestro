@@ -97,6 +97,7 @@ KINDS: dict[str, tuple[Callable[..., Iterator[Case]], int]] = {
     "triples": (every(lambda: _numbered(_around(events.triples, events.BASES))), 0),
     "kills": (kills, 6),
     "directed": (every(lambda: _numbered(_around(events.directed, events.DIRECTED))), 0),
+    "reports": (every(lambda: _numbered(_around(events.reports, events.REPORTS))), 0),
     "planned": (planned_at_random, 1000),
     "planned-around": (
         every(
@@ -124,6 +125,7 @@ BOUNDED = {
     "pairs": 29,
     "triples": 47,
     "directed": 5,
+    "reports": 5,
     "planned-around": 13,
     "kills:0:3": 1,
 }
@@ -257,6 +259,7 @@ FULL = (
     "pairs",
     "triples",
     "directed",
+    "reports",
     "planned-around",
     "kills:0:40",
 )
@@ -333,8 +336,12 @@ def release() -> int:
             else ""
         )
         print(k["invariant"], k["how"], f"({kind})" if kind else "")
-    print(f"{len(known)} known ways to break the write path" if known else "none known")
-    return 1 if known else 0
+    elsewhere = json.loads((HERE / "elsewhere.json").read_text())
+    for k in elsewhere:
+        print(k["invariant"], k["how"], f"({k['test']})")
+    count = len(known) + len(elsewhere)
+    print(f"{count} known ways to break the write path" if count else "none known")
+    return 1 if count else 0
 
 
 def _order(way: Broken) -> tuple[int, str]:
