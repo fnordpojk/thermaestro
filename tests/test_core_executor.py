@@ -126,6 +126,25 @@ async def test_what_the_device_showed_is_kept_with_each_change(tmp_path: Path) -
         assert set(found[BLOCK]) == {"hp1/x.fake.start"}
 
 
+async def test_what_was_found_doesnt_say_what_the_setting_wrote(tmp_path: Path) -> None:
+    """It is what could be read of the setting's registers and of the point it is checked by: the
+    same for one that writes another register, that one, or both, where the other isn't read."""
+    async with rig(tmp_path, {OFFSET: "control"}) as r:
+        setting = r.executor.setting(OFFSET)
+        assert setting is not None
+        assert setting.verify.point == "hp1/x.fake.offset"
+        kept = [
+            r.executor._found(OFFSET, setting.model_copy(update={"touches": touches}))
+            for touches in (
+                ("x.fake.unread",),
+                ("x.fake.offset",),
+                ("x.fake.unread", "x.fake.offset"),
+            )
+        ]
+        assert [list(found) for found in kept] == [["hp1/x.fake.offset"]] * 3
+        assert kept[0] == kept[1] == kept[2]
+
+
 async def test_a_change_is_claimed_sent_and_read_back(tmp_path: Path) -> None:
     async with rig(tmp_path, {OFFSET: "control"}) as r:
         result = await r.executor.act(OFFSET, "set", {"value": 2}, who="planner", why="cheap")

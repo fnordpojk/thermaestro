@@ -2,6 +2,8 @@ import asyncio
 import socket
 from collections.abc import AsyncIterator, Callable
 from dataclasses import replace
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 from simpump import TEST_PSK as PSK
@@ -297,3 +299,106 @@ async def test_a_closed_client_frees_its_port(gateway: Gateway) -> None:
     await c.close()
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as again:
         again.bind(("0.0.0.0", port))  # noqa: S104
+
+
+# --- What comes late ----------------------------------------------------------------------
+
+
+@pytest.mark.xfail(reason="its time isn't looked at after the wait", raises=AssertionError)
+async def test_a_request_isnt_sent_once_its_time_is_up(client: TgwClient, pump: SimPump) -> None:
+    """Behind another for longer than it had: nobody waits for it any more."""
+    async with client._slots[nibe.WRITE_TOKEN]:  # another write is being sent
+        asked = asyncio.create_task(client.write(47011, 5, timeout=0.2))
+        await asyncio.sleep(0.4)
+        requests: list[p.Request] = []
+        send = client._send
+
+        def noting(msg: p.Message) -> None:
+            if isinstance(msg, p.Request) and msg.token == nibe.WRITE_TOKEN:
+                requests.append(msg)
+            send(msg)
+
+        client._send = noting  # type: ignore[method-assign]
+    outcome = await asked
+    assert outcome.result is not WriteResult.ACCEPTED
+    assert requests == []
+
+
+async def test_a_request_whose_turn_comes_in_time_is_sent(client: TgwClient, pump: SimPump) -> None:
+    """The control."""
+    async with client._slots[nibe.WRITE_TOKEN]:
+        asked = asyncio.create_task(client.write(47011, 5, timeout=5))
+        await asyncio.sleep(0.4)
+    assert (await asked).result is WriteResult.ACCEPTED
+    assert pump.taken_writes == [(47011, 5)]
+
+
+def first_write_delayed(client: TgwClient) -> list[Callable[[], None]]:
+    """The client's next write stays on its way, until what is returned delivers it."""
+    delayed: list[Callable[[], None]] = []
+    transport = client._transport
+    assert transport is not None
+    sendto = transport.sendto
+
+    def slow(data: bytes, *args: Any) -> None:
+        msg = p.decode(data).message
+        if not delayed and isinstance(msg, p.Request) and msg.token == nibe.WRITE_TOKEN:
+            delayed.append(lambda: sendto(data, *args))
+        else:
+            sendto(data, *args)
+
+    client._transport = cast(Any, SimpleNamespace(sendto=slow, close=transport.close))
+    return delayed
+
+
+@pytest.mark.xfail(reason="nothing refuses a datagram of its without a key", raises=AssertionError)
+async def test_a_write_given_up_on_doesnt_undo_the_next_one(
+    client: TgwClient, pump: SimPump
+) -> None:
+    """The first is on its way for longer than anyone waits; the second is accepted; then the
+    first arrives."""
+    delayed = first_write_delayed(client)
+    given_up = await client.write(47011, 3, timeout=0.5)
+    assert given_up.result is WriteResult.UNKNOWN
+    if (await client.write(47011, 5, timeout=5)).result is not WriteResult.ACCEPTED:
+        pytest.fail("the second write wasn't accepted")
+    delayed[0]()
+    await asyncio.sleep(0.5)
+    assert pump.registers[47011] == 5
+
+
+async def test_with_a_key_a_write_given_up_on_doesnt_undo_the_next_one(
+    keyed: TgwClient, pump: SimPump
+) -> None:
+    """The control: in one session, what was sent before an answered message is refused."""
+    delayed = first_write_delayed(keyed)
+    assert (await keyed.write(47011, 3, timeout=0.5)).result is WriteResult.UNKNOWN
+    assert (await keyed.write(47011, 5, timeout=5)).result is WriteResult.ACCEPTED
+    delayed[0]()
+    await asyncio.sleep(0.5)
+    assert pump.registers[47011] == 5
+
+
+@pytest.mark.xfail(reason="its session before the restart goes on", raises=AssertionError)
+async def test_a_write_from_before_a_restart_doesnt_undo_one_after_it(
+    gateway_with_psk: Gateway, pump: SimPump
+) -> None:
+    """With a key too: started again, the client has another port, so the gateway has both."""
+    before = client_for(gateway_with_psk, PSK)
+    await before.start()
+    delayed = first_write_delayed(before)
+    asked = asyncio.create_task(before.write(47011, 3, timeout=5))
+    await until(lambda: delayed)
+    before._send = lambda msg: None  # type: ignore[method-assign]  # killed: it says no more
+    asked.cancel()
+    again = client_for(gateway_with_psk, PSK)
+    await again.start()
+    try:
+        if (await again.write(47011, 5, timeout=5)).result is not WriteResult.ACCEPTED:
+            pytest.fail("the second write wasn't accepted")
+        delayed[0]()
+        await asyncio.sleep(0.5)
+        assert pump.registers[47011] == 5
+    finally:
+        await again.close()
+        await before.close()

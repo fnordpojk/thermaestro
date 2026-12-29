@@ -7,7 +7,7 @@ The write path takes a decision, by a person or the planner, to a register of a 
 - A request is **outstanding** from just before it is sent until its plugin says for certain what became of it, or its delivery deadline has passed.
 - Thermaestro is **responsible** for a register while a request of its own has changed it, or still could, and nothing has settled that.
 - A **party** is a person, or one controlled setting.
-- **Evidence** is a final word on a request, or a reading. A reading is recent enough only if the device was read after the last moment at which anything could have changed the register. A reading without a time, or from before that, proves nothing. One exception, by the plugin protocol: an answer without a time, to a read that asked for values taken since a moment, is from after that moment, and no more is known of when. Being told that someone else changed the register, or that the gateway's fail-safe timeout restored it, says what it held **when that happened**, not when it was told: a later reading stands. Where the gateway may have written one of several values, each is possible; where it doesn't say when, at any time until it was told.
+- **Evidence** is a final word on a request, or a reading. A reading is recent enough only if the device was read after the last moment at which anything could have changed the register. A reading without a time, or from before that, proves nothing. One exception, by the plugin protocol: an answer without a time, to a read that asked for values taken since a moment, is from after that moment, and no more is known of when. Being told that someone else changed the register, or that the gateway's fail-safe timeout restored it, says what it held **when that happened**, not when it was told: a later reading stands. Where the gateway may have written one of several values, each is possible; where it doesn't say when, whether it restored something or found someone else's value, at any time until it was told. Evidence counts by when it was taken, never by when it came: what is told late never ends anything that something newer shows.
 
 | | Promise | Checked by |
 |---|---|---|
@@ -30,7 +30,7 @@ The write path takes a decision, by a person or the planner, to a register of a 
 | **I17** | One failure, in a setting, the audit log or a single use of the database, doesn't stop another restoration. When storage is lost altogether, nothing new is changed, and what is in place is still restored | failing storage and audit log; tasks that end, errors, runs without end |
 | **I18** | A restoration owed isn't handed over or dropped silently: not by keeping a change, by a new description, a migration, pruning, a configuration change or an administrative action | keeping a change, new descriptions, restarts. **Not checked here**: migrations, pruning |
 | **I19** | A failure never adds to what Thermaestro may change | changes while storage is down |
-| **I20** | Protection comes before every other decision: no older, retried, queued or outstanding one defeats it without that being found and corrected | the real planner on a tank that comes to need heat, and a pause. Protection is in force from when the pause is stored, or the reading told. **From then on no activation is handed to the plugin's connection**, however short a time after. One handed over before may still land: it is released once nothing is in the way, within 10 seconds |
+| **I20** | Protection comes before every other decision: no older, retried, queued or outstanding one defeats it without that being found and corrected | the real planner on a tank that comes to need heat, and a pause. Protection is in force from when the pause is stored, or the reading told, until a reading taken later shows the tank warm enough. **From then on no activation is handed to the plugin's connection**, however short a time after. One handed over before may still land: it is released once nothing is in the way, within 10 seconds |
 
 ## Where the write path doesn't keep to I4
 
@@ -48,7 +48,7 @@ It sends a setting's restoration, and a block's activation or release, while an 
 | **A2** | "Accepted" and "refused" are true | accept, and do nothing |
 | **A3** | A reading's time isn't later than when the device was read | give an old value as read now |
 
-The plugin and the gateway have to be shown to keep these: that the write path works if they do is only half of it. Until then, what breaks without them counts against a release too. The pump's plugin doesn't keep A1: a restoration has no deadline, and any other request's starts only as the plugin receives it (`elsewhere.json`).
+The plugin and the gateway have to be shown to keep these: that the write path works if they do is only half of it. Until then, what breaks without them counts against a release too. The pump's plugin doesn't keep A1, and no plugin can by waiting: a request's time to live counts from when the gateway gets it, so nothing bounds how late a datagram comes. A restoration has no deadline, any other request's starts only as the plugin receives it, and it isn't looked at again once a request has waited for its turn (`elsewhere.json`). What does rule a late one out is the gateway's signed answer to a cancel sent after it in the same session, or its word that no other session is left: `delivery.py`.
 
 ## What only the device shows
 
@@ -58,9 +58,16 @@ Some violations are nothing Thermaestro was told of. They are never excused: eac
 - *it was read, and fits a request of Thermaestro's as well*;
 - *a reading would have shown it, and none was asked for*;
 - *a reading was asked for, and given up on before the answer*;
+- *it was told of, but not when it was*;
 - *it was shown only afterward*.
 
 One it was shown in time, and that only someone else can have made, counts as a plain violation.
+
+## The rules for sending
+
+`delivery.py` is a model by itself: one register, one gateway, and one run of Thermaestro after another, with datagrams that are lost, come late, or come twice, and with no time in it. It lists the rules under which no order of events sends a request while another writer may still write, forgets anything, or writes over what someone else set, and it shows for each rule an order that breaks something without it. The gateway in it does what `gateway/tests/test_late.py` shows the real one to do. The write path doesn't keep these rules yet.
+
+Two things it doesn't prevent. Someone may change the register after the reading a request rests on. And someone may do so between the gateway's own reading and its restoration.
 
 ## The files
 
@@ -71,4 +78,4 @@ One it was shown in time, and that only someone else can have made, counts as a 
 
 ## What isn't tried
 
-More than one device; a setting that changes several registers in one request; what is learned being lost while it is stored; migrations; changes to the configuration; two people; the gateway's own code and the real plugin; clocks that jump.
+More than one device; a setting that changes several registers in one request; what is learned being lost while it is stored; migrations; changes to the configuration; two people; the gateway's own code and the real plugin, but for what `elsewhere.json` lists; clocks that jump.

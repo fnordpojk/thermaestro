@@ -3,7 +3,9 @@ nothing Thermaestro wasn't told, must use all that it was, and holds what is sai
 """
 
 import inspect
+import itertools
 import json
+import math
 import random
 from collections.abc import Callable
 from dataclasses import replace
@@ -12,10 +14,19 @@ from typing import Any
 
 import pytest
 from writepath import run, search, world
-from writepath.model import OTHER, PERSON, Knowledge, Landed, Reality, Sent
+from writepath.model import (
+    OTHER,
+    PERSON,
+    UNTIMED,
+    Knowledge,
+    Landed,
+    Reality,
+    Sent,
+    why_unseen,
+)
 from writepath.run import Case, judge
 from writepath.search import Came
-from writepath.world import BLOCK, BLOCKED, HELD, OFFSET, R_OFFSET, R_START, Wire, World
+from writepath.world import BLOCK, BLOCKED, HELD, OFFSET, R_OFFSET, R_START, TOP, Wire, World
 
 from thermaestro.cap.messages import Act, FailsafeTriggered, Fate, ForeignWrite, Read, Write
 from thermaestro.cap.model import Envelope
@@ -258,6 +269,77 @@ def test_someone_elses_value_the_gateway_found_is_from_when_it_looked() -> None:
     found = restored(8.0, 2.0, outcome="skipped", found=1)
     wire.failsafe(found, R_OFFSET, T0 + 8.0)
     assert known.possible(R_OFFSET, T0 + 9.0) == {3}
+
+
+def test_someone_elses_value_the_gateway_found_at_no_said_time_may_be_replaced_since() -> None:
+    """The review's: 3 read at 5, and told at 8 that 1 was found, not when."""
+    known = Knowledge()
+    wire = Wire(known)
+    wire.values((reading("hp1/x.fake.offset", 3, 5.0),), T0 + 5.0)
+    wire.failsafe(restored(8.0, None, outcome="skipped", found=1), R_OFFSET, T0 + 8.0)
+    assert known.possible(R_OFFSET, T0 + 9.0) == {1, 3}
+    for changed, asked in enumerate((1, 3, 5), start=1):  # each may change what is there
+        assert sets(wire, asked, 8.5 + changed / 10).changes
+    first = Landed(T0 + 4.0, R_OFFSET, 1, OTHER)
+    assert not known.established(first)
+    assert why_unseen(first, T0 + 9.0, known, could_be_read=False) == UNTIMED
+
+
+def test_a_reading_since_settles_what_the_gateway_found_at_no_said_time() -> None:
+    known = Knowledge()
+    wire = Wire(known)
+    wire.failsafe(restored(8.0, None, outcome="skipped", found=1), R_OFFSET, T0 + 8.0)
+    wire.values((reading("hp1/x.fake.offset", 3, 9.0),), T0 + 9.0)
+    assert known.possible(R_OFFSET, T0 + 10.0) == {3}
+    assert not sets(wire, 3, 10.0).changes
+
+
+COLD, WARMER = 39, 55
+
+
+@pytest.mark.parametrize(
+    ("read", "since"),
+    [
+        (((COLD, 5.0, 5.0), (WARMER, 2.0, 8.0)), 5.0),  # the review's: the warm one is older
+        (((COLD, 5.0, 5.0), (WARMER, 6.0, 8.0)), None),
+        (((COLD, 5.0, 5.0), (WARMER, 5.0, 8.0)), 5.0),
+        (((WARMER, 6.0, 6.0), (COLD, 5.0, 8.0)), None),
+        (((WARMER, 6.0, 6.0), (COLD, 7.0, 8.0)), 8.0),
+        (((COLD, 1.0, 1.0), (WARMER, 2.0, 2.0), (COLD, 3.0, 4.0)), 4.0),
+        (((COLD, 5.0, 5.0), (None, 6.0, 6.0)), 5.0),
+        (((WARMER, 6.0, 6.0),), None),
+    ],
+)
+def test_protection_ends_only_by_what_was_read_later(
+    read: tuple[tuple[int | None, float, float], ...], since: float | None
+) -> None:
+    """In whatever order it is told."""
+    for order in itertools.permutations(read):
+        known = Knowledge()
+        for value, observed, told in order:
+            known.read(TOP, value, T0 + observed, T0 + told)
+        assert known.below_since(TOP, 40.0) == (math.inf if since is None else T0 + since)
+
+
+def test_an_old_warm_reading_after_a_restart_ends_no_protection() -> None:
+    """The judge says so. The write path doesn't keep to it yet: it has forgotten the cold one, and
+    blocks anew."""
+    steps = (("price", "high"), ("top", 39.0), ("rest", 30.0), ("read", "old"), ("top", 50.0))
+    for restarted, anew in ((("kill",), True), (("rest", 0.0), False)):
+        ways = judge(case(BLOCKS, *steps, restarted, ("rest", 60.0), planner=True, seed=1)).broken
+        assert (ANEW in ways) is anew
+
+
+def test_a_reading_of_no_exact_time_ends_no_protection_it_may_be_older_than() -> None:
+    """Taken at some time from 4 on, and told at 8."""
+    known = Knowledge()
+    known.read(TOP, WARMER, T0 + 4.0, T0 + 8.0, since=True)
+    known.read(TOP, COLD, T0 + 5.0, T0 + 5.0)
+    assert known.below_since(TOP, 40.0) == T0 + 5.0
+    known = Knowledge()
+    known.read(TOP, COLD, T0 + 4.0, T0 + 8.0, since=True)
+    known.read(TOP, WARMER, T0 + 6.0, T0 + 6.0)
+    assert known.below_since(TOP, 40.0) == T0 + 8.0
 
 
 def test_what_was_asked_for_and_is_known_to_be_otherwise_isnt_unchanged() -> None:
@@ -510,6 +592,34 @@ def test_a_block_said_not_to_be_activated_wasnt(monkeypatch: pytest.MonkeyPatch)
     _says(monkeypatch, "act", "awaiting_effect", "dropped")
     said = ("I15", "said to be dropped, and it may have been done")
     assert said in judge(case(BLOCKS, ACTIVATE)).broken
+
+
+def test_what_is_logged_of_a_gateways_report_is_that_reports() -> None:
+    """The review's: skipped, then refused, and the second logged as skipped."""
+    life = run.Life(None, None, World(), case())  # type: ignore[arg-type]
+    skipped, refused = ("skipped", 1, at(1.0).isoformat()), ("refused", None, at(2.0).isoformat())
+    other = ("I15", "the gateway said to have done what it didn't report")
+
+    def logs(outcome: str, found: int | None, triggered: str | None) -> bool:
+        life.broken.clear()
+        said = {"setting": OFFSET, "found": found, "triggered": triggered}
+        life.recorded("setting.failsafe", outcome, said)
+        return other not in life.broken
+
+    for second, right in (
+        (refused, True),
+        (("skipped", None, refused[2]), False),
+        (("skipped", 1, refused[2]), False),
+        (skipped, False),  # it is logged already
+    ):
+        life.reported[OFFSET] = [skipped, refused]
+        assert logs(*skipped)
+        assert logs(*second) is right
+
+
+def test_each_of_the_gateways_reports_is_logged_as_it_was() -> None:
+    told = (("report", OFFSET, "skipped"), ("report", OFFSET, "refused"), ("unclear skip", OFFSET))
+    assert "I15" not in broken(judge(case(ACTIVE, SET, *told, guarded=True)))
 
 
 def test_what_the_write_path_does_by_itself_isnt_what_was_asked_for() -> None:

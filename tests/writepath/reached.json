@@ -640,5 +640,84 @@ false
 "guarded": true,
 "kill": null,
 "planner": true
+},
+"an older warm reading told after a cold one": {
+"steps": [
+[
+2,
+0.0,
+"top",
+39.0
+],
+[
+3,
+6.0,
+"late top",
+10.0
+]
+],
+"seed": 13,
+"blind": true,
+"guarded": true,
+"kill": null,
+"planner": true
+},
+"the gateway restores over something newer": {
+"steps": [
+[
+0,
+0.0,
+"mode",
+"dev:hp1/offset",
+"control"
+],
+[
+1,
+0.0,
+"act",
+"dev:hp1/offset",
+"set",
+5
+],
+[
+3,
+0.5,
+"under way",
+"dev:hp1/offset",
+6.0
+],
+[
+4,
+0.0,
+"mode",
+"dev:hp1/offset",
+"off"
+]
+],
+"seed": 300,
+"blind": false,
+"guarded": false,
+"kill": null,
+"planner": false
+},
+"killed with storage down": {
+"steps": [
+[
+2,
+0.0,
+"storage",
+"down"
+],
+[
+3,
+0.0,
+"kill"
+]
+],
+"seed": 1594,
+"blind": true,
+"guarded": true,
+"kill": null,
+"planner": false
 }
 }

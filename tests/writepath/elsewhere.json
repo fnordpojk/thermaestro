@@ -1,6 +1,12 @@
 [
-{"invariant": "I4", "how": "a restoration sent after its deadline", "test": "test_nibe_write.py::test_a_restoration_whose_turn_comes_too_late_isnt_sent"},
-{"invariant": "I4", "how": "a request's deadline counted only from when the plugin receives it", "test": "test_nibe_write.py::test_a_request_received_too_late_isnt_sent"},
-{"invariant": "I15", "how": "an activation said to be refused, with another register of it restored", "test": "test_nibe_write.py::test_an_activation_done_in_part_isnt_said_to_be_refused"},
-{"invariant": "I2", "how": "someone else's change shown, and lost when Thermaestro stops at once", "test": "test_core_executor_late.py::test_a_change_shown_right_before_a_stop_is_stored"}
+{"invariant": "I4", "how": "a restoration sent after its deadline", "test": "tests/test_nibe_write.py::test_a_restoration_whose_turn_comes_too_late_isnt_sent"},
+{"invariant": "I4", "how": "a request's deadline counted only from when the plugin receives it", "test": "tests/test_nibe_write.py::test_a_request_received_too_late_isnt_sent"},
+{"invariant": "I15", "how": "an activation said to be refused, with another register of it restored", "test": "tests/test_nibe_write.py::test_an_activation_done_in_part_isnt_said_to_be_refused"},
+{"invariant": "I2", "how": "someone else's change shown, and lost when Thermaestro stops at once", "test": "tests/test_core_executor_late.py::test_a_change_shown_right_before_a_stop_is_stored"},
+{"invariant": "I4", "how": "a request sent after its deadline, having waited for its turn", "test": "tests/test_tgw.py::test_a_request_isnt_sent_once_its_time_is_up"},
+{"invariant": "I4", "how": "without a key, a request given up on arriving after the next one", "test": "tests/test_tgw.py::test_a_write_given_up_on_doesnt_undo_the_next_one"},
+{"invariant": "I4", "how": "a request of an earlier run arriving after one of the next", "test": "tests/test_tgw.py::test_a_write_from_before_a_restart_doesnt_undo_one_after_it"},
+{"invariant": "I5", "how": "a person's accepted change undone by a gateway's restore under way", "test": "tests/test_nibe_write.py::test_a_persons_write_isnt_undone_by_a_restore_under_way"},
+{"invariant": "I6", "how": "a gateway that was held up takes a request long after its session was over", "test": "gateway/tests/test_late.py::test_nor_where_the_gateway_was_held_up_meanwhile"},
+{"invariant": "I6", "how": "a gateway's restore written long after the reading it rests on", "test": "gateway/tests/test_late.py::test_a_restore_isnt_written_long_after_what_it_rests_on_was_read"}
 ]

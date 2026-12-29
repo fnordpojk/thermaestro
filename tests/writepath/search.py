@@ -113,6 +113,16 @@ KINDS: dict[str, tuple[Callable[..., Iterator[Case]], int]] = {
         ),
         0,
     ),
+    "unclear": (every(lambda: _numbered(_around(events.unclear, events.UNCLEAR))), 0),
+    "evidence": (
+        every(
+            lambda: _numbered(
+                (s for base in ("free", *events.PLANNED_BASES) for s in events.evidence(base)),
+                planner=True,
+            )
+        ),
+        0,
+    ),
     "breaking": (breaking, 1000),
 }
 """Each kind of sequences, and how many where it doesn't try everything. Only `directed` was made
@@ -128,6 +138,8 @@ BOUNDED = {
     "reports": 5,
     "planned-around": 13,
     "kills:0:3": 1,
+    "unclear": 5,
+    "evidence": 13,
 }
 """What every run of the tests tries: each kind, and which of its cases (every so many)."""
 
@@ -262,6 +274,8 @@ FULL = (
     "reports",
     "planned-around",
     "kills:0:40",
+    "unclear",
+    "evidence",
 )
 """What the known defects are looked for with."""
 

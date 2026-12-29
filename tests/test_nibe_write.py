@@ -7,7 +7,9 @@ import contextlib
 import dataclasses
 import json
 import socket
-from collections.abc import AsyncIterator
+import time
+from collections import deque
+from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -495,6 +497,77 @@ async def test_the_gateway_puts_back_what_a_offline_thermaestro_left(
         )
         assert reported.triggered is not None
         assert again.armed == {}
+
+
+def answers_held(pump: SimPump, register: int) -> Callable[[], None]:
+    """The pump takes reads of the register and answers none, until what is returned is called;
+    then in the order it took them, as it does."""
+    held: list[bytes] | None = []
+
+    class Due(deque[tuple[float, bytes]]):
+        def append(self, item: tuple[float, bytes]) -> None:
+            frame = item[1]
+            of = int.from_bytes(frame[5:7], "little")
+            if held is not None and (frame[3], of) == (gateway_nibe.READ_ANSWER, register):
+                held.append(frame)
+            else:
+                super().append(item)
+
+    pump._due = Due()
+
+    def let_go() -> None:
+        nonlocal held
+        frames, held = held or [], None
+        for frame in frames:
+            pump._due.append((time.monotonic(), frame))
+
+    return let_go
+
+
+async def left_with(
+    pump: SimPump, gateway: Gateway, tmp_path: Path, *, under_way: bool
+) -> tuple[str, int]:
+    """Thermaestro is away until the gateway restores the offset, and back when that is `under_way`,
+    read and not answered yet, or done. A person then sets it to 1: what they are told, and what
+    the pump has in the end."""
+    async with await Database.open(tmp_path / "db.sqlite") as db:
+        state = PluginStore(db, "pump")
+        p = await over_the_protocol(gateway, tmp_path, state)
+        async with served(p) as link:
+            fate = await act_from(link, "cs1/heating.offset", "set", {"value": 3}, -4)
+            if fate.stage != "device_accepted":
+                pytest.fail("the offset wasn't changed")
+        let_go = answers_held(pump, 47011)
+        if not under_way:
+            let_go()
+        reads = pump.taken_reads.count(47011)
+        set_failsafe(gateway, 200_000)  # the fail-safe timeout, shortened
+        await until(lambda: pump.taken_reads.count(47011) > reads, 10)
+        if not under_way:
+            await until(lambda: signed(pump.registers[47011]) == -4, 10)
+        again = await over_the_protocol(gateway, tmp_path, state)
+        async with served(again) as link:
+            *_, written = [f async for f in link.write("hp1/x.nibe.47011", 1, timeout=20)]
+            let_go()
+            await asyncio.sleep(1.0)
+            return written.stage, signed(pump.registers[47011])
+
+
+@pytest.mark.xfail(reason="a restore under way isn't asked about", raises=AssertionError)
+async def test_a_persons_write_isnt_undone_by_a_restore_under_way(
+    stocked: SimPump, gateway_with_psk: Gateway, tmp_path: Path
+) -> None:
+    """Nothing the gateway says by itself shows that it is. Told it was accepted, it stays; or it
+    is refused for now."""
+    told, holds = await left_with(stocked, gateway_with_psk, tmp_path, under_way=True)
+    assert holds == (1 if told == "device_accepted" else -4)
+
+
+async def test_a_persons_write_after_the_gateways_restore_stays(
+    stocked: SimPump, gateway_with_psk: Gateway, tmp_path: Path
+) -> None:
+    left = await left_with(stocked, gateway_with_psk, tmp_path, under_way=False)
+    assert left == ("device_accepted", 1)
 
 
 async def test_a_triggered_entry_isnt_armed_again_before_its_report_comes(

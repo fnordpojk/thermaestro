@@ -184,6 +184,8 @@ class Knowledge:
     theirs: dict[str, list[tuple[float, int]]] = field(default_factory=dict)
     """Every value it was ever shown to be someone else's, or a person chose, and from when. Kept
     also when it is killed: it may have been stored."""
+    undated: dict[str, list[tuple[float, int]]] = field(default_factory=dict)
+    """Those it was told of without when: until which moment it may have been."""
 
     # --- What it is told ---
 
@@ -221,9 +223,20 @@ class Knowledge:
             self.theirs.setdefault(register, []).append((observed, value))
 
     def told_change(
-        self, register: str, value: int, now: float, observed: float | None = None
+        self,
+        register: str,
+        value: int,
+        now: float,
+        observed: float | None = None,
+        *,
+        until: bool = False,
     ) -> None:
-        """`observed`: when it was made, where that isn't when it was told."""
+        """`observed`: when it was made, where that isn't when it was told. `until`: nothing says
+        when, so it may have been replaced since, also by what was read before this was told."""
+        if until:
+            self.changes.setdefault(register, []).append(Reading(now, now, value, until=True))
+            self.undated.setdefault(register, []).append((now, value))
+            return
         at = now if observed is None else observed
         self.changes.setdefault(register, []).append(Reading(at, now, value))
         self.theirs.setdefault(register, []).append((at, value))
@@ -281,7 +294,11 @@ class Knowledge:
         ]
         if op.restores:
             return op.value not in {value for _, value in known}
-        return not known or max(known, key=lambda k: k[0])[1] != op.value
+        if not known:
+            return True
+        at, last = max(known, key=lambda k: k[0])
+        later = {value for until, value in self.undated.get(register, []) if until > at}
+        return {last, *later} != {op.value}
 
     def settled(self, op: Sent, register: str) -> bool:
         """Whether what became of a request is known: its plugin's final word; or a reading taken
@@ -296,6 +313,17 @@ class Knowledge:
             for o in self.on(register)
             if o is not op
         )
+
+    def below_since(self, register: str, least: float) -> float:
+        """Since when it is known to be at or below `least`: from when the first reading told that
+        shows it was told, of those that no warmer one is certain to be later than. What counts is
+        when each was taken, never when it came; taken at the same time, the cold one stands."""
+        read = [r for r in self.readings.get(register, []) if r.value is not None]
+        warm = [r.observed for r in read if r.value is not None and r.value > least]
+        newest = max(warm, default=-math.inf)
+        cold = [r for r in read if r.value is not None and r.value <= least]
+        standing = [r.told for r in cold if (r.told if r.since else r.observed) >= newest]
+        return min(standing, default=math.inf)
 
     def unsettled(self, register: str) -> list[Sent]:
         """Requests of controlled settings that may have left it changed, or still may."""
@@ -357,10 +385,13 @@ class Knowledge:
 
     def established(self, change: Landed) -> bool:
         """Whether someone else's change was shown to Thermaestro as one: told of, or read with a
-        value no request of its own can explain. The same value as one of its own shows nothing."""
+        value no request of its own can explain. The same value as one of its own shows nothing, nor
+        does being told without when: another may have been set since."""
         register, value = change.register, change.value
         told = self.changes.get(register, [])
-        if any(c.value == value and c.observed >= change.t - ROUNDED_S for c in told):
+        if any(
+            c.value == value and not c.until and c.observed >= change.t - ROUNDED_S for c in told
+        ):
             return True
         return any(
             r.shows(value) and r.observed >= change.t and not self.explained(register, r)
@@ -391,6 +422,7 @@ AMBIGUOUS = "it was read, and fits a request of Thermaestro's as well"
 AVAILABLE = "a reading would have shown it, and none was asked for"
 GIVEN_UP = "a reading was asked for, and given up on before the answer"
 DELAYED = "it was shown only afterward"
+UNTIMED = "it was told of, but not when it was"
 MISREAD = "it was shown in time, and not taken in"
 """Why something wrong on the device went unseen. Only the first is beyond Thermaestro."""
 
@@ -404,7 +436,7 @@ def why_unseen(
     register, value = change.register, change.value
     changes = knowledge.changes.get(register, [])
     told = [c for c in changes if c.observed >= change.t - ROUNDED_S]
-    if any(c.value == value and c.told <= at for c in told):
+    if any(c.value == value and c.told <= at and not c.until for c in told):
         return MISREAD
     seen = [r for r in knowledge.seen(register) if r.shows(value) and r.observed >= change.t]
     in_time = [r for r in seen if r.told <= at]
@@ -412,6 +444,8 @@ def why_unseen(
         return MISREAD
     if in_time:
         return AMBIGUOUS
+    if any(c.value == value and c.told <= at for c in told):
+        return UNTIMED
     if could_be_read:
         return GIVEN_UP if asked else AVAILABLE
     return DELAYED if seen or told else UNOBTAINABLE

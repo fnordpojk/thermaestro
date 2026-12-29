@@ -197,6 +197,9 @@ SITUATIONS = {
     "Active again before it was restored": "an old restoration undoes a new decision",
     "restarted out of Active, still changed": "a restart leaves a block nobody wants",
     "protection needs a release that is held up": "a block outlives the need for protection",
+    "an older warm reading told after a cold one": "old evidence ends protection",
+    "the gateway restores over something newer": "a restoration under way undoes a newer write",
+    "killed with storage down": "what was learned or done since is lost",
 }
 """Each thing that has gone wrong before, as what must come about for it to go wrong again: what a
 search never reached, it says nothing of."""
@@ -419,8 +422,9 @@ class Life:
     handed: dict[int, tuple[Message, tuple[object, ...], float]] = field(default_factory=dict)
     """Requests on their way to the plugin: in what each was handed over, and when."""
     made: list[_Made] = field(default_factory=list)
-    reported: dict[str, set[str]] = field(default_factory=dict)
-    """What the gateway has reported of each setting."""
+    reported: dict[str, list[tuple[str, Any, str | None]]] = field(default_factory=dict)
+    """Each report of the gateway's on each setting that the audit log hasn't told of yet: what it
+    did, what it found, and when."""
     acts: int = 0
     """The last of the stored results looked at."""
     changing: list[tuple[str, str]] = field(default_factory=list)
@@ -571,6 +575,8 @@ class Life:
     async def restart(self, *, killed: bool) -> None:
         async with self.turn:
             self._note_restart()
+            if killed and self.storage == "down":
+                self.situations.add("killed with storage down")
             await self.end(killed=killed)
             if killed:
                 self.world.knowledge.killed(clock.time(), STORED_S)
@@ -738,11 +744,15 @@ class Life:
         elif action in ("setting.act", "device.write"):
             self._judge_outcome(outcome, self._mine("log", details["setting"], details["op"]))
         elif action == "setting.failsafe":
-            if outcome not in self.reported.get(details["setting"], ()):
+            said = (outcome, details["found"], details["triggered"])
+            reports = self.reported.get(details["setting"], [])
+            if said in reports:
+                reports.remove(said)  # one entry for each
+            else:
                 self.broke("I15", "the gateway said to have done what it didn't report")
         elif action == "setting.lapsed":
             readings = self.world.knowledge.readings.get(REGISTER[details["setting"]], [])
-            last = max(readings, key=lambda r: r.told, default=None)
+            last = max(readings, key=lambda r: (r.observed, r.told), default=None)
             if last is None or last.shows(BLOCKED) != (outcome == "activated"):
                 self.broke("I15", "a block said to be as it wasn't read to be")
 
@@ -878,8 +888,17 @@ class Life:
             reality.choices.append(choice)
 
     async def _top(self, value: float) -> None:
-        self.world.top = value
+        self.world.top_is(value)
         self.cooled = None if value > LEAST else (self.cooled or clock.time())
+
+    async def _late_top(self, age: float) -> None:
+        """What the tank had `age` seconds ago is told only now."""
+        knowledge = self.world.knowledge
+        if not await self.plugin.tell_late(age):
+            return
+        last = knowledge.readings[TOP][-1].value
+        if last is not None and last > LEAST and knowledge.below_since(TOP, LEAST) < math.inf:
+            self.situations.add("an older warm reading told after a cold one")
 
     async def _price(self, price: str) -> None:
         """A slot begins, with this price."""
@@ -908,13 +927,11 @@ class Life:
         self.pause = id if any(i.id == id for i in found) else None
 
     def _needed_since(self) -> float:
-        """Since when protection is known to need the block gone, now: by a pause stored, or by the
-        first of the latest readings told, each too cold."""
+        """Since when protection is known to need the block gone, now: by a pause stored, or by a
+        tank read to be too cold, and not read to be warmer since."""
         self.protect.pop("minimum", None)
-        for r in sorted(self.world.knowledge.readings.get(TOP, []), key=lambda r: -r.told):
-            if r.value is None or r.value > LEAST:
-                break
-            self.protect["minimum"] = r.told
+        if (cold := self.world.knowledge.below_since(TOP, LEAST)) < math.inf:
+            self.protect["minimum"] = cold
         return min(self.protect.values(), default=math.inf)
 
     async def _withdraw(self, path: str) -> None:
@@ -973,10 +990,15 @@ class Life:
         await self._reports(ref, report)
 
     async def _reports(self, ref: str, report: FailsafeTriggered) -> bool:
-        self.reported.setdefault(ref, set()).add(report.outcome)
+        when = report.triggered.isoformat() if report.triggered else None
+        this = (report.outcome, report.found, when)
+        reports = self.reported.setdefault(ref, [])
+        reports.append(this)
         told = await self.plugin.tell(report)
         if told:
             self.world.wire.failsafe(report, REGISTER[ref], clock.time())
+        elif this in reports:
+            reports.remove(this)
         return told
 
     async def _late_report(self, ref: str, after: float, how: str) -> None:
@@ -1000,6 +1022,39 @@ class Life:
                     put=[CHOSEN.get(ref, 44), value] if how == "either" else None,
                 ),
             ):
+                await asyncio.sleep(1.0)
+
+        task = asyncio.ensure_future(later())
+        self.world.doing.add(task)
+        task.add_done_callback(self.world.doing.discard)
+
+    async def _unclear_skip(self, ref: str) -> None:
+        """The gateway found someone else's value and left it, and doesn't say when."""
+        register = REGISTER[ref]
+        found = {R_OFFSET: -2, R_START: 42}[register]
+        await self._other(register, found, "unseen")
+        path = ref.partition(":")[2]
+        await self._reports(
+            ref, FailsafeTriggered(t=clock.now(), setting=path, outcome="skipped", found=found)
+        )
+
+    async def _under_way(self, ref: str, after: float) -> None:
+        """The gateway has found the setting's value and is going to restore it. It does so `after`
+        a while, whatever came in between, and says nothing of it before."""
+        value, register = self.world.to_put_back(ref), REGISTER[ref]
+        if value is None:
+            return
+        self.wanted.pop(ref, None)
+        before = len([e for e in self.world.reality.log if e.register == register])
+
+        async def later() -> None:
+            await asyncio.sleep(after)
+            if len([e for e in self.world.reality.log if e.register == register]) > before:
+                self.situations.add("the gateway restores over something newer")
+            self.world.puts_back(ref, value)
+            now, path = clock.now(), ref.partition(":")[2]
+            report = FailsafeTriggered(t=now, setting=path, outcome="restored", triggered=now)
+            while not await self._reports(ref, report):
                 await asyncio.sleep(1.0)
 
         task = asyncio.ensure_future(later())

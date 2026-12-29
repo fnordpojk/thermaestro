@@ -143,7 +143,8 @@ class Wire:
         value it may have written (`put`); where it doesn't, it is the one it was last sent."""
         triggered = None if message.triggered is None else message.triggered.timestamp()
         if message.outcome == "skipped" and message.found is not None:
-            self.knowledge.told_change(register, int(cast(Any, message.found)), now, triggered)
+            found, until = int(cast(Any, message.found)), triggered is None
+            self.knowledge.told_change(register, found, now, triggered, until=until)
         elif message.outcome == "restored":
             put: Any = message.put
             baseline = self.baselines.get(message.setting)
@@ -170,6 +171,8 @@ class World:
     tank: bool = False
     """It has a tank, for a planner to decide by."""
     top: float = WARM
+    tops: list[tuple[float, float]] = field(default_factory=lambda: [(-math.inf, WARM)])
+    """What its top has been, and since when."""
 
     def __post_init__(self) -> None:
         self.reality = Reality(dict(FOUND))
@@ -204,6 +207,10 @@ class World:
         id, restores = (op.id, op.restores) if op is not None else (None, by == GATEWAY)
         self.reality.log.append(Landed(clock.time(), register, value, by, id, restores))
 
+    def top_is(self, value: float) -> None:
+        self.top = value
+        self.tops.append((clock.time(), value))
+
     def read_as(self, how: str) -> None:
         self.readable = how
         self.readability.append((clock.time(), how))
@@ -227,13 +234,20 @@ class World:
         before = [e for e in self.reality.log if e.register == register and e.t <= then]
         return before[-1].value if before else self.reality.found[register]
 
-    def puts_back(self, ref: str) -> bool:
-        """The gateway's fail-safe timeout restores what this setting left, to what it was sent
-        with it: it knows no better, also where that isn't what should be there."""
+    def to_put_back(self, ref: str) -> int | None:
+        """What the gateway's fail-safe timeout would restore now, if anything: what this setting
+        left, to what it was sent with it. It knows no better, also where that isn't what should be
+        there."""
         path, register = ref.partition(":")[2], REGISTER[ref]
         last = next((e for e in reversed(self.reality.log) if e.register == register), None)
         value = self.before_block if register == R_START else self.armed.get(path)
-        if last is None or last.by != path or last.restores or value is None:
+        return None if last is None or last.by != path or last.restores else value
+
+    def puts_back(self, ref: str, value: int | None = None) -> bool:
+        """It does so: now, or having decided on `value` before."""
+        register = REGISTER[ref]
+        value = self.to_put_back(ref) if value is None else value
+        if value is None:
             return False
         self.lands(register, value, GATEWAY)
         if register == R_START:
@@ -314,6 +328,7 @@ class Connected:
         self.world = world
         self.send: Send | None = None
         self._cut = asyncio.Event()
+        self.subscribed: Subscribe | None = None
 
     def _envelope(self, point: str) -> Envelope:
         register, world = point.removeprefix("hp1/"), self.world
@@ -375,6 +390,7 @@ class Connected:
                 await send(Answer(id=request.id, values=read))
                 world.wire.values(read, clock.time(), request)
             case Subscribe():
+                self.subscribed = request
                 while True:
                     if world.readable not in ("no", "slow", "lagging"):
                         read = tuple(self._envelope(p) for p in request.points)
@@ -409,6 +425,19 @@ class Connected:
 
     def cut(self) -> None:
         self._cut.set()
+
+    async def tell_late(self, age: float) -> bool:
+        """A reading of the tank's top `age` seconds ago, come only now: what it had then."""
+        point = f"hp1/{TOP}"
+        if self.subscribed is None or point not in self.subscribed.points:
+            return False
+        observed = clock.now() - timedelta(seconds=age)
+        value = [v for t, v in self.world.tops if t <= observed.timestamp()][-1]
+        late = self._envelope(point).model_copy(update={"value": value, "t_observed": observed})
+        told = await self.tell(Update(id=self.subscribed.id, values=(late,)))
+        if told:
+            self.world.wire.values((late,), clock.time())
+        return told
 
     async def tell(self, message: Message) -> bool:
         """Whether anyone was there to hear it."""

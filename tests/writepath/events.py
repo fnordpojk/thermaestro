@@ -255,6 +255,38 @@ def reports(ref: str, how: str) -> Iterator[list[Step]]:
                 yield _numbered(whole, [0.5] * len(whole))
 
 
+UNCLEAR = ("skipped", "under way", "unstored")
+
+
+def unclear(ref: str, how: str) -> Iterator[list[Step]]:
+    """What Thermaestro is told too little of, with anything else before and after it.
+
+    `skipped`: the gateway left someone else's value, and doesn't say when. `under way`: it is
+    restoring the setting, and says nothing until it has. `unstored`: storage stays down, and
+    Thermaestro is killed, once and again."""
+    kill, down = ("kill",), ("storage", "down")
+    for event in (event for of in categories(ref).values() for event in of):
+        if how == "skipped":
+            skip: Step = ("unclear skip", ref)
+            orders: list[list[Step]] = [[event, skip], [skip, event], [skip, event, kill]]
+        elif how == "under way":
+            orders = [
+                [("under way", ref, 6.0), event],
+                [("under way", ref, 45.0), event],
+                [event, ("under way", ref, 45.0), ("write", *_theirs(ref))],
+            ]
+        else:
+            orders = [[down, event, kill], [down, kill, event, kill], [event, down, kill, kill]]
+        for steps in orders:
+            whole = [("mode", ref, "control"), change(ref), ("rest", 1.0), *steps, ("rest", 200.0)]
+            yield _numbered(whole, [0.5] * len(whole))
+
+
+def _theirs(ref: str) -> tuple[str, int]:
+    register = R_START if ref == BLOCK else R_OFFSET
+    return register, PERSONS[register][0]
+
+
 # --- With the real planner ----------------------------------------------------------------
 
 PLANNED: dict[str, tuple[Step, ...]] = {
@@ -303,6 +335,28 @@ def planned(base: str, times: int) -> Iterator[list[Step]]:
                 yield _numbered(
                     [*before, *events, ("rest", 300.0)], [0.5] * len(before) + gaps + [0.5]
                 )
+
+
+EVIDENCE: tuple[Step, ...] = (
+    ("top", 39.0),
+    ("top", 50.0),
+    ("late top", 10.0),
+    ("late top", 20.0),
+    ("late top", 60.0),
+    ("pause",),
+    ("resume",),
+    ("read", "no"),
+    HIGH,
+)
+
+
+def evidence(base: str) -> Iterator[list[Step]]:
+    """What protection rests on, told in another order than it came about, and each of two reasons
+    for it ending while the other lasts."""
+    before = [("mode", BLOCK, "control"), WAIT] if base == "free" else PLANNED_BASES[base]
+    for events in itertools.permutations(EVIDENCE, 3):
+        whole = [*before, *events, WAIT, HIGH, ("rest", 300.0)]
+        yield _numbered(whole, [0.5] * len(before) + [6.0] * 3 + [0.5] * 3)
 
 
 _HINDERS: tuple[Step, ...] = (

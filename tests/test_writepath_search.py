@@ -55,9 +55,10 @@ def test_what_went_wrong_before_still_comes_about(situation: str) -> None:
 def test_a_defect_shown_by_a_test_elsewhere_holds_a_release_up_too() -> None:
     """Each test that is expected to fail is listed, and what is listed is such a test."""
     listed = {k["test"] for k in json.loads((HERE / "elsewhere.json").read_text())}
+    root = HERE.parent.parent
     marked = {
-        f"{file.name}::{name}"
-        for file in HERE.parent.glob("test_*.py")
+        f"{file.relative_to(root)}::{name}"
+        for file in (*root.glob("tests/test_*.py"), *root.glob("gateway/tests/test_*.py"))
         for name in re.findall(
             r"^@pytest\.mark\.xfail\(.*\)\n(?:async )?def (\w+)", file.read_text(), re.MULTILINE
         )
@@ -79,6 +80,8 @@ def test_a_long_search_finds_nothing_new() -> None:
         "directed",
         "reports",
         "planned-around",
+        "unclear",
+        "evidence",
     ]
     listed = {(k["invariant"], k["how"]) for k in KNOWN}
     assumed = {(k["invariant"], k["how"]) for k in KNOWN if not k["breaks_assumption"]}
