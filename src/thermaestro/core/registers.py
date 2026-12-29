@@ -189,7 +189,7 @@ class Obligation:
     """It may have held another value since it was changed: Thermaestro's found there now may be
     someone else's."""
     vouched: bool = False
-    """A person says that what is there is Thermaestro's."""
+    """A person says that what is there is Thermaestro's: so until something may have changed it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -497,7 +497,7 @@ def learn(now: Record, event: Event) -> Record:
                 raise Unlisted("it isn't a person's to say")
             since = max(now.settled_at, now.read_at or now.settled_at)
             owed = replace(now.owed, vouched=True, activated=True, doubt=False)
-            owed = replace(owed, expected=None, since=since)
+            owed = replace(owed, expected=None, since=since, accepted=False)
             return replace(now, owed=owed, owner=Owner.THERMAESTRO, ask=False)
         case Due(reason):
             if now.owed is None:
@@ -515,9 +515,12 @@ def _delivery(now: Record, id: str) -> Delivery | None:
 
 
 def _missed(now: Record, at: float) -> Record:
-    """Something may have happened that nobody here has seen."""
+    """Something may have happened that nobody here has seen, nor a person who said something
+    before."""
     entries = tuple(replace(held, there=There.UNSURE) for held in now.entries)
-    return replace(now, entries=entries, said=False, settled_at=max(now.settled_at, at))
+    owed = now.owed and replace(now.owed, vouched=False)
+    settled_at = max(now.settled_at, at)
+    return replace(now, owed=owed, entries=entries, said=False, settled_at=settled_at)
 
 
 def _closed(now: Record, how: Closed) -> Record:
@@ -856,7 +859,7 @@ def _judged(seen: Record, value: Value) -> Record:
         return replace(_closed(judged, Closed.THEIRS), owner=Owner.OTHER)
     if owed.vouched:
         return judged
-    owed = replace(owed, replaced=False)
+    owed = replace(owed, replaced=False, accepted=False)
     covered = seen.witnessed or any(held.value == value for held in seen.entries)
     missed = seen.any(There.UNSURE) or not covered
     lost = owed.expected is not None and value != owed.expected

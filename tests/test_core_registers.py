@@ -351,6 +351,7 @@ def test_a_number_is_one_entrys_until_that_is_gone() -> None:
     now = after(*CHANGING[:3])
     assert refused(now, Arming(1, SECOND, FOUND))
     assert refused(now, Arming(2, OURS, FOUND))  # nor one value two entries'
+    assert refused(now, Arming(2, FOUND, FOUND))  # nor one that restores nothing
     after(Disarming(1), Disarmed(1), Arming(1, SECOND, FOUND), start=now)
 
 
@@ -417,6 +418,21 @@ def test_a_persons_write_that_wasnt_kept_leaves_what_was_there_whose_it_was() ->
     assert after(Read(THEIRS, 4), start=now).owner is Owner.OTHER
 
 
+def test_a_persons_request_ruled_out_over_a_change_leaves_a_question() -> None:
+    """It came or not. Theirs, if that is read; Thermaestro's number isn't known to be its own."""
+    now = after(*CHANGED, *sent(Reserved("p", By.PERSON, PERSONS)), RuledOut("p", 5))
+    assert (now.ask, now.owner) == (True, Owner.UNCLEAR)
+    ours = after(Read(OURS, 6), start=now)
+    assert (ours.ask, ours.closed) == (True, None)
+    theirs = after(Read(PERSONS, 6), start=now)
+    assert (theirs.owner, theirs.closed) == (Owner.PERSON, Closed.THEIRS)
+
+
+def test_a_persons_write_is_theirs_once_it_is_read() -> None:
+    for word in (Answered("p", Word.ACCEPTED, 2), RuledOut("p", 2)):
+        assert after(*PERSON, word, Read(PERSONS, 3)).owner is Owner.PERSON
+
+
 # --- A new session ------------------------------------------------------------------------
 
 
@@ -465,6 +481,29 @@ def test_a_step_leads_from_what_is_there_to_what_is_owed() -> None:
     assert refused(after(*CHANGED, Due(Reason.STOP)), Reserved("s", By.STEP, -3))  # no entry
 
 
+@pytest.mark.parametrize("value", [-4, -5, -1, True, "x"])
+def test_nor_does_a_step_lead_elsewhere_where_no_entry_is_needed(value: r.Value) -> None:
+    bare = Reserved("a", By.SETTING, OURS, "offset", unguarded=True)
+    now = after(Read(FOUND, 1), *sent(bare, Answered("a", Word.ACCEPTED, 2)), Read(OURS, 3))
+    now = after(Due(Reason.STOP), start=now)
+    assert refused(now, Reserved("s", By.STEP, value, unguarded=True))
+    assert not refused(now, Reserved("s", By.STEP, -3, unguarded=True))
+
+
+def test_a_second_change_is_the_same_settings_and_no_restoration() -> None:
+    now = after(*CHANGED)
+    for setting, block, value in (
+        ("another", False, SECOND),
+        ("offset", True, SECOND),
+        ("offset", False, FOUND),
+    ):
+        change = Reserved("c", By.SETTING, value, setting, block, unguarded=True)
+        assert refused(replace(now, entries=()), change)
+    change = Reserved("c", By.SETTING, SECOND, "offset", unguarded=True)
+    assert not refused(replace(now, entries=()), change)
+    assert refused(now, change)  # with an entry there, this one needs its own as well
+
+
 def test_what_is_to_be_restored_now_isnt_changed_again() -> None:
     now = after(*CHANGED, *armed(2, SECOND), Due(Reason.PAUSE))
     assert refused(now, Reserved("c", By.SETTING, SECOND, "offset"))
@@ -507,6 +546,28 @@ def test_what_may_have_ended_by_now_is_read_before_it_is_released() -> None:
     assert after(Read(THEIRS, 4), start=now).owed is None
     said = after(*BLOCK, Read(OURS, 3), Confirmed(), Due(Reason.PAUSE))
     assert refused(said, RELEASE)
+
+
+BLOCKED = (*BLOCK, Read(OURS, 3), Due(Reason.MINIMUM))
+
+
+@pytest.mark.parametrize(
+    "events",
+    [
+        (*sent(Reserved("p", By.PERSON, PERSONS)), Answered("p", Word.ACCEPTED, 4)),
+        (*sent(Reserved("p", By.PERSON, PERSONS)), RuledOut("p", 4)),
+        (*sent(RELEASE), Answered("z", Word.ACCEPTED, 4)),
+        (*sent(RELEASE), RuledOut("z", 4)),
+        (Reconnected(4), Reported(1, Outcome.UNCLEAR, 4, 4), Acknowledged(1)),
+        (Reconnected(4), Reported(1, Outcome.RESTORED, 4, 4), Acknowledged(1)),
+        (Written(THEIRS, 4, 4),),
+    ],
+)
+def test_after_any_other_write_a_release_waits_for_a_reading(events: tuple[Event, ...]) -> None:
+    now = after(*BLOCKED, *events)
+    assert now.release_waits_for is Waits.READING
+    assert not refused(after(Read(OURS, 5), start=now), RELEASE)
+    assert after(Read(THEIRS, 5), start=now).owed is None
 
 
 def test_what_isnt_a_block_or_isnt_known_to_be_activated_isnt_released_so() -> None:
@@ -555,6 +616,8 @@ def test_another_value_read_once_is_remembered() -> None:
     assert after(RuledOut("b", 6), Read(OURS, 7), start=back).closed is Closed.THEIRS
     late = after(*CHANGED, Read(OURS, 9), Read(THEIRS, 5))
     assert late.closed is Closed.THEIRS
+    known = after(*CHANGED, Reconnected(4), Read(OURS, 9), Reported(1, Outcome.UNCLEAR, 7, 9))
+    assert after(Read(THEIRS, 5), start=known).closed is Closed.THEIRS
     before = after(*CHANGED, Read(OURS, 9), Read(FOUND, 1.5))  # it hadn't come yet then
     assert before.owed is not None
     assert before.owed.ours == {OURS}
@@ -569,6 +632,23 @@ def test_a_block_read_to_be_gone_before_its_answer_was_heard_isnt_released() -> 
     assert now.owed.ours == frozenset()
     assert not now.protective
     assert after(Read(OURS, 6), start=now).closed is Closed.THEIRS
+
+
+def test_nor_is_what_was_read_to_be_gone_before_it_was_known_when_it_came() -> None:
+    """The same where nothing but the gateway's word says when it had come at the latest."""
+    asked = after(*CHANGING, Read(THEIRS, 3), Reconnected(4))
+    for word in (RuledOut("a", 2), Reported(1, Outcome.UNCLEAR, 2, 5)):
+        now = after(word, start=asked)
+        assert now.owed is not None
+        assert now.owed.ours == frozenset()
+        assert not now.ask
+    for word in (RuledOut("a", 5), Reported(1, Outcome.UNCLEAR, 5, 5)):  # it may have come since
+        now = after(word, start=asked)
+        assert now.owed is not None
+        assert now.owed.ours == {OURS}
+    again = after(*TWO, Read(THEIRS, 5), Reconnected(6), Reported(1, Outcome.UNCLEAR, 4.5, 7))
+    assert again.owed is not None
+    assert again.owed.ours == frozenset()
 
 
 def test_what_was_replaced_before_a_second_change_comes_isnt_there() -> None:
@@ -594,6 +674,9 @@ def test_the_four_ways_a_restoration_is_known() -> None:
     assert after(*CHANGED).known is Known.UNKNOWN
     assert after(*RESTORED, Read(OURS, 5)).known is Known.UNKNOWN
     assert after(Read(FOUND, 1)).known is None
+    # Read as Thermaestro's since, it isn't assumed to be restored any more.
+    assert after(*RESTORED, Read(OURS, 5), Reconnected(6)).known is Known.UNKNOWN
+    assert after(*RESTORED, Read(OURS, 5), Vouched(), Reconnected(6)).known is Known.UNKNOWN
 
 
 def test_a_persons_word_is_never_a_reading() -> None:
@@ -712,6 +795,8 @@ def test_someone_elses_write_during_ones_own_is_unclear() -> None:
         now = learn(now, Read(OURS, 4))
         assert (now.owner, now.ask) == (Owner.UNCLEAR, True)
         assert not restorable(now)
+    both = after(*CHANGING, Written(OURS, 2, 2), Written(THEIRS, 2.5, 2.5), accepted)
+    assert learn(both, Read(OURS, 4)).ask
     now = after(*CHANGING, Written(THEIRS, 2, 2), accepted)
     assert restorable(learn(now, Read(OURS, 4)))
     assert learn(now, Read(THEIRS, 4)).closed is Closed.THEIRS
@@ -765,6 +850,60 @@ def test_what_a_person_vouches_for_is_restored() -> None:
     now = after(*armed(1, OURS), start=now)
     assert now.phase is Phase.DUE
     assert learn(now, Reserved("b", By.RESTORE, FOUND)).phase is Phase.SENDING
+
+
+VOUCHED = (*CHANGED, Started(5), Read(OURS, 6), Vouched(), *armed(1, OURS))
+
+
+def test_their_word_holds_for_what_is_read_after_it() -> None:
+    now = after(*CHANGED, Started(5), Read(OURS, 6), Vouched(), Read(OURS, 7))
+    assert (now.ask, now.owner) == (False, Owner.THERMAESTRO)
+    assert refused(now, Arming(2, SECOND, FOUND))  # what became of the first isn't known by it
+    assert after(Read(THEIRS, 8), start=now).closed is Closed.THEIRS
+    assert after(Read(THEIRS, 5.5), Read(OURS, 8), start=now).owed is not None  # it was before that
+
+
+@pytest.mark.parametrize(
+    "events",
+    [
+        (*sent(Reserved("p", By.PERSON, PERSONS)), Answered("p", Word.ACCEPTED, 7)),
+        (*sent(Reserved("p", By.PERSON, PERSONS)), RuledOut("p", 7)),
+        (
+            Due(Reason.STOP),
+            *sent(Reserved("b", By.RESTORE, FOUND), Answered("b", Word.ACCEPTED, 7)),
+        ),
+        (Reported(1, Outcome.UNCLEAR, 7, 7),),
+        (Reported(1, Outcome.RESTORED, 7, 7),),
+        (Written(THEIRS, 7, 7),),
+    ],
+)
+def test_but_not_past_another_write(events: tuple[Event, ...]) -> None:
+    now = after(*VOUCHED, *events)
+    assert after(Read(OURS, 8), start=now).ask
+
+
+def test_nor_past_a_new_session() -> None:
+    """The gateway may have restored it, and someone set it since."""
+    for missed in (Reconnected(7), Started(7)):
+        now = after(*VOUCHED, missed)
+        assert refused(now, Armed(1))
+        assert after(Read(OURS, 8), start=now).ask
+        assert not after(AllArmed(8), Read(OURS, 9), start=now).ask  # it has it: it hasn't
+
+
+def test_what_a_person_vouches_for_is_activated() -> None:
+    unknown = after(*BLOCK[:-1], Started(2), RuledOut("a", 3), Read(OURS, 4), Due(Reason.MINIMUM))
+    assert (unknown.ask, unknown.protective) == (True, False)
+    assert after(Vouched(), start=unknown).protective
+
+
+def test_a_person_vouches_only_for_what_they_are_asked_about() -> None:
+    assert refused(after(*CHANGED), Vouched())
+    asked = after(*CHANGED, Started(5), Read(OURS, 6))
+    meanwhile = after(*CHANGED, *sent(Reserved("p", By.PERSON, PERSONS)), Confirmed())
+    assert meanwhile.ask
+    assert refused(meanwhile, Vouched())
+    assert not refused(asked, Vouched())
 
 
 def test_a_request_never_handed_over_changed_nothing() -> None:
