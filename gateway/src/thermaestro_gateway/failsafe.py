@@ -9,6 +9,12 @@ what the client wrote does it send the write. Someone who changed it meanwhile i
 written over. Each entry triggers once; what came of it is stored until that client
 acknowledges it.
 
+That the register holds the entry's value doesn't say that the client wrote it: it may never
+have got to send it, or have restored the register since, and someone chosen the same. So each
+entry remembers whether the last write to its register that passed through the gateway was its
+client's, of its value. Where it wasn't, the entry is reported as `NO_ANSWER`, with nothing
+written: whose the value is, the client has to find out.
+
 It is a client of the engine like any other: its reads and writes wait in the same
 queues, and a write waits for the one in flight. It is sent only within `WITHIN_US` of the
 reading it rests on, and only if no other write to the register has passed through the
@@ -23,13 +29,13 @@ import json
 import logging
 import os
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from thermaestro_gateway import nibe
 from thermaestro_gateway import protocol as p
-from thermaestro_gateway.engine import Engine
+from thermaestro_gateway.engine import Engine, Passed, Queued
 
 log = logging.getLogger(__name__)
 
@@ -72,6 +78,11 @@ class Entry:
     register: int
     expected: int
     frame: bytes
+    wrote: bool = field(default=False, compare=False)
+    """The last write to its register that the gateway passed on, and that wasn't refused, was
+    its client's, of this value."""
+    wrote_before: bool = field(default=False, compare=False)
+    """The same before the one under way, should that be refused."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,7 +114,7 @@ CLIENT_ID_BYTES = 16
 """The size of the CLIENT_ID option a client says who it is with."""
 U16, U32 = 0xFFFF, 0xFFFF_FFFF
 CLIENT_KEYS = frozenset({"id", "failsafe_s", "armed", "triggered"})
-ENTRY_KEYS = frozenset({"number", "width", "register", "expected", "frame"})
+ENTRY_KEYS = frozenset({"number", "width", "register", "expected", "frame", "wrote"})
 OUTCOME_KEYS = frozenset({"entry", "outcome", "register", "read"})
 
 
@@ -139,6 +150,12 @@ def _int(path: Path, what: str, found: object, low: int, high: int) -> int:
         raise _refused(path, f"{what} isn't a whole number: {found!r}")
     if not low <= found <= high:
         raise _refused(path, f"{what} isn't from {low} to {high}: {found}")
+    return found
+
+
+def _bool(path: Path, what: str, found: object) -> bool:
+    if not isinstance(found, bool):
+        raise _refused(path, f"{what} isn't true or false: {found!r}")
     return found
 
 
@@ -232,7 +249,11 @@ class FailsafeTimeout:
         if known is None:  # it held nothing, and was forgotten while its session lasted
             known = self.clients[client] = Client(failsafe_s * 1_000_000, now_us)
         before = known.armed.get(msg.entry)
-        known.armed[msg.entry] = Entry(msg.entry, msg.width, msg.register, msg.expected, msg.frame)
+        entry = Entry(msg.entry, msg.width, msg.register, msg.expected, msg.frame)
+        if before is not None and replace(before, frame=msg.frame) == entry:
+            # The same value again, in a new session or to restore another: who wrote it stands.
+            entry = replace(entry, wrote=before.wrote, wrote_before=before.wrote_before)
+        known.armed[msg.entry] = entry
         # Saved before it is confirmed: a client sent "armed" may stop, and a reboot of the
         # gateway after that must still trigger it.
         if not self.save(now_us):
@@ -416,7 +437,19 @@ class FailsafeTimeout:
                 self._done(
                     Outcome(entry.number, p.TriggeredOutcome.SKIPPED, entry.register, value), now_us
                 )
-            elif self._disturbed or (left_us := self._asked_us + WITHIN_US - now_us) < 1000:
+            elif self._disturbed:
+                self._read(now_us)
+            elif not entry.wrote:
+                log.warning(
+                    "fail-safe timeout: %d holds the value of entry %d, which its client wasn't"
+                    " the last to write",
+                    entry.register,
+                    entry.number,
+                )
+                self._done(
+                    Outcome(entry.number, p.TriggeredOutcome.NO_ANSWER, entry.register), now_us
+                )
+            elif (left_us := self._asked_us + WITHIN_US - now_us) < 1000:
                 self._read(now_us)
             else:
                 self._request(nibe.WRITE_TOKEN, entry.frame, "write", left_us, now_us)
@@ -433,8 +466,7 @@ class FailsafeTimeout:
                 self._triggering.discard(client)  # its last entry: once done, it isn't triggering
             if known is None or known.armed.get(entry.number) != entry:
                 continue  # disarmed or armed anew since the triggering began: the client knows best
-            del known.armed[entry.number]
-            self._current = (client, entry)
+            self._current = (client, known.armed.pop(entry.number))
             self._dirty = True
             self._until_us = now_us + TRIGGER_US
             self._read(now_us)
@@ -453,17 +485,49 @@ class FailsafeTimeout:
         self._asked_us = now_us
         self._request(nibe.READ_TOKEN, nibe.read_request(entry.register), "read", left_us, now_us)
 
-    def _passed(self, client: object | None, register: int) -> None:
-        """A write to a register has passed through the gateway, or been answered. If it is
-        another's, to what is being restored, the reading may be from before it: read again. A
-        write carries two registers' worth, so its neighbors count too."""
-        if client is self or self._current is None or self._pending is None:
+    def _passed(self, write: Queued, passed: Passed, now_us: int) -> None:
+        """A write has passed through the gateway, or been answered. If it is another's, to what
+        is being restored, the reading may be from before it: read again. A write carries two
+        registers' worth, so its neighbors count too."""
+        self._remember(write, passed, now_us)
+        if write.client is self or self._current is None or self._pending is None:
             return
-        if abs(register - self._current[1].register) > 1:
+        if abs(write.register - self._current[1].register) > 1:
             return
         self._disturbed = True
         if self._pending[1] == "write":  # if it waits yet, its fate has it read again
             self._engine.cancel(self, self._pending[0], 0)
+
+    def _remember(self, write: Queued, passed: Passed, now_us: int) -> None:
+        """Whether each entry for its register has its client's write as the last. Stored at
+        once: a gateway that lost power before that would know what was so before."""
+        whose = getattr(write.client, "client", None)
+
+        def now(client: bytes, entry: Entry) -> Entry:
+            if entry.register != write.register:
+                return entry
+            match passed:
+                case Passed.TAKEN:
+                    its = (
+                        whose == client and (write.value ^ entry.expected) & _mask(entry.width) == 0
+                    )
+                    return replace(entry, wrote=its, wrote_before=entry.wrote)
+                case Passed.REFUSED:  # it has set nothing
+                    return replace(entry, wrote=entry.wrote_before)
+                case Passed.OVER:
+                    return replace(entry, wrote_before=False)
+
+        changed = False
+        for client, known in self.clients.items():
+            for number, entry in known.armed.items():
+                known.armed[number] = now(client, entry)
+                changed |= known.armed[number].wrote != entry.wrote
+        if self._current is not None:
+            client, entry = self._current
+            self._current = client, now(client, entry)
+            changed |= self._current[1].wrote != entry.wrote
+        if changed:
+            self.save(now_us)
 
     def _request(self, token: int, frame: bytes, step: str, ttl_us: int, now_us: int) -> None:
         self._next_id += 1
@@ -516,7 +580,15 @@ class FailsafeTimeout:
                     "id": client.hex(),
                     "failsafe_s": known.failsafe_us // 1_000_000,
                     "armed": [
-                        {**asdict(e), "frame": e.frame.hex()} for e in self._stored(client, known)
+                        {
+                            "number": e.number,
+                            "width": e.width,
+                            "register": e.register,
+                            "expected": e.expected,
+                            "frame": e.frame.hex(),
+                            "wrote": e.wrote,
+                        }
+                        for e in self._stored(client, known)
                     ],
                     "triggered": [
                         {
@@ -595,6 +667,7 @@ class FailsafeTimeout:
                     _int(path, "an armed entry's register", raw["register"], 0, U16),
                     _int(path, "an armed entry's expected", raw["expected"], 0, U32),
                     _hex(path, "an armed entry's frame", raw["frame"]),
+                    _bool(path, "an armed entry's wrote", raw["wrote"]),
                 )
                 arm = p.Arm(
                     entry=entry.number,

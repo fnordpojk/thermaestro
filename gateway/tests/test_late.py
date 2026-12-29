@@ -265,7 +265,7 @@ def test_the_only_session_there_is_has_none_before_it() -> None:
 def back_during_the_read(*, client: bytes | None = None) -> tuple[Control, Pump, Client]:
     """Offline for its timeout, its entry's read taken by the pump, and back before the answer."""
     control = make()
-    Client(control, A, 0, asking(300)).send(arm(0), 1 * S)
+    Client(control, A, 0, asking(300)).changes(arm(0), 1 * S)
     pump = Pump(control, {OFFSET: SET})
     control.tick(302 * S)
     kwargs = {} if client is None else {"client": client}
@@ -386,7 +386,7 @@ def test_the_entry_itself_says_whether_it_is_being_triggered(ask: str) -> None:
 @pytest.mark.parametrize("ask", ASKS)
 def test_an_entry_never_triggered_is_granted_at_once(ask: str) -> None:
     control = make()
-    Client(control, A, 0, asking(300)).send(arm(0), 1 * S)
+    Client(control, A, 0, asking(300)).changes(arm(0), 1 * S)
     back = Client(control, B, 100 * S, asking(300))
     (answer,) = back.send(ASKS[ask](), 101 * S)
     assert isinstance(answer, p.Armed)
@@ -397,8 +397,8 @@ def test_an_entry_waiting_its_turn_to_trigger_isnt_triggered_once_disarmed() -> 
     """The first of two is under way; the second, answered as disarmed, never writes."""
     control = make()
     first = Client(control, A, 0, asking(300))
-    first.send(arm(0), 1 * S)
-    first.send(arm(1, 47012, 5, 9), 1 * S)
+    first.changes(arm(0), 1 * S)
+    first.changes(arm(1, 47012, 5, 9), 1 * S)
     pump = Pump(control, {OFFSET: SET, 47012: 5})
     control.tick(302 * S)
     back = Client(control, B, 303 * S, asking(300))

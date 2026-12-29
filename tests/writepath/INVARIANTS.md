@@ -78,13 +78,18 @@ The gateway in it does what `gateway/tests/test_late.py` and `test_power_loss.py
 - **Against `delivery.py`:** it learns what the model learns, in everything the model can come to know. That finds where the two differ, and never what both leave out.
 - **On a device by itself (`loop.py`):** the function decides what is sent, everything it lets through is done, and the register, the gateway's entries and whose each value is are the judge. There is no second description of the rules to agree with. It has what `delivery.py` lacks: several entries for one register, one change after another, a restoration by steps, blocks and their protection, and requests that make no sense.
 
-## The gateway's own restoration: an exception to I6
+## The gateway's own restoration, and the same number: exceptions to I6
 
-A change made at the device's own display **between the gateway's own reading and its write** may be written over without anyone being told. So may the same number set there **in the seconds before Thermaestro's own change**, which is later restored as if Thermaestro's. The household has accepted this, and nothing wider.
+A change made at the device's own display **between the gateway's own reading and its write** may be written over without anyone being told. So may the same number set there **in the seconds before Thermaestro's own change**, which is later restored as if Thermaestro's. The household has accepted this.
 
 - **A few seconds are at most 5,** from when the device is handed the gateway's read request until it is handed the write. After that the gateway reads again. Tested in both gateways, at the limit and past it.
 - A gateway without that limit isn't covered.
 - The search (`run.py`) excuses nothing by it, and `loop.py` leaves that moment out.
+
+**Someone sets the very number of Thermaestro's, where Thermaestro's is there or was just lost,** and nothing can tell the two apart: they choose the number that is there already; or set another and then that one, with no reading in between; or Thermaestro's own was lost or not kept, and they set its number before the next reading. Later it is restored as if it were Thermaestro's, or changed by it once more and then restored. The household has accepted this too, for as long as Thermaestro has the setting changed, and nothing wider.
+
+- **It holds only where nobody could have known.** The gateway restores nothing unless the last write it passed on to the register was a request of the entry's own client, of the entry's value. Tested in both gateways. One that doesn't look at that isn't covered.
+- `loop.py` names each way it comes about, and the tests hold those names to a list.
 
 ## What the models leave out
 
@@ -97,7 +102,8 @@ Agreement between code and model says nothing of what neither has. This is what 
 | Thermaestro killed at any moment, any number of times | represented | represented |
 | Storage failing, and killed then | represented | **excluded**: what it knows is stored |
 | The gateway losing power, or its file | represented | represented |
-| The gateway failing to store | represented | **excluded** |
+| The gateway failing to store | represented | simplified: what it has just passed on may be lost with a loss of power. That storing fails for longer is **excluded** |
+| Whose the last write was that the gateway passed on, by which it restores | **excluded**: it restores whatever has the number, so more than it does | represented |
 | An answer lost; accepted, and not kept | represented | represented |
 | "Refused" when it was carried out | excluded (A2) | excluded (A2) |
 | Several values of Thermaestro's on one register, with an entry each | **excluded**: one value | represented: two, and a step between |
@@ -159,9 +165,8 @@ Two different things, and a report has to give both: **what a model has** (above
 - Someone changes it between the gateway's own reading and its restoration: the exception above.
 - A person says that a value is Thermaestro's, and it isn't.
 - A block the household has set is released for the minimum temperature or a pause, if Thermaestro had activated the same one and nothing that was read or told has shown it to end. The household has accepted this.
-- **Someone sets the very number of Thermaestro's, and nothing tells the two apart.** Later it is restored as if it were Thermaestro's, or changed by it once more and then restored. Only part of that is the exception above. The rest **is open, and holds a release up** until it is prevented or accepted:
-  - *Thermaestro's own isn't there:* the entry is armed, but Thermaestro is gone before its change is sent, or right after restoring it; or the gateway has restored it, couldn't store that and lost power. Then someone sets that number. The gateway could tell, if it restored only what the last write it passed on had set: tried in `loop.py`, not in any gateway.
-  - *Set since:* after Thermaestro's change, someone sets the register to another value and back before it is read, or sets the number that is there already; or Thermaestro's own was lost or not kept, and someone sets its number before the next reading. Nothing on the device shows it.
+- Someone sets the very number of Thermaestro's where that is, or was just lost: the exception above.
+- **The gateway passes on a write that replaces Thermaestro's value, loses power before it has stored that, and someone sets Thermaestro's number then.** It is restored as if it were Thermaestro's. **This is open, and holds a release up** until it is prevented or accepted. Usually storing takes a moment. While the gateway's storage fails, it lasts until that works again.
 
 ## The files
 

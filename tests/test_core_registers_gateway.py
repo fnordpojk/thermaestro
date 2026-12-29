@@ -32,9 +32,13 @@ def lasting() -> p.Option:
 
 
 class Both:
-    """Thermaestro's record, and the gateway it speaks to. Entry `n` is for `values[n]`."""
+    """Thermaestro's record, and the gateway it speaks to. Entry `n` is for `values[n]`. The pump
+    takes the first change, and the second unless it `holds` the first after it: it refused the
+    second then, or, by `second`, accepted it and didn't keep it."""
 
-    def __init__(self, state: Path, values: tuple[int, int]) -> None:
+    def __init__(
+        self, state: Path, values: tuple[int, int], holds: int, second: Word | None = None
+    ) -> None:
         self.state, self.outcomes = state, dict[int, Outcome]()
         self.control = make(state)
         self.pump = Pump(self.control, {OFFSET: FOUND})
@@ -46,19 +50,32 @@ class Both:
             assert isinstance(said, p.Armed)
             assert said.result == p.ArmResult.ARMED
             self.record = after(self.record, r.Armed(n))
+        word = second or (Word.ACCEPTED if holds == SECOND else Word.REFUSED)
         for n, value in enumerate((FIRST, SECOND)):
             at = float(2 * n + 1)
+            self.pump.refuses = n == 1 and word is Word.REFUSED
+            self.writes(value, 10 + n)
             self.record = after(
                 self.record,
                 r.Reserved(f"{n}", By.SETTING, value, "offset"),
                 r.HandedOver(f"{n}"),
-                r.Answered(f"{n}", Word.ACCEPTED, at),
+                r.Answered(f"{n}", word if n else Word.ACCEPTED, at),
                 *([r.Read(value, at + 0.5)] if n == 0 else []),
             )
-
-    def one_is_triggered(self, holds: int, *, answers: bool) -> None:
-        """The first of them, as Thermaestro is silent."""
+        self.pump.refuses = False
         self.pump.registers[OFFSET] = holds
+
+    def writes(self, value: int, at_us: int) -> None:
+        """A request of this client's, Thermaestro's own or a person's."""
+        frame = nibe.write_request(OFFSET, value)
+        asked = p.Request(
+            address=nibe.MODBUS40, token=nibe.WRITE_TOKEN, frame=frame, id=1000 + at_us % 1000
+        )
+        self.client.send(asked, at_us)
+        self.pump.cycle(at_us)
+
+    def one_is_triggered(self, *, answers: bool) -> None:
+        """The first of them, as Thermaestro is silent."""
         self.control.tick(301 * S)
         if answers:
             self.pump.cycle(302 * S)
@@ -110,8 +127,8 @@ CASES = [
 def test_the_other_entry_stands_and_a_person_cant_have_its_value(
     tmp_path: Path, values: tuple[int, int], holds: int, answers: bool, outcome: Outcome
 ) -> None:
-    both = Both(tmp_path / "failsafe.json", values)
-    both.one_is_triggered(holds, answers=answers)
+    both = Both(tmp_path / "failsafe.json", values, holds)
+    both.one_is_triggered(answers=answers)
     both.comes_back(power_lost=True)
     assert both.outcomes == {0: outcome}
     both.acknowledges(0)
@@ -123,7 +140,7 @@ def test_the_other_entry_stands_and_a_person_cant_have_its_value(
         learn(record, r.Reserved("p", By.PERSON, values[1]))
 
     # It is as well: the gateway would undo it.
-    both.pump.registers[OFFSET] = values[1]
+    both.writes(values[1], both.now_us + 1)
     both.pump.writes.clear()
     start = both.now_us + 301 * S
     both.pump.run(start, start + 20 * S)
@@ -135,8 +152,8 @@ def test_while_the_gateway_is_at_the_other_nothing_is_sent(
     tmp_path: Path, values: tuple[int, int], holds: int, answers: bool, outcome: Outcome
 ) -> None:
     """It counts none as armed then, and has said nothing of that one yet."""
-    both = Both(tmp_path / "failsafe.json", values)
-    both.one_is_triggered(holds, answers=answers)
+    both = Both(tmp_path / "failsafe.json", values, holds)
+    both.one_is_triggered(answers=answers)
     both.comes_back(power_lost=False)
     assert both.outcomes == {0: outcome}
     both.acknowledges(0)
@@ -148,8 +165,8 @@ def test_while_the_gateway_is_at_the_other_nothing_is_sent(
 
 
 def test_started_again_in_between_it_is_the_same(tmp_path: Path) -> None:
-    both = Both(tmp_path / "failsafe.json", (FIRST, SECOND))
-    both.one_is_triggered(SECOND, answers=True)
+    both = Both(tmp_path / "failsafe.json", (FIRST, SECOND), SECOND)
+    both.one_is_triggered(answers=True)
     both.record = after(both.record, r.Started(390))
     both.comes_back(power_lost=True)
     both.acknowledges(0)
@@ -157,3 +174,19 @@ def test_started_again_in_between_it_is_the_same(tmp_path: Path) -> None:
     assert record.owed is not None
     assert record.owed.ours == {SECOND}
     after(record, r.Reserved("z", By.RESTORE, FOUND))
+
+
+def test_one_that_wasnt_kept_leaves_the_earlier_one_to_a_person(tmp_path: Path) -> None:
+    """The pump accepted the second and holds the first: the gateway can't tell that from someone
+    who chose the first since. It restores nothing, and a person is asked."""
+    both = Both(tmp_path / "failsafe.json", (FIRST, SECOND), FIRST, Word.ACCEPTED)
+    both.pump.writes.clear()
+    both.one_is_triggered(answers=True)
+    both.comes_back(power_lost=False)
+    both.pump.run(both.now_us + 1, both.now_us + 5 * S)
+    assert both.outcomes == {0: Outcome.UNCLEAR}
+    assert both.pump.writes == []
+    assert both.pump.registers[OFFSET] == FIRST
+    assert both.record.ask
+    assert both.record.owed is not None
+    assert FIRST in both.record.owed.ours

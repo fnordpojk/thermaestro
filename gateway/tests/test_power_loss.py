@@ -80,7 +80,7 @@ def told_now(control: Control) -> tuple[int, int]:
 
 def restored(control: Control) -> Client:
     """Its entry triggered, and the client back to hear of it."""
-    Client(control, A, 0, asking(300)).send(arm(), 1 * S)
+    Client(control, A, 0, asking(300)).changes(arm(), 1 * S)
     Pump(control, {OFFSET: SET}).run(302 * S, 304 * S)
     return Client(control, A, 310 * S, asking(300))
 
@@ -92,7 +92,7 @@ def test_a_disarmed_entry_doesnt_come_back(state: Path) -> None:
     """A person chooses the very value the entry was armed for, once it is disarmed."""
     control = make(state)
     client = Client(control, A, 0, asking())
-    client.send(arm(), 1 * S)
+    client.changes(arm(), 1 * S)
     assert answered(client, p.Disarm(id=20, entry=0), 2 * S)[0] == p.ArmResult.DISARMED
     pump = Pump(control, {OFFSET: FOUND})
     writes(client, SET, 3 * S)
@@ -105,13 +105,13 @@ def test_a_disarmed_entry_doesnt_come_back(state: Path) -> None:
 def test_nor_after_the_gateway_was_stopped_or_ten_minutes_passed(state: Path) -> None:
     control = make(state)
     client = Client(control, A, 0, asking())
-    client.send(arm(), 1 * S)
+    client.changes(arm(), 1 * S)
     client.send(p.Disarm(id=20, entry=0), 2 * S)
     control.shutdown(3 * S)
     assert told(Client(make(state), A, 0, asking())) == (0, 0, [])
     control = make(state)
     client = Client(control, A, 0, asking())
-    client.send(arm(), 1 * S)
+    client.changes(arm(), 1 * S)
     client.send(p.Disarm(id=20, entry=0), 2 * S)
     control.tick(602 * S)
     assert told(Client(make(state), A, 0, asking())) == (0, 0, [])
@@ -128,12 +128,12 @@ def test_an_acknowledged_report_doesnt_come_back(state: Path) -> None:
 def test_an_entry_armed_after_it_takes_the_acknowledgment_along(state: Path) -> None:
     client = restored(make(state))
     client.send(p.AckTriggered(id=21, entry=0), 311 * S)
-    client.send(arm(1, OTHER), 312 * S)
+    client.changes(arm(1, OTHER), 312 * S)
     assert told(Client(make(state), A, 0, asking())) == (1, 0, [])
 
 
 def test_a_granted_timeout_is_kept(state: Path) -> None:
-    Client(make(state), A, 0, asking(300)).send(arm(), 1 * S)
+    Client(make(state), A, 0, asking(300)).changes(arm(), 1 * S)
     longer = Client(make(state), A, 0, asking(7200))
     option = p.find(longer.welcome.options, p.Tag.FAILSAFE)
     assert option is not None
@@ -158,7 +158,7 @@ def test_what_cant_be_stored_isnt_confirmed(
     control = make(state)
     if what == "disarm":
         client = Client(control, A, 0, asking(), LASTING)
-        client.send(arm(), 1 * S)
+        client.changes(arm(), 1 * S)
     else:
         client = restored(control)
     full(monkeypatch)
@@ -173,7 +173,7 @@ def test_a_timeout_that_cant_be_stored_isnt_granted(
 ) -> None:
     """The one before goes on, and is what the client is told."""
     control = make(state)
-    Client(control, A, 0, asking(300)).send(arm(), 1 * S)
+    Client(control, A, 0, asking(300)).changes(arm(), 1 * S)
     full(monkeypatch)
     option = p.find(Client(control, A, 2 * S, asking(7200)).welcome.options, p.Tag.FAILSAFE)
     assert option is not None
@@ -182,7 +182,7 @@ def test_a_timeout_that_cant_be_stored_isnt_granted(
 
 def test_and_isnt_what_the_gateway_goes_by(state: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     control = make(state)
-    Client(control, A, 0, asking(300), lease(20)).send(arm(), 1 * S)
+    Client(control, A, 0, asking(300), lease(20)).changes(arm(), 1 * S)
     full(monkeypatch)
     Client(control, A, 2 * S, asking(7200), lease(20))
     pump = Pump(control, {OFFSET: SET})
@@ -195,7 +195,7 @@ def test_what_couldnt_be_stored_is_tried_again_soon(
 ) -> None:
     """The outcome of a restore: until it is on the disk, a loss of power has it done again."""
     control = make(state)
-    Client(control, A, 0, asking(300)).send(arm(), 1 * S)
+    Client(control, A, 0, asking(300)).changes(arm(), 1 * S)
     with monkeypatch.context() as during:
         full(during)
         Pump(control, {OFFSET: SET}).run(302 * S, 304 * S)
@@ -209,7 +209,7 @@ def test_a_restore_that_couldnt_be_stored_isnt_done_again_once_acknowledged(
     """The entry is still armed on the disk. Once the client has been told that its report is gone,
     a person's choice of the same value isn't to be undone."""
     control = make(state)
-    Client(control, A, 0, asking(300)).send(arm(), 1 * S)
+    Client(control, A, 0, asking(300)).changes(arm(), 1 * S)
     with monkeypatch.context() as during:
         full(during)
         Pump(control, {OFFSET: SET}).run(302 * S, 304 * S)
@@ -259,8 +259,8 @@ def test_and_isnt_once_it_is_disarmed(state: Path, monkeypatch: pytest.MonkeyPat
 def with_only(entry: int, state: Path) -> Client:
     """Two were armed, and one is gone with nothing said of it."""
     client = Client(make(state), A, 0, asking())
-    client.send(arm(0), 1 * S)
-    client.send(arm(1, OTHER), 1 * S)
+    client.changes(arm(0), 1 * S)
+    client.changes(arm(1, OTHER), 1 * S)
     client.send(p.Disarm(id=20, entry=1 - entry), 2 * S)
     client.control.shutdown(3 * S)
     return Client(make(state), A, 0, asking())
@@ -285,8 +285,8 @@ def test_that_all_are_there_or_none_is_told(tmp_path: Path) -> None:
     know of."""
     control = make(tmp_path / "all.json")
     client = Client(control, A, 0, asking())
-    client.send(arm(0), 1 * S)
-    client.send(arm(1, OTHER), 1 * S)
+    client.changes(arm(0), 1 * S)
+    client.changes(arm(1, OTHER), 1 * S)
     assert told(Client(make(tmp_path / "all.json"), A, 0, asking()))[0] == 2
     assert told(Client(make(tmp_path / "none.json"), A, 0, asking()))[0] == 0
 
@@ -304,7 +304,7 @@ def test_it_restores_only_once_the_clients_sessions_are_over(held_up: bool) -> N
     where the gateway stood still until then."""
     control = make()
     client = Client(control, A, 0, asking(300), lease(20))
-    client.send(arm(), 1 * S)
+    client.changes(arm(), 1 * S)
     for t in (302,) if held_up else range(2, 303):
         control.tick(t * S)
     pump = Pump(control, {OFFSET: SET})
@@ -317,7 +317,7 @@ def test_it_restores_only_once_the_clients_sessions_are_over(held_up: bool) -> N
 def test_with_a_longer_lease_it_restores_while_one_lasts() -> None:
     control = make()
     client = Client(control, A, 0, asking(300), lease(600))
-    client.send(arm(), 1 * S)
+    client.changes(arm(), 1 * S)
     control.tick(302 * S)
     pump = Pump(control, {OFFSET: SET})
     writes(client, 7, 303 * S)
@@ -331,7 +331,7 @@ def test_with_a_longer_lease_it_restores_while_one_lasts() -> None:
 def restoring() -> tuple[Control, Pump, Client]:
     """Another client is there, and the entry's register is about to be read."""
     control = make()
-    Client(control, A, 0, asking(300), lease(20)).send(arm(), 1 * S)
+    Client(control, A, 0, asking(300), lease(20)).changes(arm(), 1 * S)
     control.tick(302 * S)
     return control, Pump(control, {OFFSET: SET}), Client(control, B, 303 * S, client=RIG)
 
@@ -445,7 +445,7 @@ def test_nor_one_that_passed_while_the_pump_was_being_asked(
 def test_nor_one_the_pump_took_before_and_does_only_after(answered: bool) -> None:
     """Until it is answered, or given up on, it may still be about to change the register."""
     control = make()
-    Client(control, A, 0, asking(300), lease(20)).send(arm(), 1 * S)
+    Client(control, A, 0, asking(300), lease(20)).changes(arm(), 1 * S)
     pump = Pump(control, {OFFSET: SET})
     writes(Client(control, B, 300 * S, client=RIG), 7, 300 * S)
     takes(control, nibe.WRITE_TOKEN, 300 * S + 500_000)

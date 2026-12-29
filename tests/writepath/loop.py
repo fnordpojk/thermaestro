@@ -71,6 +71,9 @@ class Entry(NamedTuple):
     """armed, reading, writing, or what came of it: an `Outcome`'s value."""
     earlier: int = 0
     """What was read since it was triggered (`AT`)."""
+    wrote: bool = False
+    """What the gateway remembers: the last write it passed on to the register, and that wasn't
+    refused, was its client's, of this value. Only then does it restore it."""
 
     @property
     def done(self) -> bool:
@@ -103,11 +106,12 @@ class World(NamedTuple):
     """It was read, or told, that no value of Thermaestro's was there since the device accepted
     it. Until then a block may be released for the household's sake, whoever's it is by now."""
     sent: int | None = None
-    """The last write the gateway passed on to it. None: someone else's."""
+    """The last write the gateway passed on to it, whatever it remembers. None: someone else's."""
     came: bool = False
     """Its present change has been there."""
     bare: bool = False
-    """The gateway has done its part, or has lost its entries, or is not to restore it."""
+    """The gateway has done its part, or has lost its entries, or is not to restore it, or can't
+    tell whose it is."""
     others: int = 0
     persons: int = 0
 
@@ -130,14 +134,14 @@ class Rules:
         block: bool = False,
         guarded: bool = True,
         steps: bool = False,
-        last_writer: bool = False,
+        remembers: bool = True,
     ) -> None:
         self.learn, self.values = learn, values
         self.others, self.persons = others, persons
         """How often someone else changes it, and a person through Thermaestro."""
         self.block, self.guarded, self.by_steps = block, guarded, steps
-        self.last_writer = last_writer
-        """The gateway restores only what the last write it passed on has set."""
+        self.remembers = remembers
+        """The gateway restores only what the last write it passed on has set (`Entry.wrote`)."""
         self.unknowable = set[str]()
         """How somebody's value was written over though nobody could have known."""
 
@@ -169,13 +173,22 @@ class Rules:
             return
         value, by = w.coming
         after = w._replace(coming=None)
-        passed = after._replace(sent=value)
-        for word, kept in ((Word.ACCEPTED, True), (Word.ACCEPTED, False), (Word.REFUSED, False)):
-            same = by is By.PERSON and value == w.holds and word is Word.ACCEPTED
+        for kept in (True, False):
+            same = by is By.PERSON and value == w.holds
             # What a person asks for is there then, whether it was kept or was there already.
-            then = self._applied(passed, value, by) if kept or same else passed
-            name = "accepts and does" if kept else f"{word.value}, and doesn't do"
-            yield f"the device {name} {value}", then._replace(answer=(word, 0))
+            then = self._applied(after, value, by) if kept or same else after
+            name = "accepts and does" if kept else "accepted, and doesn't do"
+            answered = _passed(then, value)._replace(answer=(Word.ACCEPTED, 0))
+            yield f"the device {name} {value}", answered
+            if w.entries:
+                lost = then._replace(sent=value, linked=False, answer=None)
+                lost = lost._replace(bare=not _covered(lost))
+                yield f"the device {name} {value}, and the gateway loses power first", lost
+        # Then it has set nothing, and what was there before still is.
+        yield (
+            f"the device refused, and doesn't do {value}",
+            after._replace(answer=(Word.REFUSED, 0)),
+        )
         yield f"{value} never reaches it", after
 
     def _applied(self, w: World, value: int, by: By) -> World:
@@ -209,17 +222,19 @@ class Rules:
                 yield f"the gateway triggers {e.id}", _entry(w, e, state="reading")
             if e.state == "reading":
                 state = "writing" if w.holds == e.value else Outcome.SKIPPED.value
-                if self.last_writer and state == "writing" and w.sent != e.value:
+                if self.remembers and state == "writing" and not e.wrote:
                     state = Outcome.UNCLEAR.value  # not "skipped": it may be Thermaestro's
                 yield f"the gateway reads for {e.id}", _entry(w, e, state=state)
                 unclear = _entry(w, e, state=Outcome.UNCLEAR.value)
                 yield f"the gateway hears no answer for {e.id}", unclear
             if e.state == "writing":
                 for kept in (True, False):
-                    then = (self._restored(w, e) if kept else w)._replace(sent=e.restore)
+                    then = self._restored(w, e) if kept else w
                     for outcome in (Outcome.RESTORED, Outcome.UNCLEAR):
                         name = f"the gateway writes for {e.id}, {kept=}: {outcome.value}"
-                        yield name, _entry(then, e, state=outcome.value)
+                        yield name, _entry(_passed(then, e.restore), e, state=outcome.value)
+                    lost = _entry(then._replace(sent=e.restore, linked=False), e, state="armed")
+                    yield f"the gateway writes for {e.id}, {kept=}, and loses power first", lost
         if not w.entries:
             return
         off = w._replace(linked=False, coming=None)
@@ -232,7 +247,11 @@ class Rules:
 
     def _restored(self, w: World, e: Entry) -> World:
         if w.whose != "Thermaestro's":
-            since = "set since" if w.sent == e.value else "Thermaestro's wasn't sent last"
+            since = "Thermaestro's wasn't sent last"
+            if w.sent == e.value:
+                since = "set since"
+            elif e.wrote:
+                since = "it lost power before storing its write"
             self.unknowable.add(f"restored by the gateway: the same number, {since}")
         return w._replace(holds=e.restore, whose=w.base[1])
 
@@ -250,7 +269,7 @@ class Rules:
             if w.alive and w.linked and value != FIRST:
                 for kept in (True, False):
                     seen = changed if kept else w._replace(others=w.others + 1)
-                    seen = seen._replace(untold=frozenset(), sent=None)
+                    seen = _passed(seen._replace(untold=frozenset()), None)
                     name = f"someone writes {value} through the route, {kept=}"
                     yield name, self.told(seen, Written(value, NOW, NOW))
 
@@ -339,8 +358,9 @@ class Rules:
                 for name, asked in self._tries(f"arms {id}", w, Arming(id, value, restore)):
                     yield f"{name}, and nothing comes of it", asked
                     if present is None or present.state == "armed":
-                        after = asked._replace(entries=(*_but(w, id), wish))
-                        after = after._replace(bare=w.bare and w.holds != value)
+                        # The same one again: it remembers what it did of it.
+                        wrote = present is not None and present.wrote
+                        after = asked._replace(entries=(*_but(w, id), wish._replace(wrote=wrote)))
                         yield f"{name}, and it isn't heard", after
                         yield name, self.told(after, Armed(id))
             for name, asked in self._tries(f"disarms {id}", w, Disarming(id)):
@@ -448,6 +468,20 @@ def _entry(w: World, e: Entry, *, state: str) -> World:
     return w._replace(entries=entries, bare=w.bare or after.done)
 
 
+def _passed(w: World, value: int | None) -> World:
+    """The gateway has passed on this write (None: someone else's), and has stored that."""
+    entries = tuple(e._replace(wrote=e.value == value) for e in w.entries)
+    after = w._replace(sent=value, entries=entries)
+    # What was written wasn't kept, and Thermaestro's from before is there yet: the gateway can't
+    # tell that from the same number set by someone else.
+    return after._replace(bare=not _covered(after) and w.holds != value)
+
+
+def _covered(w: World) -> bool:
+    """The gateway would restore it."""
+    return any(e.wrote and e.value == w.holds and e.restore == w.base[0] for e in w.entries)
+
+
 def _but(w: World, id: int) -> tuple[Entry, ...]:
     return tuple(e for e in w.entries if e.id != id)
 
@@ -466,8 +500,7 @@ def wrong(w: World, *, guarded: bool = True) -> str | None:
     held = {(x.id, x.value, x.restore) for x in record.entries}
     if any((e.id, e.value, e.restore) not in held for e in w.entries):
         return "the gateway has an entry that isn't stored"
-    covered = any(e.value == w.holds and e.restore == w.base[0] for e in w.entries)
-    if guarded and not w.bare and w.whose == "Thermaestro's" and not covered:
+    if guarded and not w.bare and w.whose == "Thermaestro's" and not _covered(w):
         return "the gateway wouldn't restore it"
     return None
 

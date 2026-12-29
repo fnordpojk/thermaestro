@@ -75,6 +75,18 @@ class Client:
         out = self.control.handle(p.encode(msg, key=self.key, seq=self.seq), self.addr, now_us)
         return [p.decode(d).message for to, d in out if to == self.addr]
 
+    def changes(self, msg: p.Arm, now_us: int) -> list[p.Message]:
+        """An entry is armed, and then its value written, and answered."""
+        out = self.send(msg, now_us)
+        if isinstance(out[0], p.Armed) and out[0].result == p.ArmResult.ARMED:
+            frame = nibe.write_request(msg.register, msg.expected)
+            self.send(
+                p.Request(address=nibe.MODBUS40, token=nibe.WRITE_TOKEN, frame=frame, id=9000),
+                now_us,
+            )
+            Pump(self.control, {}).cycle(now_us, (nibe.WRITE_TOKEN,))
+        return out
+
 
 def asking(seconds: int = 900, entries: int = 16) -> p.Option:
     return p.Option.pack(p.Tag.FAILSAFE, seconds, entries, 0, 0)
@@ -105,6 +117,10 @@ class Pump:
         self.writes: list[tuple[int, int]] = []
         self.sent: list[tuple[tuple[str, int], bytes]] = []
         """What the gateway sent the clients meanwhile."""
+        self.refuses = False
+        """It says no to a write, and doesn't do it."""
+        self.silent = False
+        """It takes a request, and doesn't answer it."""
 
     def cycle(
         self, now_us: int, tokens: tuple[int, ...] = (nibe.READ_TOKEN, nibe.WRITE_TOKEN)
@@ -124,7 +140,7 @@ class Pump:
                     t_reply_us=now_us if reply else None,
                 )
             )
-            if reply is None:
+            if reply is None or self.silent:
                 continue
             register = int.from_bytes(reply.frame[3:5], "little")
             if token == nibe.READ_TOKEN:
@@ -134,19 +150,26 @@ class Pump:
                 )
             else:
                 value = int.from_bytes(reply.frame[5:9], "little") & 0xFFFF
-                self.registers[register] = value
-                self.writes.append((register, value))
-                answer = telegram(nibe.WRITE_ANSWER, b"\x01")
-            self.sent += self.control.on_exchange(
-                Exchange(
-                    data=answer + b"\x06",
-                    kind=p.FrameKind.TO_GATEWAY,
-                    telegram=nibe.parse_telegram(answer),
-                    reply=None,
-                    trailer=nibe.ACK,
-                    t_complete_us=now_us + 1000,
-                )
+                if not self.refuses:
+                    self.registers[register] = value
+                    self.writes.append((register, value))
+                answer = telegram(nibe.WRITE_ANSWER, b"\x00" if self.refuses else b"\x01")
+            self._said(answer, now_us + 1000)
+
+    def says(self, command: int, payload: bytes, now_us: int) -> None:
+        self._said(telegram(command, payload), now_us)
+
+    def _said(self, answer: bytes, now_us: int) -> None:
+        self.sent += self.control.on_exchange(
+            Exchange(
+                data=answer + b"\x06",
+                kind=p.FrameKind.TO_GATEWAY,
+                telegram=nibe.parse_telegram(answer),
+                reply=None,
+                trailer=nibe.ACK,
+                t_complete_us=now_us,
             )
+        )
 
     def answer(self, read: Reply, taken_us: int, answered_us: int) -> None:
         """The pump takes this read, and answers it only later."""
@@ -189,7 +212,7 @@ def test_granted_only_with_a_key_and_when_asked() -> None:
     assert p.Feature.FAILSAFE in p.Feature(features.as_int())
     plain = Client(control, B, 0)
     assert p.find(plain.welcome.options, p.Tag.FAILSAFE) is None
-    (refused,) = plain.send(arm(), 1)
+    (refused,) = plain.changes(arm(), 1)
     assert isinstance(refused, p.Armed)
     assert (refused.result, refused.detail) == (p.ArmResult.REFUSED, p.ArmRefusal.NOT_GRANTED)
     keyless = make(psk=None)
@@ -220,7 +243,7 @@ def test_what_arm_refuses() -> None:
         (answer,) = client.send(msg, 1)
         assert isinstance(answer, p.Armed)
         assert (answer.result, answer.detail) == (p.ArmResult.REFUSED, why)
-    (armed,) = client.send(arm(), 2)
+    (armed,) = client.changes(arm(), 2)
     assert isinstance(armed, p.Armed)
     assert armed.result == p.ArmResult.ARMED
 
@@ -228,7 +251,7 @@ def test_what_arm_refuses() -> None:
 def test_an_offline_client_has_its_change_restored_and_hears_of_it() -> None:
     control = make()
     client = Client(control, A, 0, asking())
-    client.send(arm(), 1 * S)
+    client.changes(arm(), 1 * S)
     pump = Pump(control, {OFFSET: SET})
     pump.run(2 * S, 899 * S, step_us=60 * S)
     assert pump.writes == []  # still within its silence
@@ -258,7 +281,7 @@ def test_an_offline_client_has_its_change_restored_and_hears_of_it() -> None:
 def test_a_change_made_by_someone_else_is_never_written_over() -> None:
     control = make()
     client = Client(control, A, 0, asking())
-    client.send(arm(), 1 * S)
+    client.changes(arm(), 1 * S)
     pump = Pump(control, {OFFSET: 0x0001})  # set to +1 at the pump while Thermaestro was away
     pump.run(901 * S, 910 * S)
     assert pump.writes == []
@@ -271,7 +294,7 @@ def test_a_change_made_by_someone_else_is_never_written_over() -> None:
 def test_any_message_from_the_client_keeps_it_from_triggering_and_disarm_ends_it() -> None:
     control = make()
     client = Client(control, A, 0, asking(), LASTING)
-    client.send(arm(), 1 * S)
+    client.changes(arm(), 1 * S)
     pump = Pump(control, {OFFSET: SET})
     for t in range(500, 3000, 500):
         client.send(p.Keepalive(), t * S)
@@ -285,8 +308,8 @@ def test_any_message_from_the_client_keeps_it_from_triggering_and_disarm_ends_it
 def test_a_client_back_meanwhile_stops_the_triggering_after_the_entry_under_way() -> None:
     control = make()
     client = Client(control, A, 0, asking())
-    client.send(arm(0), 1 * S)
-    client.send(arm(1, register=47376, expected=0xFF6A, put=0x0096), 1 * S)
+    client.changes(arm(0), 1 * S)
+    client.changes(arm(1, register=47376, expected=0xFF6A, put=0x0096), 1 * S)
     pump = Pump(control, {OFFSET: SET, 47376: 0xFF6A})
     control.tick(901 * S)  # entry 0's read is queued
     back = Client(control, A, 901 * S + 1, asking())
@@ -300,7 +323,7 @@ def test_an_entry_keeps_its_number_until_its_outcome_is_acknowledged() -> None:
     """Being triggered, or triggered and not acknowledged, an entry is neither armed anew nor
     disarmed: a report for it is always for what the client armed last."""
     control = make()
-    Client(control, A, 0, asking(300)).send(arm(0), 1 * S)
+    Client(control, A, 0, asking(300)).changes(arm(0), 1 * S)
     pump = Pump(control, {OFFSET: SET})
     control.tick(302 * S)  # offline: its read is queued
     back = Client(control, A, 302 * S + 1, asking(300))
@@ -310,13 +333,13 @@ def test_an_entry_keeps_its_number_until_its_outcome_is_acknowledged() -> None:
         assert (answer.result, answer.detail) == (p.ArmResult.REFUSED, p.ArmRefusal.TRIGGERED)
     pump.run(304 * S, 310 * S)
     assert pump.writes == [(OFFSET, FOUND)]  # the triggering under way, as it was armed
-    (answer,) = back.send(arm(0, expected=0x0003), 311 * S)
+    (answer,) = back.changes(arm(0, expected=0x0003), 311 * S)
     assert isinstance(answer, p.Armed)
     assert (answer.result, answer.detail) == (p.ArmResult.REFUSED, p.ArmRefusal.TRIGGERED)
     (cleared,) = back.send(p.AckTriggered(id=21, entry=0), 312 * S)
     assert isinstance(cleared, p.Armed)
     assert cleared.result == p.ArmResult.DISARMED
-    (armed,) = back.send(arm(0, expected=0x0003), 313 * S)
+    (armed,) = back.changes(arm(0, expected=0x0003), 313 * S)
     assert isinstance(armed, p.Armed)
     assert armed.result == p.ArmResult.ARMED
 
@@ -325,7 +348,7 @@ def test_an_entry_that_fires_once_a_client_is_back_is_reported_at_once() -> None
     """The entry under way as a session starts isn't in its WELCOME: it is reported as it
     finishes, not only at the next one."""
     control = make()
-    Client(control, A, 0, asking(300)).send(arm(0), 1 * S)
+    Client(control, A, 0, asking(300)).changes(arm(0), 1 * S)
     pump = Pump(control, {OFFSET: 0x0001})  # set at the pump meanwhile
     control.tick(302 * S)  # its read is queued
     back = Client(control, A, 302 * S + 1, asking(300))
@@ -345,7 +368,7 @@ def saved(state: Path) -> dict[str, dict[str, object]]:
 def test_kept_through_a_restart_of_the_gateway(tmp_path: Path) -> None:
     state = tmp_path / "failsafe.json"
     control = make(state)
-    (armed,) = Client(control, A, 0, asking()).send(arm(), 1 * S)
+    (armed,) = Client(control, A, 0, asking()).changes(arm(), 1 * S)
     assert isinstance(armed, p.Armed)
     assert armed.result == p.ArmResult.ARMED
     # Saved before it was confirmed: the gateway may reboot right after, the client gone.
@@ -369,7 +392,7 @@ def test_kept_through_a_restart_of_the_gateway(tmp_path: Path) -> None:
 def test_stopping_mid_triggering_keeps_the_entry_armed(tmp_path: Path) -> None:
     state = tmp_path / "failsafe.json"
     control = make(state)
-    Client(control, A, 0, asking()).send(arm(), 1 * S)
+    Client(control, A, 0, asking()).changes(arm(), 1 * S)
     control.tick(901 * S)  # its read is queued
     control.shutdown(902 * S)
     stored = saved(state)[THERMAESTRO.hex()]["armed"]
@@ -382,7 +405,7 @@ def triggering_saved(tmp_path: Path, *, past_read: bool) -> tuple[Path, Pump]:
     tmp_path.mkdir(parents=True, exist_ok=True)
     state = tmp_path / "failsafe.json"
     control = make(state)
-    Client(control, A, 0, asking(300), LASTING).send(arm(), 299 * S)
+    Client(control, A, 0, asking(300), LASTING).changes(arm(), 299 * S)
     pump = Pump(control, {OFFSET: SET})
     control.tick(599 * S)  # the read is queued
     if past_read:
@@ -435,7 +458,7 @@ def test_not_offered_without_a_state_file() -> None:
     assert features is not None
     assert p.Feature.FAILSAFE not in p.Feature(features.as_int())
     assert p.Feature.AUTH in p.Feature(features.as_int())
-    (refused,) = client.send(arm(), 1 * S)
+    (refused,) = client.changes(arm(), 1 * S)
     assert isinstance(refused, p.Armed)
     assert (refused.result, refused.detail) == (p.ArmResult.REFUSED, p.ArmRefusal.NOT_GRANTED)
 
@@ -444,7 +467,7 @@ def test_granted_only_to_a_client_that_says_who_it_is() -> None:
     control = make()
     anonymous = Client(control, A, 0, asking(), client=None)
     assert p.find(anonymous.welcome.options, p.Tag.FAILSAFE) is None
-    (refused,) = anonymous.send(arm(), 1 * S)
+    (refused,) = anonymous.changes(arm(), 1 * S)
     assert isinstance(refused, p.Armed)
     assert (refused.result, refused.detail) == (p.ArmResult.REFUSED, p.ArmRefusal.NOT_GRANTED)
 
@@ -453,8 +476,8 @@ def test_two_clients_entries_of_one_number_are_each_their_own() -> None:
     control = make()
     thermaestro = Client(control, A, 0, asking())
     rig = Client(control, B, 0, asking(), client=RIG)
-    thermaestro.send(arm(0), 1 * S)
-    rig.send(arm(0, register=47376, expected=0xFF6A, put=0x0096), 2 * S)
+    thermaestro.changes(arm(0), 1 * S)
+    rig.changes(arm(0, register=47376, expected=0xFF6A, put=0x0096), 2 * S)
     rig.send(p.Disarm(id=30, entry=0), 3 * S)  # the test tool restores its own
     pump = Pump(control, {OFFSET: SET, 47376: 0xFF6A})
     pump.run(904 * S, 910 * S)
@@ -463,9 +486,9 @@ def test_two_clients_entries_of_one_number_are_each_their_own() -> None:
 
 def test_another_client_talking_doesnt_keep_an_offline_ones_entries_from_triggering() -> None:
     control = make()
-    Client(control, A, 0, asking()).send(arm(0), 1 * S)
+    Client(control, A, 0, asking()).changes(arm(0), 1 * S)
     rig = Client(control, B, 0, asking(), client=RIG)
-    rig.send(arm(0, register=47376, expected=0xFF6A, put=0x0096), 1 * S)
+    rig.changes(arm(0, register=47376, expected=0xFF6A, put=0x0096), 1 * S)
     pump = Pump(control, {OFFSET: SET, 47376: 0xFF6A})
     for t in range(60, 1200, 60):
         rig.send(p.Keepalive(), t * S)
@@ -476,7 +499,7 @@ def test_another_client_talking_doesnt_keep_an_offline_ones_entries_from_trigger
 def test_a_client_back_from_another_address_is_the_same_client() -> None:
     """A restart of Thermaestro binds another port: its entries are still its own."""
     control = make()
-    Client(control, A, 0, asking()).send(arm(0), 1 * S)
+    Client(control, A, 0, asking()).changes(arm(0), 1 * S)
     pump = Pump(control, {OFFSET: SET})
     back = Client(control, C, 600 * S, asking())
     option = p.find(back.welcome.options, p.Tag.FAILSAFE)
@@ -494,7 +517,7 @@ def test_a_client_back_from_another_address_is_the_same_client() -> None:
 
 def test_a_report_goes_to_its_own_client_only() -> None:
     control = make()
-    Client(control, A, 0, asking(300)).send(arm(0), 1 * S)
+    Client(control, A, 0, asking(300)).changes(arm(0), 1 * S)
     pump = Pump(control, {OFFSET: SET})
     rig = Client(control, B, 0, asking(), client=RIG)
     for t in range(60, 400, 60):
@@ -519,6 +542,7 @@ ENTRY = {
     "register": OFFSET,
     "expected": SET,
     "frame": nibe.write_request(OFFSET, FOUND).hex(),
+    "wrote": True,
 }
 REPORT = {"entry": 1, "outcome": int(p.TriggeredOutcome.RESTORED), "register": OFFSET, "read": SET}
 
@@ -660,7 +684,7 @@ def test_a_state_file_past_the_clients_held_for_is_kept_whole(tmp_path: Path) ->
         back = Client(control, ("192.0.2.10", 40000 + n), S, asking(), client=who)
         (report,) = back.after_welcome
         assert isinstance(report, p.Triggered)
-        (armed,) = back.send(arm(5), S + 1)  # it has its place already
+        (armed,) = back.changes(arm(5), S + 1)  # it has its place already
         assert isinstance(armed, p.Armed)
         assert armed.result == p.ArmResult.ARMED
         back.send(p.Bye(), S + 2)
@@ -682,6 +706,7 @@ def test_a_state_file_at_the_edges_is_loaded_and_its_reports_sent(tmp_path: Path
                 "register": top,
                 "expected": most,
                 "frame": nibe.write_request(top, 0).hex(),
+                "wrote": False,
             }
         ],
         "triggered": [{**REPORT, "entry": 0, "register": 0, "read": 0}],
@@ -714,7 +739,7 @@ def test_no_failsafe_for_a_client_past_those_held_for() -> None:
     control = make()
     for n in range(MAX_CLIENTS):
         held = Client(control, A, n * S, asking(), client=bytes([n] * 16))
-        held.send(arm(0), n * S + 1)
+        held.changes(arm(0), n * S + 1)
         held.send(p.Bye(), n * S + 2)
     late = Client(control, A, 10 * S, asking(), client=bytes([0xEE] * 16))
     assert p.find(late.welcome.options, p.Tag.FAILSAFE) is None
@@ -727,14 +752,14 @@ def test_an_arm_past_the_clients_held_for_is_refused() -> None:
     control = make()
     for n in range(MAX_CLIENTS - 1):
         held = Client(control, A, n * S, asking(), client=bytes([n] * 16))
-        held.send(arm(0), n * S + 1)
+        held.changes(arm(0), n * S + 1)
         held.send(p.Bye(), n * S + 2)
     first = Client(control, A, 10 * S, asking(), client=bytes([0xE0] * 16))
     second = Client(control, B, 10 * S, asking(), client=bytes([0xE1] * 16))
-    (armed,) = first.send(arm(0), 11 * S)
+    (armed,) = first.changes(arm(0), 11 * S)
     assert isinstance(armed, p.Armed)
     assert armed.result == p.ArmResult.ARMED
-    (refused,) = second.send(arm(0), 12 * S)
+    (refused,) = second.changes(arm(0), 12 * S)
     assert isinstance(refused, p.Armed)
     assert (refused.result, refused.detail) == (p.ArmResult.REFUSED, p.ArmRefusal.NO_ROOM)
 
@@ -749,9 +774,9 @@ def test_a_client_whose_entry_is_being_triggered_keeps_its_place(tmp_path: Path)
     leaving = Client(control, ("192.0.2.20", 2), 0, asking(300), client=offline)
     for n in range(MAX_CLIENTS - 1):
         held = Client(control, ("192.0.2.10", n), 0, asking(), client=bytes([n] * 16))
-        held.send(arm(0), S)
+        held.changes(arm(0), S)
         held.send(p.Bye(), S + 1)
-    (armed,) = leaving.send(arm(0), 1 * S)
+    (armed,) = leaving.changes(arm(0), 1 * S)
     assert isinstance(armed, p.Armed)
     assert armed.result == p.ArmResult.ARMED
     control.tick(302 * S)  # its read is out
@@ -759,7 +784,7 @@ def test_a_client_whose_entry_is_being_triggered_keeps_its_place(tmp_path: Path)
     assert not control.failsafe.clients[offline].armed  # being triggered, not armed
     waiting = Client(control, ("192.0.2.20", 1), 303 * S, asking(), client=other)
     assert p.find(waiting.welcome.options, p.Tag.FAILSAFE) is not None  # known, so granted again
-    (refused,) = waiting.send(arm(0), 303 * S + 1)
+    (refused,) = waiting.changes(arm(0), 303 * S + 1)
     assert isinstance(refused, p.Armed)
     assert (refused.result, refused.detail) == (p.ArmResult.REFUSED, p.ArmRefusal.NO_ROOM)
     late = Client(control, C, 303 * S, asking(), client=bytes([0xEE] * 16))
@@ -772,7 +797,7 @@ def test_a_client_whose_entry_is_being_triggered_keeps_its_place(tmp_path: Path)
 def test_an_arm_that_cant_be_saved_is_refused(tmp_path: Path) -> None:
     control = make(tmp_path / "gone" / "failsafe.json")  # a directory that isn't there
     client = Client(control, A, 0, asking())
-    (refused,) = client.send(arm(0), 1 * S)
+    (refused,) = client.changes(arm(0), 1 * S)
     assert isinstance(refused, p.Armed)
     assert (refused.result, refused.detail) == (p.ArmResult.REFUSED, p.ArmRefusal.NOT_STORED)
     pump = Pump(control, {OFFSET: SET})
@@ -782,7 +807,7 @@ def test_an_arm_that_cant_be_saved_is_refused(tmp_path: Path) -> None:
 
 def test_a_report_nobody_acknowledges_is_dropped_in_time() -> None:
     control = make()
-    Client(control, A, 0, asking(300), client=RIG).send(arm(0), 1 * S)
+    Client(control, A, 0, asking(300), client=RIG).changes(arm(0), 1 * S)
     pump = Pump(control, {OFFSET: SET})
     pump.run(302 * S, 310 * S)
     assert pump.writes == [(OFFSET, FOUND)]

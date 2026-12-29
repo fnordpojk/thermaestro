@@ -201,7 +201,7 @@ Lease 120 s (granted between 10 and 600), health interval 10 s (1 to 3600), answ
 
 ARMED `result` (u8): 1 `ARMED`, 2 `DISARMED` (also the answer to ACK_TRIGGERED), 3 `REFUSED`. Its `detail` for a refusal (u16): 1 `NOT_GRANTED` (the session wasn't granted the fail-safe timeout), 2 `NO_SUCH_ENTRY` (past the entries granted), 3 `INVALID_FRAME` (not a valid `C0 6B` write of 6 data bytes), 4 `REGISTER_MISMATCH` (the frame writes another register), 5 `BAD_WIDTH`, 6 `TRIGGERED` (the entry is being triggered, or its outcome isn't acknowledged yet), 7 `NO_ROOM` (the gateway holds entries or reports for as many other clients as it can), 8 `NOT_STORED` (the entry couldn't be saved, so it isn't armed).
 
-TRIGGERED `outcome` (u8): 1 `RESTORED` (the pump's `0x6C` was 1), 2 `REFUSED` (it was 0), 3 `SKIPPED` (the register no longer held `expected`; `read` is what it held), 4 `NO_ANSWER` (the read or the write got no answer, an ambiguous one, or was dropped).
+TRIGGERED `outcome` (u8): 1 `RESTORED` (the pump's `0x6C` was 1), 2 `REFUSED` (it was 0), 3 `SKIPPED` (the register no longer held `expected`; `read` is what it held), 4 `NO_ANSWER` (the read or the write got no answer, an ambiguous one, or was dropped; or the register held `expected`, and the client wasn't the last to write it, §15).
 
 ## 8. A request's life, and pairing answers
 
@@ -350,10 +350,10 @@ A Nibe pump keeps every setting written to it; nothing in it expires. A client t
 
 **Each client its own.** A client's entries are its own: entry 0 of one client is not entry 0 of another, and ARM, DISARM and ACK_TRIGGERED from a session touch only the entries of its client. Its timeout is its own: another client's traffic doesn't keep its entries from being triggered. Its reports are its own: they go only to its sessions, and only it can acknowledge them. A gateway holds entries or reports for at most 4 clients; a client whose entry is being triggered keeps its place, and a client is forgotten once it has nothing armed, nothing being triggered and no report waiting. A fifth is granted no fail-safe timeout while four hold some, and an ARM that would make a fifth is refused with `NO_ROOM`. A report no session of its client acknowledges within 30 days is dropped, so a client that never comes back doesn't hold a place for good.
 
-**Arming.** When the client writes a value it will want restored, it sends ARM:
+**Arming.** Before the client writes a value it will want restored, it sends ARM:
 - `entry`, a number below the entries granted, of its choosing;
 - `register` and `width`, 2 or 4 bytes;
-- `expected`, the raw value it wrote;
+- `expected`, the raw value it is about to write;
 - `frame`, the `C0 6B` write that restores the register to the value it found.
 
 **What is confirmed is stored.** A gateway that sets `FEATURES` bit 8 answers an ARM, a DISARM or an ACK_TRIGGERED only once a loss of power can't undo what the answer says. The same goes for a timeout granted to a client it holds entries for. So a client that stops right after `ARMED` still has its entry triggered, and one that was told `DISARMED` never has it come back. What couldn't be saved is answered `NOT_STORED`, and nothing has changed: the client asks again. Until it has another answer it can't tell which of the two the disk has, so it takes an entry whose ARM was answered so for one that may be armed. A DISARM of an entry the gateway doesn't hold is saved too where an earlier save failed, as the disk may hold it. A timeout that couldn't be saved isn't granted: WELCOME says the one before. A gateway without bit 8 saves an ARM before it confirms it, and the others up to 10 minutes after.
@@ -363,7 +363,15 @@ A second ARM for an entry replaces the first. DISARM drops an entry: the client 
 **Triggering.** Once no session of a client has sent anything for that client's timeout, the gateway triggers each of its armed entries in turn, in entry order, one write at a time whatever the client:
 1. It reads the register, as a protocol read of its own, paired as any other (§8).
 2. It compares the answer's value with `expected`. A 2-byte entry compares the first word after the register; a 4-byte entry compares both, the first as the low half.
-3. **If they match,** it sends `frame`, as a protocol write of its own, waiting for the write in flight as any other. **If not,** someone changed the register while the client was away, and the gateway leaves it as it is (`SKIPPED`).
+3. **If they match, and the client was the last to write it,** the gateway sends `frame`, as a protocol write of its own, waiting for the write in flight as any other. **If they don't match,** someone changed the register while the client was away, and the gateway leaves it as it is (`SKIPPED`). **If they match, and the client wasn't the last,** whose the value is can't be told, and the gateway leaves it too (`NO_ANSWER`).
+
+**Whose the value is.** That a register holds `expected` doesn't say that the client wrote it. The client may have stopped before it sent its change, or right after it restored the register, and someone may have chosen the same number since. So a gateway that sets `FEATURES` bit 8 remembers, for each entry, whether the last write to its register that passed through the gateway was a request of that client's, from any of its sessions, with the value `expected`:
+- A write counts as soon as the pump may have taken it. Every write to that register counts: another client's, a plain program's, and the gateway's own.
+- One that the pump answered with a refusal has set nothing, and what was so before it stands. Where two writes overlap, so that which one was refused isn't certain, neither is taken to be the client's.
+- An entry armed again with the same `register`, `width` and `expected` keeps what the gateway knows of it. Any other starts with nothing known. **So a client arms an entry before it writes the value.** One armed after its value was written, or again at a gateway that lost its entries, isn't restored: it comes back as `NO_ANSWER`.
+- It is stored with the entry as soon as it changes. If that fails it is tried again every 10 seconds. A gateway that loses power before it has stored it knows only what was so before.
+
+What this can't tell apart is the same number set at the pump's own display after the client's write: that is restored as the client's.
 
 **The write follows its reading within 5 seconds,** counted from when the pump is handed the read request to when it is handed the write. If no write token comes in time, the gateway drops the write and reads again. It also reads again if another write to the register, or to one beside it, passes through the gateway in between, or is still unanswered. After a minute of that it gives up (`NO_ANSWER`), with nothing written. What it can't see is a change at the pump's own display in those seconds: that is written over.
 

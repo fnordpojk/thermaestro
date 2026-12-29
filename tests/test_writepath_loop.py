@@ -46,8 +46,9 @@ ONE = (FIRST,)
 
 BY_GATEWAY = {
     "restored by the gateway: the same number, set since",
-    "restored by the gateway: the same number, Thermaestro's wasn't sent last",
+    "restored by the gateway: the same number, it lost power before storing its write",
 }
+"""The first is accepted. The second is **open, and holds a release up**: `INVARIANTS.md`."""
 BY_THERMAESTRO = {
     "restored by Thermaestro: the same number, set since",
     "restored by Thermaestro: the same number, Thermaestro's never came",
@@ -55,7 +56,7 @@ BY_THERMAESTRO = {
 RELEASED = {"a block released for the household's sake"}
 KNOWN = BY_GATEWAY | BY_THERMAESTRO | {"changed again by Thermaestro: the same number"}
 """Someone sets the very number of Thermaestro's, and nothing that anyone was told tells the two
-apart. **Open, and holding a release up**, until each is prevented or accepted: `INVARIANTS.md`."""
+apart."""
 
 WHOLE: dict[str, tuple[dict[str, Any], set[str]]] = {
     "nobody else": ({"others": 0, "persons": 0, "values": ONE}, set()),
@@ -68,10 +69,6 @@ WIDER: dict[str, tuple[dict[str, Any], set[str]]] = {
     "a block, and someone else": (
         {"persons": 0, "values": ONE, "block": True, "guarded": False},
         BY_THERMAESTRO | RELEASED,
-    ),
-    "a gateway that restores only what was sent last": (
-        {"persons": 0, "values": ONE, "last_writer": True},
-        BY_THERMAESTRO | {"restored by the gateway: the same number, set since"},
     ),
 }
 
@@ -291,6 +288,14 @@ def test_each_of_these_is_found(
 ) -> None:
     found = explore(Rules(fault, **bounds), 600_000, all_of_it=False)
     assert found.broken, len(found.states)
+
+
+def test_a_gateway_that_doesnt_remember_what_it_passed_on_is_found() -> None:
+    """It restores the number someone set where Thermaestro's own never was, or was restored."""
+    found = explore(Rules(others=1, persons=0, values=ONE, remembers=False), 300_000)
+    assert "restored by the gateway: the same number, Thermaestro's wasn't sent last" in (
+        found.unknowable
+    )
 
 
 def test_that_a_block_isnt_released_is_found_too() -> None:

@@ -22,6 +22,7 @@ collect in an outbox.
 from collections import Counter, deque
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from enum import Enum
 
 from thermaestro_gateway import nibe
 from thermaestro_gateway import protocol as p
@@ -34,6 +35,17 @@ DEFAULT_PROTOCOL_SLOTS = 1
 DEFAULT_ANSWER_TIMEOUT_US = 5_000_000
 
 Key = tuple[int, int]
+
+
+class Passed(Enum):
+    """What became of a write."""
+
+    TAKEN = "taken"
+    """The pump took it, or may have."""
+    REFUSED = "refused"
+    """It answered that it didn't carry it out."""
+    OVER = "over"
+    """It answered, or was given up on, or which write it answered isn't certain."""
 
 
 @dataclass(eq=False, slots=True)
@@ -59,6 +71,11 @@ class Queued:
     @property
     def register(self) -> int:
         return int.from_bytes(self.frame[3:5], "little")
+
+    @property
+    def value(self) -> int:
+        """What a write writes."""
+        return int.from_bytes(self.frame[5:9], "little")
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,9 +114,9 @@ class Engine:
         """Per register, the reads the pump took, oldest first."""
         self._writes: deque[Queued] = deque()
         self._outbox: list[Outgoing] = []
-        self.on_write: Callable[[object | None, int], None] | None = None
-        """Told of each write to a register, with whose it is, as the pump takes it and again
-        once it is answered or given up on: until then the register may still change."""
+        self.on_write: Callable[[Queued, Passed, int], None] | None = None
+        """Told of each write, and when, as the pump takes it and again once it is answered or
+        given up on: until then the register may still change."""
 
     # --- requests in ---------------------------------------------------------------------
 
@@ -210,7 +227,7 @@ class Engine:
             if stage is not p.Stage.PUMP_NAK:
                 if entry.is_write:
                     self._writes.append(entry)
-                    self._wrote(entry)
+                    self._wrote(entry, Passed.TAKEN, now)
                 elif entry.is_read:
                     self._reads.setdefault(entry.register, deque()).append(entry)
         telegram = exchange.telegram
@@ -232,7 +249,8 @@ class Engine:
         elif telegram.command == nibe.WRITE_ANSWER and self._writes:
             ambiguous = len(self._writes) > 1
             written = self._writes.popleft()
-            self._wrote(written)
+            refused = not ambiguous and telegram.payload[:1] not in (b"", b"\x01")
+            self._wrote(written, Passed.REFUSED if refused else Passed.OVER, now)
             if written.client is not None and written.expect_answer:
                 if ambiguous:
                     self.stats.ambiguous_answers += 1
@@ -256,7 +274,7 @@ class Engine:
                 del self._reads[register]
         for written in [w for w in self._writes if self._overdue(w, now_us)]:
             self._writes.remove(written)
-            self._wrote(written)
+            self._wrote(written, Passed.OVER, now_us)
             self._timeout(written, now_us)
 
     # --- out -----------------------------------------------------------------------------
@@ -339,9 +357,9 @@ class Engine:
             self.stats.answer_timeouts += 1
             self._answer(entry, p.AnswerStatus.TIMEOUT, b"", now_us)
 
-    def _wrote(self, entry: Queued) -> None:
+    def _wrote(self, entry: Queued, passed: Passed, now_us: int) -> None:
         if self.on_write is not None:
-            self.on_write(entry.client, entry.register)
+            self.on_write(entry, passed, now_us)
 
     def _taken(self) -> Iterable[Queued]:
         for waiting in self._reads.values():
