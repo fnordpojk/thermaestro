@@ -65,7 +65,7 @@ WHOLE: dict[str, tuple[dict[str, Any], set[str]]] = {
 }
 WIDER: dict[str, tuple[dict[str, Any], set[str]]] = {
     "someone else": ({"persons": 0, "values": ONE}, BY_GATEWAY | BY_THERMAESTRO),
-    "a person": ({"others": 0, "values": ONE}, BY_GATEWAY),
+    "a person": ({"others": 0, "values": ONE}, set()),
     "a block, and someone else": (
         {"persons": 0, "values": ONE, "block": True, "guarded": False},
         BY_THERMAESTRO | RELEASED,
