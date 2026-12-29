@@ -159,7 +159,7 @@ Two different things, and a report has to give both: **what a model has** (above
 - Someone changes it between the gateway's own reading and its restoration: the exception above.
 - A person says that a value is Thermaestro's, and it isn't.
 - A block the household has set is released for the minimum temperature or a pause, if Thermaestro had activated the same one and nothing that was read or told has shown it to end. The household has accepted this.
-- **Someone sets the very number of Thermaestro's, and nothing tells the two apart.** Later it is restored as if it were Thermaestro's. Only part of that is the exception above. The rest **is open, and holds a release up** until it is prevented or accepted:
+- **Someone sets the very number of Thermaestro's, and nothing tells the two apart.** Later it is restored as if it were Thermaestro's, or changed by it once more and then restored. Only part of that is the exception above. The rest **is open, and holds a release up** until it is prevented or accepted:
   - *Thermaestro's own isn't there:* the entry is armed, but Thermaestro is gone before its change is sent, or right after restoring it; or the gateway has restored it, couldn't store that and lost power. Then someone sets that number. The gateway could tell, if it restored only what the last write it passed on had set: tried in `loop.py`, not in any gateway.
   - *Set since:* after Thermaestro's change, someone sets the register to another value and back before it is read, or sets the number that is there already; or Thermaestro's own was lost or not kept, and someone sets its number before the next reading. Nothing on the device shows it.
 

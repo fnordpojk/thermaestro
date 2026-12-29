@@ -183,9 +183,12 @@ class Rules:
         if by is By.PERSON:
             return w._replace(holds=value, whose="a person's")
         if by is By.SETTING:
-            if theirs and w.holds != w.base[0] and not w.raced:
+            same = theirs and w.holds != w.base[0] and not w.raced
+            if same and w.holds not in w.untold:
                 raise Wrong("somebody's value written over, and not to be restored")
-            base = w.base if not theirs or w.raced else (w.base[0], w.whose)
+            if same:
+                self.unknowable.add("changed again by Thermaestro: the same number")
+            base = w.base if not theirs or w.raced or same else (w.base[0], w.whose)
             return w._replace(holds=value, whose="Thermaestro's", base=base, came=True)
         if theirs and w.holds != value and not w.raced:
             if by is By.RELEASE and w.holds in self.values and not w.ended:

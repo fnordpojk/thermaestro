@@ -891,6 +891,13 @@ def test_nor_past_a_new_session() -> None:
         assert not after(AllArmed(8), Read(OURS, 9), start=now).ask  # it has it: it hasn't
 
 
+def test_nor_past_what_the_gateway_says_of_another_entry() -> None:
+    """It triggered this one as well: armed anew, it would restore what nobody vouched for."""
+    now = after(*VOUCHED, *armed(2, SECOND), Reported(1, Outcome.UNCLEAR, 7, 7), Acknowledged(1))
+    assert refused(now, Armed(2))
+    assert refused(now, Arming(2, SECOND, FOUND))
+
+
 def test_what_a_person_vouches_for_is_activated() -> None:
     unknown = after(*BLOCK[:-1], Started(2), RuledOut("a", 3), Read(OURS, 4), Due(Reason.MINIMUM))
     assert (unknown.ask, unknown.protective) == (True, False)

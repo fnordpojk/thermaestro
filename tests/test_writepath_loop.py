@@ -52,6 +52,8 @@ BY_THERMAESTRO = {
     "restored by Thermaestro: the same number, set since",
     "restored by Thermaestro: the same number, Thermaestro's never came",
 }
+RELEASED = {"a block released for the household's sake"}
+KNOWN = BY_GATEWAY | BY_THERMAESTRO | {"changed again by Thermaestro: the same number"}
 """Someone sets the very number of Thermaestro's, and nothing that anyone was told tells the two
 apart. **Open, and holding a release up**, until each is prevented or accepted: `INVARIANTS.md`."""
 
@@ -65,7 +67,7 @@ WIDER: dict[str, tuple[dict[str, Any], set[str]]] = {
     "a person": ({"others": 0, "values": ONE}, BY_GATEWAY),
     "a block, and someone else": (
         {"persons": 0, "values": ONE, "block": True, "guarded": False},
-        BY_THERMAESTRO | {"a block released for the household's sake"},
+        BY_THERMAESTRO | RELEASED,
     ),
     "a gateway that restores only what was sent last": (
         {"persons": 0, "values": ONE, "last_writer": True},
@@ -104,6 +106,7 @@ NEAREST: dict[str, dict[str, Any]] = {
 def test_nor_do_the_nearest_of_these(name: str) -> None:
     found = explore(Rules(**NEAREST[name]), 150_000)
     assert not found.broken, found.broken
+    assert found.unknowable <= KNOWN | RELEASED
     assert found.steps >= 6
 
 
@@ -112,6 +115,7 @@ def test_nor_do_the_nearest_of_these(name: str) -> None:
 def test_nor_do_more_of_these(name: str) -> None:
     found = explore(Rules(**NEAREST[name]), 2_500_000)
     assert not found.broken, found.broken
+    assert found.unknowable <= KNOWN | RELEASED
 
 
 # --- What has to come about ---------------------------------------------------------------
