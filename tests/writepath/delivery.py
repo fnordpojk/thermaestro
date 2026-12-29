@@ -2,53 +2,52 @@
 
 A model by itself, of rules nothing uses yet: which of them are needed for a request never to be
 sent while another writer may still write, for nothing to be forgotten, and for nobody's value to be
-written over. A datagram may be lost, come late, come twice, and come after its sender is gone. How
-the gateway takes one is as `gateway/tests/test_late.py` shows it to be.
+written over. A datagram may be lost, come late, come twice, and come after its sender is gone.
+Thermaestro may be killed, its storage may fail, and the gateway may lose power, or fail to store.
+
+**What is so** (`Real`) and **what Thermaestro knows** (`Core`) are apart. A method of `Core` gets
+only itself and what it was told, in words the gateway has. What the gateway does is as
+`gateway/tests/test_late.py` and `test_power_loss.py` show it to be, corrected where a test there is
+expected to fail.
 
 There is no time here. What may happen may happen at any time, so no rule can rest on how long
-something takes. The writing side does anything its rules allow, in any order: what holds here holds
-whatever it decides.
+something takes. Nor is there a number of runs or messages: only what may still be taken is kept, so
+every state there is can be tried, however often Thermaestro and the gateway start again.
 """
 
-import random
 from collections import deque
 from collections.abc import Iterator
 from typing import NamedTuple
 
-FOUND, OURS, PERSONS, OTHERS, SAME = "found", "ours", "a person's", "someone else's", "same"
-"""What the register holds. `SAME`: someone else's, and the very value of Thermaestro's own."""
-THEIRS = (PERSONS, OTHERS, SAME)
+FOUND, OURS = "found", "ours"
+PERSONS, PERSONS_SAME = "a person's", "a person's, the same"
+OTHERS, OTHERS_SAME = "someone else's", "someone else's, the same"
+MISTAKEN = "someone else's, the same, set as Thermaestro was about to"
+"""What the register holds. *The same*: the very value of Thermaestro's own, and theirs. Set in the
+moment between its reading and its arming the entry, it can't be told from its own by anyone."""
+LOOKS_OURS = (OURS, PERSONS_SAME, OTHERS_SAME, MISTAKEN)
+A_PERSONS, SOMEONES = (PERSONS, PERSONS_SAME), (OTHERS, OTHERS_SAME)
+WRITES = (FOUND, OURS, *A_PERSONS)
+ARM, DISARM, ACK, CANCEL = "arm", "disarm", "acknowledge", "cancel"
 
 RULES = {
     "answered": "a request is over by its own answer, or that to a cancel sent after it",
-    "alone": "after a start, nothing is written until the gateway says it has no other session",
-    "asked": "nor until the gateway's entry is known not to be restoring",
-    "again": "after a silence, the entry is asked about again",
+    "alone": "after a start, nothing is sent until the gateway says it has no other session",
+    "counted": "nor until it says that every entry stored as armed is, or has reported it",
+    "which": "are there fewer, and not said which, none of them is taken to be there",
+    "counted alone": "the count is one taken once it has no other session",
     "read": "a restoration follows a reading taken once every earlier request is over",
     "at once": "a reading that shows it restored counts at once, not when the entry is gone too",
     "reported": "what the gateway says it restored is restored: the same value later is another's",
     "accepted": "a write accepted ends what was there: the same value later is another's",
-    "disarmed": "a person's write follows the entry being disarmed",
-    "gone": "what is owed with its entry gone, or none, is a person's: it may be restored already",
+    "disarmed": "a person's write of the entry's own value follows its being disarmed",
+    "left armed": "any other write of theirs leaves it armed until that is known to have come",
     "stored": "a change is stored before it is sent, and not made where it can't be",
     "asked again": "said while one may still arrive, that word is asked for again afterward",
     "ask stored": "that it is left to a person is stored too",
-    "apart": "a person's word that all is well doesn't end a request that may still arrive",
+    "apart": "a person's word that all is well ends nothing while a request may still arrive",
+    "durable": "a disarm or an acknowledgment is confirmed once a loss of power can't undo it",
 }
-
-
-class Datagram(NamedTuple):
-    session: int
-    seq: int
-    value: str | None
-    """What it writes; None: it writes nothing, and is answered."""
-
-
-class Session(NamedTuple):
-    address: int
-    id: int
-    received: int
-    """The highest number taken from it."""
 
 
 class Row(NamedTuple):
@@ -56,57 +55,169 @@ class Row(NamedTuple):
 
     owed: bool = False
     out: str | None = None
-    """The value of a request that may still arrive."""
+    """What a request that may still arrive writes."""
     armed: bool = False
+    """An entry may be armed at the gateway: stored before it is, until it surely isn't."""
     back: bool = False
     """The pump has accepted a restoration since."""
     ask: bool = False
     """Left to a person."""
 
 
-class State(NamedTuple):
-    # What is so.
+class Real(NamedTuple):
     holds: str = FOUND
-    net: frozenset[Datagram] = frozenset()
-    """Sent: each may come at any time, and any number of times."""
-    sessions: frozenset[Session] = frozenset()
-    queued: Datagram | None = None
+    sessions: tuple[tuple[str, ...] | None, ...] = (None, None)
+    """Of each address, what was sent in its session and would still be taken, the oldest first:
+    once one is, those before it are refused. None: it has no session."""
+    queued: tuple[int, str] | None = None
     entry: str = "none"
-    """none, armed, reading, writing (it found the value it was to restore), or done."""
-    silent: bool = False
-    """The gateway hasn't heard of this client for the entry's time."""
-    answers: frozenset[tuple[int, int]] = frozenset()
-    """Of each message, that it was answered. Heard at any time, or never."""
+    """none, armed, reading, writing (it found the value it was to restore), done, or unclear (done
+    with, and it didn't hear whether the pump took it)."""
+    kept: str = "none"
+    """What is on the gateway's disk of it: none, armed, done or unclear."""
+    other: bool = True
+    """Another entry of Thermaestro's, for another register, is armed."""
+    answers: frozenset[str] = frozenset()
+    """To the request under way: its own, and that to a cancel after it. Heard at any time, or
+    never."""
+    others: int = 0
+
+
+class Told(NamedTuple):
+    """What the gateway says as a client comes."""
+
+    armed: int
+    """How many, never which. One being restored isn't counted."""
+
+
+class Core(NamedTuple):
+    alive: bool = False
+    address: int = 0
+    alone: bool = False
+    there: int = 0
+    """Its entry: 0 not known, 1 not being restored, 2 armed, and kept so."""
+    out: str | None = None
+    earlier: str | None = None
+    """What a request of an earlier session writes, that may still arrive."""
+    owed: bool = False
+    armed: bool = False
+    back: bool = False
+    ask: bool = False
+    read: str | None = None
+    said: bool = False
+    """A person says that all is well, with nothing on its way."""
+    reported: bool = False
+    """It has its entry's report, not acknowledged yet."""
+
+    # Nothing here sees more than its arguments.
+
+    @property
+    def under_way(self) -> bool:
+        return self.out is not None or self.earlier is not None
+
+    @property
+    def free(self) -> bool:
+        """Nothing else can be writing."""
+        clear = self.there > 0 or not self.armed
+        return self.alone and clear and not self.under_way and not self.reported
+
+    def comes(self, rules: "Rules", address: int, told: Told) -> "Core":
+        alone = self.alone and address == self.address and not self.under_way
+        enough = told.armed == 1 + self.armed or not rules.on("counted")
+        enough = enough or (told.armed > 0 and not rules.on("which"))
+        there = self.armed and enough and (alone or not rules.on("counted alone"))
+        return self._replace(
+            address=address,
+            alone=alone,
+            there=int(there),
+            earlier=self.out or self.earlier,
+            out=None,
+            read=None,
+            said=False,
+            reported=False,
+        )
+
+    def is_over(self, rules: "Rules", value: str | None) -> "Core":
+        """That request can't arrive any more. What came of it, a reading is to say."""
+        # A person's, which may have come or not, over a change that may have come or not.
+        unclear = value in A_PERSONS and self.owed and rules.on("accepted")
+        owed = self.owed or value == OURS
+        ask = self.ask or unclear
+        return self._replace(out=None, earlier=None, owed=owed, read=None, ask=ask)
+
+    def accepted(self, rules: "Rules") -> "Core":
+        value, core = self.out, self.is_over(rules, self.out)
+        if value == OURS or not rules.on("accepted"):
+            return core
+        if value == FOUND:
+            return core._replace(back=True)
+        return core.closed()
+
+    def reports(self, rules: "Rules", outcome: str) -> "Core":
+        """It began once no session was left: everything sent before had come, or never will."""
+        core = self._replace(reported=True)
+        if not rules.on("reported"):
+            return core
+        owed = outcome == "unclear" and (self.owed or OURS in (self.out, self.earlier))
+        core = core._replace(out=None, earlier=None, read=None, said=False)
+        return core._replace(owed=owed, ask=owed, back=core.back and owed)
+
+    def reads(self, rules: "Rules", value: str) -> "Core":
+        core = self._replace(read=value)
+        if not self.owed:
+            return core
+        if value != OURS:  # restored, or theirs
+            if self.there or not self.armed or rules.on("at once"):
+                return core.closed()
+            return core
+        # Restored, so this is another's; or it may have been: whose, a person says.
+        unsure = self.back or not (self.armed and self.there)
+        return core._replace(ask=self.ask or unsure)
+
+    def hears_a_person(self, rules: "Rules") -> "Core":
+        """All is well, they say."""
+        if self.under_way and rules.on("apart"):
+            return self._replace(ask=self.ask or rules.on("asked again"))
+        return self._replace(said=True)
+
+    def closed(self) -> "Core":
+        """Nothing is to be restored, and nobody is to be asked."""
+        return self._replace(owed=False, ask=False, back=False, said=False)
+
+    @property
+    def may_disarm(self) -> bool:
+        done_with = not self.owed and not self.under_way
+        return self.alone and self.armed and not self.reported and (done_with or self.said)
+
+    def may_restore(self, rules: "Rules") -> bool:
+        known = self.read == OURS or not rules.on("read")
+        wanted = self.owed and not self.ask and not self.said
+        return self.free and wanted and known and self.armed
+
+
+class State(NamedTuple):
+    real: Real = Real()
+    core: Core = Core()
+    row: Row = Row()
+    storing: bool = True
+    # Neither knows these: they are to judge by.
     raced: bool = False
     """Someone changed the register since the reading a request rests on."""
-    others: int = 0
     unresolved: bool = False
     """Since its change was sent, Thermaestro has had no word that the register held another value:
     the same one, set by someone else, can't be told from its own by anyone."""
-    later: bool = False
-    """Its change landed after the gateway had restored the register, or left it. Both are told with
-    the time, on the gateway's own clock."""
-    # Thermaestro's.
-    alive: bool = False
-    run: int = 0
-    seq: int = 0
-    row: Row = Row()
-    storing: bool = True
-    alone: bool = False
-    idle: bool = False
-    """The entry is known not to be restoring."""
-    out: Datagram | None = None
-    earlier: bool = False
-    """`row.out` is of an earlier run."""
-    owed: bool = False
-    armed: bool = False
-    read: str | None = None
-    ask: bool = False
-    sure: bool = False
-    """What became of its last change is known."""
-    back: bool = False
-    trusted: bool = False
-    """A person said that all is well, with nothing on its way: it is on their word."""
+    masked: bool = False
+    """Someone else's same value was set with an entry armed: the gateway can't tell it from
+    Thermaestro's. Thermaestro may be able to."""
+    spoken: bool = False
+    """A person has said that all is well while a request might still arrive, and it is stored."""
+    lost: bool = False
+    """Killed while nothing could be stored, with its entry still armed: a word it had that the
+    register held another value may be gone, and then nobody has it. Once the entry is gone, that
+    says it."""
+    bare: bool = False
+    """That no entry is armed isn't Thermaestro's doing: the gateway has restored it, or lost it, or
+    a person said that all is well."""
 
 
 Step = tuple[str, State]
@@ -117,272 +228,322 @@ class Broken(Exception):
 
 
 class Rules:
-    def __init__(self, *without: str, runs: int = 3, messages: int = 4, others: int = 1) -> None:
+    def __init__(self, *without: str, others: int = 1, waiting: int = 3) -> None:
         assert set(without) <= set(RULES)
-        self.without = set(without)
-        self.runs, self.messages, self.others = runs, messages, others
+        self.without, self.others, self.waiting = set(without), others, waiting
         self.gateway_races = False
         """Someone changes it between the gateway's own reading and its write."""
 
     def on(self, rule: str) -> bool:
         return rule not in self.without
 
+    def steps(self, s: State) -> Iterator[Iterator[Step]]:
+        """Apart, as each ends with the first of its steps that breaks something."""
+        yield self._network(s)
+        yield self._pump(s)
+        yield self._gateway(s)
+        yield self._anyone(s)
+        yield self._thermaestro(s)
+        yield self._requests(s)
+
     # --- What anyone else does ---
 
-    def world(self, s: State) -> Iterator[Step]:
-        for d in s.net:
-            if (taken := self._comes(s, d)) is not None:
-                yield f"comes: {_text(d)}", taken
-        if s.queued is not None:
-            d = s.queued
-            yield (
-                f"the pump takes {_text(d)}",
-                self._written(s, d.value or "", d)._replace(
-                    queued=None, answers=s.answers | {(d.session, d.seq)}
-                ),
-            )
-        for session in s.sessions:
-            if not s.alive or session.id != s.run:
-                yield f"session {session.id} runs out", self._ends(s, session)
-        if not s.silent and s.entry != "none":
-            idle = s.idle and not self.on("again")
-            yield "a long silence", s._replace(silent=True, idle=idle)
-        yield from self._restores(s)
-        yield from self._others(s)
-        if s.alive:
-            yield (
-                "killed",
-                s._replace(alive=False, alone=False, idle=False, out=None, read=None),
-            )
-            yield (
-                "storage fails" if s.storing else "storage works",
-                self._keep(s._replace(storing=not s.storing)),
-            )
+    def _network(self, s: State) -> Iterator[Step]:
+        for address, sent in enumerate(s.real.sessions):
+            for n, what in enumerate(sent or ()):
+                taken = _session(s.real, address, (sent or ())[n + 1 :])
+                yield f"comes: {what}", self._comes(s._replace(real=taken), address, what)
+            if sent is not None:
+                yield f"session {address} is over", s._replace(real=_ends(s.real, address))
 
-    def _comes(self, s: State, d: Datagram) -> State | None:
-        session = next((x for x in s.sessions if x.id == d.session), None)
-        if session is None or d.seq <= session.received:
-            return None  # refused
-        sessions = s.sessions - {session} | {session._replace(received=d.seq)}
-        s = s._replace(sessions=sessions, silent=False)
-        if d.value is not None:
-            return s._replace(queued=d) if s.queued is None else s
-        queued = None if s.queued is not None and s.queued.session == d.session else s.queued
-        return s._replace(queued=queued, answers=s.answers | {(d.session, d.seq)})
+    def _comes(self, s: State, address: int, what: str) -> State:
+        real, mine = s.real, address == s.core.address and s.core.alive
+        if what in WRITES:
+            return s if real.queued else s._replace(real=real._replace(queued=(address, what)))
+        if what == CANCEL:
+            if real.queued is not None and real.queued[0] == address:
+                real = real._replace(queued=None)
+            answers = real.answers | {"cancel"} if mine else real.answers
+            return s._replace(real=real._replace(answers=answers))
+        return self._entry(s, what)
 
-    def _ends(self, s: State, session: Session) -> State:
-        queued = None if s.queued is not None and s.queued.session == session.id else s.queued
-        return s._replace(sessions=s.sessions - {session}, queued=queued)
-
-    def _restores(self, s: State) -> Iterator[Step]:
-        """The gateway's fail-safe timeout."""
-        if s.entry == "armed" and s.silent:
-            yield "the gateway starts to restore", s._replace(entry="reading")
-        if s.entry == "reading":
-            found = s.holds in (OURS, SAME)
-            yield "the gateway reads it", s._replace(entry="writing" if found else "done")
-        if s.entry == "writing":
-            yield "the gateway writes", self._written(s, FOUND, None)._replace(entry="done")
-
-    def _others(self, s: State) -> Iterator[Step]:
-        if s.others >= self.others or (s.entry == "writing" and not self.gateway_races):
-            return
-        changed = s._replace(others=s.others + 1, raced=True)
-        yield "someone else changes it", changed._replace(holds=OTHERS)
-        # With an entry, the gateway takes it for Thermaestro's, and nobody is there to tell it.
-        if not s.unresolved and s.entry in ("none", "done"):
-            yield "someone else sets the same value", changed._replace(holds=SAME)
-
-    def _written(self, s: State, value: str, by: Datagram | None) -> State:
-        if s.holds == PERSONS and value != PERSONS:
-            raise Broken("a person's value written over")
-        # Changed after the reading that a request rests on: that can't be ruled out.
-        unseen = s.raced and by is not None
-        if s.holds in (OTHERS, SAME) and value != PERSONS and not unseen:
-            raise Broken("someone else's value written over")
-        return s._replace(holds=value, later=value == OURS and s.entry == "done")
-
-    # --- What Thermaestro may do ---
-
-    def thermaestro(self, s: State) -> Iterator[Step]:
-        if not s.alive:
-            if s.run < self.runs:
-                for address in (0, 1):
-                    yield f"starts, from address {address}", self._starts(s, address)
-            return
-        mine = next((x for x in s.sessions if x.id == s.run), None)
-        if mine is None:
-            return
-        if s.out is not None:
-            if (s.run, s.out.seq) in s.answers:
-                yield "hears its answer", self._answered(s, s.out.value)
-            elif self.on("answered"):
-                if any(run == s.run and seq > s.out.seq for run, seq in s.answers):
-                    yield "hears the cancel answered", self._over(s, s.out.value)
-            else:
-                yield "gives it up in time", self._over(s, s.out.value)
-            if s.seq < self.messages:
-                yield "asks for it to be canceled", self._sends(s, None)
-        if not s.alone and (len(s.sessions) == 1 or not self.on("alone")):
-            alone = s._replace(alone=True)
-            yield "hears it is alone", self._over(alone, s.row.out) if s.earlier else alone
-        if not s.idle and (s.entry not in ("reading", "writing") or not self.on("asked")):
-            yield "hears of the entry", self._entry(s)
-        if s.alone and s.out is None and s.read is None and not s.earlier:
-            yield "reads it", self._reads(s)
-        if s.owed or s.ask:
-            yield "a person says all is well", self._trusts(s)
-        yield from self._writes(s)
-
-    def _starts(self, s: State, address: int) -> State:
-        for session in [x for x in s.sessions if x.address == address]:
-            s = self._ends(s, session)
-        run = s.run + 1
-        unwitnessed = s.row.owed and not s.row.armed and self.on("gone")
-        return s._replace(
-            alive=True,
-            run=run,
-            seq=1,
-            sessions=s.sessions | {Session(address, run, 1)},
-            silent=False,
-            alone=False,
-            idle=False,
-            out=None,
-            earlier=s.row.out is not None,
-            owed=s.row.owed,
-            armed=s.row.armed,
-            read=None,
-            ask=s.row.ask or unwitnessed,
-            sure=False,
-            back=s.row.back,
-        )
-
-    def _entry(self, s: State) -> State:
-        """Its answer to being asked: armed, or not there, or done and acknowledged. So it has heard
-        from this client."""
-        s = s._replace(silent=False)
-        if s.entry in ("reading", "writing", "armed"):
-            return self._disarms(s._replace(idle=True))
-        if s.entry == "done" and self.on("reported"):
-            # Its own request may have come before that or after it, and that isn't known.
-            unclear = s.out is not None or s.earlier or (s.owed and not s.sure)
-            owed = s.owed and (unclear or s.later)
-            s = s._replace(owed=owed, ask=s.ask or unclear, unresolved=s.unresolved and owed)
-        gone = s.entry == "none" and s.armed and self.on("gone")
-        ask = s.ask or gone
-        return self._keep(s._replace(idle=True, entry="none", armed=False, read=None, ask=ask))
-
-    def _disarms(self, s: State) -> State:
-        """What is owed no more isn't left to the gateway either, once that can be asked."""
-        if s.idle and not s.owed and s.out is None and not s.earlier:
-            s = s._replace(armed=False, entry="none")
-        return self._keep(s)
-
-    def _answered(self, s: State, value: str | None) -> State:
-        """Accepted, with nothing on its way any more."""
-        s = self._over(s, value)._replace(sure=value == OURS)
-        if value != OURS and self.on("accepted"):
-            s = s._replace(unresolved=False, back=value == FOUND, owed=s.owed and value == FOUND)
-        return self._disarms(s)
-
-    def _over(self, s: State, value: str | None) -> State:
-        """That request can't arrive any more. What came of it, a reading is to say."""
-        # A person's, which may have come or not, over a change that may have come or not.
-        ask = s.ask or (value == PERSONS and s.owed and self.on("accepted"))
-        s = s._replace(
-            out=None,
-            earlier=False,
-            owed=s.owed or value == OURS,
-            read=None,
-            raced=False,
-            sure=False,
-            ask=ask,
-        )
-        return self._keep(s, out=None)
-
-    def _reads(self, s: State) -> State:
-        read = OURS if s.holds in (OURS, SAME) else FOUND if s.holds == FOUND else OTHERS
-        s = s._replace(read=read, raced=False)
-        s = s._replace(unresolved=s.unresolved and read == OURS)
-        if s.owed and read != OURS and (s.idle or self.on("at once")):  # restored, or theirs
-            s = self._disarms(s._replace(owed=False, ask=False, back=False))
-        elif s.owed and s.back:  # restored, so this is another's: whose, a person says
-            s = self._keep(s._replace(ask=True))
+    def _entry(self, s: State, what: str) -> State:
+        """The gateway does what it is asked with the entry, unless it is being restored."""
+        real = s.real
+        if what == ARM and real.entry in ("none", "armed"):
+            return s._replace(real=real._replace(entry="armed", kept="armed"), bare=False)
+        if real.entry in (("none", "armed") if what == DISARM else ("none", "done", "unclear")):
+            kept = "none" if self.on("durable") else real.kept
+            return s._replace(real=real._replace(entry="none", kept=kept), lost=False)
         return s
 
-    def _trusts(self, s: State) -> State:
-        """Right or not. It ends what is owed, and nothing that is on its way."""
-        if not s.idle:
-            return s
-        coming = OURS in (s.out and s.out.value, s.earlier and s.row.out)
-        # Said while something may still arrive, it is asked again once nothing can.
-        ask = coming and self.on("asked again")
-        s = s._replace(owed=False, ask=ask, armed=False, entry="none", back=False)
-        s = s._replace(trusted=not coming)
-        if not self.on("apart"):
-            s = s._replace(out=None, earlier=False)
-            return self._keep(s, out=None)
-        return self._keep(s)
+    def _pump(self, s: State) -> Iterator[Step]:
+        if s.real.queued is not None:
+            address, value = s.real.queued
+            real = s.real._replace(queued=None)
+            if s.core.alive and address == s.core.address:
+                real = real._replace(answers=real.answers | {"own"})
+            yield (
+                f"the pump takes {value}",
+                _written(s._replace(real=real), value, by_gateway=False),
+            )
 
-    def _writes(self, s: State) -> Iterator[Step]:
-        free = s.alone and s.idle and s.out is None and not s.earlier and s.seq < self.messages
-        if not free:
+    def _gateway(self, s: State) -> Iterator[Step]:
+        real = s.real
+        if real.entry == "armed" and real.sessions == (None, None):
+            yield "the gateway starts to restore", s._replace(real=real._replace(entry="reading"))
+        if real.entry in ("reading", "writing"):
+            given_up = s._replace(real=real._replace(entry="unclear"), bare=True)
+            yield "the gateway hears no answer", given_up
+        if real.entry == "reading":
+            entry = "writing" if real.holds in LOOKS_OURS else "done"
+            yield (
+                "the gateway reads it",
+                s._replace(real=real._replace(entry=entry), bare=s.bare or entry == "done"),
+            )
+        if real.entry == "writing":
+            after = _written(s, FOUND, by_gateway=True)._replace(bare=True)
+            yield "the gateway writes", after._replace(real=after.real._replace(entry="done"))
+            yield (
+                "the gateway writes, and hears no answer",
+                after._replace(real=after.real._replace(entry="unclear")),
+            )
+        if real.entry in ("done", "unclear") and real.kept != real.entry:
+            yield "the gateway stores it", s._replace(real=real._replace(kept=real.entry))
+        off = real._replace(sessions=(None, None), queued=None, answers=frozenset())
+        yield "the gateway loses power", s._replace(real=off._replace(entry=real.kept))
+        yield (
+            "the gateway loses power, and its file",
+            s._replace(real=off._replace(entry="none", kept="none", other=False), bare=True),
+        )
+        if real.other:
+            yield "the other entry is gone", s._replace(real=real._replace(other=False))
+
+    def _anyone(self, s: State) -> Iterator[Step]:
+        real = s.real
+        if s.core.alive:
+            entry = "armed" in (real.entry, real.kept)
+            lost = s.lost or (not s.storing and s.row.owed and entry)
+            killed = s._replace(core=Core(), real=real._replace(answers=frozenset()), lost=lost)
+            killed = killed._replace(spoken=s.spoken and s.storing)
+            yield "killed", killed
+            storing = s._replace(storing=not s.storing)
+            yield "storage fails" if s.storing else "storage works", self._kept(storing)
+        if real.others >= self.others or (real.entry == "writing" and not self.gateway_races):
+            return
+        changed = s._replace(raced=True)
+        real = real._replace(others=real.others + 1)
+        theirs = changed._replace(real=real._replace(holds=OTHERS), masked=False)
+        yield "someone else changes it", theirs
+        if not s.unresolved:
+            entry = "armed" in (real.entry, real.kept) or real.entry in ("reading", "writing")
+            entry = entry or any(ARM in (sent or ()) for sent in real.sessions)
+            same = changed._replace(real=real._replace(holds=OTHERS_SAME), masked=entry)
+            yield "someone else sets the same value", same
+
+    # --- What Thermaestro does ---
+
+    def _thermaestro(self, s: State) -> Iterator[Step]:
+        core, real = s.core, s.real
+        if not core.alive or real.sessions[core.address] is None:
+            for address in (0, 1):
+                yield f"comes, from address {address}", self._connects(s, address)
+            return
+        if core.alone and core.armed and not core.there and not core.under_way:
+            again = self._connects(s, core.address)
+            if again.core.there:
+                yield "comes again, to have them counted", again
+        if core.out is not None:
+            if "own" in real.answers:
+                unresolved = s.unresolved and core.out in (OURS, PERSONS_SAME)
+                heard = self._over(s, core.accepted(self))
+                yield "hears its answer", heard._replace(unresolved=unresolved)
+            if "cancel" in real.answers or not self.on("answered"):
+                yield "hears that it is over", self._over(s, core.is_over(self, core.out))
+        others = [
+            a for a, sent in enumerate(real.sessions) if a != core.address and sent is not None
+        ]
+        if not core.alone and (not others or not self.on("alone")):
+            alone = s._replace(core=core._replace(alone=True))
+            if core.earlier is not None:
+                alone = self._over(alone, alone.core.is_over(self, core.earlier))
+            yield "hears that it is alone", alone
+        if real.entry in ("done", "unclear") and not core.reported:
+            unresolved = s.unresolved and real.entry == "unclear"
+            heard = self._over(s, core.reports(self, real.entry))
+            yield "hears the report", heard._replace(unresolved=unresolved)
+        looks = OURS if real.holds in LOOKS_OURS else FOUND if real.holds == FOUND else OTHERS
+        if core.alone and not core.under_way and (core.read != looks or s.raced):
+            after = self._kept(s._replace(core=core.reads(self, looks), raced=False))
+            unresolved, lost = s.unresolved and looks == OURS, s.lost and looks == OURS
+            spoken = s.spoken and looks == OURS
+            yield "reads it", after._replace(unresolved=unresolved, lost=lost, spoken=spoken)
+        if (core.owed or core.ask) and not core.said:
+            said = s._replace(core=core.hears_a_person(self), spoken=core.under_way)
+            yield "a person says all is well", self._closes(said)
+
+    def _closes(self, s: State) -> State:
+        """Once the gateway can't restore it any more: what they say stands is then theirs."""
+        if not s.core.said:
+            return self._kept(s)
+        s = s._replace(bare=True)
+        if s.core.armed and self.on("durable"):
+            return self._kept(s)
+        holds = PERSONS_SAME if s.real.holds == OURS else s.real.holds
+        s = s._replace(real=s.real._replace(holds=holds), unresolved=False)
+        return self._kept(s._replace(core=s.core.closed()))
+
+    def _requests(self, s: State) -> Iterator[Step]:
+        core = s.core
+        sent = s.real.sessions[core.address] if core.alive else None
+        if sent is None or len(sent) >= self.waiting:
+            return
+        if core.out is not None and CANCEL not in sent:
+            yield "asks for it to be canceled", _sent(s, CANCEL)
+        if core.reported and core.alone and s.storing:
+            yield from self._asks(s, ACK)
+        if core.may_disarm:
+            yield from self._asks(s, DISARM)
+        if core.may_restore(self):
+            if s.spoken:
+                raise Broken("restored, though a person said that all was well")
+            yield "restores it", self._sends(s, FOUND)
+        if not core.free:
             return
         may_store = s.storing or not self.on("stored")
-        if s.read == FOUND and not s.owed and may_store:
+        change = core.read == FOUND and not core.owed and not core.ask and may_store
+        if change and core.there < 2:
+            holds = MISTAKEN if s.real.holds == OTHERS_SAME else s.real.holds
+            armed = s._replace(real=s.real._replace(holds=holds), core=core._replace(armed=True))
+            yield from self._asks(self._kept(armed), ARM)
+        if change and core.there == 2:
             # Set by someone else since that reading, it can't be told from this one by anyone.
-            holds = OURS if s.holds == SAME else s.holds
+            holds = OURS if s.real.holds in (OTHERS_SAME, MISTAKEN) else s.real.holds
             changed = s._replace(
-                holds=holds,
-                owed=True,
-                armed=True,
-                entry="armed",
-                trusted=False,
+                real=s.real._replace(holds=holds),
+                core=core._replace(owed=True, there=1, back=False),
                 unresolved=True,
-                back=False,
+                spoken=False,
+                lost=False,
             )
             yield "changes it", self._sends(changed, OURS)
-        known = s.read == OURS or not self.on("read")
-        if s.owed and known and not s.ask:
-            yield "restores it", self._sends(s, FOUND)
         if may_store:
-            if self.on("disarmed"):
-                s = s._replace(entry="none", armed=False)
-            yield "a person writes", self._sends(s, PERSONS)
+            if not self.on("left armed") and core.armed:
+                yield from self._asks(s, DISARM)
+            else:
+                yield "a person writes", self._sends(s, PERSONS)
+            if not core.owed and not (core.armed and self.on("disarmed")):
+                yield "a person writes the same value", self._sends(s, PERSONS_SAME)
 
-    def _sends(self, s: State, value: str | None) -> State:
-        datagram = Datagram(s.run, s.seq + 1, value)
-        if value is not None:
-            if may_land(s):
-                raise Broken("sent while another request may still arrive")
-            if s.entry in ("reading", "writing"):
-                raise Broken("sent while the gateway is restoring it")
-            s = self._keep(s._replace(out=datagram), out=value)
-        return s._replace(net=s.net | {datagram}, seq=datagram.seq)
+    def _asks(self, s: State, what: str) -> Iterator[Step]:
+        """The gateway, to do something with the entry: done and heard; not stored, and said so; or
+        nothing is heard, and it may still come."""
+        unheard = s._replace(core=s.core._replace(there=min(s.core.there, 1)))
+        yield f"asks to {what}: nothing is heard", _sent(unheard, what)
+        after = self._entry(s, what)
+        if s.real.entry not in (("none", "armed") if what != ACK else ("none", "done", "unclear")):
+            return  # refused: it is being restored, or has a report
+        sessions = _session(s.real, s.core.address, ()).sessions
+        # Only the first of these is a word to go by. The disk may have either after the others.
+        for kept in {s.real.kept, after.real.kept} if self.on("durable") or what == ARM else ():
+            refused = s.real._replace(kept=kept, sessions=sessions)
+            there = max(s.core.there, int(what != ACK))
+            yield (
+                f"asks to {what}: it can't be stored ({kept})",
+                s._replace(real=refused, core=s.core._replace(there=min(there, 1))),
+            )
+        real = after.real._replace(sessions=sessions, other=True)
+        core = s.core._replace(there=2 if what == ARM else 0, armed=what == ARM)
+        if what == ACK:
+            core = core._replace(reported=False)
+        done = after._replace(real=real, core=core)
+        yield f"asks to {what}: done", self._closes(done) if core.said else self._kept(done)
 
-    def _keep(self, s: State, **out: str | None) -> State:
-        if not s.storing:
+    def _connects(self, s: State, address: int) -> State:
+        real = _session(_ends(s.real, address), address, ())
+        core = s.core
+        if not core.alive:
+            row = s.row
+            core = Core(True, owed=row.owed, armed=row.armed, back=row.back, ask=row.ask)
+            core = core._replace(earlier=row.out)
+        told = Told((real.entry == "armed") + real.other)
+        core = core.comes(self, address, told)
+        return s._replace(real=real._replace(answers=frozenset()), core=core)
+
+    def _over(self, s: State, core: Core) -> State:
+        """What it had asked for the request is of no use to the next."""
+        sessions = tuple(
+            tuple(x for x in sent if x != CANCEL) if a == core.address and sent else sent
+            for a, sent in enumerate(s.real.sessions)
+        )
+        real = s.real._replace(answers=frozenset(), sessions=sessions)
+        return self._kept(s._replace(real=real, core=core, raced=False))
+
+    def _sends(self, s: State, value: str) -> State:
+        if may_land(s.real):
+            raise Broken("sent while another request may still arrive")
+        if s.real.entry in ("reading", "writing"):
+            raise Broken("sent while the gateway is restoring it")
+        return _sent(self._kept(s._replace(core=s.core._replace(out=value))), value)
+
+    def _kept(self, s: State) -> State:
+        """Stored, if anything can be."""
+        core = s.core
+        if not s.storing or not core.alive:
             return s
-        now = out.get("out", s.row.out if s.earlier else s.out.value if s.out else None)
-        return s._replace(row=Row(s.owed, now, s.armed, s.back, s.ask and self.on("ask stored")))
+        ask = core.ask and self.on("ask stored")
+        return s._replace(row=Row(core.owed, core.out or core.earlier, core.armed, core.back, ask))
 
 
-def _text(d: Datagram) -> str:
-    return f"{d.session}.{d.seq} {d.value or 'a cancel'}"
+def _session(real: Real, address: int, sent: tuple[str, ...] | None) -> Real:
+    sessions = tuple(sent if a == address else x for a, x in enumerate(real.sessions))
+    return real._replace(sessions=sessions)
 
 
-def may_land(s: State, value: str | None = None) -> bool:
+def _ends(real: Real, address: int) -> Real:
+    queued = None if real.queued is not None and real.queued[0] == address else real.queued
+    return _session(real, address, None)._replace(queued=queued)
+
+
+def _sent(s: State, what: str) -> State:
+    before = s.real.sessions[s.core.address] or ()
+    return s._replace(real=_session(s.real, s.core.address, (*before, what)))
+
+
+def _written(s: State, value: str, *, by_gateway: bool) -> State:
+    holds = s.real.holds
+    if holds in A_PERSONS and value not in A_PERSONS:
+        raise Broken("a person's value written over")
+    # Changed after the reading that a request rests on: that can't be ruled out.
+    unseen = s.raced and not by_gateway
+    if holds == OTHERS_SAME:
+        unseen = s.masked if by_gateway else s.raced or s.lost
+    if holds in SOMEONES and value not in A_PERSONS and not unseen:
+        raise Broken("someone else's value written over")
+    return s._replace(real=s.real._replace(holds=value), masked=False)
+
+
+def may_land(real: Real, *values: str) -> bool:
     """Whether a write sent before can still reach the pump, whenever that is."""
-    coming = [d for d in s.net if any(x.id == d.session and d.seq > x.received for x in s.sessions)]
-    if s.queued is not None:
-        coming.append(s.queued)
-    return any(d.value is not None and value in (None, d.value) for d in coming)
+    coming = {x for sent in real.sessions for x in sent or ()} | {(real.queued or (0, ""))[1]}
+    return bool(coming & set(values or WRITES))
 
 
-def forgotten(s: State) -> bool:
-    """Whether Thermaestro's value is there, or may come, and what is stored says nothing of it."""
-    there = s.holds == OURS and not s.trusted
-    return (there or may_land(s, OURS)) and not s.row.owed and s.row.out != OURS
+def wrong(s: State) -> str | None:
+    """Each of what is kept is to be right by itself, whatever the others say, and also while no
+    Thermaestro is there."""
+    real, core, row = s.real, s.core, s.row
+    if real.holds == OURS or may_land(real, OURS):
+        if not row.owed or (core.alive and not core.owed and OURS not in (core.out, core.earlier)):
+            return "what is to be restored is forgotten"
+        if not s.bare and "none" in (real.entry, real.kept):
+            return "the gateway wouldn't restore it"
+    for value in (OURS, *A_PERSONS):
+        if may_land(real, value) and row.out != value:
+            return "a request that may still arrive is forgotten"
+    if may_land(real) and core.alive and core.alone and not core.under_way:
+        return "a request that may still arrive is taken to be over"
+    return None
 
 
 class Found(NamedTuple):
@@ -392,7 +553,7 @@ class Found(NamedTuple):
     """Each way something broke, with the fewest steps to it."""
 
 
-def explore(rules: Rules, most: int = 3_000_000, *, all_of_it: bool = True) -> Found:
+def explore(rules: Rules, most: int = 12_000_000, *, all_of_it: bool = True) -> Found:
     """Every state there is, the nearest first; or only as far as to the first that breaks."""
     first = State()
     came: dict[State, tuple[State, str] | None] = {first: None}
@@ -407,7 +568,7 @@ def explore(rules: Rules, most: int = 3_000_000, *, all_of_it: bool = True) -> F
 
     while waiting and (all_of_it or not broken):
         s = waiting.popleft()
-        for part in (rules.world(s), rules.thermaestro(s)):
+        for part in rules.steps(s):
             while True:
                 try:
                     step, after = next(part)
@@ -419,8 +580,8 @@ def explore(rules: Rules, most: int = 3_000_000, *, all_of_it: bool = True) -> F
                 if after in came:
                     continue
                 came[after] = (s, step)
-                if forgotten(after):
-                    broken.setdefault("forgotten", way(after))
+                if (why := wrong(after)) is not None:
+                    broken.setdefault(why, way(after))
                     continue
                 waiting.append(after)
         if len(came) > most:
@@ -428,69 +589,53 @@ def explore(rules: Rules, most: int = 3_000_000, *, all_of_it: bool = True) -> F
     return Found(list(came), broken)
 
 
-def wander(rules: Rules, seed: int, walks: int, longest: int = 120) -> dict[str, list[str]]:
-    """Each way something broke, by chance and far further than `explore` can go. Without "at once",
-    "reported" or "accepted" it hardly finds any: that it finds none proves little by itself."""
-    rng, broken = random.Random(seed), dict[str, list[str]]()
-    rare = {"killed": 0.15, "storage": 0.15, "session": 0.15, "a long": 0.15, "someone": 0.4}
-    for _ in range(walks):
-        s, way = State(), list[str]()
-        for _ in range(longest):
-            steps = list[Step]()
-            for part in (rules.world(s), rules.thermaestro(s)):
-                try:
-                    steps.extend(part)
-                except Broken as e:
-                    broken.setdefault(str(e), list(way))
-            if not steps:
-                break
-            often = [
-                next((n for k, n in rare.items() if step.startswith(k)), 1.0) for step, _ in steps
-            ]
-            step, s = rng.choices(steps, often)[0]
-            way.append(step)
-            if forgotten(s):
-                broken.setdefault("forgotten", way)
-                break
-        else:
-            if (why := settles(s)) is not None:
-                broken.setdefault(why, way)
-    return broken
+def follow(rules: Rules, *steps: str) -> State:
+    """The state these lead to, each named by how it begins."""
+    s = State()
+    for step in steps:
+        found = [after for part in rules.steps(s) for name, after in part if name.startswith(step)]
+        assert found, (step, [name for part in rules.steps(s) for name, _ in part])
+        s = found[0]
+    return s
 
 
 def settles(s: State) -> str | None:
     """From here on everything works, and Thermaestro only restores: what is still wrong once that
     has come to an end, if anything."""
-    rules = Rules(runs=99, messages=99, others=0)
+    rules = Rules(others=0, waiting=99)
     likes = (
         "storage works",
-        "the gateway",
+        "the gateway starts",
+        "the gateway reads",
+        "the gateway writes",
+        "the gateway stores",
         "the pump",
         "comes",
-        "session",
-        "starts, from address 1",
         "hears",
         "reads it",
+        "session",
+        "asks to acknowledge: done",
+        "asks to disarm: done",
         "restores it",
         "asks for it",
     )
-    for _ in range(60):
+    for _ in range(80):
         try:
-            steps = [*rules.world(s), *rules.thermaestro(s)]
+            steps = [step for part in rules.steps(s) for step in part]
         except Broken as e:
             return str(e)
+        mine = f"session {s.core.address}" if s.core.alive else "session"
         found = [
             (n, after)
             for n, like in enumerate(likes)
-            for k, after in steps
-            if k[: len(like)] == like
+            for name, after in steps
+            if name.startswith(like) and not (s.core.alive and name.startswith(mine)) and after != s
         ]
-        found = [(n, after) for n, after in found if after != s]
         if not found:
             break
         s = min(found, key=lambda f: f[0])[1]
-    if s.out is not None or s.earlier or may_land(s):
+    if s.core.under_way or may_land(s.real):
         return "a request never over"
-    if s.holds == OURS and not s.trusted and not s.ask:
+    if s.real.holds == OURS and not s.core.ask:
         return "left as Thermaestro changed it"
     return None

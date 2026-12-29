@@ -56,14 +56,17 @@ def test_a_defect_shown_by_a_test_elsewhere_holds_a_release_up_too() -> None:
     """Each test that is expected to fail is listed, and what is listed is such a test."""
     listed = {k["test"] for k in json.loads((HERE / "elsewhere.json").read_text())}
     root = HERE.parent.parent
+    files = [*root.glob("tests/test_*.py"), *root.glob("gateway/tests/test_*.py")]
     marked = {
-        f"{file.relative_to(root)}::{name}"
-        for file in (*root.glob("tests/test_*.py"), *root.glob("gateway/tests/test_*.py"))
+        f"{file.relative_to(root).as_posix()}::{name}"
+        for file in files
         for name in re.findall(
             r"^@pytest\.mark\.xfail\(.*\)\n(?:async )?def (\w+)", file.read_text(), re.MULTILINE
         )
     }
     assert marked == listed
+    everywhere = sum(len(re.findall(r"^@pytest\.mark\.xfail", f.read_text(), re.M)) for f in files)
+    assert everywhere == len(marked)  # none written in a way this doesn't see
 
 
 @pytest.mark.nightly

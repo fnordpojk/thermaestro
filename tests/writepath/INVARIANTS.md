@@ -65,9 +65,22 @@ One it was shown in time, and that only someone else can have made, counts as a 
 
 ## The rules for sending
 
-`delivery.py` is a model by itself: one register, one gateway, and one run of Thermaestro after another, with datagrams that are lost, come late, or come twice, and with no time in it. It lists the rules under which no order of events sends a request while another writer may still write, forgets anything, or writes over what someone else set, and it shows for each rule an order that breaks something without it. The gateway in it does what `gateway/tests/test_late.py` shows the real one to do. The write path doesn't keep these rules yet.
+`delivery.py` is a model by itself: one register, one gateway, and one Thermaestro after another. Datagrams are lost, come late, or come twice. Thermaestro is killed, and its storage fails. The gateway loses power, with or without its file, and fails to store. There is no time in it, and no limit to how often either starts again.
 
-Two things it doesn't prevent. Someone may change the register after the reading a request rests on. And someone may do so between the gateway's own reading and its restoration.
+What is so and what Thermaestro knows are apart there too. The gateway tells how many entries it has, never which; it confirms, refuses, or isn't heard. Nothing else of its state reaches a decision.
+
+It lists the rules under which no order of events sends a request while another writer may still write, forgets anything, or writes over what someone else set. For each rule it shows an order that breaks something without it. What is to be restored, the request, and the gateway's entry are each judged by themselves, also while no Thermaestro runs.
+
+The gateway in it does what `gateway/tests/test_late.py` and `test_power_loss.py` show the real one to do, **corrected where a test there is expected to fail**. The write path doesn't keep these rules yet. `core/registers.py`, which nothing uses yet, is held to the same: it learns what the model learns, in everything the model can come to know.
+
+What no rule prevents:
+
+- Someone changes the register after the reading that a request rests on.
+- Someone changes it between the gateway's own reading and its restoration.
+- Someone sets the very value of Thermaestro's own while nobody can tell: with its change not settled, between its reading and its arming the entry, or with an entry armed and no Thermaestro there. The gateway then takes it for Thermaestro's.
+- The same, after Thermaestro was killed with a reading it couldn't store.
+
+Not in the model: a register changed from one value of Thermaestro's to another, which takes an entry for each. Only `test_core_registers.py` tries that.
 
 ## The files
 

@@ -8,5 +8,12 @@
 {"invariant": "I4", "how": "a request of an earlier run arriving after one of the next", "test": "tests/test_tgw.py::test_a_write_from_before_a_restart_doesnt_undo_one_after_it"},
 {"invariant": "I5", "how": "a person's accepted change undone by a gateway's restore under way", "test": "tests/test_nibe_write.py::test_a_persons_write_isnt_undone_by_a_restore_under_way"},
 {"invariant": "I6", "how": "a gateway that was held up takes a request long after its session was over", "test": "gateway/tests/test_late.py::test_nor_where_the_gateway_was_held_up_meanwhile"},
-{"invariant": "I6", "how": "a gateway's restore written long after the reading it rests on", "test": "gateway/tests/test_late.py::test_a_restore_isnt_written_long_after_what_it_rests_on_was_read"}
+{"invariant": "I6", "how": "a gateway's restore written long after the reading it rests on", "test": "gateway/tests/test_late.py::test_a_restore_isnt_written_long_after_what_it_rests_on_was_read"},
+{"invariant": "I5", "how": "a disarmed entry armed again once the gateway loses power, and a person's choice undone", "test": "gateway/tests/test_power_loss.py::test_a_disarmed_entry_doesnt_come_back"},
+{"invariant": "I6", "how": "an acknowledged report told again once the gateway loses power, with no time", "test": "gateway/tests/test_power_loss.py::test_an_acknowledged_report_doesnt_come_back"},
+{"invariant": "I5", "how": "a gateway that restores sooner than it has agreed to, once it has lost power", "test": "gateway/tests/test_power_loss.py::test_a_granted_timeout_is_kept"},
+{"invariant": "I5", "how": "a disarm or an acknowledgment confirmed that couldn't be stored", "test": "gateway/tests/test_power_loss.py::test_what_cant_be_stored_isnt_confirmed"},
+{"invariant": "I5", "how": "a restore that couldn't be stored done again after it was acknowledged", "test": "gateway/tests/test_power_loss.py::test_a_restore_that_couldnt_be_stored_isnt_done_again_once_acknowledged"},
+{"invariant": "I5", "how": "an entry refused, half stored and then disarmed, armed once the gateway loses power", "test": "gateway/tests/test_power_loss.py::test_and_isnt_once_it_is_disarmed"},
+{"invariant": "I6", "how": "a change passed on by the gateway itself, written over by its restore", "test": "gateway/tests/test_power_loss.py::test_a_change_sent_through_it_meanwhile_isnt_written_over"}
 ]
