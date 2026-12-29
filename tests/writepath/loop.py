@@ -1,0 +1,571 @@
+"""`core/registers.py` at work on a register, a gateway and people, in every order of events.
+
+`delivery.py` is a description of the rules, and to agree with it says nothing of what both leave
+out. Here there is no second description. The function itself decides what is sent, and what is so
+(`World`) decides whether that was right: nothing here asks the function whether it was, nor copies
+how it reasons.
+
+What is so has what a description easily leaves out: a device that accepts a write and doesn't keep
+it, several entries for one register with a fate each, one change after another, and requests that
+the function is asked to let through though they make no sense. Whatever it lets through is done.
+
+Times are kept only as what came before what, so that the number of states has an end. What isn't
+here is in `INVARIANTS.md`, under "What the models leave out".
+"""
+
+from collections import deque
+from collections.abc import Callable, Iterator
+from dataclasses import replace
+from typing import NamedTuple
+
+from thermaestro.core.registers import (
+    Acknowledged,
+    AllArmed,
+    Answered,
+    Armed,
+    Arming,
+    By,
+    Closed,
+    Confirmed,
+    Disarmed,
+    Disarming,
+    Due,
+    Event,
+    HandedOver,
+    Outcome,
+    Owner,
+    Read,
+    Reason,
+    Reconnected,
+    Record,
+    Reported,
+    Reserved,
+    RuledOut,
+    Started,
+    Unlisted,
+    Vouched,
+    Word,
+    Written,
+    learn,
+)
+
+type Learn = Callable[[Record, Event], Record]
+
+FOUND, FIRST, SECOND, BETWEEN = -4, -2, 0, -3
+"""What it held at first, what Thermaestro sets, and a step back."""
+THEIRS, PERSONS, NONSENSE = 1, 3, 5
+NUMBER = {FIRST: 1, SECOND: 2, BETWEEN: 3}
+"""Of the entry for each value."""
+NOW = 2.0
+
+
+class Entry(NamedTuple):
+    """At the gateway."""
+
+    id: int
+    value: int
+    restore: int
+    state: str = "armed"
+    """armed, reading, writing, or what came of it: an `Outcome`'s value."""
+    earlier: bool = False
+    """Triggered before the latest reading."""
+
+    @property
+    def done(self) -> bool:
+        return self.state not in ("armed", "reading", "writing")
+
+
+class World(NamedTuple):
+    record: Record = Record(settled_at=0.0)
+    """What is stored, and what a Thermaestro that is there knows: the same here."""
+    alive: bool = True
+    linked: bool = True
+    """It has a session, whether it knows or not."""
+    holds: int = FOUND
+    whose: str = "found"
+    """found, a person's, someone's or Thermaestro's."""
+    coming: tuple[int, By] | None = None
+    """A write that may still reach the device."""
+    answer: tuple[Word, bool] | None = None
+    """To it, not heard yet; and whether that was before the latest reading."""
+    entries: tuple[Entry, ...] = ()
+    base: tuple[int, str] = (FOUND, "found")
+    """What was there before Thermaestro's change, and whose."""
+    due: frozenset[Reason] = frozenset()
+    raced: bool = False
+    """Someone changed it after the reading that a request rests on: that can't be ruled out."""
+    untold: frozenset[int] = frozenset()
+    """Values of Thermaestro's which nothing it was told says were ever replaced: the same number,
+    set by someone else, can't be told from its own by anyone."""
+    sent: int | None = None
+    """The last write the gateway passed on to it. None: someone else's."""
+    came: bool = False
+    """Its present change has been there."""
+    bare: bool = False
+    """The gateway has done its part, or has lost its entries, or is not to restore it."""
+    others: int = 0
+    persons: int = 0
+
+
+type Step = tuple[str, World]
+
+
+class Wrong(Exception):
+    pass
+
+
+class Rules:
+    def __init__(
+        self,
+        learn: Learn = learn,
+        *,
+        others: int = 1,
+        persons: int = 1,
+        values: tuple[int, ...] = (FIRST, SECOND),
+        block: bool = False,
+        guarded: bool = True,
+        steps: bool = False,
+        last_writer: bool = False,
+    ) -> None:
+        self.learn, self.values = learn, values
+        self.others, self.persons = others, persons
+        """How often someone else changes it, and a person through Thermaestro."""
+        self.block, self.guarded, self.by_steps = block, guarded, steps
+        self.last_writer = last_writer
+        """The gateway restores only what the last write it passed on has set."""
+        self.unknowable = set[str]()
+        """How somebody's value was written over though nobody could have known."""
+
+    def steps(self, w: World) -> Iterator[Iterator[Step]]:
+        yield self._device(w)
+        yield self._gateway(w)
+        yield self._anyone(w)
+        yield self._hears(w)
+        yield self._entries(w)
+        yield self._requests(w)
+
+    def told(self, w: World, *events: Event) -> World:
+        """Thermaestro learns this."""
+        record = w.record
+        for event in events:
+            before, record = record, _compressed(self.learn(record, event))
+            if record.closed is Closed.CONFIRMED and before.closed is not Closed.CONFIRMED:
+                whose = "a person's" if w.whose == "Thermaestro's" else w.whose
+                w = w._replace(whose=whose, bare=True)
+        if record.owed is None:
+            record = replace(record, closed=None)
+            w = w._replace(due=frozenset())
+        return w._replace(record=record)
+
+    # --- What is so ---
+
+    def _device(self, w: World) -> Iterator[Step]:
+        if w.coming is None:
+            return
+        value, by = w.coming
+        after = w._replace(coming=None)
+        passed = after._replace(sent=value)
+        for word, kept in ((Word.ACCEPTED, True), (Word.ACCEPTED, False), (Word.REFUSED, False)):
+            same = by is By.PERSON and value == w.holds and word is Word.ACCEPTED
+            # What a person asks for is there then, whether it was kept or was there already.
+            then = self._applied(passed, value, by) if kept or same else passed
+            name = "accepts and does" if kept else f"{word.value}, and doesn't do"
+            yield f"the device {name} {value}", then._replace(answer=(word, False))
+        yield f"{value} never reaches it", after
+
+    def _applied(self, w: World, value: int, by: By) -> World:
+        theirs = w.whose != "Thermaestro's"
+        if by is By.PERSON:
+            return w._replace(holds=value, whose="a person's")
+        if by is By.SETTING:
+            if theirs and w.holds != w.base[0] and not w.raced:
+                raise Wrong("somebody's value written over, and not to be restored")
+            base = w.base if not theirs or w.raced else (w.base[0], w.whose)
+            return w._replace(holds=value, whose="Thermaestro's", base=base, came=True)
+        if theirs and w.holds != value and not w.raced:
+            if by is By.RELEASE and w.came:
+                self.unknowable.add("a block released for the household's sake")
+            elif w.holds in w.untold:
+                since = "set since" if w.came else "Thermaestro's never came"
+                self.unknowable.add(f"restored by Thermaestro: the same number, {since}")
+            else:
+                raise Wrong(f"somebody's value written over by {by.value}")
+        if by is By.STEP:
+            return w._replace(holds=value, whose="Thermaestro's")
+        return w._replace(holds=value, whose=w.base[1])
+
+    def _gateway(self, w: World) -> Iterator[Step]:
+        busy = any(e.state in ("reading", "writing") for e in w.entries)
+        for e in w.entries:
+            if e.state == "armed" and not (busy or w.linked or w.coming):
+                yield f"the gateway triggers {e.id}", _entry(w, e, state="reading")
+            if e.state == "reading":
+                state = "writing" if w.holds == e.value else Outcome.SKIPPED.value
+                if self.last_writer and state == "writing" and w.sent != e.value:
+                    state = Outcome.UNCLEAR.value  # not "skipped": it may be Thermaestro's
+                yield f"the gateway reads for {e.id}", _entry(w, e, state=state)
+                unclear = _entry(w, e, state=Outcome.UNCLEAR.value)
+                yield f"the gateway hears no answer for {e.id}", unclear
+            if e.state == "writing":
+                for kept in (True, False):
+                    then = (self._restored(w, e) if kept else w)._replace(sent=e.restore)
+                    for outcome in (Outcome.RESTORED, Outcome.UNCLEAR):
+                        name = f"the gateway writes for {e.id}, {kept=}: {outcome.value}"
+                        yield name, _entry(then, e, state=outcome.value)
+        if not w.entries:
+            return
+        off = w._replace(linked=False, coming=None)
+        left = tuple(e if e.done else e._replace(state="armed", earlier=False) for e in w.entries)
+        yield "the gateway loses power", off._replace(entries=left)
+        if any(e.done for e in w.entries):
+            again = tuple(e._replace(state="armed", earlier=False) for e in w.entries)
+            yield "the gateway loses power, and what came of them", off._replace(entries=again)
+        yield "the gateway loses all it had", off._replace(entries=(), bare=True)
+
+    def _restored(self, w: World, e: Entry) -> World:
+        if w.whose != "Thermaestro's":
+            since = "set since" if w.sent == e.value else "Thermaestro's wasn't sent last"
+            self.unknowable.add(f"restored by the gateway: the same number, {since}")
+        return w._replace(holds=e.restore, whose=w.base[1])
+
+    def _anyone(self, w: World) -> Iterator[Step]:
+        if w.alive:
+            yield "killed", self._killed(w)
+        if w.linked:
+            yield "its session is over", w._replace(linked=False, answer=None)
+        # Between the gateway's own reading and its write, it can't be told either.
+        if w.others >= self.others or any(e.state == "writing" for e in w.entries):
+            return
+        for value in (THEIRS, *self.values):
+            changed = w._replace(holds=value, whose="someone's", raced=True, others=w.others + 1)
+            yield f"someone sets {value}", changed
+            if w.alive and w.linked and value != FIRST:
+                for kept in (True, False):
+                    seen = changed if kept else w._replace(others=w.others + 1)
+                    seen = seen._replace(untold=frozenset(), sent=None)
+                    name = f"someone writes {value} through the route, {kept=}"
+                    yield name, self.told(seen, Written(value, NOW, NOW))
+
+    def _killed(self, w: World) -> World:
+        """What it is to learn as it starts, it might as well learn now: nothing is between."""
+        return self.told(w._replace(alive=False, answer=None), Started(NOW))
+
+    # --- What Thermaestro hears ---
+
+    def _hears(self, w: World) -> Iterator[Step]:
+        if not w.alive:
+            started = w._replace(alive=True, linked=True)
+            yield "starts", self.told(started, Started(NOW), Reconnected(NOW))
+            return
+        yield "connects", self.told(w._replace(linked=True), Reconnected(NOW))
+        record = w.record
+        if record.delivery is not None and w.coming is None:
+            if w.answer is not None:
+                word, earlier = w.answer
+                heard = _heard(w, word)._replace(answer=None)
+                yield "hears its answer", self.told(heard, Answered("x", word, _at(w, earlier)))
+            else:
+                yield "hears that it is over", self.told(w, RuledOut("x", NOW))
+        if not w.linked:
+            return
+        seen = w._replace(
+            raced=w.raced and w.coming is not None,
+            answer=w.answer and (w.answer[0], True),
+            entries=tuple(e._replace(earlier=e.done) for e in w.entries),
+        )
+        if w.holds not in w.untold:  # but what may be on its way comes after this
+            sent = record.delivery
+            coming = sent.value if sent and sent.by in (By.SETTING, By.STEP) else None
+            seen = seen._replace(untold=w.untold & {coming})
+        yield "reads it", self.told(seen, Read(w.holds, NOW))
+        armed = sum(e.state == "armed" for e in w.entries)
+        stored = sum(x.there.value != "reported" for x in record.entries)
+        if armed == stored and w.coming is None:
+            yield "hears that all are armed", self.told(w, AllArmed(NOW))
+        for e in w.entries:
+            if e.done:
+                outcome = Outcome(e.state)
+                untold = w.untold - {e.value} if outcome is Outcome.SKIPPED else frozenset[int]()
+                heard = w._replace(untold=untold)
+                report = Reported(e.id, outcome, _at(w, e.earlier), NOW)
+                learned = self.told(heard, report)
+                if learned.record != record:  # or it had heard it before
+                    yield f"hears the report of {e.id}", learned
+        if record.owed is None:
+            return
+        for reason in (Reason.STOP, Reason.MINIMUM) if self.block else (Reason.STOP,):
+            due = self.told(w, Due(reason))
+            yield f"it is due: {reason.value}", due._replace(due=w.due | {reason})
+        yield from self._tries("a person says all is well", w, Confirmed())
+        if w.whose == "Thermaestro's":
+            vouched = w._replace(untold=frozenset({w.holds}))
+            yield from self._tries("a person says it is Thermaestro's", vouched, Vouched())
+
+    def _tries(self, name: str, w: World, *events: Event) -> Iterator[Step]:
+        try:
+            yield name, self.told(w, *events)
+        except Unlisted:
+            return
+
+    # --- What Thermaestro asks for ---
+
+    def _entries(self, w: World) -> Iterator[Step]:
+        """Of the gateway: done and heard, or done and not heard, or it never comes."""
+        if not (w.alive and w.linked and self.guarded):
+            return
+        for value in (*self.values, *((BETWEEN,) if self.by_steps else ())):
+            id = NUMBER[value]
+            present = next((e for e in w.entries if e.id == id), None)
+            for restore in (FOUND, THEIRS, PERSONS):
+                wish = Entry(id, value, restore)
+                for name, asked in self._tries(f"arms {id}", w, Arming(id, value, restore)):
+                    yield f"{name}, and nothing comes of it", asked
+                    if present is None or present.state == "armed":
+                        after = asked._replace(entries=(*_but(w, id), wish))
+                        after = after._replace(bare=w.bare and w.holds != value)
+                        yield f"{name}, and it isn't heard", after
+                        yield name, self.told(after, Armed(id))
+            for name, asked in self._tries(f"disarms {id}", w, Disarming(id)):
+                yield f"{name}, and nothing comes of it", asked
+                if present is None or present.state == "armed":
+                    after = asked._replace(entries=_but(w, id), bare=w.bare or w.holds == value)
+                    yield f"{name}, and it isn't heard", after
+                    yield name, self.told(after, Disarmed(id))
+            for name, after in self._tries(f"acknowledges {id}", w, Acknowledged(id)):
+                gone = _but(w, id)
+                yield f"{name}, and it isn't heard", w._replace(entries=gone)
+                yield name, after._replace(entries=gone)
+
+    def _requests(self, w: World) -> Iterator[Step]:
+        """Everything it might ask for, sensible or not. What is let through is sent."""
+        if not w.alive:
+            return
+        unguarded = not self.guarded
+        asked = [
+            *(Reserved("x", By.SETTING, v, "offset", self.block, unguarded) for v in self.values),
+            *(Reserved("x", By.PERSON, v) for v in (PERSONS, FIRST) if w.persons < self.persons),
+            *(Reserved("x", By.RESTORE, v) for v in (FOUND, THEIRS, NONSENSE)),
+            *(Reserved("x", By.RELEASE, v) for v in (FOUND, THEIRS, NONSENSE)),
+        ]
+        if self.by_steps:
+            steps = (BETWEEN, NONSENSE)
+            asked += [Reserved("x", By.STEP, v, unguarded=unguarded) for v in steps]
+        for event in asked:
+            name = f"sends {event.value} for {event.by.value}"
+            for _, after in self._tries(name, w, event):
+                self._may_send(w, event)
+                if event.by is By.SETTING and w.record.owed is None:
+                    after = after._replace(base=(w.holds if not w.raced else _read(w), w.whose))
+                    after = after._replace(came=False, untold=frozenset())
+                if event.by is By.PERSON:
+                    after = after._replace(persons=w.persons + 1)
+                if event.by in (By.SETTING, By.STEP):
+                    after = after._replace(untold=after.untold | {_int(event)})
+                yield f"{name}, and is killed first", self._killed(after)
+                after = self.told(after, HandedOver("x"))
+                sent = (_int(event), event.by) if w.linked else None
+                yield name, after._replace(coming=sent, answer=None)
+
+    def _may_send(self, w: World, event: Reserved) -> None:
+        if w.coming is not None:
+            raise Wrong("sent while another request may still arrive")
+        if w.linked and any(e.state in ("reading", "writing") for e in w.entries):
+            raise Wrong("sent while the gateway is restoring it")
+        if event.by in (By.RESTORE, By.RELEASE):
+            if not w.due:
+                raise Wrong("restored for no reason")
+            if event.value != w.base[0]:
+                raise Wrong("restored to what never was there")
+        if event.by is By.RELEASE and not (self.block and Reason.MINIMUM in w.due):
+            raise Wrong("released though that isn't needed now")
+        if event.by is By.STEP:
+            if not w.due:
+                raise Wrong("restored for no reason")
+            low, high = sorted((w.base[0], _read(w)))
+            if not low < _int(event) < high:
+                raise Wrong("a step that leads elsewhere")
+        if event.by is By.SETTING and w.due:
+            raise Wrong("changed again though it is to be restored now")
+
+
+def _int(event: Reserved) -> int:
+    assert isinstance(event.value, int)
+    return event.value
+
+
+def _read(w: World) -> int:
+    return w.record.value if isinstance(w.record.value, int) else w.holds
+
+
+def _heard(w: World, word: Word) -> World:
+    """What its answer says of the values that were there before."""
+    assert w.record.delivery is not None
+    sent, value = w.record.delivery.by, w.record.delivery.value
+    if sent in (By.SETTING, By.STEP):
+        assert isinstance(value, int)
+        left = frozenset({value}) if word is Word.ACCEPTED else w.untold - {value}
+        return w._replace(untold=left)
+    return w._replace(untold=frozenset()) if word is Word.ACCEPTED else w
+
+
+def _at(w: World, earlier: bool) -> float:
+    """Of what happened before the latest reading, if it did."""
+    if not earlier:
+        return NOW
+    return 0.5
+
+
+def _compressed(record: Record) -> Record:
+    settled = record.settled_at
+    """Its times, with only what came first left of them, and without what is only shown."""
+    owner = Owner.UNCLEAR if record.owner is Owner.UNCLEAR else Owner.AS_FOUND
+    owed = record.owed and replace(record.owed, was=Owner.AS_FOUND, accepted=False)
+    if owed is not None and owed.since != float("inf"):
+        owed = replace(owed, since=0.0)  # each reading here is taken later than that
+    record = replace(record, owner=owner, owed=owed, settled_at=0.0)
+    if record.read_at is None or record.read_at <= settled:
+        return replace(record, value=None, read_at=None)
+    return replace(record, read_at=1.0)
+
+
+def _entry(w: World, e: Entry, *, state: str) -> World:
+    after = e._replace(state=state, earlier=False)
+    entries = tuple(after if x.id == e.id else x for x in w.entries)
+    return w._replace(entries=entries, bare=w.bare or after.done)
+
+
+def _but(w: World, id: int) -> tuple[Entry, ...]:
+    return tuple(e for e in w.entries if e.id != id)
+
+
+def wrong(w: World, *, guarded: bool = True) -> str | None:
+    """Each of what is stored is to be right by itself, also while no Thermaestro is there."""
+    record = w.record
+    if w.whose == "Thermaestro's" and (record.owed is None or w.holds not in record.owed.ours):
+        return "what is to be restored is forgotten"
+    if record.owed is not None and record.owed.restore != w.base[0]:
+        return "it would be restored to what never was there"
+    if w.coming is not None and (
+        record.delivery is None or (record.delivery.value, record.delivery.by) != w.coming
+    ):
+        return "a request that may still arrive is forgotten"
+    held = {(x.id, x.value, x.restore) for x in record.entries}
+    if any((e.id, e.value, e.restore) not in held for e in w.entries):
+        return "the gateway has an entry that isn't stored"
+    covered = any(e.value == w.holds and e.restore == w.base[0] for e in w.entries)
+    if guarded and not w.bare and w.whose == "Thermaestro's" and not covered:
+        return "the gateway wouldn't restore it"
+    return None
+
+
+def _relevant(w: World) -> World:
+    """Without what nothing depends on any more."""
+    if w.record.read_at is None:
+        now = tuple(e._replace(earlier=False) for e in w.entries)
+        w = w._replace(entries=now, answer=(w.answer[0], False) if w.answer else None)
+    if w.record.owed is not None or w.whose == "Thermaestro's":
+        return w
+    return w._replace(
+        base=(FOUND, "found"),
+        untold=frozenset(),
+        sent=w.sent if w.entries else None,
+        came=False,
+        bare=False,
+    )
+
+
+class Found(NamedTuple):
+    states: list[World]
+    broken: dict[str, list[str]]
+    """Each way something broke, with the fewest steps to it."""
+    unknowable: set[str]
+    whole: bool
+    """There are no more states than these."""
+    steps: int
+    """All that is as near as this was tried."""
+
+
+def explore(rules: Rules, most: int = 3_000_000, *, all_of_it: bool = True) -> Found:
+    """Every state there is, the nearest first; or only as far as to the first that breaks."""
+    first = World()
+    came: dict[World, tuple[World, str] | None] = {first: None}
+    far = {first: 0}
+    waiting, broken = deque([first]), dict[str, list[str]]()
+
+    def way(w: World, last: str = "") -> list[str]:
+        names = [last] if last else []
+        while (before := came[w]) is not None:
+            w, name = before
+            names.append(name)
+        return names[::-1]
+
+    steps = 0
+    while waiting and (all_of_it or not broken):
+        w = waiting.popleft()
+        steps = far.pop(w)
+        for part in rules.steps(w):
+            while True:
+                try:
+                    step, after = next(part)
+                except StopIteration:
+                    break
+                except Wrong as e:
+                    broken.setdefault(str(e), way(w, "..."))
+                    break  # a generator is over once it has raised
+                after = _relevant(after)
+                if after in came:
+                    continue
+                came[after] = (w, step)
+                if (why := wrong(after, guarded=rules.guarded)) is not None:
+                    broken.setdefault(why, way(after))
+                    continue
+                waiting.append(after)
+                far[after] = steps + 1
+        if len(came) > most:
+            break
+    return Found(list(came), broken, rules.unknowable, not waiting, steps)
+
+
+LIKES = (
+    "the device accepts and does",
+    "starts",
+    "the gateway reads",
+    "the gateway writes",
+    "hears its answer",
+    "hears that it is over",
+    "hears the report",
+    "it is due: the minimum temperature",
+    "it is due: Thermaestro stops",
+    f"sends {FOUND} for a restoration",
+    f"sends {FOUND} for a protective release",
+    "acknowledges",
+    "hears that all are armed",
+    "arms",
+    "reads it",
+)
+"""What is done first, where everything works, nobody else does anything and nobody is asked."""
+
+
+def ends(rules: Rules, w: World) -> World:
+    """What it comes to."""
+    if w.alive:
+        w = rules.told(w._replace(linked=True, coming=None), Reconnected(NOW))
+    came = set[World]()
+    while w not in came:
+        came.add(w)
+        if w.whose != "Thermaestro's" and w.record.owed is None:
+            break
+        steps = [step for part in rules.steps(w) for step in part]
+        w = next(
+            (
+                after
+                for like in LIKES
+                for name, after in steps
+                if name.startswith(like)
+                and after not in came
+                and not name.endswith(("comes of it", "isn't heard", "killed first"))
+                and "kept=False" not in name
+            ),
+            w,
+        )
+    return w

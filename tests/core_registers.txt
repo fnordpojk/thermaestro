@@ -1,8 +1,12 @@
 never read: as found
     a setting's: REFUSED, what is there, and whose, is to be known first
+    a setting's second: REFUSED, what is there, and whose, is to be known first
     a person's: as found n-
     a person's, the same: as found n-
-    a restoration: REFUSED, it can't be restored now
+    a restoration: REFUSED, nothing is to be restored now
+    a restoration elsewhere: REFUSED, nothing is to be restored now
+    a step: REFUSED, what is there, and whose, is to be known first
+    a release: REFUSED, nothing is to be restored now
     handed over: REFUSED, a isn't waiting to be handed over
     accepted: -
     refused: -
@@ -10,35 +14,42 @@ never read: as found
     b accepted: -
     b refused: -
     b ruled out: -
+    c accepted: -
     p accepted: -
     p ruled out: -
     started: as found *
-    reconnected: -
-    arming: as found [may be armed]
-    armed: REFUSED, it wasn't asked for
+    reconnected: as found *
+    arming: REFUSED, what it would restore is to be read first
+    arming another: REFUSED, what it would restore is to be read first
+    armed: REFUSED, there is no entry 1
     all armed: -
-    disarming: -
-    disarmed: -
-    acknowledged: REFUSED, there was no report
-    gateway restored: as found [reported]
-    gateway skipped: as found [reported]
-    gateway unclear: as found [reported]
+    disarming: REFUSED, there is no entry 1
+    disarmed: REFUSED, there is no entry 1
+    acknowledged: REFUSED, there is no entry 1
+    gateway restored: as found [1 reported]
+    gateway skipped: as found [1 reported]
+    gateway unclear: as found [1 reported]
     reads found: as found *
     reads ours: as found *
+    reads the second: as found *
     reads theirs: as found *
     reads old: as found *
-    written: someone else's
-    ours written, no time: unclear
-    written, no time: unclear
+    written: as found *
+    ours written, no time: as found *
+    written, no time: as found *
     confirmed: REFUSED, there is nothing to confirm
     vouched: REFUSED, it isn't a person's to say
     due: REFUSED, nothing is to be restored
     not due: -
 as found: as found
-    a setting's: as found n- owed:standing
+    a setting's: REFUSED, no entry is armed for that value
+    a setting's second: REFUSED, no entry is armed for that value
     a person's: as found n-
     a person's, the same: as found n-
-    a restoration: REFUSED, it can't be restored now
+    a restoration: REFUSED, nothing is to be restored now
+    a restoration elsewhere: REFUSED, nothing is to be restored now
+    a step: REFUSED, nothing is to be restored now
+    a release: REFUSED, nothing is to be restored now
     handed over: REFUSED, a isn't waiting to be handed over
     accepted: -
     refused: -
@@ -46,35 +57,42 @@ as found: as found
     b accepted: -
     b refused: -
     b ruled out: -
+    c accepted: -
     p accepted: -
     p ruled out: -
     started: as found *
-    reconnected: -
-    arming: as found [may be armed]
-    armed: REFUSED, it wasn't asked for
+    reconnected: as found *
+    arming: as found [1 quiet]
+    arming another: as found [2 quiet]
+    armed: REFUSED, there is no entry 1
     all armed: -
-    disarming: -
-    disarmed: -
-    acknowledged: REFUSED, there was no report
-    gateway restored: as found [reported]
-    gateway skipped: as found [reported]
-    gateway unclear: as found [reported]
+    disarming: REFUSED, there is no entry 1
+    disarmed: REFUSED, there is no entry 1
+    acknowledged: REFUSED, there is no entry 1
+    gateway restored: as found [1 reported]
+    gateway skipped: as found [1 reported]
+    gateway unclear: as found [1 reported]
     reads found: as found *
     reads ours: someone else's
+    reads the second: someone else's
     reads theirs: someone else's
     reads old: -
-    written: someone else's
-    ours written, no time: unclear
-    written, no time: unclear
+    written: as found *
+    ours written, no time: as found *
+    written, no time: as found *
     confirmed: REFUSED, there is nothing to confirm
     vouched: REFUSED, it isn't a person's to say
     due: REFUSED, nothing is to be restored
     not due: -
-armed: as found [armed]
-    a setting's: as found n- owed:standing [armed]
-    a person's: as found n- [armed]
+armed: as found [1 armed]
+    a setting's: as found n- owed:standing [1 armed]
+    a setting's second: REFUSED, no entry is armed for that value
+    a person's: as found n- [1 armed]
     a person's, the same: REFUSED, the entry is to be disarmed first
-    a restoration: REFUSED, it can't be restored now
+    a restoration: REFUSED, nothing is to be restored now
+    a restoration elsewhere: REFUSED, nothing is to be restored now
+    a step: REFUSED, nothing is to be restored now
+    a release: REFUSED, nothing is to be restored now
     handed over: REFUSED, a isn't waiting to be handed over
     accepted: -
     refused: -
@@ -82,179 +100,128 @@ armed: as found [armed]
     b accepted: -
     b refused: -
     b ruled out: -
+    c accepted: -
     p accepted: -
     p ruled out: -
-    started: as found [may be armed]
-    reconnected: as found [may be armed]
-    arming: as found [may be armed]
+    started: as found [1 unsure]
+    reconnected: as found [1 unsure]
+    arming: as found [1 quiet]
+    arming another: as found [1 armed] [2 quiet]
     armed: -
     all armed: -
-    disarming: as found [may be armed]
+    disarming: as found [1 quiet]
     disarmed: as found
     acknowledged: REFUSED, there was no report
-    gateway restored: as found [reported]
-    gateway skipped: as found [reported]
-    gateway unclear: as found [reported]
-    reads found: as found [armed] *
-    reads ours: someone else's [armed]
-    reads theirs: someone else's [armed]
+    gateway restored: as found [1 reported]
+    gateway skipped: as found [1 reported]
+    gateway unclear: as found [1 reported]
+    reads found: as found [1 armed] *
+    reads ours: someone else's [1 armed]
+    reads the second: someone else's [1 armed]
+    reads theirs: someone else's [1 armed]
     reads old: -
-    written: someone else's [armed]
-    ours written, no time: unclear [armed]
-    written, no time: unclear [armed]
+    written: as found [1 armed] *
+    ours written, no time: as found [1 armed] *
+    written, no time: as found [1 armed] *
     confirmed: REFUSED, there is nothing to confirm
     vouched: REFUSED, it isn't a person's to say
     due: REFUSED, nothing is to be restored
     not due: -
-reserved: as found a- owed:standing [armed]
+reserved: as found a- owed:standing [1 armed]
     a setting's: REFUSED, an earlier request may still arrive
+    a setting's second: REFUSED, an earlier request may still arrive
     a person's: REFUSED, an earlier request may still arrive
     a person's, the same: REFUSED, an earlier request may still arrive
     a restoration: REFUSED, an earlier request may still arrive
-    handed over: as found a owed:standing [armed]
+    a restoration elsewhere: REFUSED, an earlier request may still arrive
+    a step: REFUSED, an earlier request may still arrive
+    a release: REFUSED, an earlier request may still arrive
+    handed over: as found a owed:standing [1 armed]
     accepted: REFUSED, a hasn't been handed over
     refused: REFUSED, a hasn't been handed over
-    ruled out: unclear owed:standing [armed]
+    ruled out: unclear owed:standing [1 armed]
     b accepted: -
     b refused: -
     b ruled out: -
+    c accepted: -
     p accepted: -
     p ruled out: -
-    started: as found a owed:standing [may be armed]
-    reconnected: as found a- owed:standing [may be armed]
-    arming: as found a- owed:standing [may be armed]
+    started: as found a owed:standing [1 unsure]
+    reconnected: as found a- owed:standing [1 unsure]
+    arming: REFUSED, a request may still arrive
+    arming another: REFUSED, a request may still arrive
     armed: -
     all armed: -
     disarming: REFUSED, a request may still arrive
     disarmed: REFUSED, a request may still arrive
     acknowledged: REFUSED, there was no report
-    gateway restored: as found [reported] (restored by the gateway)
-    gateway skipped: someone else's [reported] (someone else's value stands)
-    gateway unclear: unclear owed:standing [reported] ask
-    reads found: as found a- owed:standing [armed] *
-    reads ours: as found a- owed:standing [armed] *
-    reads theirs: as found a- owed:standing [armed] *
+    gateway restored: as found owed:standing? [1 reported]
+    gateway skipped: as found owed:standing[] [1 reported]
+    gateway unclear: unclear owed:standing? [1 reported] ask
+    reads found: as found a- owed:standing [1 armed] *
+    reads ours: as found a- owed:standing [1 armed] *
+    reads the second: as found a- owed:standing [1 armed] *
+    reads theirs: as found a- owed:standing [1 armed] *
     reads old: -
-    written: unclear a- owed:standing [armed]
-    ours written, no time: unclear a- owed:standing? [armed]
-    written, no time: unclear a- owed:standing [armed]
-    confirmed: as found a- owed:standing [armed] ask
+    written: unclear a- owed:standing [1 armed]
+    ours written, no time: unclear a- owed:standing? [1 armed]
+    written, no time: unclear a- owed:standing [1 armed]
+    confirmed: as found a- owed:standing [1 armed] ask
     vouched: REFUSED, it isn't a person's to say
-    due: as found a- owed:due [armed]
+    due: as found a- owed:due [1 armed]
     not due: -
-outstanding: as found a owed:standing [armed]
+outstanding: as found a owed:standing [1 armed]
     a setting's: REFUSED, an earlier request may still arrive
+    a setting's second: REFUSED, an earlier request may still arrive
     a person's: REFUSED, an earlier request may still arrive
     a person's, the same: REFUSED, an earlier request may still arrive
     a restoration: REFUSED, an earlier request may still arrive
+    a restoration elsewhere: REFUSED, an earlier request may still arrive
+    a step: REFUSED, an earlier request may still arrive
+    a release: REFUSED, an earlier request may still arrive
     handed over: REFUSED, a isn't waiting to be handed over
-    accepted: Thermaestro's owed:standing [armed]
-    refused: as found [armed] (nothing was changed)
-    ruled out: unclear owed:standing [armed]
+    accepted: as found owed:standing [1 armed]
+    refused: as found [1 armed] (nothing was changed)
+    ruled out: unclear owed:standing [1 armed]
     b accepted: -
     b refused: -
     b ruled out: -
+    c accepted: -
     p accepted: -
     p ruled out: -
-    started: as found a owed:standing [may be armed]
-    reconnected: as found a owed:standing [may be armed]
-    arming: as found a owed:standing [may be armed]
+    started: as found a owed:standing [1 unsure]
+    reconnected: as found a owed:standing [1 unsure]
+    arming: REFUSED, a request may still arrive
+    arming another: REFUSED, a request may still arrive
     armed: -
     all armed: -
     disarming: REFUSED, a request may still arrive
     disarmed: REFUSED, a request may still arrive
     acknowledged: REFUSED, there was no report
-    gateway restored: as found [reported] (restored by the gateway)
-    gateway skipped: someone else's [reported] (someone else's value stands)
-    gateway unclear: unclear owed:standing [reported] ask
-    reads found: as found a owed:standing [armed] *
-    reads ours: as found a owed:standing [armed] *
-    reads theirs: as found a owed:standing [armed] *
+    gateway restored: as found owed:standing? [1 reported]
+    gateway skipped: as found owed:standing[] [1 reported]
+    gateway unclear: unclear owed:standing? [1 reported] ask
+    reads found: as found a owed:standing [1 armed] *
+    reads ours: as found a owed:standing [1 armed] *
+    reads the second: as found a owed:standing [1 armed] *
+    reads theirs: as found a owed:standing [1 armed] *
     reads old: -
-    written: unclear a owed:standing [armed]
-    ours written, no time: unclear a owed:standing? [armed]
-    written, no time: unclear a owed:standing [armed]
-    confirmed: as found a owed:standing [armed] ask
+    written: unclear a owed:standing [1 armed]
+    ours written, no time: unclear a owed:standing? [1 armed]
+    written, no time: unclear a owed:standing [1 armed]
+    confirmed: as found a owed:standing [1 armed] ask
     vouched: REFUSED, it isn't a person's to say
-    due: as found a owed:due [armed]
+    due: as found a owed:due [1 armed]
     not due: -
-changed: Thermaestro's owed:standing [armed]
-    a setting's: REFUSED, it changes nothing
-    a person's: Thermaestro's n- owed:standing [armed]
-    a person's, the same: REFUSED, the entry is to be disarmed first
-    a restoration: Thermaestro's n- owed:standing [armed]
-    handed over: REFUSED, a isn't waiting to be handed over
-    accepted: -
-    refused: -
-    ruled out: -
-    b accepted: -
-    b refused: -
-    b ruled out: -
-    p accepted: -
-    p ruled out: -
-    started: Thermaestro's owed:standing [may be armed]
-    reconnected: Thermaestro's owed:standing [may be armed]
-    arming: Thermaestro's owed:standing [may be armed]
-    armed: -
-    all armed: -
-    disarming: REFUSED, the gateway is to restore it yet
-    disarmed: REFUSED, the gateway is to restore it yet
-    acknowledged: REFUSED, there was no report
-    gateway restored: as found [reported] (restored by the gateway)
-    gateway skipped: someone else's [reported] (someone else's value stands)
-    gateway unclear: unclear owed:standing [reported] ask
-    reads found: as found [armed] (read as restored)
-    reads ours: Thermaestro's owed:standing [armed] *
-    reads theirs: someone else's [armed] (someone else's value stands)
-    reads old: -
-    written: someone else's [armed] (someone else's value stands)
-    ours written, no time: unclear owed:standing? [armed]
-    written, no time: unclear owed:standing [armed]
-    confirmed: Thermaestro's owed:standing [armed] said
-    vouched: REFUSED, it isn't a person's to say
-    due: Thermaestro's owed:due [armed]
-    not due: -
-restoring: Thermaestro's b owed:due [armed]
-    a setting's: REFUSED, an earlier request may still arrive
-    a person's: REFUSED, an earlier request may still arrive
-    a person's, the same: REFUSED, an earlier request may still arrive
-    a restoration: REFUSED, an earlier request may still arrive
-    handed over: REFUSED, a isn't waiting to be handed over
-    accepted: -
-    refused: -
-    ruled out: -
-    b accepted: Thermaestro's owed:due? [armed]
-    b refused: Thermaestro's owed:due [armed]
-    b ruled out: unclear owed:due [armed]
-    p accepted: -
-    p ruled out: -
-    started: Thermaestro's b owed:due [may be armed]
-    reconnected: Thermaestro's b owed:due [may be armed]
-    arming: Thermaestro's b owed:due [may be armed]
-    armed: -
-    all armed: -
-    disarming: REFUSED, a request may still arrive
-    disarmed: REFUSED, a request may still arrive
-    acknowledged: REFUSED, there was no report
-    gateway restored: as found [reported] (restored by the gateway)
-    gateway skipped: someone else's [reported] (someone else's value stands)
-    gateway unclear: unclear owed:due [reported] ask
-    reads found: Thermaestro's b owed:due [armed] *
-    reads ours: Thermaestro's b owed:due [armed] *
-    reads theirs: Thermaestro's b owed:due [armed] *
-    reads old: -
-    written: unclear b owed:due [armed]
-    ours written, no time: unclear b owed:due? [armed]
-    written, no time: unclear b owed:due [armed]
-    confirmed: Thermaestro's b owed:due [armed] ask
-    vouched: REFUSED, it isn't a person's to say
-    due: Thermaestro's b owed:due [armed] *
-    not due: Thermaestro's b owed:standing [armed]
-accepted back: Thermaestro's owed:due? [armed]
+accepted: as found owed:standing [1 armed]
     a setting's: REFUSED, what is there, and whose, is to be known first
-    a person's: Thermaestro's n- owed:due? [armed]
+    a setting's second: REFUSED, what is there, and whose, is to be known first
+    a person's: as found n- owed:standing [1 armed]
     a person's, the same: REFUSED, the entry is to be disarmed first
-    a restoration: REFUSED, it can't be restored now
+    a restoration: REFUSED, nothing is to be restored now
+    a restoration elsewhere: REFUSED, nothing is to be restored now
+    a step: REFUSED, what is there, and whose, is to be known first
+    a release: REFUSED, nothing is to be restored now
     handed over: REFUSED, a isn't waiting to be handed over
     accepted: -
     refused: -
@@ -262,35 +229,42 @@ accepted back: Thermaestro's owed:due? [armed]
     b accepted: -
     b refused: -
     b ruled out: -
+    c accepted: -
     p accepted: -
     p ruled out: -
-    started: Thermaestro's owed:due? [may be armed]
-    reconnected: Thermaestro's owed:due? [may be armed]
-    arming: Thermaestro's owed:due? [may be armed]
+    started: as found owed:standing [1 unsure]
+    reconnected: as found owed:standing [1 unsure]
+    arming: as found owed:standing [1 quiet]
+    arming another: as found owed:standing [1 armed] [2 quiet]
     armed: -
     all armed: -
     disarming: REFUSED, the gateway is to restore it yet
     disarmed: REFUSED, the gateway is to restore it yet
     acknowledged: REFUSED, there was no report
-    gateway restored: as found [reported] (restored by the gateway)
-    gateway skipped: someone else's [reported] (someone else's value stands)
-    gateway unclear: unclear owed:due? [reported] ask
-    reads found: as found [armed] (read as restored)
-    reads ours: unclear owed:due? [armed] ask
-    reads theirs: someone else's [armed] (someone else's value stands)
+    gateway restored: as found owed:standing? [1 reported]
+    gateway skipped: as found owed:standing[] [1 reported]
+    gateway unclear: unclear owed:standing? [1 reported] ask
+    reads found: as found [1 armed] (read as restored)
+    reads ours: Thermaestro's owed:standing [1 armed]
+    reads the second: someone else's [1 armed] (someone else's value stands)
+    reads theirs: someone else's [1 armed] (someone else's value stands)
     reads old: -
-    written: someone else's [armed] (someone else's value stands)
-    ours written, no time: unclear owed:due? [armed]
-    written, no time: unclear owed:due? [armed]
-    confirmed: Thermaestro's owed:due? [armed] said
+    written: unclear owed:standing? [1 armed]
+    ours written, no time: unclear owed:standing? [1 armed]
+    written, no time: unclear owed:standing? [1 armed]
+    confirmed: as found owed:standing [1 armed] said
     vouched: REFUSED, it isn't a person's to say
-    due: Thermaestro's owed:due? [armed] *
-    not due: Thermaestro's owed:standing? [armed]
-restored: as found [armed] (read as restored)
-    a setting's: as found n- owed:standing [armed]
-    a person's: as found n- [armed] (read as restored)
+    due: as found owed:due [1 armed]
+    not due: -
+changed: Thermaestro's owed:standing [1 armed]
+    a setting's: REFUSED, it changes nothing
+    a setting's second: REFUSED, no entry is armed for that value
+    a person's: Thermaestro's n- owed:standing [1 armed]
     a person's, the same: REFUSED, the entry is to be disarmed first
-    a restoration: REFUSED, it can't be restored now
+    a restoration: REFUSED, nothing is to be restored now
+    a restoration elsewhere: REFUSED, nothing is to be restored now
+    a step: REFUSED, nothing is to be restored now
+    a release: REFUSED, nothing is to be restored now
     handed over: REFUSED, a isn't waiting to be handed over
     accepted: -
     refused: -
@@ -298,35 +272,257 @@ restored: as found [armed] (read as restored)
     b accepted: -
     b refused: -
     b ruled out: -
+    c accepted: -
     p accepted: -
     p ruled out: -
-    started: as found [may be armed] (read as restored)
-    reconnected: as found [may be armed] (read as restored)
-    arming: as found [may be armed] (read as restored)
+    started: Thermaestro's owed:standing [1 unsure]
+    reconnected: Thermaestro's owed:standing [1 unsure]
+    arming: Thermaestro's owed:standing [1 quiet]
+    arming another: Thermaestro's owed:standing [1 armed] [2 quiet]
     armed: -
     all armed: -
-    disarming: as found [may be armed] (read as restored)
+    disarming: REFUSED, the gateway is to restore it yet
+    disarmed: REFUSED, the gateway is to restore it yet
+    acknowledged: REFUSED, there was no report
+    gateway restored: Thermaestro's owed:standing? [1 reported]
+    gateway skipped: Thermaestro's owed:standing[] [1 reported]
+    gateway unclear: unclear owed:standing? [1 reported] ask
+    reads found: as found [1 armed] (read as restored)
+    reads ours: Thermaestro's owed:standing [1 armed] *
+    reads the second: someone else's [1 armed] (someone else's value stands)
+    reads theirs: someone else's [1 armed] (someone else's value stands)
+    reads old: -
+    written: unclear owed:standing? [1 armed]
+    ours written, no time: unclear owed:standing? [1 armed]
+    written, no time: unclear owed:standing? [1 armed]
+    confirmed: Thermaestro's owed:standing [1 armed] said
+    vouched: REFUSED, it isn't a person's to say
+    due: Thermaestro's owed:due [1 armed]
+    not due: -
+changing again: Thermaestro's c owed:standing[-2, 0] [1 armed] [2 armed]
+    a setting's: REFUSED, an earlier request may still arrive
+    a setting's second: REFUSED, an earlier request may still arrive
+    a person's: REFUSED, an earlier request may still arrive
+    a person's, the same: REFUSED, an earlier request may still arrive
+    a restoration: REFUSED, an earlier request may still arrive
+    a restoration elsewhere: REFUSED, an earlier request may still arrive
+    a step: REFUSED, an earlier request may still arrive
+    a release: REFUSED, an earlier request may still arrive
+    handed over: REFUSED, a isn't waiting to be handed over
+    accepted: -
+    refused: -
+    ruled out: -
+    b accepted: -
+    b refused: -
+    b ruled out: -
+    c accepted: Thermaestro's owed:standing[-2, 0] [1 armed] [2 armed]
+    p accepted: -
+    p ruled out: -
+    started: Thermaestro's c owed:standing[-2, 0] [1 unsure] [2 unsure]
+    reconnected: Thermaestro's c owed:standing[-2, 0] [1 unsure] [2 unsure]
+    arming: REFUSED, a request may still arrive
+    arming another: REFUSED, a request may still arrive
+    armed: -
+    all armed: -
+    disarming: REFUSED, a request may still arrive
+    disarmed: REFUSED, a request may still arrive
+    acknowledged: REFUSED, there was no report
+    gateway restored: Thermaestro's owed:standing?[-2, 0] [1 reported] [2 unsure]
+    gateway skipped: Thermaestro's owed:standing[0] [1 reported] [2 unsure]
+    gateway unclear: unclear owed:standing?[-2, 0] [1 reported] [2 unsure] ask
+    reads found: Thermaestro's c owed:standing[0] [1 armed] [2 armed]
+    reads ours: Thermaestro's c owed:standing[-2, 0] [1 armed] [2 armed] *
+    reads the second: Thermaestro's c owed:standing[-2, 0] [1 armed] [2 armed] *
+    reads theirs: Thermaestro's c owed:standing[0] [1 armed] [2 armed]
+    reads old: -
+    written: unclear c owed:standing[-2, 0] [1 armed] [2 armed]
+    ours written, no time: unclear c owed:standing?[-2, 0] [1 armed] [2 armed]
+    written, no time: unclear c owed:standing[-2, 0] [1 armed] [2 armed]
+    confirmed: Thermaestro's c owed:standing[-2, 0] [1 armed] [2 armed] ask
+    vouched: REFUSED, it isn't a person's to say
+    due: Thermaestro's c owed:due[-2, 0] [1 armed] [2 armed]
+    not due: -
+accepted again: Thermaestro's owed:standing[-2, 0] [1 armed] [2 armed]
+    a setting's: REFUSED, what is there, and whose, is to be known first
+    a setting's second: REFUSED, what is there, and whose, is to be known first
+    a person's: Thermaestro's n- owed:standing[-2, 0] [1 armed] [2 armed]
+    a person's, the same: REFUSED, the entry is to be disarmed first
+    a restoration: REFUSED, nothing is to be restored now
+    a restoration elsewhere: REFUSED, nothing is to be restored now
+    a step: REFUSED, what is there, and whose, is to be known first
+    a release: REFUSED, nothing is to be restored now
+    handed over: REFUSED, a isn't waiting to be handed over
+    accepted: -
+    refused: -
+    ruled out: -
+    b accepted: -
+    b refused: -
+    b ruled out: -
+    c accepted: -
+    p accepted: -
+    p ruled out: -
+    started: Thermaestro's owed:standing[-2, 0] [1 unsure] [2 unsure]
+    reconnected: Thermaestro's owed:standing[-2, 0] [1 unsure] [2 unsure]
+    arming: Thermaestro's owed:standing[-2, 0] [1 quiet] [2 armed]
+    arming another: Thermaestro's owed:standing[-2, 0] [1 armed] [2 quiet]
+    armed: -
+    all armed: -
+    disarming: REFUSED, the gateway is to restore it yet
+    disarmed: REFUSED, the gateway is to restore it yet
+    acknowledged: REFUSED, there was no report
+    gateway restored: Thermaestro's owed:standing?[-2, 0] [1 reported] [2 unsure]
+    gateway skipped: Thermaestro's owed:standing[0] [1 reported] [2 unsure]
+    gateway unclear: unclear owed:standing?[-2, 0] [1 reported] [2 unsure] ask
+    reads found: as found [1 armed] [2 armed] (read as restored)
+    reads ours: unclear owed:standing[-2, 0] [1 armed] [2 armed] ask
+    reads the second: Thermaestro's owed:standing[0] [1 armed] [2 armed]
+    reads theirs: someone else's [1 armed] [2 armed] (someone else's value stands)
+    reads old: -
+    written: unclear owed:standing?[-2, 0] [1 armed] [2 armed]
+    ours written, no time: unclear owed:standing?[-2, 0] [1 armed] [2 armed]
+    written, no time: unclear owed:standing?[-2, 0] [1 armed] [2 armed]
+    confirmed: Thermaestro's owed:standing[-2, 0] [1 armed] [2 armed] said
+    vouched: REFUSED, it isn't a person's to say
+    due: Thermaestro's owed:due[-2, 0] [1 armed] [2 armed]
+    not due: -
+restoring: Thermaestro's b owed:due [1 armed]
+    a setting's: REFUSED, an earlier request may still arrive
+    a setting's second: REFUSED, an earlier request may still arrive
+    a person's: REFUSED, an earlier request may still arrive
+    a person's, the same: REFUSED, an earlier request may still arrive
+    a restoration: REFUSED, an earlier request may still arrive
+    a restoration elsewhere: REFUSED, an earlier request may still arrive
+    a step: REFUSED, an earlier request may still arrive
+    a release: REFUSED, an earlier request may still arrive
+    handed over: REFUSED, a isn't waiting to be handed over
+    accepted: -
+    refused: -
+    ruled out: -
+    b accepted: Thermaestro's owed:due? [1 armed]
+    b refused: Thermaestro's owed:due [1 armed]
+    b ruled out: unclear owed:due [1 armed]
+    c accepted: -
+    p accepted: -
+    p ruled out: -
+    started: Thermaestro's b owed:due [1 unsure]
+    reconnected: Thermaestro's b owed:due [1 unsure]
+    arming: REFUSED, a request may still arrive
+    arming another: REFUSED, a request may still arrive
+    armed: -
+    all armed: -
+    disarming: REFUSED, a request may still arrive
+    disarmed: REFUSED, a request may still arrive
+    acknowledged: REFUSED, there was no report
+    gateway restored: Thermaestro's owed:due? [1 reported]
+    gateway skipped: Thermaestro's owed:due[] [1 reported]
+    gateway unclear: unclear owed:due? [1 reported] ask
+    reads found: Thermaestro's b owed:due? [1 armed]
+    reads ours: Thermaestro's b owed:due [1 armed] *
+    reads the second: Thermaestro's b owed:due? [1 armed]
+    reads theirs: Thermaestro's b owed:due? [1 armed]
+    reads old: -
+    written: unclear b owed:due [1 armed]
+    ours written, no time: unclear b owed:due? [1 armed]
+    written, no time: unclear b owed:due [1 armed]
+    confirmed: Thermaestro's b owed:due [1 armed] ask
+    vouched: REFUSED, it isn't a person's to say
+    due: Thermaestro's b owed:due [1 armed] *
+    not due: Thermaestro's b owed:standing [1 armed]
+accepted back: Thermaestro's owed:due? [1 armed]
+    a setting's: REFUSED, what is there, and whose, is to be known first
+    a setting's second: REFUSED, what is there, and whose, is to be known first
+    a person's: Thermaestro's n- owed:due? [1 armed]
+    a person's, the same: REFUSED, the entry is to be disarmed first
+    a restoration: REFUSED, it waits for a reading
+    a restoration elsewhere: REFUSED, that isn't what is to be restored
+    a step: REFUSED, what is there, and whose, is to be known first
+    a release: REFUSED, it isn't a release that is needed now
+    handed over: REFUSED, a isn't waiting to be handed over
+    accepted: -
+    refused: -
+    ruled out: -
+    b accepted: -
+    b refused: -
+    b ruled out: -
+    c accepted: -
+    p accepted: -
+    p ruled out: -
+    started: Thermaestro's owed:due? [1 unsure]
+    reconnected: Thermaestro's owed:due? [1 unsure]
+    arming: Thermaestro's owed:due? [1 quiet]
+    arming another: Thermaestro's owed:due? [1 armed] [2 quiet]
+    armed: -
+    all armed: -
+    disarming: REFUSED, the gateway is to restore it yet
+    disarmed: REFUSED, the gateway is to restore it yet
+    acknowledged: REFUSED, there was no report
+    gateway restored: Thermaestro's owed:due? [1 reported]
+    gateway skipped: Thermaestro's owed:due?[] [1 reported]
+    gateway unclear: unclear owed:due? [1 reported] ask
+    reads found: as found [1 armed] (read as restored)
+    reads ours: unclear owed:due? [1 armed] ask
+    reads the second: someone else's [1 armed] (someone else's value stands)
+    reads theirs: someone else's [1 armed] (someone else's value stands)
+    reads old: -
+    written: unclear owed:due? [1 armed]
+    ours written, no time: unclear owed:due? [1 armed]
+    written, no time: unclear owed:due? [1 armed]
+    confirmed: Thermaestro's owed:due? [1 armed] said
+    vouched: REFUSED, it isn't a person's to say
+    due: Thermaestro's owed:due? [1 armed] *
+    not due: Thermaestro's owed:standing? [1 armed]
+restored: as found [1 armed] (read as restored)
+    a setting's: as found n- owed:standing [1 armed]
+    a setting's second: REFUSED, no entry is armed for that value
+    a person's: as found n- [1 armed] (read as restored)
+    a person's, the same: REFUSED, the entry is to be disarmed first
+    a restoration: REFUSED, nothing is to be restored now
+    a restoration elsewhere: REFUSED, nothing is to be restored now
+    a step: REFUSED, nothing is to be restored now
+    a release: REFUSED, nothing is to be restored now
+    handed over: REFUSED, a isn't waiting to be handed over
+    accepted: -
+    refused: -
+    ruled out: -
+    b accepted: -
+    b refused: -
+    b ruled out: -
+    c accepted: -
+    p accepted: -
+    p ruled out: -
+    started: as found [1 unsure] (read as restored)
+    reconnected: as found [1 unsure] (read as restored)
+    arming: as found [1 quiet] (read as restored)
+    arming another: as found [1 armed] [2 quiet] (read as restored)
+    armed: -
+    all armed: -
+    disarming: as found [1 quiet] (read as restored)
     disarmed: as found (read as restored)
     acknowledged: REFUSED, there was no report
-    gateway restored: as found [reported] (read as restored)
-    gateway skipped: as found [reported] (read as restored)
-    gateway unclear: as found [reported] (read as restored)
-    reads found: as found [armed] (read as restored) *
-    reads ours: someone else's [armed] (read as restored)
-    reads theirs: someone else's [armed] (read as restored)
+    gateway restored: as found [1 reported] (read as restored)
+    gateway skipped: as found [1 reported] (read as restored)
+    gateway unclear: as found [1 reported] (read as restored)
+    reads found: as found [1 armed] (read as restored) *
+    reads ours: someone else's [1 armed] (read as restored)
+    reads the second: someone else's [1 armed] (read as restored)
+    reads theirs: someone else's [1 armed] (read as restored)
     reads old: -
-    written: someone else's [armed] (read as restored)
-    ours written, no time: unclear [armed] (read as restored)
-    written, no time: unclear [armed] (read as restored)
+    written: as found [1 armed] (read as restored) *
+    ours written, no time: as found [1 armed] (read as restored) *
+    written, no time: as found [1 armed] (read as restored) *
     confirmed: REFUSED, there is nothing to confirm
     vouched: REFUSED, it isn't a person's to say
     due: REFUSED, nothing is to be restored
     not due: -
-started again: Thermaestro's owed:standing [may be armed]
+started again: Thermaestro's owed:standing [1 unsure]
     a setting's: REFUSED, the gateway may be restoring it
+    a setting's second: REFUSED, the gateway may be restoring it
     a person's: REFUSED, the gateway may be restoring it
     a person's, the same: REFUSED, the gateway may be restoring it
     a restoration: REFUSED, the gateway may be restoring it
+    a restoration elsewhere: REFUSED, the gateway may be restoring it
+    a step: REFUSED, the gateway may be restoring it
+    a release: REFUSED, the gateway may be restoring it
     handed over: REFUSED, a isn't waiting to be handed over
     accepted: -
     refused: -
@@ -334,35 +530,42 @@ started again: Thermaestro's owed:standing [may be armed]
     b accepted: -
     b refused: -
     b ruled out: -
+    c accepted: -
     p accepted: -
     p ruled out: -
-    started: Thermaestro's owed:standing [may be armed] *
-    reconnected: -
-    arming: -
+    started: Thermaestro's owed:standing [1 unsure] *
+    reconnected: Thermaestro's owed:standing [1 unsure] *
+    arming: REFUSED, it isn't to be armed again until it is known to have been there
+    arming another: REFUSED, it isn't to be armed again until it is known to have been there
     armed: REFUSED, it isn't to be armed again until it is known to have been there
-    all armed: Thermaestro's owed:standing [armed]
+    all armed: Thermaestro's owed:standing [1 quiet]
     disarming: REFUSED, the gateway is to restore it yet
     disarmed: REFUSED, the gateway is to restore it yet
     acknowledged: REFUSED, there was no report
-    gateway restored: as found [reported] (restored by the gateway)
-    gateway skipped: someone else's [reported] (someone else's value stands)
-    gateway unclear: unclear owed:standing [reported] ask
-    reads found: as found [may be armed] (read as restored)
-    reads ours: unclear owed:standing [may be armed] ask
-    reads theirs: someone else's [may be armed] (someone else's value stands)
+    gateway restored: Thermaestro's owed:standing? [1 reported]
+    gateway skipped: Thermaestro's owed:standing[] [1 reported]
+    gateway unclear: unclear owed:standing? [1 reported] ask
+    reads found: as found [1 unsure] (read as restored)
+    reads ours: unclear owed:standing [1 unsure] ask
+    reads the second: someone else's [1 unsure] (someone else's value stands)
+    reads theirs: someone else's [1 unsure] (someone else's value stands)
     reads old: -
-    written: someone else's [may be armed] (someone else's value stands)
-    ours written, no time: unclear owed:standing? [may be armed]
-    written, no time: unclear owed:standing [may be armed]
-    confirmed: Thermaestro's owed:standing [may be armed] said
+    written: unclear owed:standing? [1 unsure]
+    ours written, no time: unclear owed:standing? [1 unsure]
+    written, no time: unclear owed:standing? [1 unsure]
+    confirmed: Thermaestro's owed:standing [1 unsure] said
     vouched: REFUSED, it isn't a person's to say
-    due: Thermaestro's owed:due [may be armed]
+    due: Thermaestro's owed:due [1 unsure]
     not due: -
-left to a person: unclear owed:standing [may be armed] ask
+left to a person: unclear owed:standing [1 unsure] ask
     a setting's: REFUSED, the gateway may be restoring it
+    a setting's second: REFUSED, the gateway may be restoring it
     a person's: REFUSED, the gateway may be restoring it
     a person's, the same: REFUSED, the gateway may be restoring it
     a restoration: REFUSED, the gateway may be restoring it
+    a restoration elsewhere: REFUSED, the gateway may be restoring it
+    a step: REFUSED, the gateway may be restoring it
+    a release: REFUSED, the gateway may be restoring it
     handed over: REFUSED, a isn't waiting to be handed over
     accepted: -
     refused: -
@@ -370,35 +573,42 @@ left to a person: unclear owed:standing [may be armed] ask
     b accepted: -
     b refused: -
     b ruled out: -
+    c accepted: -
     p accepted: -
     p ruled out: -
-    started: unclear owed:standing [may be armed] ask *
-    reconnected: -
-    arming: -
+    started: unclear owed:standing [1 unsure] ask *
+    reconnected: unclear owed:standing [1 unsure] ask *
+    arming: REFUSED, it isn't to be armed again until it is known to have been there
+    arming another: REFUSED, it isn't to be armed again until it is known to have been there
     armed: REFUSED, it isn't to be armed again until it is known to have been there
-    all armed: unclear owed:standing [armed] ask
+    all armed: unclear owed:standing [1 quiet] ask
     disarming: REFUSED, the gateway is to restore it yet
     disarmed: REFUSED, the gateway is to restore it yet
     acknowledged: REFUSED, there was no report
-    gateway restored: as found [reported] (restored by the gateway)
-    gateway skipped: someone else's [reported] (someone else's value stands)
-    gateway unclear: unclear owed:standing [reported] ask
-    reads found: as found [may be armed] (read as restored)
-    reads ours: unclear owed:standing [may be armed] ask *
-    reads theirs: someone else's [may be armed] (someone else's value stands)
+    gateway restored: unclear owed:standing? [1 reported] ask
+    gateway skipped: unclear owed:standing[] [1 reported]
+    gateway unclear: unclear owed:standing? [1 reported] ask
+    reads found: as found [1 unsure] (read as restored)
+    reads ours: unclear owed:standing [1 unsure] ask *
+    reads the second: someone else's [1 unsure] (someone else's value stands)
+    reads theirs: someone else's [1 unsure] (someone else's value stands)
     reads old: -
-    written: someone else's [may be armed] (someone else's value stands)
-    ours written, no time: unclear owed:standing? [may be armed] ask
-    written, no time: unclear owed:standing [may be armed] ask *
-    confirmed: unclear owed:standing [may be armed] ask said
-    vouched: Thermaestro's owed:standing [may be armed]
-    due: unclear owed:due [may be armed] ask
+    written: unclear owed:standing? [1 unsure] ask
+    ours written, no time: unclear owed:standing? [1 unsure] ask
+    written, no time: unclear owed:standing? [1 unsure] ask
+    confirmed: unclear owed:standing [1 unsure] ask said
+    vouched: Thermaestro's owed:standing [1 unsure]
+    due: unclear owed:due [1 unsure] ask
     not due: -
-said to be well: Thermaestro's owed:standing [armed] said
+said to be well: Thermaestro's owed:standing [1 armed] said
     a setting's: REFUSED, what is there, and whose, is to be known first
-    a person's: Thermaestro's n- owed:standing [armed] said
+    a setting's second: REFUSED, what is there, and whose, is to be known first
+    a person's: Thermaestro's n- owed:standing [1 armed] said
     a person's, the same: REFUSED, the entry is to be disarmed first
-    a restoration: REFUSED, it can't be restored now
+    a restoration: REFUSED, nothing is to be restored now
+    a restoration elsewhere: REFUSED, nothing is to be restored now
+    a step: REFUSED, what is there, and whose, is to be known first
+    a release: REFUSED, nothing is to be restored now
     handed over: REFUSED, a isn't waiting to be handed over
     accepted: -
     refused: -
@@ -406,35 +616,42 @@ said to be well: Thermaestro's owed:standing [armed] said
     b accepted: -
     b refused: -
     b ruled out: -
+    c accepted: -
     p accepted: -
     p ruled out: -
-    started: Thermaestro's owed:standing [may be armed]
-    reconnected: Thermaestro's owed:standing [may be armed]
-    arming: Thermaestro's owed:standing [may be armed] said
+    started: Thermaestro's owed:standing [1 unsure]
+    reconnected: Thermaestro's owed:standing [1 unsure]
+    arming: REFUSED, a person says that all is well
+    arming another: REFUSED, a person says that all is well
     armed: -
     all armed: -
-    disarming: Thermaestro's owed:standing [may be armed] said
+    disarming: Thermaestro's owed:standing [1 quiet] said
     disarmed: a person's (confirmed by a person)
     acknowledged: REFUSED, there was no report
-    gateway restored: as found [reported] (restored by the gateway)
-    gateway skipped: someone else's [reported] (someone else's value stands)
-    gateway unclear: unclear owed:standing [reported] ask
-    reads found: as found [armed] (read as restored)
-    reads ours: Thermaestro's owed:standing [armed] said *
-    reads theirs: someone else's [armed] (someone else's value stands)
+    gateway restored: Thermaestro's owed:standing? [1 reported]
+    gateway skipped: Thermaestro's owed:standing[] [1 reported]
+    gateway unclear: unclear owed:standing? [1 reported] ask
+    reads found: as found [1 armed] (read as restored)
+    reads ours: Thermaestro's owed:standing [1 armed] said *
+    reads the second: someone else's [1 armed] (someone else's value stands)
+    reads theirs: someone else's [1 armed] (someone else's value stands)
     reads old: -
-    written: someone else's [armed] (someone else's value stands)
-    ours written, no time: unclear owed:standing? [armed] said
-    written, no time: unclear owed:standing [armed] said
+    written: unclear owed:standing? [1 armed] said
+    ours written, no time: unclear owed:standing? [1 armed] said
+    written, no time: unclear owed:standing? [1 armed] said
     confirmed: -
     vouched: REFUSED, it isn't a person's to say
-    due: Thermaestro's owed:due [armed] said
+    due: Thermaestro's owed:due [1 armed] said
     not due: -
-reported: as found [reported] (restored by the gateway)
+reported: Thermaestro's owed:standing? [1 reported]
     a setting's: REFUSED, the gateway may be restoring it
+    a setting's second: REFUSED, the gateway may be restoring it
     a person's: REFUSED, the gateway may be restoring it
     a person's, the same: REFUSED, the gateway may be restoring it
     a restoration: REFUSED, the gateway may be restoring it
+    a restoration elsewhere: REFUSED, the gateway may be restoring it
+    a step: REFUSED, the gateway may be restoring it
+    a release: REFUSED, the gateway may be restoring it
     handed over: REFUSED, a isn't waiting to be handed over
     accepted: -
     refused: -
@@ -442,35 +659,42 @@ reported: as found [reported] (restored by the gateway)
     b accepted: -
     b refused: -
     b ruled out: -
+    c accepted: -
     p accepted: -
     p ruled out: -
-    started: as found [may be armed] (restored by the gateway)
-    reconnected: as found [may be armed] (restored by the gateway)
+    started: Thermaestro's owed:standing? [1 unsure]
+    reconnected: Thermaestro's owed:standing? [1 unsure]
     arming: REFUSED, its report is to be acknowledged first
-    armed: REFUSED, it wasn't asked for
+    arming another: REFUSED, its report is to be acknowledged first
+    armed: REFUSED, its report is to be acknowledged first
     all armed: -
     disarming: REFUSED, its report is to be acknowledged first
     disarmed: REFUSED, its report is to be acknowledged first
-    acknowledged: as found (restored by the gateway)
-    gateway restored: as found [reported] (restored by the gateway) *
-    gateway skipped: as found [reported] (restored by the gateway) *
-    gateway unclear: as found [reported] (restored by the gateway) *
-    reads found: as found [reported] (read as restored)
-    reads ours: someone else's [reported] (someone else's value stands)
-    reads theirs: someone else's [reported] (someone else's value stands)
+    acknowledged: Thermaestro's owed:standing?
+    gateway restored: -
+    gateway skipped: -
+    gateway unclear: -
+    reads found: as found [1 reported] (read as restored)
+    reads ours: unclear owed:standing? [1 reported] ask
+    reads the second: someone else's [1 reported] (someone else's value stands)
+    reads theirs: someone else's [1 reported] (someone else's value stands)
     reads old: -
-    written: someone else's [reported] (restored by the gateway)
-    ours written, no time: unclear [reported] (restored by the gateway)
-    written, no time: unclear [reported] (restored by the gateway)
-    confirmed: REFUSED, there is nothing to confirm
+    written: unclear owed:standing? [1 reported]
+    ours written, no time: unclear owed:standing? [1 reported]
+    written, no time: unclear owed:standing? [1 reported]
+    confirmed: Thermaestro's owed:standing? [1 reported] said
     vouched: REFUSED, it isn't a person's to say
-    due: REFUSED, nothing is to be restored
+    due: Thermaestro's owed:due? [1 reported]
     not due: -
-a person's under way: as found p
-    a setting's: REFUSED, an earlier request may still arrive
-    a person's: REFUSED, an earlier request may still arrive
-    a person's, the same: REFUSED, an earlier request may still arrive
-    a restoration: REFUSED, an earlier request may still arrive
+one of two reported: Thermaestro's owed:standing[0] [1 reported] [2 unsure]
+    a setting's: REFUSED, the gateway may be restoring it
+    a setting's second: REFUSED, the gateway may be restoring it
+    a person's: REFUSED, the gateway may be restoring it
+    a person's, the same: REFUSED, the gateway may be restoring it
+    a restoration: REFUSED, the gateway may be restoring it
+    a restoration elsewhere: REFUSED, the gateway may be restoring it
+    a step: REFUSED, the gateway may be restoring it
+    a release: REFUSED, the gateway may be restoring it
     handed over: REFUSED, a isn't waiting to be handed over
     accepted: -
     refused: -
@@ -478,35 +702,85 @@ a person's under way: as found p
     b accepted: -
     b refused: -
     b ruled out: -
-    p accepted: a person's
-    p ruled out: unclear
+    c accepted: -
+    p accepted: -
+    p ruled out: -
+    started: Thermaestro's owed:standing[0] [1 unsure] [2 unsure]
+    reconnected: Thermaestro's owed:standing[0] [1 unsure] [2 unsure]
+    arming: REFUSED, its report is to be acknowledged first
+    arming another: REFUSED, its report is to be acknowledged first
+    armed: REFUSED, its report is to be acknowledged first
+    all armed: Thermaestro's owed:standing[0] [1 reported] [2 quiet]
+    disarming: REFUSED, its report is to be acknowledged first
+    disarmed: REFUSED, its report is to be acknowledged first
+    acknowledged: Thermaestro's owed:standing[0] [2 unsure]
+    gateway restored: -
+    gateway skipped: -
+    gateway unclear: -
+    reads found: as found [1 reported] [2 unsure] (read as restored)
+    reads ours: someone else's [1 reported] [2 unsure] (someone else's value stands)
+    reads the second: unclear owed:standing[0] [1 reported] [2 unsure] ask
+    reads theirs: someone else's [1 reported] [2 unsure] (someone else's value stands)
+    reads old: -
+    written: unclear owed:standing?[0] [1 reported] [2 unsure]
+    ours written, no time: unclear owed:standing?[0] [1 reported] [2 unsure]
+    written, no time: unclear owed:standing?[0] [1 reported] [2 unsure]
+    confirmed: Thermaestro's owed:standing[0] [1 reported] [2 unsure] said
+    vouched: REFUSED, it isn't a person's to say
+    due: Thermaestro's owed:due[0] [1 reported] [2 unsure]
+    not due: -
+a person's under way: as found p
+    a setting's: REFUSED, an earlier request may still arrive
+    a setting's second: REFUSED, an earlier request may still arrive
+    a person's: REFUSED, an earlier request may still arrive
+    a person's, the same: REFUSED, an earlier request may still arrive
+    a restoration: REFUSED, an earlier request may still arrive
+    a restoration elsewhere: REFUSED, an earlier request may still arrive
+    a step: REFUSED, an earlier request may still arrive
+    a release: REFUSED, an earlier request may still arrive
+    handed over: REFUSED, a isn't waiting to be handed over
+    accepted: -
+    refused: -
+    ruled out: -
+    b accepted: -
+    b refused: -
+    b ruled out: -
+    c accepted: -
+    p accepted: as found
+    p ruled out: as found
     started: as found p *
-    reconnected: -
-    arming: as found p [may be armed]
-    armed: REFUSED, it wasn't asked for
+    reconnected: as found p *
+    arming: REFUSED, a request may still arrive
+    arming another: REFUSED, a request may still arrive
+    armed: REFUSED, there is no entry 1
     all armed: -
-    disarming: REFUSED, a request may still arrive
-    disarmed: REFUSED, a request may still arrive
-    acknowledged: REFUSED, there was no report
-    gateway restored: as found p [reported]
-    gateway skipped: as found p [reported]
-    gateway unclear: as found p [reported]
+    disarming: REFUSED, there is no entry 1
+    disarmed: REFUSED, there is no entry 1
+    acknowledged: REFUSED, there is no entry 1
+    gateway restored: as found p [1 reported]
+    gateway skipped: as found p [1 reported]
+    gateway unclear: as found p [1 reported]
     reads found: as found p *
     reads ours: as found p *
+    reads the second: as found p *
     reads theirs: as found p *
     reads old: -
-    written: unclear p
-    ours written, no time: unclear p
-    written, no time: unclear p
+    written: as found p *
+    ours written, no time: as found p *
+    written, no time: as found p *
     confirmed: as found p ask
     vouched: REFUSED, it isn't a person's to say
     due: REFUSED, nothing is to be restored
     not due: -
-a person's: a person's
+a person's: as found
     a setting's: REFUSED, what is there, and whose, is to be known first
-    a person's: a person's n-
-    a person's, the same: a person's n-
-    a restoration: REFUSED, it can't be restored now
+    a setting's second: REFUSED, what is there, and whose, is to be known first
+    a person's: as found n-
+    a person's, the same: as found n-
+    a restoration: REFUSED, nothing is to be restored now
+    a restoration elsewhere: REFUSED, nothing is to be restored now
+    a step: REFUSED, what is there, and whose, is to be known first
+    a release: REFUSED, nothing is to be restored now
     handed over: REFUSED, a isn't waiting to be handed over
     accepted: -
     refused: -
@@ -514,27 +788,116 @@ a person's: a person's
     b accepted: -
     b refused: -
     b ruled out: -
+    c accepted: -
     p accepted: -
     p ruled out: -
-    started: a person's *
-    reconnected: -
-    arming: a person's [may be armed]
-    armed: REFUSED, it wasn't asked for
+    started: as found *
+    reconnected: as found *
+    arming: REFUSED, what it would restore is to be read first
+    arming another: REFUSED, what it would restore is to be read first
+    armed: REFUSED, there is no entry 1
     all armed: -
-    disarming: -
-    disarmed: -
-    acknowledged: REFUSED, there was no report
-    gateway restored: a person's [reported]
-    gateway skipped: a person's [reported]
-    gateway unclear: a person's [reported]
-    reads found: someone else's
+    disarming: REFUSED, there is no entry 1
+    disarmed: REFUSED, there is no entry 1
+    acknowledged: REFUSED, there is no entry 1
+    gateway restored: as found [1 reported]
+    gateway skipped: as found [1 reported]
+    gateway unclear: as found [1 reported]
+    reads found: as found *
     reads ours: someone else's
+    reads the second: someone else's
     reads theirs: someone else's
     reads old: -
-    written: someone else's
-    ours written, no time: unclear
-    written, no time: unclear
+    written: as found *
+    ours written, no time: as found *
+    written, no time: as found *
     confirmed: REFUSED, there is nothing to confirm
     vouched: REFUSED, it isn't a person's to say
     due: REFUSED, nothing is to be restored
+    not due: -
+a person's over a change: Thermaestro's owed:standing? [1 armed]
+    a setting's: REFUSED, what is there, and whose, is to be known first
+    a setting's second: REFUSED, what is there, and whose, is to be known first
+    a person's: Thermaestro's n- owed:standing? [1 armed]
+    a person's, the same: REFUSED, the entry is to be disarmed first
+    a restoration: REFUSED, nothing is to be restored now
+    a restoration elsewhere: REFUSED, nothing is to be restored now
+    a step: REFUSED, what is there, and whose, is to be known first
+    a release: REFUSED, nothing is to be restored now
+    handed over: REFUSED, a isn't waiting to be handed over
+    accepted: -
+    refused: -
+    ruled out: -
+    b accepted: -
+    b refused: -
+    b ruled out: -
+    c accepted: -
+    p accepted: -
+    p ruled out: -
+    started: Thermaestro's owed:standing? [1 unsure]
+    reconnected: Thermaestro's owed:standing? [1 unsure]
+    arming: Thermaestro's owed:standing? [1 quiet]
+    arming another: Thermaestro's owed:standing? [1 armed] [2 quiet]
+    armed: -
+    all armed: -
+    disarming: REFUSED, the gateway is to restore it yet
+    disarmed: REFUSED, the gateway is to restore it yet
+    acknowledged: REFUSED, there was no report
+    gateway restored: Thermaestro's owed:standing? [1 reported]
+    gateway skipped: Thermaestro's owed:standing?[] [1 reported]
+    gateway unclear: unclear owed:standing? [1 reported] ask
+    reads found: as found [1 armed] (read as restored)
+    reads ours: unclear owed:standing? [1 armed] ask
+    reads the second: someone else's [1 armed] (someone else's value stands)
+    reads theirs: someone else's [1 armed] (someone else's value stands)
+    reads old: -
+    written: unclear owed:standing? [1 armed]
+    ours written, no time: unclear owed:standing? [1 armed]
+    written, no time: unclear owed:standing? [1 armed]
+    confirmed: Thermaestro's owed:standing? [1 armed] said
+    vouched: REFUSED, it isn't a person's to say
+    due: Thermaestro's owed:due? [1 armed]
+    not due: -
+a block to be released: as found owed:due [1 armed]
+    a setting's: REFUSED, what is there, and whose, is to be known first
+    a setting's second: REFUSED, what is there, and whose, is to be known first
+    a person's: as found n- owed:due [1 armed]
+    a person's, the same: REFUSED, the entry is to be disarmed first
+    a restoration: REFUSED, it waits for a reading
+    a restoration elsewhere: REFUSED, that isn't what is to be restored
+    a step: REFUSED, what is there, and whose, is to be known first
+    a release: as found n- owed:due [1 armed]
+    handed over: REFUSED, a isn't waiting to be handed over
+    accepted: -
+    refused: -
+    ruled out: -
+    b accepted: -
+    b refused: -
+    b ruled out: -
+    c accepted: -
+    p accepted: -
+    p ruled out: -
+    started: as found owed:due [1 unsure]
+    reconnected: as found owed:due [1 unsure]
+    arming: as found owed:due [1 quiet]
+    arming another: as found owed:due [1 armed] [2 quiet]
+    armed: -
+    all armed: -
+    disarming: REFUSED, the gateway is to restore it yet
+    disarmed: REFUSED, the gateway is to restore it yet
+    acknowledged: REFUSED, there was no report
+    gateway restored: as found owed:due? [1 reported]
+    gateway skipped: as found owed:due[] [1 reported]
+    gateway unclear: unclear owed:due? [1 reported] ask
+    reads found: as found [1 armed] (read as restored)
+    reads ours: Thermaestro's owed:due [1 armed]
+    reads the second: someone else's [1 armed] (someone else's value stands)
+    reads theirs: someone else's [1 armed] (someone else's value stands)
+    reads old: -
+    written: unclear owed:due? [1 armed]
+    ours written, no time: unclear owed:due? [1 armed]
+    written, no time: unclear owed:due? [1 armed]
+    confirmed: as found owed:due [1 armed] said
+    vouched: REFUSED, it isn't a person's to say
+    due: as found owed:due [1 armed] *
     not due: -

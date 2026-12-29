@@ -1,6 +1,6 @@
 """What is learned of a register (`core/registers.py`): each event in each situation, listed or
 refused; and the same as the model of `writepath/delivery.py` in everything that one can come to
-know. Nothing uses it yet."""
+know. What it lets through is tried on a device in `test_writepath_loop.py`. Nothing uses it yet."""
 
 import random
 from collections.abc import Callable
@@ -25,21 +25,23 @@ from thermaestro.core.registers import (
     Disarmed,
     Disarming,
     Due,
-    Entry,
     Event,
     HandedOver,
+    Held,
     Known,
     NotDue,
     Outcome,
     Owner,
     Phase,
     Read,
+    Reason,
     Reconnected,
     Record,
     Reported,
     Reserved,
     RuledOut,
     Started,
+    There,
     Unlisted,
     Vouched,
     Waits,
@@ -48,7 +50,7 @@ from thermaestro.core.registers import (
     learn,
 )
 
-FOUND, OURS, THEIRS, PERSONS = -4, -2, 1, 3
+FOUND, OURS, SECOND, THEIRS, PERSONS = -4, -2, 0, 1, 3
 
 
 def after(*events: Event, start: Record | None = None) -> Record:
@@ -58,17 +60,37 @@ def after(*events: Event, start: Record | None = None) -> Record:
     return now
 
 
+def refused(now: Record, event: Event) -> bool:
+    try:
+        learn(now, event)
+    except Unlisted:
+        return True
+    return False
+
+
+def armed(id: int, value: int, restore: int = FOUND) -> tuple[Event, ...]:
+    return Arming(id, value, restore), Armed(id)
+
+
+def sent(event: Reserved, *then: Event) -> tuple[Event, ...]:
+    return event, HandedOver(event.id), *then
+
+
 CHANGING: tuple[Event, ...] = (
     Read(FOUND, 1),
-    Arming(OURS),
-    Armed(OURS),
-    Reserved("a", By.SETTING, OURS, "offset"),
-    HandedOver("a"),
+    *armed(1, OURS),
+    *sent(Reserved("a", By.SETTING, OURS, "offset")),
 )
 CHANGED = (*CHANGING, Answered("a", Word.ACCEPTED, 2), Read(OURS, 3))
-RESTORING = (*CHANGED, Due("stop"), Reserved("b", By.RESTORE, FOUND), HandedOver("b"))
+RESTORING = (*CHANGED, Due(Reason.STOP), *sent(Reserved("b", By.RESTORE, FOUND)))
 RESTORED = (*RESTORING, Answered("b", Word.ACCEPTED, 4))
-PERSON = (Read(FOUND, 1), Reserved("p", By.PERSON, PERSONS), HandedOver("p"))
+PERSON = (Read(FOUND, 1), *sent(Reserved("p", By.PERSON, PERSONS)))
+TWO = (*CHANGED, *armed(2, SECOND), *sent(Reserved("c", By.SETTING, SECOND, "offset")))
+BLOCK = (
+    Read(FOUND, 1),
+    *armed(1, OURS),
+    *sent(Reserved("a", By.SETTING, OURS, "block", block=True), Answered("a", Word.ACCEPTED, 2)),
+)
 
 SITUATIONS: dict[str, tuple[Event, ...]] = {
     "never read": (),
@@ -76,23 +98,39 @@ SITUATIONS: dict[str, tuple[Event, ...]] = {
     "armed": CHANGING[:3],
     "reserved": CHANGING[:4],
     "outstanding": CHANGING,
+    "accepted": (*CHANGING, Answered("a", Word.ACCEPTED, 2)),
     "changed": CHANGED,
+    "changing again": TWO,
+    "accepted again": (*TWO, Answered("c", Word.ACCEPTED, 5)),
     "restoring": RESTORING,
     "accepted back": RESTORED,
     "restored": (*RESTORED, Read(FOUND, 5)),
     "started again": (*CHANGED, Started(5)),
     "left to a person": (*CHANGED, Started(5), Read(OURS, 6)),
     "said to be well": (*CHANGED, Confirmed()),
-    "reported": (*CHANGED, Reconnected(), Reported(Outcome.RESTORED, 4, 4)),
+    "reported": (*CHANGED, Reconnected(4), Reported(1, Outcome.RESTORED, 4, 4)),
+    "one of two reported": (
+        *(*TWO, Answered("c", Word.ACCEPTED, 5), Reconnected(6)),
+        Reported(1, Outcome.SKIPPED, 6, 6),
+    ),
     "a person's under way": PERSON,
     "a person's": (*PERSON, Answered("p", Word.ACCEPTED, 2)),
+    "a person's over a change": (
+        *(*CHANGED, *sent(Reserved("p", By.PERSON, PERSONS))),
+        Answered("p", Word.ACCEPTED, 4),
+    ),
+    "a block to be released": (*BLOCK, Due(Reason.MINIMUM)),
 }
 
 EVENTS: dict[str, Event] = {
     "a setting's": Reserved("n", By.SETTING, OURS, "offset"),
+    "a setting's second": Reserved("n", By.SETTING, SECOND, "offset"),
     "a person's": Reserved("n", By.PERSON, PERSONS),
     "a person's, the same": Reserved("n", By.PERSON, OURS),
     "a restoration": Reserved("n", By.RESTORE, FOUND),
+    "a restoration elsewhere": Reserved("n", By.RESTORE, PERSONS),
+    "a step": Reserved("n", By.STEP, -3),
+    "a release": Reserved("n", By.RELEASE, FOUND),
     "handed over": HandedOver("a"),
     "accepted": Answered("a", Word.ACCEPTED, 7),
     "refused": Answered("a", Word.REFUSED, 7),
@@ -100,21 +138,24 @@ EVENTS: dict[str, Event] = {
     "b accepted": Answered("b", Word.ACCEPTED, 7),
     "b refused": Answered("b", Word.REFUSED, 7),
     "b ruled out": RuledOut("b", 7),
+    "c accepted": Answered("c", Word.ACCEPTED, 7),
     "p accepted": Answered("p", Word.ACCEPTED, 7),
     "p ruled out": RuledOut("p", 7),
     "started": Started(7),
-    "reconnected": Reconnected(),
-    "arming": Arming(OURS),
-    "armed": Armed(OURS),
+    "reconnected": Reconnected(7),
+    "arming": Arming(1, OURS, FOUND),
+    "arming another": Arming(2, SECOND, FOUND),
+    "armed": Armed(1),
     "all armed": AllArmed(7),
-    "disarming": Disarming(),
-    "disarmed": Disarmed(),
-    "acknowledged": Acknowledged(),
-    "gateway restored": Reported(Outcome.RESTORED, 7, 7),
-    "gateway skipped": Reported(Outcome.SKIPPED, 7, 7),
-    "gateway unclear": Reported(Outcome.UNCLEAR, 7, 7),
+    "disarming": Disarming(1),
+    "disarmed": Disarmed(1),
+    "acknowledged": Acknowledged(1),
+    "gateway restored": Reported(1, Outcome.RESTORED, 7, 7),
+    "gateway skipped": Reported(1, Outcome.SKIPPED, 7, 7),
+    "gateway unclear": Reported(1, Outcome.UNCLEAR, 7, 7),
     "reads found": Read(FOUND, 8),
     "reads ours": Read(OURS, 8),
+    "reads the second": Read(SECOND, 8),
     "reads theirs": Read(THEIRS, 8),
     "reads old": Read(THEIRS, 0.5),
     "written": Written(THEIRS, 8, 8),
@@ -122,20 +163,24 @@ EVENTS: dict[str, Event] = {
     "written, no time": Written(THEIRS, None, 7),
     "confirmed": Confirmed(),
     "vouched": Vouched(),
-    "due": Due("pause"),
-    "not due": NotDue("stop"),
+    "due": Due(Reason.PAUSE),
+    "not due": NotDue(Reason.STOP),
 }
 
 
 def short(s: Record) -> str:
     """What the design's tables speak of."""
     owed = "" if s.owed is None else f" owed:{(s.owed.due and 'due') or 'standing'}"
-    owed += "?" if s.owed is not None and s.owed.doubt else ""
-    sent = "" if s.delivery is None else f" {s.delivery.id}{'' if s.delivery.handed_over else '-'}"
-    entry = "" if s.entry is Entry.NONE else f" [{s.entry.value}]"
+    if s.owed is not None:
+        owed += "?" if s.owed.doubt else ""
+        owed += "" if s.owed.ours == {OURS} else f"{sorted(s.owed.ours, key=str)}"
+    under_way = (
+        "" if s.delivery is None else f" {s.delivery.id}{'' if s.delivery.handed_over else '-'}"
+    )
+    entries = "".join(f" [{held.id} {held.there.value}]" for held in s.entries)
     left = (" ask" if s.ask else "") + (" said" if s.said else "")
     closed = "" if s.closed is None else f" ({s.closed.value})"
-    return f"{s.owner.value}{sent}{owed}{entry}{left}{closed}"
+    return f"{s.owner.value}{under_way}{owed}{entries}{left}{closed}"
 
 
 TABLE = Path(__file__).parent / "core_registers.txt"
@@ -190,9 +235,8 @@ BY = {
 def as_record(core: model.Core) -> Record:
     """What the model knows, put as a record."""
     out = core.out or core.earlier
-    entry = Entry.NONE
-    if core.armed:
-        entry = Entry.THERE if core.there else Entry.UNSURE
+    there = (There.UNSURE, There.QUIET, There.ARMED)[core.there]
+    held = Held(1, model.OURS, model.FOUND, There.REPORTED if core.reported else there)
     owed = None
     if core.owed:
         ours = frozenset[r.Value]({model.OURS})
@@ -201,8 +245,7 @@ def as_record(core: model.Core) -> Record:
         owner=Owner.UNCLEAR if core.ask else Owner.AS_FOUND,
         delivery=None if out is None else r.Delivery("x", BY[out], out, handed_over=True),
         owed=owed,
-        entry=Entry.REPORTED if core.reported else entry,
-        armed_for=frozenset({model.OURS}) if core.armed else frozenset(),
+        entries=(held,) if core.armed or core.reported else (),
         ask=core.ask,
         said=core.said,
         read_at=1,
@@ -214,32 +257,29 @@ def told_apart(record: Record) -> tuple[Any, ...]:
     """What both say, and no more."""
     doubt = record.owed is not None and record.owed.doubt
     out = record.delivery and record.delivery.value
-    return record.owed is not None, out, doubt, record.ask, record.said, record.entry
+    there = tuple(held.there for held in record.entries)
+    owed = record.owed is not None and bool(record.owed.ours)
+    return owed, out, doubt and owed, record.ask, record.said, there
 
 
-class Heard(model.Rules):
-    """Notes everything the model's Thermaestro learns, and what it makes of it."""
-
-    def __init__(self, **bounds: int) -> None:
-        super().__init__(**bounds)
-        self.each = dict[tuple[model.Core, tuple[Event, ...]], model.Core]()
-
-
+OUTCOMES = {
+    "restored": Outcome.RESTORED,
+    "skipped": Outcome.SKIPPED,
+    "unclear": Outcome.UNCLEAR,
+}
 EACH: dict[str, Callable[..., tuple[Event, ...]]] = {
     "is_over": lambda *_: (RuledOut("x", 3),),
     "accepted": lambda *_: (Answered("x", Word.ACCEPTED, 3),),
     "reads": lambda _, value: (Read(value, 3),),
-    "reports": lambda _, outcome: (
-        Reported(Outcome.UNCLEAR if outcome == "unclear" else Outcome.RESTORED, 3, 3),
-    ),
+    "reports": lambda _, outcome: (Reported(1, OUTCOMES[outcome], 3, 3),),
     "hears_a_person": lambda *_: (Confirmed(),),
-    "comes": lambda _, address, told: (Reconnected(),),
+    "comes": lambda _, address, told: (Reconnected(3),),
 }
 
 
 def test_it_learns_what_the_model_learns(monkeypatch: pytest.MonkeyPatch) -> None:
     """In all that the model's Thermaestro can come to know, in any order, however often it is
-    started again."""
+    started again. It shows that both say the same, not that what they say is right."""
     came = set[tuple[str, model.Core, tuple[Any, ...], model.Core]]()
 
     def noted(name: str) -> Callable[..., model.Core]:
@@ -271,6 +311,227 @@ def test_it_learns_what_the_model_learns(monkeypatch: pytest.MonkeyPatch) -> Non
         assert expected == {told_apart(after(*events, start=record))}, (name, record, events)
 
 
+# --- Several entries for one register -----------------------------------------------------
+
+LEFT = (*TWO, Answered("c", Word.ACCEPTED, 5), Read(SECOND, 6), Reconnected(7))
+"""Changed twice, and both entries are at the gateway yet, which may have triggered them."""
+
+
+@pytest.mark.parametrize("outcome", Outcome)
+@pytest.mark.parametrize(("first", "other"), [(1, 2), (2, 1)])
+def test_what_is_said_of_one_entry_says_nothing_of_the_other(
+    outcome: Outcome, first: int, other: int
+) -> None:
+    now = after(*LEFT, Reported(first, outcome, 7, 7))
+    for then in (now, after(Acknowledged(first), start=now)):
+        left = {held.id: held.there for held in then.entries}
+        assert left[other] is There.UNSURE
+        assert refused(then, Reserved("p", By.PERSON, SECOND))
+        assert refused(then, Reserved("p", By.PERSON, PERSONS))  # it may be restoring it
+    # The gateway counts one entry, the other: until it is gone, a person can't have its value.
+    counted = after(Acknowledged(first), AllArmed(8), start=now)
+    value = {1: OURS, 2: SECOND}[other]
+    assert [held.value for held in counted.entries] == [value]
+    assert refused(counted, Reserved("p", By.PERSON, value))
+    assert not refused(counted, Reserved("p", By.PERSON, PERSONS))
+
+
+def test_an_entry_skipped_takes_only_its_own_value_along() -> None:
+    now = after(*LEFT, Reported(1, Outcome.SKIPPED, 7, 7), Acknowledged(1))
+    assert now.owed is not None
+    assert now.owed.ours == {SECOND}
+    now = after(Reported(2, Outcome.SKIPPED, 7, 7), start=now)
+    assert now.owed is not None
+    assert now.owed.ours == frozenset()  # and what is there isn't known
+    assert after(Read(FOUND, 8), start=now).closed is Closed.VERIFIED
+    assert after(Read(SECOND, 8), start=now).closed is Closed.THEIRS
+
+
+def test_a_number_is_one_entrys_until_that_is_gone() -> None:
+    now = after(*CHANGING[:3])
+    assert refused(now, Arming(1, SECOND, FOUND))
+    assert refused(now, Arming(2, OURS, FOUND))  # nor one value two entries'
+    after(Disarming(1), Disarmed(1), Arming(1, SECOND, FOUND), start=now)
+
+
+def test_an_entry_left_from_before_would_restore_another_value() -> None:
+    """Restored, and before it is disarmed someone else sets it to 1, which Thermaestro changes."""
+    now = after(*RESTORED, Read(FOUND, 5), Read(THEIRS, 6))
+    assert refused(now, Arming(1, OURS, FOUND))
+    now = after(*armed(2, SECOND, THEIRS), start=now)
+    change = Reserved("d", By.SETTING, SECOND, "offset")
+    assert refused(now, change)
+    after(Disarming(1), Disarmed(1), change, start=now)
+
+
+def test_a_report_of_an_entry_not_known_here_is_a_persons() -> None:
+    now = after(*CHANGED, Reported(9, Outcome.RESTORED, 4, 4))
+    assert now.ask
+    assert [held.there for held in now.entries] == [There.UNSURE, There.REPORTED]
+    assert after(Read(FOUND, 5), start=now).known is Known.VERIFIED
+
+
+# --- Accepted isn't applied ---------------------------------------------------------------
+
+
+def test_a_persons_write_accepted_and_not_kept_forgets_nothing() -> None:
+    now = after(*CHANGED, *sent(Reserved("p", By.PERSON, PERSONS)))
+    now = after(Answered("p", Word.ACCEPTED, 5), start=now)
+    assert now.owed is not None
+    assert refused(now, Disarming(1))
+    unkept = after(Read(OURS, 6), start=now)
+    assert (unkept.ask, unkept.owner, unkept.closed) == (True, Owner.UNCLEAR, None)
+    assert refused(unkept, Disarming(1))
+    kept = after(Read(PERSONS, 6), start=now)
+    assert (kept.owed, kept.owner) == (None, Owner.PERSON)
+    assert after(Read(FOUND, 6), start=now).known is Known.VERIFIED
+
+
+def test_a_second_change_accepted_and_not_kept_forgets_nothing() -> None:
+    now = after(*TWO, Answered("c", Word.ACCEPTED, 5))
+    assert now.owed is not None
+    assert now.owed.ours == {OURS, SECOND}
+    assert refused(now, Disarming(1))
+    unkept = after(Read(OURS, 6), start=now)
+    assert (unkept.ask, unkept.closed) == (True, None)
+    assert unkept.owed is not None
+    assert unkept.owed.ours == {OURS, SECOND}
+    vouched = after(Vouched(), Due(Reason.STOP), start=unkept)
+    assert not refused(vouched, Reserved("b", By.RESTORE, FOUND))
+    kept = after(Read(SECOND, 6), Disarming(1), Disarmed(1), start=now)
+    assert [held.value for held in kept.entries] == [SECOND]
+
+
+@pytest.mark.parametrize("value", [OURS, FOUND, THEIRS])
+def test_what_the_gateway_says_it_restored_is_only_accepted(value: int) -> None:
+    now = after(*CHANGED, Reconnected(4), Reported(1, Outcome.RESTORED, 4, 4))
+    assert (now.owed is None, now.known) == (False, Known.ASSUMED)
+    now = after(Read(value, 5), start=now)
+    assert now.ask is (value == OURS)
+    assert now.closed is {OURS: None, FOUND: Closed.VERIFIED, THEIRS: Closed.THEIRS}[value]
+
+
+def test_a_persons_write_that_wasnt_kept_leaves_what_was_there_whose_it_was() -> None:
+    now = after(*PERSON, Answered("p", Word.ACCEPTED, 2), Read(FOUND, 3))
+    assert now.owner is Owner.AS_FOUND
+    assert after(Read(THEIRS, 4), start=now).owner is Owner.OTHER
+
+
+# --- A new session ------------------------------------------------------------------------
+
+
+def test_a_new_session_wants_the_entries_counted_and_a_new_reading() -> None:
+    now = after(*CHANGED, Reconnected(4), Due(Reason.STOP))
+    restoration = Reserved("b", By.RESTORE, FOUND)
+    assert refused(now, Arming(2, SECOND, FOUND))
+    assert refused(now, Armed(1))
+    assert refused(now, restoration)
+    assert refused(after(AllArmed(5), start=now), restoration)
+    assert refused(after(Read(OURS, 5), start=now), restoration)
+    assert not refused(after(AllArmed(5), Read(OURS, 6), start=now), restoration)
+
+
+def test_a_counted_entry_is_armed_again_before_a_change_rests_on_it() -> None:
+    """The gateway has it, and may have failed to store it since."""
+    now = after(*CHANGING[:3], Reconnected(4), AllArmed(5), Read(FOUND, 6))
+    change = Reserved("a", By.SETTING, OURS, "offset")
+    assert refused(now, change)
+    after(*armed(1, OURS), change, start=now)
+
+
+# --- What may be restored, and why --------------------------------------------------------
+
+
+def test_a_restoration_has_a_reason_and_goes_where_it_is_owed() -> None:
+    now = after(*CHANGED)
+    assert refused(now, Reserved("b", By.RESTORE, FOUND))
+    now = after(Due(Reason.STOP), start=now)
+    for value in (PERSONS, OURS, SECOND, THEIRS):
+        assert refused(now, Reserved("b", By.RESTORE, value))
+    assert not refused(now, Reserved("b", By.RESTORE, FOUND))
+    now = after(NotDue(Reason.STOP), start=now)
+    assert refused(now, Reserved("b", By.RESTORE, FOUND))
+
+
+def test_a_step_leads_from_what_is_there_to_what_is_owed() -> None:
+    now = after(*CHANGED, Due(Reason.STOP), *armed(3, -3))
+    for value in (-2, -4, -5, -1, True, "x"):
+        assert refused(now, Reserved("s", By.STEP, value))
+    now = after(*sent(Reserved("s", By.STEP, -3), Answered("s", Word.ACCEPTED, 5)), start=now)
+    assert now.owed is not None
+    assert now.owed.ours == {OURS, -3}
+    now = after(Read(-3, 6), start=now)
+    assert not refused(now, Reserved("b", By.RESTORE, FOUND))
+    assert refused(after(*CHANGED, Due(Reason.STOP)), Reserved("s", By.STEP, -3))  # no entry
+
+
+def test_what_is_to_be_restored_now_isnt_changed_again() -> None:
+    now = after(*CHANGED, *armed(2, SECOND), Due(Reason.PAUSE))
+    assert refused(now, Reserved("c", By.SETTING, SECOND, "offset"))
+
+
+RELEASE = Reserved("z", By.RELEASE, FOUND)
+
+
+def test_a_block_is_released_for_the_minimum_temperature_without_a_reading() -> None:
+    now = after(*BLOCK)
+    assert refused(now, RELEASE)
+    now = after(Due(Reason.STOP), start=now)
+    assert refused(now, RELEASE)
+    now = after(Due(Reason.MINIMUM), start=now)
+    assert now.phase is Phase.DUE
+    assert refused(now, Reserved("z", By.RESTORE, FOUND))
+    assert refused(now, Reserved("z", By.RELEASE, PERSONS))
+    assert after(RELEASE, start=now).phase is Phase.SENDING
+
+
+def test_nor_does_it_wait_for_a_person() -> None:
+    unclear = after(*BLOCK, Read(OURS, 3), Started(4), Read(OURS, 5), Due(Reason.MINIMUM))
+    assert unclear.ask
+    assert unclear.release_waits_for is Waits.ENTRY
+    assert not refused(after(*armed(1, OURS), start=unclear), RELEASE)
+
+
+def test_but_for_an_earlier_request_and_for_the_gateway() -> None:
+    now = after(*BLOCK, Due(Reason.PAUSE))
+    assert refused(after(*sent(Reserved("p", By.PERSON, PERSONS)), start=now), RELEASE)
+    told = after(Reconnected(3), Reported(1, Outcome.UNCLEAR, 3, 3), start=now)
+    assert refused(told, RELEASE)
+    assert not refused(after(Acknowledged(1), Read(OURS, 5), start=told), RELEASE)
+
+
+def test_what_may_have_ended_by_now_is_read_before_it_is_released() -> None:
+    now = after(*BLOCK, Due(Reason.PAUSE), Written(THEIRS, 3, 3))
+    assert refused(now, RELEASE)
+    assert not refused(after(Read(OURS, 4), start=now), RELEASE)
+    assert after(Read(THEIRS, 4), start=now).owed is None
+    said = after(*BLOCK, Read(OURS, 3), Confirmed(), Due(Reason.PAUSE))
+    assert refused(said, RELEASE)
+
+
+def test_what_isnt_a_block_or_isnt_known_to_be_activated_isnt_released_so() -> None:
+    assert refused(after(*CHANGED, Due(Reason.MINIMUM)), RELEASE)
+    unknown = after(*BLOCK[:-1], RuledOut("a", 2), Due(Reason.MINIMUM))
+    assert refused(unknown, RELEASE)
+    assert not refused(after(Read(OURS, 3), start=unknown), RELEASE)
+
+
+def test_with_a_gateway_that_restores_an_entry_is_armed_first() -> None:
+    now = after(Read(FOUND, 1))
+    assert refused(now, Reserved("a", By.SETTING, OURS, "offset"))
+    assert not refused(now, Reserved("a", By.SETTING, OURS, "offset", unguarded=True))
+
+
+def test_nothing_is_armed_on_a_reading_that_no_longer_counts() -> None:
+    """A person says that what is there is well. What was read before that isn't it."""
+    now = after(*CHANGING, Answered("a", Word.ACCEPTED, 2), Confirmed(), Disarmed(1))
+    assert now.closed is Closed.CONFIRMED
+    assert now.value == FOUND
+    assert refused(now, Arming(1, OURS, FOUND))
+    waits = after(*CHANGED, Confirmed())
+    assert refused(waits, Arming(2, SECOND, FOUND))
+
+
 # --- What the table can't show ------------------------------------------------------------
 
 
@@ -278,6 +539,31 @@ def test_the_latest_reading_counts_by_when_it_was_taken() -> None:
     now = after(*CHANGED, Read(THEIRS, 9))
     assert learn(now, Read(OURS, 8)) == now
     assert learn(now, Read(OURS, 9)) == now
+
+
+def test_another_value_read_once_is_remembered() -> None:
+    """While a restoration or a person's request is under way, or read late: it settles nothing yet,
+    but Thermaestro's value read after that isn't known to be its own."""
+    refusal = Answered("b", Word.REFUSED, 8)
+    now = after(*RESTORING, Read(FOUND, 5), Read(OURS, 9), refusal)
+    assert now.ask
+    asked = after(*CHANGED, *sent(Reserved("b", By.PERSON, PERSONS)), Read(THEIRS, 5))
+    assert after(refusal, Read(OURS, 9), start=asked).ask
+    told = (Reconnected(3), Reported(1, Outcome.UNCLEAR, 3, 3), Vouched(), Acknowledged(1))
+    back = after(*CHANGING, *told, Read(OURS, 4), Due(Reason.STOP))
+    back = after(*sent(Reserved("b", By.RESTORE, FOUND)), Read(FOUND, 5), start=back)
+    assert after(RuledOut("b", 6), Read(OURS, 7), start=back).ask
+    late = after(*CHANGED, Read(OURS, 9), Read(THEIRS, 5))
+    assert late.ask
+    assert not after(*CHANGED, Read(OURS, 9), Read(FOUND, 1.5)).ask  # it hadn't come yet then
+
+
+def test_what_was_replaced_before_a_second_change_comes_isnt_there() -> None:
+    now = after(*TWO, Read(THEIRS, 5))
+    kept = after(Answered("c", Word.ACCEPTED, 6), Read(SECOND, 7), start=now)
+    assert restorable(kept)
+    refusal = after(Answered("c", Word.REFUSED, 6), start=now)
+    assert after(Read(OURS, 7), start=refusal).closed is Closed.THEIRS
 
 
 def test_a_reading_from_before_the_last_word_settles_nothing() -> None:
@@ -291,14 +577,14 @@ def test_a_reading_from_before_the_last_word_settles_nothing() -> None:
 def test_the_four_ways_a_restoration_is_known() -> None:
     assert after(*RESTORED, Read(FOUND, 5)).known is Known.VERIFIED
     assert after(*RESTORED).known is Known.ASSUMED
-    assert after(*CHANGED, Confirmed(), Disarmed()).known is Known.CONFIRMED
+    assert after(*CHANGED, Confirmed(), Disarmed(1)).known is Known.CONFIRMED
     assert after(*CHANGED).known is Known.UNKNOWN
     assert after(*RESTORED, Read(OURS, 5)).known is Known.UNKNOWN
     assert after(Read(FOUND, 1)).known is None
 
 
 def test_a_persons_word_is_never_a_reading() -> None:
-    now = after(*CHANGED, Confirmed(), Disarmed())
+    now = after(*CHANGED, Confirmed(), Disarmed(1))
     assert (now.value, now.read_at) == (OURS, 3)
     assert now.owner is Owner.PERSON
 
@@ -307,50 +593,45 @@ def test_a_persons_word_ends_no_request_and_is_asked_for_again() -> None:
     now = after(*CHANGING, Confirmed())
     assert now.delivery is not None
     assert now.owed is not None
-    assert now.entry is Entry.THERE
+    assert [held.there for held in now.entries] == [There.ARMED]
     now = after(RuledOut("a", 5), Read(OURS, 6), start=now)
     assert now.ask
     assert now.waits_for is Waits.PERSON
 
 
 def test_a_refused_change_to_a_value_that_may_be_there_ends_nothing() -> None:
-    """Changed to 0, and it isn't known whether that came; then back to -2, which is refused."""
-    now = after(*CHANGED, Arming(0), Armed(0), Reserved("c", By.SETTING, 0, "offset"))
-    now = after(HandedOver("c"), Answered("c", Word.ACCEPTED, 5), Read(0, 6), start=now)
-    again = after(Reserved("d", By.SETTING, OURS, "offset"), HandedOver("d"), start=now)
-    refused = learn(again, Answered("d", Word.REFUSED, 7))
-    assert refused.owed is not None
-    assert refused.owed.ours == {0}
+    """Changed to 0, and then back to -2, which is refused."""
+    now = after(*TWO, Answered("c", Word.ACCEPTED, 5), Read(SECOND, 6))
+    again = after(*sent(Reserved("d", By.SETTING, OURS, "offset")), start=now)
+    refusal = learn(again, Answered("d", Word.REFUSED, 7))
+    assert refusal.owed is not None
+    assert refusal.owed.ours == {SECOND}
 
 
 def test_while_it_is_changed_again_the_gateway_would_restore_either_value() -> None:
     now = after(*CHANGED)
     with pytest.raises(Unlisted, match="no entry is armed for that value"):
-        learn(now, Reserved("c", By.SETTING, 0, "offset"))
-    now = after(Arming(0), Armed(0), start=now)
-    assert now.armed_for == {OURS, 0}
+        learn(now, Reserved("c", By.SETTING, SECOND, "offset"))
+    now = after(*armed(2, SECOND), start=now)
     with pytest.raises(Unlisted, match="to restore it yet"):
-        learn(now, Disarming(OURS))
-    now = after(Reserved("c", By.SETTING, 0, "offset"), HandedOver("c"), start=now)
-    now = after(Answered("c", Word.ACCEPTED, 5), Read(0, 6), start=now)
-    now = after(Disarming(OURS), Disarmed(OURS), start=now)
-    assert now.armed_for == {0}
-    assert now.entry is Entry.THERE
+        learn(now, Disarming(1))
+    now = after(*sent(Reserved("c", By.SETTING, SECOND, "offset")), start=now)
+    now = after(Answered("c", Word.ACCEPTED, 5), Read(SECOND, 6), start=now)
+    now = after(Disarming(1), Disarmed(1), start=now)
+    assert now.entries == (Held(2, SECOND, FOUND, There.ARMED),)
 
 
 def test_changed_twice_either_value_may_be_there() -> None:
-    now = after(
-        *CHANGED, Arming(0), Armed(0), Reserved("c", By.SETTING, 0, "offset"), HandedOver("c")
-    )
+    now = after(*TWO)
     unknown = learn(now, RuledOut("c", 5))
-    for value in (OURS, 0):
+    for value in (OURS, SECOND):
         read = learn(unknown, Read(value, 6))
         assert read.owed is not None
         assert read.owed.ours == {value}
         assert read.owed.restore == FOUND
-    refused = learn(now, Answered("c", Word.REFUSED, 5))
-    assert refused.owed is not None
-    assert refused.owed.ours == {OURS}
+    refusal = learn(now, Answered("c", Word.REFUSED, 5))
+    assert refusal.owed is not None
+    assert refusal.owed.ours == {OURS}
 
 
 def test_the_entry_outlasts_the_obligation_and_so_does_what_it_takes_for_thermaestros() -> None:
@@ -360,59 +641,42 @@ def test_the_entry_outlasts_the_obligation_and_so_does_what_it_takes_for_thermae
     with pytest.raises(Unlisted, match="disarmed first"):
         learn(now, Reserved("p", By.PERSON, OURS))
     assert learn(now, Reserved("p", By.PERSON, PERSONS)).delivery
-    after(Disarming(), Disarmed(), Reserved("p", By.PERSON, OURS), start=now)
+    after(Disarming(1), Disarmed(1), Reserved("p", By.PERSON, OURS), start=now)
 
 
-def test_a_disarm_not_confirmed_leaves_the_entry_unsure() -> None:
-    now = after(*RESTORED, Read(FOUND, 5), Disarming())
-    with pytest.raises(Unlisted, match="may be restoring"):
-        learn(now, Reserved("c", By.SETTING, OURS, "offset"))
-    after(Arming(OURS), Armed(OURS), Reserved("c", By.SETTING, OURS, "offset"), start=now)
+def test_a_disarm_not_confirmed_leaves_no_entry_to_rest_a_change_on() -> None:
+    now = after(*RESTORED, Read(FOUND, 5), Disarming(1))
+    change = Reserved("c", By.SETTING, OURS, "offset")
+    with pytest.raises(Unlisted, match="no entry is armed"):
+        learn(now, change)
+    after(*armed(1, OURS), change, start=now)
 
 
 def test_an_entry_not_known_to_have_been_there_isnt_armed_again() -> None:
     """Armed anew, one that was missing would restore what someone else has set since."""
     now = after(*CHANGED, Started(5))
-    with pytest.raises(Unlisted):
-        learn(now, Armed(OURS))
-    assert after(AllArmed(6), Armed(OURS), start=now).entry is Entry.THERE
+    for event in (Arming(1, OURS, FOUND), Armed(1)):
+        assert refused(now, event)
+    counted = after(AllArmed(6), *armed(1, OURS), start=now)
+    assert [held.there for held in counted.entries] == [There.ARMED]
 
 
-def test_a_reading_that_came_before_an_earlier_report_stands() -> None:
-    now = after(*CHANGED, Reconnected(), Read(OURS, 9), Reported(Outcome.RESTORED, 5, 9))
-    assert now.owed is None
-    assert now.owner is Owner.OTHER  # the same value, and set after the gateway had restored it
-    now = after(*CHANGED, Reconnected(), Read(FOUND, 9), Reported(Outcome.RESTORED, 5, 9))
-    assert now.known is Known.VERIFIED
-
-
-def test_what_isnt_what_the_gateway_restored_is_someone_elses() -> None:
-    now = after(*CHANGED, Reconnected(), Reported(Outcome.RESTORED, 4, 4), Acknowledged())
-    for value in (OURS, THEIRS):
-        read = learn(now, Read(value, 5))
-        assert (read.owner, read.closed) == (Owner.OTHER, Closed.THEIRS)
-    persons = after(
-        Reserved("p", By.PERSON, PERSONS),
-        HandedOver("p"),
-        Answered("p", Word.ACCEPTED, 5),
-        start=now,
-    )
-    assert after(Read(PERSONS, 6), Read(PERSONS, 7), start=persons).owner is Owner.PERSON
+def test_a_reading_that_came_before_an_earlier_report_is_judged_with_it() -> None:
+    now = after(*CHANGED, Reconnected(4), Read(OURS, 9))
+    now = after(Reported(1, Outcome.RESTORED, 5, 9), start=now)
+    assert now.ask  # not kept, or set by someone else after the gateway had restored it
+    now = after(*CHANGED, Reconnected(4), Read(FOUND, 9))
+    assert after(Reported(1, Outcome.RESTORED, 5, 9), start=now).known is Known.VERIFIED
 
 
 def test_a_report_without_a_time_wants_a_new_reading() -> None:
-    now = after(*CHANGED, Reconnected(), Reported(Outcome.RESTORED, None, 4))
-    assert now.owed is None
+    now = after(*CHANGED, Reconnected(4), Reported(1, Outcome.RESTORED, None, 4))
     assert not now.read_since
     assert after(Read(FOUND, 5), start=now).known is Known.VERIFIED
 
 
 def restorable(now: Record) -> bool:
-    try:
-        learn(learn(now, Due("stop")), Reserved("z", By.RESTORE, FOUND))
-    except Unlisted:
-        return False
-    return True
+    return not refused(learn(now, Due(Reason.STOP)), Reserved("z", By.RESTORE, FOUND))
 
 
 def test_a_reading_learned_before_the_word_it_follows_is_judged_when_that_comes() -> None:
@@ -440,13 +704,18 @@ def test_someone_elses_write_during_ones_own_is_unclear() -> None:
     assert learn(now, Read(THEIRS, 4)).closed is Closed.THEIRS
 
 
-def test_someone_elses_write_at_no_known_time_wants_a_new_reading() -> None:
-    for theirs in (OURS, THEIRS):
-        now = after(*CHANGED, Written(theirs, None, 4))
-        assert now.owner is Owner.UNCLEAR
-        assert now.waits_for is Waits.READING
-        assert after(Read(THEIRS, 5), start=now).closed is Closed.THEIRS
-        assert restorable(learn(now, Read(OURS, 5))) is (theirs == THEIRS)
+@pytest.mark.parametrize("at", [4, None])
+@pytest.mark.parametrize("theirs", [OURS, THEIRS])
+def test_someone_elses_write_wants_a_new_reading_and_ends_nothing(
+    at: float | None, theirs: int
+) -> None:
+    """It may not have been kept; and Thermaestro's value there after it may be theirs by now."""
+    now = after(*CHANGED, Written(theirs, at, 4))
+    assert now.owed is not None
+    assert now.owner is Owner.UNCLEAR
+    assert now.waits_for is Waits.READING
+    assert after(Read(THEIRS, 5), start=now).closed is Closed.THEIRS
+    assert after(Read(OURS, 5), start=now).ask
 
 
 def test_a_write_told_of_late_counts_by_when_it_was() -> None:
@@ -459,8 +728,8 @@ def test_a_write_told_of_late_counts_by_when_it_was() -> None:
 
 
 def test_a_reading_from_before_a_start_restores_nothing() -> None:
-    bare = (Read(FOUND, 1), Reserved("a", By.SETTING, OURS, "offset"), HandedOver("a"))
-    changed = after(*bare, Answered("a", Word.ACCEPTED, 2), Read(OURS, 3))
+    bare = Reserved("a", By.SETTING, OURS, "offset", unguarded=True)
+    changed = after(Read(FOUND, 1), *sent(bare, Answered("a", Word.ACCEPTED, 2)), Read(OURS, 3))
     assert restorable(changed)
     now = learn(changed, Started(5))
     assert now.waits_for is Waits.READING
@@ -478,9 +747,9 @@ def test_a_word_from_before_a_start_makes_no_older_reading_count() -> None:
 
 
 def test_what_a_person_vouches_for_is_restored() -> None:
-    now = after(*CHANGED, Started(5), Read(OURS, 6), Vouched(), Due("stop"))
+    now = after(*CHANGED, Started(5), Read(OURS, 6), Vouched(), Due(Reason.STOP))
     assert now.waits_for is Waits.ENTRY
-    now = after(Armed(OURS), start=now)
+    now = after(*armed(1, OURS), start=now)
     assert now.phase is Phase.DUE
     assert learn(now, Reserved("b", By.RESTORE, FOUND)).phase is Phase.SENDING
 
@@ -493,33 +762,33 @@ def test_a_request_never_handed_over_changed_nothing() -> None:
     assert killed.delivery.handed_over
 
 
-SECOND = (
-    Reserved("n", By.SETTING, 0, "offset"),
-    Arming(0),
-    Armed(0),
-    Read(0, 8),
-    Disarming(OURS),
-    Disarmed(OURS),
-    Disarmed(0),
+MORE = (
+    Armed(2),
+    Disarming(2),
+    Disarmed(2),
+    Acknowledged(2),
+    *(Reported(2, outcome, 7, 7) for outcome in Outcome),
+    Due(Reason.MINIMUM),
+    Reserved("n", By.SETTING, OURS, "block", block=True),
 )
 
 
 def test_whatever_comes_nothing_is_forgotten() -> None:
-    """In any order: an obligation ends only with how it ended, a delivery only by a word on it, and
-    what is refused changes nothing."""
+    """In any order: an obligation ends only with how it ended, a delivery only by a word on it, an
+    entry only by a word on that one, and what is refused changes nothing."""
     ends = (Answered, RuledOut, Reported)
     for seed in range(3000):
         rng, now, at = random.Random(seed), Record(), 0.0
         for _ in range(40):
             at += 1
-            event = rng.choice([*EVENTS.values(), *SECOND])
+            event: Any = rng.choice([*EVENTS.values(), *MORE])
             if isinstance(event, Reserved):
-                event = replace(event, id=rng.choice("abp"))
+                event = replace(event, id=rng.choice("abcp"))
             elif isinstance(event, Answered | RuledOut | Read | Written | Reported):
                 event = replace(event, at=at - rng.choice((0, 0, 0, 1.5, 3.5)))
             if isinstance(event, Reported | Written):
                 event = replace(event, told=at, at=rng.choice((None, event.at)))
-            if isinstance(event, Started | AllArmed):
+            if isinstance(event, Started | AllArmed | Reconnected):
                 event = replace(event, at=at)
             try:
                 then = learn(now, event)
@@ -528,12 +797,11 @@ def test_whatever_comes_nothing_is_forgotten() -> None:
             if then.owed is not None and then.read_since:  # judged, whatever came first
                 assert then.value in then.owed.ours, (seed, event)
                 assert then.ask or then.owner is Owner.THERMAESTRO, (seed, event)
-            if then.owed is not None and then.entry is Entry.THERE:
-                assert then.owed.ours <= then.armed_for, (seed, event)
             if now.owed is not None and then.owed is None:
                 assert then.closed is not None, (seed, event)
             if now.delivery is not None and then.delivery is None:
                 assert isinstance(event, ends), (seed, event)
-            if now.entry is not Entry.NONE and then.entry is Entry.NONE:
-                assert isinstance(event, Disarmed | Acknowledged), (seed, event)
+            gone = {held.id for held in now.entries} - {held.id for held in then.entries}
+            allowed = {event.id} if isinstance(event, Disarmed | Acknowledged) else set[int]()
+            assert gone <= allowed, (seed, event)
             now = then

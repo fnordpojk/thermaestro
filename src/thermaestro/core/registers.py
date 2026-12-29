@@ -10,17 +10,27 @@ Four things are apart in a record, and ending one never ends another:
 
 - the **delivery**: a request that may still reach the device. Only a final word on it ends it, or
   the route's word that it can't arrive any more. Never time, nor what a person says;
-- the **owner** of the value that is there;
+- the **owner** of the value that was read last;
 - the **obligation**: what Thermaestro has changed, and has to restore some day;
-- the **entry** that a gateway holds, to restore it if Thermaestro is gone: one for each value of
-  Thermaestro's that may be there.
+- the **entries** that a gateway holds, to restore it if Thermaestro is gone: one for each value of
+  Thermaestro's that may be there. Each is known by its number, and what is said of one says nothing
+  of another.
+
+**Accepted isn't applied.** A device that accepts a write may not keep it. So whatever is accepted,
+Thermaestro's, a person's or the gateway's, what was there before may still be there until a reading
+says otherwise, and the obligation stands until then. Where Thermaestro's value is read again after
+that, nobody can tell whose it is by now: a person is asked.
 
 Whatever the order in which things are told, a reading that counts (`read_since`) has been judged by
 all that is known now. So one learned before the word it follows is judged when that word comes, and
 what may have changed the register since makes a new one necessary.
 
-How old a reading is, and which session it came in, isn't known here: whoever sends a request checks
-that too.
+What whoever tells of an event sees to, as it can't be seen here:
+
+- how old a reading is, and which session it came in, is checked again before a request is sent;
+- the time of an acceptance is when the device has had the time it needs to apply it;
+- an entry is stored here before it is armed, and is dropped here only once the gateway has said,
+  after storing it, that it is gone. So the gateway never has one that isn't here.
 """
 
 from dataclasses import dataclass, replace
@@ -42,11 +52,27 @@ class Owner(Enum):
 
 
 class By(Enum):
-    """Who a request is from."""
+    """What a request is for."""
 
     SETTING = "a setting"
     PERSON = "a person"
     RESTORE = "a restoration"
+    STEP = "a step of a restoration"
+    """On the way from what is there to what is to be restored, for what may not change at once."""
+    RELEASE = "a protective release"
+    """Of a block that Thermaestro activated, needed now. It waits for no reading and no person."""
+
+
+class Reason(Enum):
+    """Why something is to be restored now."""
+
+    OVER = "it isn't wanted any more"
+    STOP = "Thermaestro stops"
+    PAUSE = "a pause"
+    MINIMUM = "the minimum temperature"
+
+
+PROTECTIVE = frozenset({Reason.PAUSE, Reason.MINIMUM})
 
 
 class Word(Enum):
@@ -57,14 +83,16 @@ class Word(Enum):
     NOT_SENT = "not sent"
 
 
-class Entry(Enum):
-    """The gateway's entry for the register."""
+class There(Enum):
+    """What is known of an entry at the gateway."""
 
-    NONE = "none"
-    UNSURE = "may be armed"
-    """Stored so before it is armed, and from each new session until the gateway has said that it
-    has all it was given. It may have been triggered since."""
-    THERE = "armed"
+    UNSURE = "unsure"
+    """The gateway may be restoring it, or have done so: so from each new session, until it has said
+    how many it has, or has answered for this one."""
+    QUIET = "quiet"
+    """It isn't restoring it. Whether it has it stored isn't known: it was counted, or asked for."""
+    ARMED = "armed"
+    """It has said so in this session, and has stored it."""
     REPORTED = "reported"
     """It has been triggered, and its report isn't acknowledged."""
 
@@ -73,7 +101,9 @@ class Outcome(Enum):
     """What the gateway says of an entry it triggered."""
 
     RESTORED = "restored"
+    """The device accepted it. Whether it kept it isn't known."""
     SKIPPED = "skipped"
+    """The register held another value than the entry's."""
     UNCLEAR = "no answer"
 
 
@@ -82,8 +112,6 @@ class Closed(Enum):
 
     UNCHANGED = "nothing was changed"
     VERIFIED = "read as restored"
-    BY_GATEWAY = "restored by the gateway"
-    """By its word, until a reading shows it."""
     CONFIRMED = "confirmed by a person"
     THEIRS = "someone else's value stands"
 
@@ -116,23 +144,45 @@ class Waits(Enum):
 class Delivery:
     id: str
     by: By
-    value: Value | None
-    """None: the plugin puts back what it had found."""
+    value: Value
     handed_over: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Held:
+    """An entry of the gateway's. Its number means this one until it is dropped here."""
+
+    id: int
+    value: Value | None
+    """What it takes for Thermaestro's. None: it was reported, and isn't known here."""
+    restore: Value | None
+    there: There = There.UNSURE
 
 
 @dataclass(frozen=True, slots=True)
 class Obligation:
     setting: str
     ours: frozenset[Value]
-    """What Thermaestro may have set it to: more than one while it isn't known which came."""
-    restore: Value | None
+    """What Thermaestro may have set it to: more than one while it isn't known which is there. None:
+    nothing of its own is there any more, and what is, a reading is to say."""
+    restore: Value
     was: Owner
     """Whose the value to restore is."""
-    due: frozenset[str] = frozenset()
+    block: bool = False
+    """It blocks something, and to restore it only releases that."""
+    due: frozenset[Reason] = frozenset()
     """Why it is to be restored now."""
+    activated: bool = False
+    """The device has accepted Thermaestro's change, or it has been read."""
+    since: float = float("inf")
+    """From when one of `ours` was there, if it came: another value read after that says that it was
+    replaced, whatever is read later. Not known while a change is under way."""
+    expected: Value | None = None
+    """What was accepted last of Thermaestro's own, until a reading shows whether it is there."""
     accepted: bool = False
-    """The device has accepted a restoration."""
+    """The device has accepted a restoration, the gateway's too."""
+    replaced: bool = False
+    """Another value was sent there since, by anyone, and no reading says yet whether it came."""
     doubt: bool = False
     """It may have held another value since it was changed: Thermaestro's found there now may be
     someone else's."""
@@ -145,10 +195,8 @@ class Record:
     owner: Owner = Owner.AS_FOUND
     delivery: Delivery | None = None
     owed: Obligation | None = None
-    entry: Entry = Entry.NONE
-    armed_for: frozenset[Value] = frozenset()
-    """The values that it takes for Thermaestro's, each an entry of its own at the gateway. They may
-    outlast the obligation."""
+    entries: tuple[Held, ...] = ()
+    """They may outlast the obligation."""
     value: Value | None = None
     """The latest reading, and when it was taken."""
     read_at: float | None = None
@@ -164,39 +212,61 @@ class Record:
     witnessed: bool = False
     """Changed in this run, with nothing missed since."""
     closed: Closed | None = None
-    restored: Value | None = None
-    """What the last obligation had to restore."""
 
     @property
     def read_since(self) -> bool:
         """Its latest reading tells what became of all that was sent."""
         return self.delivery is None and self.read_at is not None and self.read_at > self.settled_at
 
+    def any(self, *states: There) -> bool:
+        return any(held.there in states for held in self.entries)
+
     @property
     def waits_for(self) -> Waits | None:
-        """What a restoration waits for. None: it can be sent."""
+        """What a restoration waits for. None: it can be sent, once it is due."""
         if self.delivery is not None:
             return Waits.DELIVERY
-        if self.entry is Entry.REPORTED:
+        if self.any(There.REPORTED):
             return Waits.REPORT
         if self.ask or self.said:
             return Waits.PERSON
         if not self.read_since:
             return Waits.READING
-        if self.entry is Entry.UNSURE:
+        return Waits.ENTRY if self.any(There.UNSURE) else None
+
+    @property
+    def protective(self) -> bool:
+        """Its release is needed now, and may be sent whoever's the block is by now: Thermaestro
+        activated it, and nothing shows that it has ended."""
+        owed = self.owed
+        if owed is None or self.said or not (owed.block and owed.due & PROTECTIVE):
+            return False
+        return owed.activated and bool(owed.ours)
+
+    @property
+    def release_waits_for(self) -> Waits | None:
+        """The same of a protective release, where there is one (`protective`)."""
+        if self.delivery is not None:
+            return Waits.DELIVERY
+        if self.any(There.REPORTED):
+            return Waits.REPORT
+        if self.any(There.UNSURE):
             return Waits.ENTRY
-        return None
+        # Something else was sent there since: that it is activated yet, a reading is to say.
+        replaced = self.owed is not None and self.owed.replaced
+        return Waits.READING if replaced and not self.read_since else None
 
     @property
     def phase(self) -> Phase | None:
         """Of its obligation. None: there is none."""
         if self.owed is None:
             return None
-        if self.delivery is not None and self.delivery.by is By.RESTORE:
+        if self.delivery is not None and self.delivery.by in RESTORING:
             return Phase.SENDING
         if not self.owed.due:
             return Phase.STANDING
-        return Phase.DUE if self.waits_for is None else Phase.WAITING
+        released = self.protective and self.release_waits_for is None
+        return Phase.DUE if released or self.waits_for is None else Phase.WAITING
 
     @property
     def known(self) -> Known | None:
@@ -209,9 +279,10 @@ class Record:
                 return Known.VERIFIED
             case Closed.CONFIRMED:
                 return Known.CONFIRMED
-            case Closed.BY_GATEWAY:
-                return Known.ASSUMED
         return None
+
+
+RESTORING = (By.RESTORE, By.STEP, By.RELEASE)
 
 
 # --- What can be learned ------------------------------------------------------------------
@@ -223,9 +294,13 @@ class Reserved:
 
     id: str
     by: By
-    value: Value | None
+    value: Value
     setting: str = ""
     """With a setting's: which."""
+    block: bool = False
+    """With a setting's: it blocks something."""
+    unguarded: bool = False
+    """The route has no gateway that restores by itself, so there is no entry to arm."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -258,28 +333,31 @@ class Started:
 
 @dataclass(frozen=True, slots=True)
 class Reconnected:
-    """The route has a new session."""
+    """The route has a new session. Without one, the gateway may have restored it."""
+
+    at: float
 
 
 @dataclass(frozen=True, slots=True)
 class Arming:
-    """An entry is about to be armed, to restore the register from this value. Those for others
-    stay."""
+    """An entry is about to be armed, to restore the register from this value to that."""
 
+    id: int
     value: Value
+    restore: Value
 
 
 @dataclass(frozen=True, slots=True)
 class Armed:
-    """The gateway says so of the entry, and has stored it."""
+    """The gateway says so of this entry, and has stored it."""
 
-    value: Value
+    id: int
 
 
 @dataclass(frozen=True, slots=True)
 class AllArmed:
-    """The gateway has as many entries as are stored here, counted in a session that is its only
-    one. Fewer isn't told of any one of them, so it is no event."""
+    """The gateway has as many entries as are stored here, those reported apart, counted in a
+    session that is its only one. Fewer isn't told of any one of them, so it is no event."""
 
     at: float
 
@@ -288,22 +366,22 @@ class AllArmed:
 class Disarming:
     """It is about to be disarmed. Until the gateway has said so, it may be there or not."""
 
-    value: Value | None = None
-    """None: for every value."""
+    id: int
 
 
 @dataclass(frozen=True, slots=True)
 class Disarmed:
-    """The gateway says so, and has stored it."""
+    """The gateway says so of this entry, and has stored it."""
 
-    value: Value | None = None
+    id: int
 
 
 @dataclass(frozen=True, slots=True)
 class Reported:
-    """The gateway triggered the entry, once no session was left: all sent before had come by then,
-    or never will."""
+    """The gateway triggered this entry, once no session was left: all sent before had come by then,
+    or never will. It triggers the others too, one after another."""
 
+    id: int
     outcome: Outcome
     at: float | None
     """None: it doesn't know any more. It was before it was told."""
@@ -312,7 +390,9 @@ class Reported:
 
 @dataclass(frozen=True, slots=True)
 class Acknowledged:
-    """The gateway has dropped the report, and stored that."""
+    """The gateway has dropped the report of this entry, and stored that."""
+
+    id: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -324,7 +404,7 @@ class Read:
 
 @dataclass(frozen=True, slots=True)
 class Written:
-    """Someone else's write, as the route tells of it."""
+    """Someone else's write, as the route tells of it. Whether the device kept it isn't known."""
 
     value: Value | None
     at: float | None
@@ -344,12 +424,12 @@ class Vouched:
 
 @dataclass(frozen=True, slots=True)
 class Due:
-    reason: str
+    reason: Reason
 
 
 @dataclass(frozen=True, slots=True)
 class NotDue:
-    reason: str
+    reason: Reason
 
 
 type Event = (
@@ -393,10 +473,9 @@ def learn(now: Record, event: Event) -> Record:
         case Started(at):
             # Stored and perhaps handed over: nobody knows, so it may still arrive.
             sent = now.delivery and replace(now.delivery, handed_over=True)
-            settled = max(now.settled_at, at)
-            return replace(_unsure(now), delivery=sent, witnessed=False, settled_at=settled)
-        case Reconnected():
-            return _unsure(now)
+            return replace(_missed(now, at), delivery=sent, witnessed=False)
+        case Reconnected(at):
+            return _missed(now, at)
         case Arming() | Armed() | AllArmed() | Disarming() | Disarmed() | Acknowledged():
             return _entry(now, event)
         case Reported():
@@ -410,12 +489,13 @@ def learn(now: Record, event: Event) -> Record:
                 return replace(now, ask=True)
             if now.owed is None and not now.ask and now.owner is not Owner.UNCLEAR:
                 raise Unlisted("there is nothing to confirm")
-            said = replace(now, said=True)
-            return _confirmed(said) if now.entry is Entry.NONE else said
+            return _settled(replace(now, said=True))
         case Vouched():
             if now.owed is None or now.delivery is not None or not now.ask:
                 raise Unlisted("it isn't a person's to say")
-            owed = replace(now.owed, vouched=True, doubt=False)
+            since = max(now.settled_at, now.read_at or now.settled_at)
+            owed = replace(now.owed, vouched=True, activated=True, doubt=False)
+            owed = replace(owed, expected=None, since=since)
             return replace(now, owed=owed, owner=Owner.THERMAESTRO, ask=False)
         case Due(reason):
             if now.owed is None:
@@ -432,18 +512,21 @@ def _delivery(now: Record, id: str) -> Delivery | None:
     return now.delivery if now.delivery is not None and now.delivery.id == id else None
 
 
-def _unsure(now: Record) -> Record:
-    entry = Entry.NONE if now.entry is Entry.NONE else Entry.UNSURE
-    return replace(now, entry=entry, said=False)
+def _missed(now: Record, at: float) -> Record:
+    """Something may have happened that nobody here has seen."""
+    entries = tuple(replace(held, there=There.UNSURE) for held in now.entries)
+    return replace(now, entries=entries, said=False, settled_at=max(now.settled_at, at))
 
 
 def _closed(now: Record, how: Closed) -> Record:
-    restored = now.owed.restore if now.owed is not None else None
-    return replace(now, owed=None, ask=False, said=False, closed=how, restored=restored)
+    return replace(now, owed=None, ask=False, said=False, closed=how)
 
 
-def _confirmed(now: Record) -> Record:
-    """On their word: what is there is theirs. It is never taken for a reading."""
+def _settled(now: Record) -> Record:
+    """On a person's word, once no entry is left: what is there is theirs. It is never taken for a
+    reading."""
+    if not now.said or now.entries:
+        return now
     return replace(_closed(now, Closed.CONFIRMED), owner=Owner.PERSON, persons=None)
 
 
@@ -453,33 +536,74 @@ def _confirmed(now: Record) -> Record:
 def _reserved(now: Record, event: Reserved) -> Record:
     if now.delivery is not None:
         raise Unlisted("an earlier request may still arrive")
-    if now.entry in (Entry.REPORTED, Entry.UNSURE):
+    if now.any(There.UNSURE, There.REPORTED):
         raise Unlisted("the gateway may be restoring it")
-    armed = now.entry is Entry.THERE
-    delivery, owed = Delivery(event.id, event.by, event.value), now.owed
-    if event.by is By.RESTORE:
-        if owed is None or now.waits_for is not None:
-            raise Unlisted("it can't be restored now")
-        return replace(now, delivery=delivery)
     if event.by is By.PERSON:
         # The gateway would take the entry's own value for Thermaestro's.
-        if armed and event.value in now.armed_for:
+        if any(held.value == event.value for held in now.entries):
             raise Unlisted("the entry is to be disarmed first")
-        return replace(now, delivery=delivery)
-    if now.waits_for is not None or now.owner is Owner.UNCLEAR:
-        raise Unlisted("what is there, and whose, is to be known first")
-    if event.value is None or event.value == now.value:
-        raise Unlisted("it changes nothing")
-    if armed and event.value not in now.armed_for:
-        raise Unlisted("no entry is armed for that value")
-    if owed is None:
-        owed = Obligation(event.setting, frozenset({event.value}), now.value, now.owner)
-    elif owed.setting != event.setting:
-        raise Unlisted("another setting's value is to be restored first")
+    elif event.by in (By.SETTING, By.STEP):
+        now = _changing(now, event)
     else:
-        owed = replace(owed, ours=owed.ours | {event.value}, accepted=False)
-    changing = replace(now, delivery=delivery, owed=owed, witnessed=True)
-    return replace(changing, closed=None, restored=None)
+        _may_restore(now, event)
+    return replace(now, delivery=Delivery(event.id, event.by, event.value))
+
+
+def _may_restore(now: Record, event: Reserved) -> None:
+    owed = now.owed
+    if owed is None or not owed.due:
+        raise Unlisted("nothing is to be restored now")
+    if event.value != owed.restore:
+        raise Unlisted("that isn't what is to be restored")
+    if event.by is By.RELEASE and not now.protective:
+        raise Unlisted("it isn't a release that is needed now")
+    waits = now.release_waits_for if event.by is By.RELEASE else now.waits_for
+    if waits is not None:
+        raise Unlisted(f"it waits {waits.value}")
+
+
+def _changing(now: Record, event: Reserved) -> Record:
+    """To another value of Thermaestro's, which has to be restored then."""
+    owed, value = now.owed, event.value
+    if now.waits_for is not None or now.owner is Owner.UNCLEAR or now.value is None:
+        raise Unlisted("what is there, and whose, is to be known first")
+    if value == now.value:
+        raise Unlisted("it changes nothing")
+    if event.by is By.STEP:
+        if owed is None or not owed.due:
+            raise Unlisted("nothing is to be restored now")
+        if not _between(now.value, value, owed.restore):
+            raise Unlisted("it isn't on the way to what is to be restored")
+    elif owed is not None:
+        if owed.due:
+            raise Unlisted("it is to be restored now")
+        if (owed.setting, owed.block) != (event.setting, event.block):
+            raise Unlisted("another setting's value is to be restored first")
+        if value == owed.restore:
+            raise Unlisted("that is a restoration")
+    if owed is None:
+        ours = frozenset({value})
+        owed = Obligation(event.setting, ours, now.value, now.owner, block=event.block)
+    else:
+        owed = replace(owed, ours=owed.ours | {value}, accepted=False, since=float("inf"))
+    if event.unguarded and not now.entries:
+        pass
+    elif not any(held.value == value and held.there is There.ARMED for held in now.entries):
+        raise Unlisted("no entry is armed for that value")
+    if any(held.restore != owed.restore for held in now.entries):
+        raise Unlisted("an entry would restore another value")
+    return replace(now, owed=owed, witnessed=True, closed=None)
+
+
+def _between(there: Value, step: Value, restore: Value) -> bool:
+    numbers = [
+        float(x)
+        for x in (there, step, restore)
+        if isinstance(x, int | float) and not isinstance(x, bool)
+    ]
+    return len(numbers) == 3 and (
+        numbers == sorted(set(numbers)) or numbers[::-1] == sorted(set(numbers))
+    )
 
 
 def _answered(now: Record, id: str, word: Word, at: float) -> Record:
@@ -490,190 +614,267 @@ def _answered(now: Record, id: str, word: Word, at: float) -> Record:
         raise Unlisted(f"{id} hasn't been handed over")
     over = replace(now, delivery=None, settled_at=max(now.settled_at, at))
     owed = now.owed
-    if word is not Word.ACCEPTED:
-        if sent.by is not By.SETTING or owed is None or sent.value is None:
-            return over
-        # Another value was read right before, so this one isn't there from an earlier request.
-        before = owed.ours - {sent.value}
-        if not before:
-            return _closed(over, Closed.UNCHANGED)
-        return replace(over, owed=replace(owed, ours=before))
     if sent.by is By.PERSON:
-        unread = now.closed is Closed.BY_GATEWAY
-        theirs = replace(over, ask=False, closed=Closed.THEIRS if unread else now.closed)
-        if owed is not None:
-            theirs = _closed(over, Closed.THEIRS)
-        return replace(theirs, owner=Owner.PERSON, persons=sent.value, said=False)
+        if word is not Word.ACCEPTED:
+            return over
+        # Theirs once it is read. Until then, what was there may be there yet.
+        over = replace(over, persons=sent.value, said=False)
+        if owed is None:
+            return over
+        return replace(over, owed=replace(owed, doubt=True, replaced=True, vouched=False))
     if owed is None:
         raise Unlisted("nothing was to be restored")
-    if sent.by is By.RESTORE:
-        # From here on, Thermaestro's value there again is someone else's, or wasn't replaced.
-        return replace(over, owed=replace(owed, accepted=True, doubt=True, vouched=False))
-    ours = frozenset(v for v in owed.ours if v == sent.value)
-    # Any doubt is of a write told of meanwhile: which of the two came last isn't known.
-    owner = Owner.UNCLEAR if owed.doubt else Owner.THERMAESTRO
-    return replace(over, owed=replace(owed, ours=ours), owner=owner)
+    if sent.by in (By.RESTORE, By.RELEASE):
+        if word is not Word.ACCEPTED:
+            return over
+        return replace(over, owed=_back(owed))
+    if word is Word.ACCEPTED:
+        # Any doubt is of a write told of meanwhile: which of the two came last isn't known.
+        owner = Owner.UNCLEAR if owed.doubt else now.owner
+        owed = replace(owed, expected=sent.value, activated=True, vouched=False)
+        owed = replace(owed, since=over.settled_at)
+        return replace(over, owed=owed, owner=owner)
+    # Another value was read right before, so this one isn't there from an earlier request.
+    before = owed.ours - {sent.value}
+    if not before and not owed.activated:
+        return _closed(over, Closed.UNCHANGED)
+    return replace(over, owed=replace(owed, ours=before, since=over.settled_at))
+
+
+def _back(owed: Obligation) -> Obligation:
+    """A restoration was accepted. Thermaestro's value read after that is someone else's, or was
+    never replaced."""
+    return replace(owed, accepted=True, replaced=True, doubt=True, vouched=False)
 
 
 def _over(now: Record, sent: Delivery, at: float) -> Record:
     """What came of it, only a reading taken from now on says."""
-    settled = max(now.settled_at, at)
-    over = replace(now, delivery=None, settled_at=settled, owner=Owner.UNCLEAR)
-    if sent.by is By.PERSON:
-        # It came or not, over a change that is there or not.
-        return replace(over, persons=sent.value, ask=now.ask or now.owed is not None)
-    return over
+    over = replace(now, delivery=None, settled_at=max(now.settled_at, at))
+    if sent.by is not By.PERSON:
+        replaced = sent.by in (By.RESTORE, By.RELEASE)
+        owed = now.owed and replace(now.owed, replaced=now.owed.replaced or replaced)
+        if owed is not None and not replaced:
+            owed = replace(owed, since=over.settled_at)
+        return replace(over, owed=owed, owner=Owner.UNCLEAR)
+    if now.owed is None:
+        return replace(over, persons=sent.value)
+    # It came or not, over a change that is there or not. The same number says nothing then.
+    if sent.value not in now.owed.ours:
+        over = replace(over, persons=sent.value)
+    owed = replace(now.owed, doubt=True, replaced=True, vouched=False)
+    return replace(over, owed=owed, owner=Owner.UNCLEAR, ask=True)
 
 
-# --- The gateway's entry ------------------------------------------------------------------
+# --- The gateway's entries ----------------------------------------------------------------
 
 
 type _OfEntry = Arming | Armed | AllArmed | Disarming | Disarmed | Acknowledged
 
 
 def _entry(now: Record, event: _OfEntry) -> Record:
-    reported = now.entry is Entry.REPORTED
     match event:
         case Arming():
-            if reported:
-                raise Unlisted("its report is to be acknowledged first")
-            armed_for = now.armed_for | {event.value}
-            return replace(now, entry=Entry.UNSURE, armed_for=armed_for)
+            return _arming(now, event)
         case AllArmed(at):
-            if now.entry is not Entry.UNSURE:
+            if not now.any(There.UNSURE):
                 return now
+            unsure = [held for held in now.entries if held.there is There.UNSURE]
+            for held in unsure:
+                now = _with(now, replace(held, there=There.QUIET))
             # Until that session was the only one, what an earlier one had sent could still come.
-            return _there(replace(now, settled_at=max(now.settled_at, at)))
-        case Armed():
-            # That it is there now doesn't say that it was: so not for what is to be restored.
-            missed = now.owed is not None and not (now.witnessed or now.owed.vouched)
-            if now.entry is Entry.UNSURE and missed:
-                raise Unlisted("it isn't to be armed again until it is known to have been there")
-            if reported or now.entry is Entry.NONE:
-                raise Unlisted("it wasn't asked for")
-            return _there(replace(now, armed_for=now.armed_for | {event.value}))
-        case Acknowledged():
-            if not reported:
+            return replace(now, settled_at=max(now.settled_at, at))
+        case Armed(id):
+            held = _held(now, id)
+            if held.there is There.UNSURE:
+                _may_arm_again(now)
+            return _with(now, replace(held, there=There.ARMED))
+        case Acknowledged(id):
+            if _held(now, id, reported=True).there is not There.REPORTED:
                 raise Unlisted("there was no report")
-            gone = replace(now, entry=Entry.NONE, armed_for=frozenset())
-            return _confirmed(gone) if now.said else gone
-        case Disarming(value) | Disarmed(value):
-            # Not one for a value that may be there, unless a person has said that it may stay.
-            needed = now.owed is not None and (value is None or value in now.owed.ours)
-            if reported:
-                raise Unlisted("its report is to be acknowledged first")
+            return _settled(_without(now, id))
+        case Disarming(id) | Disarmed(id):
+            held = _held(now, id)
             if now.delivery is not None:
                 raise Unlisted("a request may still arrive")
-            if needed and not now.said:
+            # Not one for a value that may be there, unless a person has said that it may stay.
+            if now.owed is not None and held.value in now.owed.ours and not now.said:
                 raise Unlisted("the gateway is to restore it yet")
-            if isinstance(event, Disarming):
-                return now if now.entry is Entry.NONE else replace(now, entry=Entry.UNSURE)
-            left = frozenset[Value]() if value is None else now.armed_for - {value}
-            if left:  # the gateway has answered: it isn't restoring any
-                return replace(now, armed_for=left, entry=_known_again(now))
-            gone = replace(now, entry=Entry.NONE, armed_for=left)
-            return _confirmed(gone) if now.said else gone
+            if isinstance(event, Disarmed):  # its answer: it isn't restoring this one
+                return _settled(_without(now, id))
+            return now if held.there is There.UNSURE else _with(now, _quiet(held))
 
 
-def _there(now: Record) -> Record:
-    """All that were given to the gateway are there: enough only if they cover what may be."""
-    covered = now.owed is None or now.owed.ours <= now.armed_for
-    return replace(now, entry=Entry.THERE if covered else Entry.UNSURE)
+def _arming(now: Record, event: Arming) -> Record:
+    if now.delivery is not None:
+        raise Unlisted("a request may still arrive")
+    if now.any(There.REPORTED):
+        raise Unlisted("its report is to be acknowledged first")
+    if now.said:
+        raise Unlisted("a person says that all is well")
+    if now.any(There.UNSURE):
+        _may_arm_again(now)
+    if now.owed is None and not (now.read_since and event.restore == now.value):
+        raise Unlisted("what it would restore is to be read first")
+    held = next((held for held in now.entries if held.id == event.id), None)
+    if held is not None:
+        if (held.value, held.restore) != (event.value, event.restore):
+            raise Unlisted("that number is another entry's yet")
+        return now if held.there is There.UNSURE else _with(now, _quiet(held))
+    if now.any(There.UNSURE):
+        raise Unlisted("what became of the others is to be known first")
+    if any(held.value == event.value for held in now.entries):
+        raise Unlisted("there is an entry for that value")
+    if now.owed is not None and event.restore != now.owed.restore:
+        raise Unlisted("that isn't what is to be restored")
+    if event.value == event.restore:
+        raise Unlisted("it would restore nothing")
+    return _with(now, Held(event.id, event.value, event.restore, There.QUIET))
 
 
-def _known_again(now: Record) -> Entry:
-    """In this run nothing was missed. After a start, that all are there is to be told first."""
-    return Entry.THERE if now.witnessed or now.owed is None else now.entry
+def _may_arm_again(now: Record) -> None:
+    """That one is there now doesn't say that it was: armed anew, it would restore what someone else
+    has set since. So not for what is to be restored, unless a person says that it is Thermaestro's,
+    or it is to be released whoever's it is."""
+    if now.owed is not None and not now.owed.vouched and not now.protective:
+        raise Unlisted("it isn't to be armed again until it is known to have been there")
+
+
+def _quiet(held: Held) -> Held:
+    return replace(held, there=There.QUIET)
+
+
+def _held(now: Record, id: int, *, reported: bool = False) -> Held:
+    for held in now.entries:
+        if held.id == id:
+            if held.there is There.REPORTED and not reported:
+                raise Unlisted("its report is to be acknowledged first")
+            return held
+    raise Unlisted(f"there is no entry {id}")
+
+
+def _without(now: Record, id: int) -> Record:
+    return replace(now, entries=tuple(held for held in now.entries if held.id != id))
+
+
+def _with(now: Record, held: Held) -> Record:
+    entries = (*_without(now, held.id).entries, held)
+    return replace(now, entries=tuple(sorted(entries, key=lambda held: held.id)))
 
 
 def _reported(now: Record, event: Reported) -> Record:
-    outcome, at = event.outcome, event.at
-    done = replace(now, entry=Entry.REPORTED, said=False)
-    if now.entry is Entry.NONE:  # of what is over
-        return done
+    """Of this entry alone. The others were triggered too: what came of them isn't known."""
+    held = next((held for held in now.entries if held.id == event.id), None)
+    if held is not None and held.there is There.REPORTED:
+        return now
     # With no time, whether the latest reading was taken before isn't known either.
-    settled = max(now.settled_at, event.told if at is None else at)
-    done = replace(done, delivery=None, settled_at=settled)
-    if now.owed is None:
+    at = event.told if event.at is None else event.at
+    others = [replace(x, there=There.UNSURE) for x in now.entries if x.there is not There.REPORTED]
+    done = replace(now, said=False, settled_at=max(now.settled_at, at))
+    for other in others:
+        done = _with(done, other)
+    if held is None:  # which can't be, unless what was stored here is gone
+        done = _with(done, Held(event.id, None, None, There.REPORTED))
+    else:
+        done = replace(_with(done, replace(held, there=There.REPORTED)), delivery=None)
+    owed = now.owed
+    if owed is None:
         return done
-    if outcome is Outcome.UNCLEAR:
-        owed = replace(now.owed, vouched=False)
-        return replace(done, owed=owed, owner=Owner.UNCLEAR, ask=True)
-    restored = outcome is Outcome.RESTORED
-    done = _closed(done, Closed.BY_GATEWAY if restored else Closed.THEIRS)
-    done = replace(done, owner=now.owed.was if restored else Owner.OTHER)
-    if at is None or now.read_at is None or now.read_at <= at:
-        return done
-    # A reading taken after it came first, and it says what is there.
-    if now.value != now.owed.restore:
-        return replace(done, owner=Owner.OTHER)
-    return replace(done, closed=Closed.VERIFIED) if restored else done
+    if done.delivery is None and owed.since == float("inf"):
+        owed = replace(owed, since=done.settled_at)
+    if held is not None and event.outcome is Outcome.SKIPPED:
+        # Its value wasn't there. Another of Thermaestro's may have been.
+        ours = owed.ours - {x for x in (held.value,) if x is not None}
+        owed = replace(owed, ours=ours, expected=None)
+        done = replace(done, owed=owed, ask=now.ask and bool(ours))
+    elif held is not None and event.outcome is Outcome.RESTORED:
+        done = replace(done, owed=_back(owed))
+    else:
+        owed = replace(owed, doubt=True, replaced=True, vouched=False)
+        done = replace(done, owed=owed, owner=Owner.UNCLEAR, ask=True)
+    return _judged(done, done.value) if done.read_since and done.value is not None else done
 
 
 # --- What is there ------------------------------------------------------------------------
 
 
 def _read(now: Record, value: Value, at: float) -> Record:
-    if now.read_at is not None and at <= now.read_at:
-        return now  # an older one says nothing of now
+    if now.owed is not None and value not in now.owed.ours:
+        now = _replaced(now, now.owed, at)
+    if now.read_at is not None and at <= now.read_at:  # an older one says nothing of now
+        return _judged(now, now.value) if now.read_since and now.value is not None else now
     seen = replace(now, value=value, read_at=at)
-    return _judged(now, seen, value) if seen.read_since else seen
+    if now.owed is None and seen.read_since:
+        return _read_free(now, seen, value)
+    return _judged(seen, value) if seen.read_since else seen
+
+
+def _replaced(now: Record, owed: Obligation, at: float) -> Record:
+    """Another value was there then. Thermaestro's found there later is someone else's, or came
+    after that."""
+    sent = now.delivery
+    if sent is not None and sent.by in (By.SETTING, By.STEP):
+        if at <= now.settled_at:
+            return now
+        return replace(now, owed=replace(owed, ours=frozenset({sent.value}), vouched=False))
+    if at <= owed.since:
+        return now
+    return replace(now, owed=replace(owed, doubt=True, vouched=False))
 
 
 def _caught_up(now: Record, then: Record) -> Record:
     """A reading taken after that word may have come before it, and wasn't judged then."""
     if now.read_since or not then.read_since or then.value is None:
         return then
-    return _judged(then, then, then.value)
+    return _judged(then, then.value)
 
 
-def _judged(now: Record, seen: Record, value: Value) -> Record:
-    owed = now.owed
+def _judged(seen: Record, value: Value) -> Record:
+    owed = seen.owed
     if owed is None:
-        return _read_free(now, seen, value)
+        return _read_free(seen, seen, value)
+    judged = replace(seen, persons=None)
+    if value == seen.persons:  # accepted, or no value of Thermaestro's
+        return replace(_closed(judged, Closed.THEIRS), owner=Owner.PERSON)
+    if value == owed.restore:
+        return replace(_closed(judged, Closed.VERIFIED), owner=owed.was)
     if value not in owed.ours:
-        if value == owed.restore:
-            return replace(_closed(seen, Closed.VERIFIED), owner=owed.was, persons=None)
-        owner = Owner.PERSON if value == now.persons else Owner.OTHER
-        return replace(_closed(seen, Closed.THEIRS), owner=owner, persons=None)
+        return replace(_closed(judged, Closed.THEIRS), owner=Owner.OTHER)
     if owed.vouched:
-        return seen
-    missed = now.entry is Entry.UNSURE or (now.entry is Entry.NONE and not now.witnessed)
-    if now.ask or owed.doubt or missed:
-        return replace(seen, ask=True, owner=Owner.UNCLEAR)
-    owed = replace(owed, ours=frozenset({value}))
-    return replace(seen, owed=owed, owner=Owner.THERMAESTRO)
+        return judged
+    owed = replace(owed, replaced=False)
+    covered = seen.witnessed or any(held.value == value for held in seen.entries)
+    missed = seen.any(There.UNSURE) or not covered
+    lost = owed.expected is not None and value != owed.expected
+    if seen.ask or owed.doubt or missed or lost:
+        return replace(judged, owed=owed, ask=True, owner=Owner.UNCLEAR)
+    owed = replace(owed, ours=frozenset({value}), expected=None, activated=True)
+    return replace(judged, owed=owed, owner=Owner.THERMAESTRO)
 
 
 def _read_free(now: Record, seen: Record, value: Value) -> Record:
     """With nothing of Thermaestro's there."""
-    if now.closed is Closed.BY_GATEWAY:
-        if value == now.restored:
-            return replace(seen, closed=Closed.VERIFIED)
-        return replace(seen, closed=Closed.THEIRS, owner=Owner.OTHER)
-    if now.persons is not None:
-        if value == now.persons:
-            return replace(seen, owner=Owner.PERSON, persons=None)
-        return replace(seen, owner=Owner.OTHER, persons=None)
-    changed = now.value is not None and value != now.value and now.read_since
-    unclear = now.owner is Owner.UNCLEAR  # and not Thermaestro's, as nothing is owed
-    return replace(seen, owner=Owner.OTHER) if changed or unclear else seen
+    seen = replace(seen, persons=None)
+    if value == now.persons:
+        return replace(seen, owner=Owner.PERSON)
+    changed = now.value is not None and value != now.value
+    if changed or now.owner is Owner.UNCLEAR:
+        return replace(seen, owner=Owner.OTHER)
+    return seen
 
 
 def _written(now: Record, event: Written) -> Record:
-    at = event.at
-    if now.delivery is None and at is not None and at >= now.settled_at:
-        theirs = _closed(now, Closed.THEIRS) if now.owed is not None else now
-        return replace(theirs, owner=Owner.OTHER, settled_at=at)
-    # Before or after Thermaestro's own, that isn't known. A reading tells, unless both would have
-    # left the same.
-    same = now.owed is not None and (event.value is None or event.value in now.owed.ours)
-    if now.read_since and at is not None and not same:
+    owed, at = now.owed, event.at
+    same = owed is not None and (event.value is None or event.value in owed.ours)
+    # Before or after Thermaestro's own, that isn't known then.
+    during = now.delivery is not None or (at is not None and at < now.settled_at)
+    if during and now.read_since and not same:
         return now  # something else has been read since
-    owed = now.owed and replace(now.owed, doubt=now.owed.doubt or same, vouched=False)
-    unclear = replace(now, owed=owed, owner=Owner.UNCLEAR)
-    if at is None:
-        return replace(unclear, settled_at=max(now.settled_at, event.told))
-    if now.read_since and now.value is not None:
-        return _judged(unclear, unclear, now.value)
-    return unclear
+    settled = max(now.settled_at, event.told if at is None else at)
+    then = replace(now, settled_at=settled)
+    if owed is None:
+        return then
+    # A reading tells, unless both would have left the same; or unless it is Thermaestro's again
+    # though theirs came last.
+    owed = replace(owed, doubt=owed.doubt or same or not during, replaced=True, vouched=False)
+    then = replace(then, owed=owed, owner=Owner.UNCLEAR)
+    return _judged(then, then.value) if then.read_since and then.value is not None else then

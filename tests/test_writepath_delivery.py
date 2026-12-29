@@ -28,13 +28,22 @@ CHANGED = (
     "asks to arm: done",
     "changes it",
 )
+EXCUSED = {
+    "Thermaestro: changed since it was read",
+    "Thermaestro: the same number",
+    "the gateway: the same number",
+}
+"""What is written over all the same, as nobody could have known. `test_writepath_loop.py` tells the
+ways to it apart."""
 LANDED = (*CHANGED, "comes: ours", "the pump takes ours")
 
 
 def test_with_every_rule_no_order_breaks_anything() -> None:
     """However often either starts again. Nor is anything left that never comes to an end."""
-    found = explore(Rules(others=1, waiting=2))
+    rules = Rules(others=1, waiting=2)
+    found = explore(rules)
     assert not found.broken, found.broken
+    assert rules.excused == EXCUSED
     assert len(found.states) > 1_000_000  # it did look
     never = {why: s for s in found.states[::97] if (why := settles(s)) is not None}
     assert not never

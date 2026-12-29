@@ -25,6 +25,7 @@ OTHERS, OTHERS_SAME = "someone else's", "someone else's, the same"
 MISTAKEN = "someone else's, the same, set as Thermaestro was about to"
 """What the register holds. *The same*: the very value of Thermaestro's own, and theirs. Set in the
 moment between its reading and its arming the entry, it can't be told from its own by anyone."""
+DONE = ("restored", "skipped", "unclear")
 LOOKS_OURS = (OURS, PERSONS_SAME, OTHERS_SAME, MISTAKEN)
 A_PERSONS, SOMEONES = (PERSONS, PERSONS_SAME), (OTHERS, OTHERS_SAME)
 WRITES = (FOUND, OURS, *A_PERSONS)
@@ -38,8 +39,9 @@ RULES = {
     "counted alone": "the count is one taken once it has no other session",
     "read": "a restoration follows a reading taken once every earlier request is over",
     "at once": "a reading that shows it restored counts at once, not when the entry is gone too",
-    "reported": "what the gateway says it restored is restored: the same value later is another's",
-    "accepted": "a write accepted ends what was there: the same value later is another's",
+    "reported": "after what the gateway says it restored, the same value may be another's",
+    "accepted": "after a write that was accepted, the same value may be another's",
+    "kept": "accepted isn't kept: what was changed stays owed until something else is read there",
     "disarmed": "a person's write of the entry's own value follows its being disarmed",
     "left armed": "any other write of theirs leaves it armed until that is known to have come",
     "stored": "a change is stored before it is sent, and not made where it can't be",
@@ -59,7 +61,7 @@ class Row(NamedTuple):
     armed: bool = False
     """An entry may be armed at the gateway: stored before it is, until it surely isn't."""
     back: bool = False
-    """The pump has accepted a restoration since."""
+    """The pump has accepted another value since, or may have."""
     ask: bool = False
     """Left to a person."""
 
@@ -71,10 +73,10 @@ class Real(NamedTuple):
     once one is, those before it are refused. None: it has no session."""
     queued: tuple[int, str] | None = None
     entry: str = "none"
-    """none, armed, reading, writing (it found the value it was to restore), done, or unclear (done
-    with, and it didn't hear whether the pump took it)."""
+    """none, armed, reading, writing (it found the value it was to restore), restored (the pump
+    accepted it), skipped (it found another value), or unclear (it heard no answer)."""
     kept: str = "none"
-    """What is on the gateway's disk of it: none, armed, done or unclear."""
+    """What is on the gateway's disk of it: none, armed, or what came of it."""
     other: bool = True
     """Another entry of Thermaestro's, for another register, is armed."""
     answers: frozenset[str] = frozenset()
@@ -143,14 +145,15 @@ class Core(NamedTuple):
         unclear = value in A_PERSONS and self.owed and rules.on("accepted")
         owed = self.owed or value == OURS
         ask = self.ask or unclear
-        return self._replace(out=None, earlier=None, owed=owed, read=None, ask=ask)
+        back = self.back or unclear
+        return self._replace(out=None, earlier=None, owed=owed, read=None, ask=ask, back=back)
 
     def accepted(self, rules: "Rules") -> "Core":
         value, core = self.out, self.is_over(rules, self.out)
         if value == OURS or not rules.on("accepted"):
             return core
-        if value == FOUND:
-            return core._replace(back=True)
+        if value == FOUND or (self.owed and rules.on("kept")):
+            return core._replace(back=True, ask=self.ask, said=False)
         return core.closed()
 
     def reports(self, rules: "Rules", outcome: str) -> "Core":
@@ -158,9 +161,11 @@ class Core(NamedTuple):
         core = self._replace(reported=True)
         if not rules.on("reported"):
             return core
-        owed = outcome == "unclear" and (self.owed or OURS in (self.out, self.earlier))
+        ended = ("skipped",) if rules.on("kept") else ("skipped", "restored")
+        owed = outcome not in ended and (self.owed or OURS in (self.out, self.earlier))
         core = core._replace(out=None, earlier=None, read=None, said=False)
-        return core._replace(owed=owed, ask=owed, back=core.back and owed)
+        ask = owed and (self.ask or outcome == "unclear")
+        return core._replace(owed=owed, ask=ask, back=owed)
 
     def reads(self, rules: "Rules", value: str) -> "Core":
         core = self._replace(read=value)
@@ -233,6 +238,8 @@ class Rules:
         self.without, self.others, self.waiting = set(without), others, waiting
         self.gateway_races = False
         """Someone changes it between the gateway's own reading and its write."""
+        self.excused = set[str]()
+        """Whose value was written over all the same, as nobody could have known, and by whom."""
 
     def on(self, rule: str) -> bool:
         return rule not in self.without
@@ -272,7 +279,7 @@ class Rules:
         real = s.real
         if what == ARM and real.entry in ("none", "armed"):
             return s._replace(real=real._replace(entry="armed", kept="armed"), bare=False)
-        if real.entry in (("none", "armed") if what == DISARM else ("none", "done", "unclear")):
+        if real.entry in (("none", "armed") if what == DISARM else ("none", *DONE)):
             kept = "none" if self.on("durable") else real.kept
             return s._replace(real=real._replace(entry="none", kept=kept), lost=False)
         return s
@@ -283,10 +290,8 @@ class Rules:
             real = s.real._replace(queued=None)
             if s.core.alive and address == s.core.address:
                 real = real._replace(answers=real.answers | {"own"})
-            yield (
-                f"the pump takes {value}",
-                _written(s._replace(real=real), value, by_gateway=False),
-            )
+            yield f"the pump takes {value}", self._written(s._replace(real=real), value)
+            yield f"the pump accepts {value}, and doesn't keep it", s._replace(real=real)
 
     def _gateway(self, s: State) -> Iterator[Step]:
         real = s.real
@@ -296,19 +301,23 @@ class Rules:
             given_up = s._replace(real=real._replace(entry="unclear"), bare=True)
             yield "the gateway hears no answer", given_up
         if real.entry == "reading":
-            entry = "writing" if real.holds in LOOKS_OURS else "done"
+            entry = "writing" if real.holds in LOOKS_OURS else "skipped"
             yield (
                 "the gateway reads it",
-                s._replace(real=real._replace(entry=entry), bare=s.bare or entry == "done"),
+                s._replace(real=real._replace(entry=entry), bare=s.bare or entry == "skipped"),
             )
         if real.entry == "writing":
-            after = _written(s, FOUND, by_gateway=True)._replace(bare=True)
-            yield "the gateway writes", after._replace(real=after.real._replace(entry="done"))
+            after = self._written(s, FOUND, by_gateway=True)._replace(bare=True)
+            yield "the gateway writes", after._replace(real=after.real._replace(entry="restored"))
+            yield (
+                "the pump accepts what the gateway writes, and doesn't keep it",
+                s._replace(real=real._replace(entry="restored"), bare=True),
+            )
             yield (
                 "the gateway writes, and hears no answer",
                 after._replace(real=after.real._replace(entry="unclear")),
             )
-        if real.entry in ("done", "unclear") and real.kept != real.entry:
+        if real.entry in DONE and real.kept != real.entry:
             yield "the gateway stores it", s._replace(real=real._replace(kept=real.entry))
         off = real._replace(sessions=(None, None), queued=None, answers=frozenset())
         yield "the gateway loses power", s._replace(real=off._replace(entry=real.kept))
@@ -368,7 +377,7 @@ class Rules:
             if core.earlier is not None:
                 alone = self._over(alone, alone.core.is_over(self, core.earlier))
             yield "hears that it is alone", alone
-        if real.entry in ("done", "unclear") and not core.reported:
+        if real.entry in DONE and not core.reported:
             unresolved = s.unresolved and real.entry == "unclear"
             heard = self._over(s, core.reports(self, real.entry))
             yield "hears the report", heard._replace(unresolved=unresolved)
@@ -441,7 +450,7 @@ class Rules:
         unheard = s._replace(core=s.core._replace(there=min(s.core.there, 1)))
         yield f"asks to {what}: nothing is heard", _sent(unheard, what)
         after = self._entry(s, what)
-        if s.real.entry not in (("none", "armed") if what != ACK else ("none", "done", "unclear")):
+        if s.real.entry not in (("none", "armed") if what != ACK else ("none", *DONE)):
             return  # refused: it is being restored, or has a report
         sessions = _session(s.real, s.core.address, ()).sessions
         # Only the first of these is a word to go by. The disk may have either after the others.
@@ -486,6 +495,22 @@ class Rules:
             raise Broken("sent while the gateway is restoring it")
         return _sent(self._kept(s._replace(core=s.core._replace(out=value))), value)
 
+    def _written(self, s: State, value: str, *, by_gateway: bool = False) -> State:
+        holds = s.real.holds
+        if holds in A_PERSONS and value not in A_PERSONS:
+            raise Broken("a person's value written over")
+        # Changed after the reading that a request rests on: that can't be ruled out.
+        unseen = s.raced and not by_gateway
+        if holds == OTHERS_SAME:
+            unseen = s.masked if by_gateway else s.raced or s.lost
+        if holds in SOMEONES and value not in A_PERSONS:
+            if not unseen:
+                raise Broken("someone else's value written over")
+            who = "the gateway" if by_gateway else "Thermaestro"
+            same = "the same number" if holds == OTHERS_SAME else "changed since it was read"
+            self.excused.add(f"{who}: {same}")
+        return s._replace(real=s.real._replace(holds=value), masked=False)
+
     def _kept(self, s: State) -> State:
         """Stored, if anything can be."""
         core = s.core
@@ -508,19 +533,6 @@ def _ends(real: Real, address: int) -> Real:
 def _sent(s: State, what: str) -> State:
     before = s.real.sessions[s.core.address] or ()
     return s._replace(real=_session(s.real, s.core.address, (*before, what)))
-
-
-def _written(s: State, value: str, *, by_gateway: bool) -> State:
-    holds = s.real.holds
-    if holds in A_PERSONS and value not in A_PERSONS:
-        raise Broken("a person's value written over")
-    # Changed after the reading that a request rests on: that can't be ruled out.
-    unseen = s.raced and not by_gateway
-    if holds == OTHERS_SAME:
-        unseen = s.masked if by_gateway else s.raced or s.lost
-    if holds in SOMEONES and value not in A_PERSONS and not unseen:
-        raise Broken("someone else's value written over")
-    return s._replace(real=s.real._replace(holds=value), masked=False)
 
 
 def may_land(real: Real, *values: str) -> bool:
@@ -609,7 +621,7 @@ def settles(s: State) -> str | None:
         "the gateway reads",
         "the gateway writes",
         "the gateway stores",
-        "the pump",
+        "the pump takes",
         "comes",
         "hears",
         "reads it",
