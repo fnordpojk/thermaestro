@@ -546,16 +546,29 @@ def test_another_value_read_once_is_remembered() -> None:
     but Thermaestro's value read after that isn't known to be its own."""
     refusal = Answered("b", Word.REFUSED, 8)
     now = after(*RESTORING, Read(FOUND, 5), Read(OURS, 9), refusal)
-    assert now.ask
+    assert now.closed is Closed.THEIRS
     asked = after(*CHANGED, *sent(Reserved("b", By.PERSON, PERSONS)), Read(THEIRS, 5))
-    assert after(refusal, Read(OURS, 9), start=asked).ask
+    assert after(refusal, Read(OURS, 9), start=asked).closed is Closed.THEIRS
     told = (Reconnected(3), Reported(1, Outcome.UNCLEAR, 3, 3), Vouched(), Acknowledged(1))
     back = after(*CHANGING, *told, Read(OURS, 4), Due(Reason.STOP))
     back = after(*sent(Reserved("b", By.RESTORE, FOUND)), Read(FOUND, 5), start=back)
-    assert after(RuledOut("b", 6), Read(OURS, 7), start=back).ask
+    assert after(RuledOut("b", 6), Read(OURS, 7), start=back).closed is Closed.THEIRS
     late = after(*CHANGED, Read(OURS, 9), Read(THEIRS, 5))
-    assert late.ask
-    assert not after(*CHANGED, Read(OURS, 9), Read(FOUND, 1.5)).ask  # it hadn't come yet then
+    assert late.closed is Closed.THEIRS
+    before = after(*CHANGED, Read(OURS, 9), Read(FOUND, 1.5))  # it hadn't come yet then
+    assert before.owed is not None
+    assert before.owed.ours == {OURS}
+
+
+def test_a_block_read_to_be_gone_before_its_answer_was_heard_isnt_released() -> None:
+    """Accepted at 2 and replaced at 3, which is read; a new session makes that reading too old, and
+    only then is the answer heard."""
+    asked = after(*BLOCK[:-1], Read(THEIRS, 3), Reconnected(4), AllArmed(5))
+    now = after(BLOCK[-1], Due(Reason.MINIMUM), start=asked)
+    assert now.owed is not None
+    assert now.owed.ours == frozenset()
+    assert not now.protective
+    assert after(Read(OURS, 6), start=now).closed is Closed.THEIRS
 
 
 def test_what_was_replaced_before_a_second_change_comes_isnt_there() -> None:

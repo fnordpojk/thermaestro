@@ -175,8 +175,10 @@ class Obligation:
     activated: bool = False
     """The device has accepted Thermaestro's change, or it has been read."""
     since: float = float("inf")
-    """From when one of `ours` was there, if it came: another value read after that says that it was
-    replaced, whatever is read later. Not known while a change is under way."""
+    """From when one of `ours` was there, if it came: another value read after that says that none
+    is any more, whatever is read later. Not known while a change is under way."""
+    another_at: float = float("-inf")
+    """When another value was read last, while a change was under way."""
     expected: Value | None = None
     """What was accepted last of Thermaestro's own, until a reading shows whether it is there."""
     accepted: bool = False
@@ -585,7 +587,8 @@ def _changing(now: Record, event: Reserved) -> Record:
         ours = frozenset({value})
         owed = Obligation(event.setting, ours, now.value, now.owner, block=event.block)
     else:
-        owed = replace(owed, ours=owed.ours | {value}, accepted=False, since=float("inf"))
+        owed = replace(owed, ours=owed.ours | {value}, accepted=False)
+        owed = replace(owed, since=float("inf"), another_at=float("-inf"))
     if event.unguarded and not now.entries:
         pass
     elif not any(held.value == value and held.there is There.ARMED for held in now.entries):
@@ -632,13 +635,13 @@ def _answered(now: Record, id: str, word: Word, at: float) -> Record:
         # Any doubt is of a write told of meanwhile: which of the two came last isn't known.
         owner = Owner.UNCLEAR if owed.doubt else now.owner
         owed = replace(owed, expected=sent.value, activated=True, vouched=False)
-        owed = replace(owed, since=over.settled_at)
+        owed = _there_since(owed, at)
         return replace(over, owed=owed, owner=owner)
     # Another value was read right before, so this one isn't there from an earlier request.
     before = owed.ours - {sent.value}
     if not before and not owed.activated:
         return _closed(over, Closed.UNCHANGED)
-    return replace(over, owed=replace(owed, ours=before, since=over.settled_at))
+    return replace(over, owed=_there_since(replace(owed, ours=before), at))
 
 
 def _back(owed: Obligation) -> Obligation:
@@ -654,7 +657,7 @@ def _over(now: Record, sent: Delivery, at: float) -> Record:
         replaced = sent.by in (By.RESTORE, By.RELEASE)
         owed = now.owed and replace(now.owed, replaced=now.owed.replaced or replaced)
         if owed is not None and not replaced:
-            owed = replace(owed, since=over.settled_at)
+            owed = _there_since(owed, at)
         return replace(over, owed=owed, owner=Owner.UNCLEAR)
     if now.owed is None:
         return replace(over, persons=sent.value)
@@ -662,7 +665,7 @@ def _over(now: Record, sent: Delivery, at: float) -> Record:
     if sent.value not in now.owed.ours:
         over = replace(over, persons=sent.value)
     owed = replace(now.owed, doubt=True, replaced=True, vouched=False)
-    return replace(over, owed=owed, owner=Owner.UNCLEAR, ask=True)
+    return replace(over, owed=owed, owner=Owner.UNCLEAR, ask=bool(owed.ours))
 
 
 # --- The gateway's entries ----------------------------------------------------------------
@@ -780,7 +783,7 @@ def _reported(now: Record, event: Reported) -> Record:
     if owed is None:
         return done
     if done.delivery is None and owed.since == float("inf"):
-        owed = replace(owed, since=done.settled_at)
+        owed = _there_since(owed, at)
     if held is not None and event.outcome is Outcome.SKIPPED:
         # Its value wasn't there. Another of Thermaestro's may have been.
         ours = owed.ours - {x for x in (held.value,) if x is not None}
@@ -790,7 +793,7 @@ def _reported(now: Record, event: Reported) -> Record:
         done = replace(done, owed=_back(owed))
     else:
         owed = replace(owed, doubt=True, replaced=True, vouched=False)
-        done = replace(done, owed=owed, owner=Owner.UNCLEAR, ask=True)
+        done = replace(done, owed=owed, owner=Owner.UNCLEAR, ask=bool(owed.ours))
     return _judged(done, done.value) if done.read_since and done.value is not None else done
 
 
@@ -809,16 +812,28 @@ def _read(now: Record, value: Value, at: float) -> Record:
 
 
 def _replaced(now: Record, owed: Obligation, at: float) -> Record:
-    """Another value was there then. Thermaestro's found there later is someone else's, or came
-    after that."""
+    """Another value was there then. Thermaestro's own, found there later, is someone else's, or
+    came after that."""
     sent = now.delivery
     if sent is not None and sent.by in (By.SETTING, By.STEP):
         if at <= now.settled_at:
             return now
-        return replace(now, owed=replace(owed, ours=frozenset({sent.value}), vouched=False))
+        another_at = max(owed.another_at, at)
+        owed = replace(owed, ours=frozenset({sent.value}), another_at=another_at)
+        return replace(now, owed=replace(owed, vouched=False))
     if at <= owed.since:
         return now
-    return replace(now, owed=replace(owed, doubt=True, vouched=False))
+    return replace(now, owed=_gone(owed), ask=False)
+
+
+def _there_since(owed: Obligation, at: float) -> Obligation:
+    """If it came, it had by then."""
+    return replace(_gone(owed) if owed.another_at > at else owed, since=at)
+
+
+def _gone(owed: Obligation) -> Obligation:
+    """Nothing of Thermaestro's is there any more. What is, the next reading that counts says."""
+    return replace(owed, ours=frozenset(), expected=None, vouched=False)
 
 
 def _caught_up(now: Record, then: Record) -> Record:

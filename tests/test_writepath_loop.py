@@ -11,12 +11,14 @@ import pytest
 from writepath.loop import (
     FIRST,
     FOUND,
+    FREES,
     SECOND,
     Learn,
     Rules,
     World,
     ends,
     explore,
+    usable,
 )
 
 from thermaestro.core import registers as r
@@ -120,6 +122,16 @@ def test_in_the_end_all_is_restored_or_left_to_a_person() -> None:
     for w in explore(rules).states[::41]:
         end = ends(rules, w)
         assert end.whose != "Thermaestro's" or end.record.ask, (w, end)
+
+
+@pytest.mark.parametrize("name", ["a gateway that restores nothing", "two values"])
+def test_a_person_can_always_have_it_back(name: str) -> None:
+    """Whatever has happened, on their word that it may stay as it is they can set it again."""
+    bounds = {**WHOLE, "two values": (NEAREST["two values"], set[str]())}[name][0]
+    rules = Rules(**bounds)
+    for w in explore(rules, 60_000).states[::41]:
+        end = ends(rules, w, FREES, usable)
+        assert usable(rules, end), (w, end)
 
 
 def test_a_block_is_released_without_a_person_wherever_it_is_known_to_be_activated() -> None:
@@ -236,6 +248,14 @@ def a_reading_meanwhile_is_nothing(now: Record, event: Event) -> Record:
     return learn(now, event)
 
 
+def forgets_when_it_was_replaced(now: Record, event: Event) -> Record:
+    """Another value read before the answer to a change was heard, though after it was given."""
+    then = learn(now, event)
+    if then.owed is None:
+        return then
+    return replace(then, owed=replace(then.owed, another_at=float("-inf")))
+
+
 def asks_nobody(now: Record, event: Event) -> Record:
     then = learn(now, event)
     return replace(then, ask=False, owner=r.Owner.THERMAESTRO) if then.owed else then
@@ -256,6 +276,7 @@ FAULTS: list[tuple[Learn, dict[str, Any]]] = [
     (releases_at_any_time, {**SMALL, "block": True}),
     (arms_on_an_old_reading, {**SMALL, "persons": 1}),
     (a_reading_meanwhile_is_nothing, {**SMALL, "others": 1, "guarded": False}),
+    (forgets_when_it_was_replaced, {**SMALL, "others": 1, "block": True, "guarded": False}),
     (asks_nobody, {**SMALL, "others": 1, "guarded": False}),
 ]
 

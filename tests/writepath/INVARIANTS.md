@@ -71,16 +71,97 @@ What is so and what Thermaestro knows are apart there too. The gateway tells how
 
 It lists the rules under which no order of events sends a request while another writer may still write, forgets anything, or writes over what someone else set. For each rule it shows an order that breaks something without it. What is to be restored, the request, and the gateway's entry are each judged by themselves, also while no Thermaestro runs.
 
-The gateway in it does what `gateway/tests/test_late.py` and `test_power_loss.py` show the real one to do, **corrected where a test there is expected to fail**. The write path doesn't keep these rules yet. `core/registers.py`, which nothing uses yet, is held to the same: it learns what the model learns, in everything the model can come to know.
+The gateway in it does what `gateway/tests/test_late.py` and `test_power_loss.py` show the real one to do. The write path doesn't keep these rules yet.
 
-What no rule prevents:
+`core/registers.py`, which nothing uses yet, is to keep them. It is tried in two ways:
+
+- **Against `delivery.py`:** it learns what the model learns, in everything the model can come to know. That finds where the two differ, and never what both leave out.
+- **On a device by itself (`loop.py`):** the function decides what is sent, everything it lets through is done, and the register, the gateway's entries and whose each value is are the judge. There is no second description of the rules to agree with. It has what `delivery.py` lacks: several entries for one register, one change after another, a restoration by steps, blocks and their protection, and requests that make no sense.
+
+## The gateway's own restoration: an exception to I6
+
+A change made at the device's own display **between the gateway's own reading and its write** may be written over without anyone being told. So may the same number set there **in the seconds before Thermaestro's own change**, which is later restored as if Thermaestro's. The household has accepted this, and nothing wider.
+
+- **A few seconds are at most 5,** from when the device is handed the gateway's read request until it is handed the write. After that the gateway reads again. Tested in both gateways, at the limit and past it.
+- A gateway without that limit isn't covered.
+- The search (`run.py`) excuses nothing by it, and `loop.py` leaves that moment out.
+
+## What the models leave out
+
+Agreement between code and model says nothing of what neither has. This is what each of the two has of the world; a change to either changes this table.
+
+| In the world | `delivery.py` | `loop.py` |
+|---|---|---|
+| A datagram lost, late, twice, or after its sender is gone | represented | simplified: a request comes or not, and may until it is ruled out |
+| What rules a late one out: the answer to a cancel, one session left | represented | **assumed**: that it is over is told only when it is |
+| Thermaestro killed at any moment, any number of times | represented | represented |
+| Storage failing, and killed then | represented | **excluded**: what it knows is stored |
+| The gateway losing power, or its file | represented | represented |
+| The gateway failing to store | represented | **excluded** |
+| An answer lost; accepted, and not kept | represented | represented |
+| "Refused" when it was carried out | excluded (A2) | excluded (A2) |
+| Several values of Thermaestro's on one register, with an entry each | **excluded**: one value | represented: two, and a step between |
+| Sibling entries with different fates; triggered one after another | **excluded** | represented |
+| The count of entries, not saying which is missing | represented, with another register's entry | represented for one register; another's is left out |
+| A report without a time | simplified: no times at all | **excluded**; in `test_core_registers.py` |
+| Someone else's change, at the display or through the gateway | represented, once or twice; not told of | represented, once; told of or not |
+| The same number set by someone else | represented; what can't be told apart is listed | the same, by cause |
+| A person's requests, and their word that all is well | represented | represented: one request |
+| A person's word that a value is Thermaestro's | **excluded** | represented, **assumed true** |
+| Why something is restored, and to what | **excluded** | represented: a stop and the minimum temperature |
+| Requests that make no sense | **excluded** | represented: wrong targets, no reason, wrong kind |
+| Which reading counts, by when it was taken | simplified: read when nothing is under way | simplified: before or after the last word, no more |
+| A reading that is wrong, or says a wrong time | excluded (A3) | excluded (A3) |
+| How long anything takes | **excluded**, so no rule can rest on it. Nor is any limit in time shown | the same |
+| Two settings on one register; several registers for one setting; two devices | **excluded** | **excluded** |
+| Two people; two programs with entries of their own | **excluded** | **excluded** |
+| The value read as something slightly else than what was written (rounding) | **excluded** | **excluded** |
+
+## What each promise rests on
+
+For the correction, not for today's write path, which breaks them in the ways `known.json` lists. *Search* is `run.py` on the whole write path: until the correction is part of that, what only the search can show **isn't verified** for it.
+
+| | Shown by the models | Needs tests of its own | Not verified yet for the correction |
+|---|---|---|---|
+| **I1** | `delivery.py`; `loop.py` with two values | the table of `test_core_registers.py` | – |
+| **I2** | that storing first is enough: `delivery.py` | – | that it is stored so: tables, transactions, loading |
+| **I3** | – | – | all of it: `learn` is given one register, and doesn't know which |
+| **I4** | `delivery.py`; `loop.py` | what rules a request out, on the real gateways: `test_late.py` | that nothing goes around `learn`; the gate |
+| **I5** | both | – | – |
+| **I6** | both, but for what is listed below | the gateways' 5 seconds, and writes that pass meanwhile | the reading right before a write, and its 10 seconds |
+| **I7** | that it comes to an end where all works: both, from a sample of the states | – | **within what time**, and that anything is tried again |
+| **I8** | that nothing owed is dropped: both | how it is described: `test_the_four_ways_a_restoration_is_known` | what is said on the pages, in the log, in results |
+| **I9** | – | – | all of it |
+| **I10** | – | – | all of it |
+| **I11** | both | a person's word is never a reading: `test_core_registers.py` | the same in the database and the log |
+| **I12** | `loop.py`: only what was there before is restored | the table | where a value was chosen, or came from an earlier version |
+| **I13** | – | – | all of it: the gate |
+| **I14** | – | – | all of it |
+| **I15** | – | – | all of it |
+| **I16** | `loop.py`: from a sample of the states, a person can have it back | – | the same for the planner |
+| **I17** | storage down, for one register: `delivery.py` | – | one failure and several settings |
+| **I18** | – | that a start or a new session drops nothing: the table | migrations, pruning, new descriptions |
+| **I19** | no change that can't be stored: `delivery.py` | – | other failures |
+| **I20** | `loop.py`: no activation while a release is due; a block known to be activated is released without a person | the three conditions: `test_core_registers.py` | the reasons themselves: their readings, their order, and that they act at once |
+
+## How far they are tried
+
+Two different things, and a report has to give both: **what a model has** (above), and **how much of that was tried**.
+
+- **All of it:** every state there is within the bounds a test names: how many values, changes by others and requests by a person. `delivery.py` with one change by others and two datagrams under way, more at night. `loop.py` with one value: nobody else, a block, and a gateway that restores nothing; at night with someone else or a person.
+- **As far as named:** two values, steps, and a block with two values, the nearest states first. Nothing is said of what is further away.
+- **A sample:** what it all comes to in the end is tried from every so-manyth state.
+- **That a fault would be found** is tried by planting some: rules left out of `delivery.py`, and faults in `learn` for `loop.py`.
+
+## What no rule prevents
 
 - Someone changes the register after the reading that a request rests on.
-- Someone changes it between the gateway's own reading and its restoration.
-- Someone sets the very value of Thermaestro's own while nobody can tell: with its change not settled, between its reading and its arming the entry, or with an entry armed and no Thermaestro there. The gateway then takes it for Thermaestro's.
-- The same, after Thermaestro was killed with a reading it couldn't store.
-
-Not in the model: a register changed from one value of Thermaestro's to another, which takes an entry for each. Only `test_core_registers.py` tries that.
+- Someone changes it between the gateway's own reading and its restoration: the exception above.
+- A person says that a value is Thermaestro's, and it isn't.
+- A block the household has set is released for the minimum temperature or a pause, if Thermaestro had activated the same one and nothing that was read or told has shown it to end. The household has accepted this.
+- **Someone sets the very number of Thermaestro's, and nothing tells the two apart.** Later it is restored as if it were Thermaestro's. Only part of that is the exception above. The rest **is open, and holds a release up** until it is prevented or accepted:
+  - *Thermaestro's own isn't there:* the entry is armed, but Thermaestro is gone before its change is sent, or right after restoring it; or the gateway has restored it, couldn't store that and lost power. Then someone sets that number. The gateway could tell, if it restored only what the last write it passed on had set: tried in `loop.py`, not in any gateway.
+  - *Set since:* after Thermaestro's change, someone sets the register to another value and back before it is read, or sets the number that is there already; or Thermaestro's own was lost or not kept, and someone sets its number before the next reading. Nothing on the device shows it.
 
 ## The files
 
@@ -91,4 +172,4 @@ Not in the model: a register changed from one value of Thermaestro's to another,
 
 ## What isn't tried
 
-More than one device; a setting that changes several registers in one request; what is learned being lost while it is stored; migrations; changes to the configuration; two people; the gateway's own code and the real plugin, but for what `elsewhere.json` lists; clocks that jump.
+By the search: more than one device; a setting that changes several registers in one request; what is learned being lost while it is stored; migrations; changes to the configuration; two people; the gateway's own code and the real plugin, but for what `elsewhere.json` lists; clocks that jump. By the models: "What the models leave out".
