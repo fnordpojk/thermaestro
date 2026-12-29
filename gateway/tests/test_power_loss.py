@@ -21,9 +21,11 @@ from test_failsafe import (
     arm,
     asking,
     make,
+    telegram,
 )
 from thermaestro_gateway import nibe
 from thermaestro_gateway import protocol as p
+from thermaestro_gateway.bus import Exchange
 from thermaestro_gateway.control import Control
 
 OTHER = 47012
@@ -176,6 +178,16 @@ def test_a_timeout_that_cant_be_stored_isnt_granted(
     option = p.find(Client(control, A, 2 * S, asking(7200)).welcome.options, p.Tag.FAILSAFE)
     assert option is not None
     assert option.unpack() == (300, 16, 1, 0)
+
+
+def test_and_isnt_what_the_gateway_goes_by(state: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    control = make(state)
+    Client(control, A, 0, asking(300), lease(20)).send(arm(), 1 * S)
+    full(monkeypatch)
+    Client(control, A, 2 * S, asking(7200), lease(20))
+    pump = Pump(control, {OFFSET: SET})
+    pump.run(303 * S, 310 * S)
+    assert pump.writes == [(OFFSET, FOUND)]
 
 
 def test_what_couldnt_be_stored_is_tried_again_soon(
@@ -377,3 +389,74 @@ def test_one_sent_before_its_reading_stands(restoring: tuple[Control, Pump, Clie
     pump.cycle(304 * S, (nibe.WRITE_TOKEN,))
     pump.run(305 * S, 312 * S)
     assert pump.writes == [(OFFSET, 7)]
+
+
+def takes(control: Control, token: int, at_us: int) -> None:
+    """The pump takes what waits for this token, and says nothing of it yet."""
+    reply = control.engine.reply_for(nibe.MODBUS40, token, at_us)
+    assert reply is not None
+    data = telegram(token, b"")
+    control.on_exchange(
+        Exchange(
+            data=data + reply.frame + b"\x06",
+            kind=p.FrameKind.TO_GATEWAY,
+            telegram=nibe.parse_telegram(data),
+            reply=reply,
+            trailer=nibe.ACK,
+            t_complete_us=at_us,
+            t_reply_us=at_us,
+        )
+    )
+
+
+def says(control: Control, command: int, payload: bytes, at_us: int) -> None:
+    data = telegram(command, payload)
+    control.on_exchange(
+        Exchange(
+            data=data + b"\x06",
+            kind=p.FrameKind.TO_GATEWAY,
+            telegram=nibe.parse_telegram(data),
+            reply=None,
+            trailer=nibe.ACK,
+            t_complete_us=at_us,
+        )
+    )
+
+
+STILL_SET = OFFSET.to_bytes(2, "little") + SET.to_bytes(4, "little")
+
+
+def test_nor_one_that_passed_while_the_pump_was_being_asked(
+    restoring: tuple[Control, Pump, Client],
+) -> None:
+    """It answers with what it held when it was asked."""
+    control, pump, other = restoring
+    writes(other, 7, 303 * S)
+    takes(control, nibe.READ_TOKEN, 304 * S)
+    takes(control, nibe.WRITE_TOKEN, 304 * S + 100_000)
+    says(control, nibe.WRITE_ANSWER, b"\x01", 304 * S + 200_000)
+    pump.registers[OFFSET] = 7
+    says(control, nibe.READ_ANSWER, STILL_SET, 304 * S + 300_000)
+    pump.run(305 * S, 312 * S)
+    assert pump.writes == []
+
+
+@pytest.mark.parametrize("answered", [True, False])
+def test_nor_one_the_pump_took_before_and_does_only_after(answered: bool) -> None:
+    """Until it is answered, or given up on, it may still be about to change the register."""
+    control = make()
+    Client(control, A, 0, asking(300), lease(20)).send(arm(), 1 * S)
+    pump = Pump(control, {OFFSET: SET})
+    writes(Client(control, B, 300 * S, client=RIG), 7, 300 * S)
+    takes(control, nibe.WRITE_TOKEN, 300 * S + 500_000)
+    control.tick(302 * S)
+    takes(control, nibe.READ_TOKEN, 303 * S)
+    says(control, nibe.READ_ANSWER, STILL_SET, 303 * S + 100_000)
+    pump.registers[OFFSET] = 7
+    if answered:
+        says(control, nibe.WRITE_ANSWER, b"\x01", 303 * S + 200_000)
+    else:
+        control.tick(305 * S + 500_000)
+    pump.cycle(305 * S + 600_000, (nibe.WRITE_TOKEN,))
+    pump.run(306 * S, 320 * S)
+    assert pump.writes == []
