@@ -426,12 +426,14 @@ def says(control: Control, command: int, payload: bytes, at_us: int) -> None:
 STILL_SET = OFFSET.to_bytes(2, "little") + SET.to_bytes(4, "little")
 
 
+@pytest.mark.parametrize("register", [OFFSET, OFFSET + 1])
 def test_nor_one_that_passed_while_the_pump_was_being_asked(
-    restoring: tuple[Control, Pump, Client],
+    restoring: tuple[Control, Pump, Client], register: int
 ) -> None:
-    """It answers with what it held when it was asked."""
+    """It answers with what it held when it was asked. One to the register beside it carries this
+    one's worth too."""
     control, pump, other = restoring
-    writes(other, 7, 303 * S)
+    writes(other, 7, 303 * S, register)
     takes(control, nibe.READ_TOKEN, 304 * S)
     takes(control, nibe.WRITE_TOKEN, 304 * S + 100_000)
     says(control, nibe.WRITE_ANSWER, b"\x01", 304 * S + 200_000)
@@ -439,15 +441,18 @@ def test_nor_one_that_passed_while_the_pump_was_being_asked(
     says(control, nibe.READ_ANSWER, STILL_SET, 304 * S + 300_000)
     pump.run(305 * S, 312 * S)
     assert pump.writes == []
+    (report,) = control.failsafe.reports(THERMAESTRO, 313 * S)  # type: ignore[union-attr]
+    assert (report.outcome, report.read) == (p.TriggeredOutcome.SKIPPED, 7)  # it asked again
 
 
+@pytest.mark.parametrize("register", [OFFSET, OFFSET + 1])
 @pytest.mark.parametrize("answered", [True, False])
-def test_nor_one_the_pump_took_before_and_does_only_after(answered: bool) -> None:
+def test_nor_one_the_pump_took_before_and_does_only_after(answered: bool, register: int) -> None:
     """Until it is answered, or given up on, it may still be about to change the register."""
     control = make()
     Client(control, A, 0, asking(300), lease(20)).changes(arm(), 1 * S)
     pump = Pump(control, {OFFSET: SET})
-    writes(Client(control, B, 300 * S, client=RIG), 7, 300 * S)
+    writes(Client(control, B, 300 * S, client=RIG), 7, 300 * S, register)
     takes(control, nibe.WRITE_TOKEN, 300 * S + 500_000)
     control.tick(302 * S)
     takes(control, nibe.READ_TOKEN, 303 * S)
