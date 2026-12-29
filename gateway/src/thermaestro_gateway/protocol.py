@@ -2,7 +2,7 @@
 
 One message per UDP datagram: a 20-byte header, a fixed core per message type, then TLV
 options. An authenticated message ends with a trailer: a sequence number and a MAC.
-Numbers are little-endian. The registry is the spec's §7, revision 5.
+Numbers are little-endian. The registry is the spec's §7, revision 6.
 """
 
 import hashlib
@@ -14,7 +14,7 @@ from typing import ClassVar
 
 MAGIC = b"TG"
 VERSION_MAJOR = 0
-REGISTRY_REVISION = 5
+REGISTRY_REVISION = 6
 MAX_DATAGRAM = 512
 FLAG_AUTHENTICATED = 0x80
 CRITICAL = 0x8000
@@ -148,6 +148,7 @@ class Feature(IntFlag):
     TTL = 1 << 5
     AUTH = 1 << 6
     FAILSAFE = 1 << 7
+    CONFIRMED_IS_STORED = 1 << 8
 
 
 class RequestFlag(IntFlag):

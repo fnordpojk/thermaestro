@@ -553,7 +553,6 @@ async def left_with(
             return written.stage, signed(pump.registers[47011])
 
 
-@pytest.mark.xfail(reason="a restore under way isn't asked about", raises=AssertionError)
 async def test_a_persons_write_isnt_undone_by_a_restore_under_way(
     stocked: SimPump, gateway_with_psk: Gateway, tmp_path: Path
 ) -> None:

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from thermaestro_gateway import nibe
 from thermaestro_gateway import protocol as p
-from thermaestro_gateway.bus import BusStats, Exchange
+from thermaestro_gateway.bus import BusStats, Exchange, Reply
 from thermaestro_gateway.control import Control, Settings
 from thermaestro_gateway.failsafe import (
     MAX_CLIENTS,
@@ -29,6 +29,8 @@ BOOT = 0xDEADBEEF
 S = 1_000_000
 OFFSET = 47011
 SET, FOUND = 0xFFFE, 0xFFFC  # Thermaestro's -2, the household's -4
+LASTING = p.Option.u16(p.Tag.LEASE_S, 600)
+"""For a session that goes on through minutes without a message."""
 
 
 def make(state: Path | None = None, *, psk: bytes | None = PSK, stored: bool = True) -> Control:
@@ -146,6 +148,28 @@ class Pump:
                 )
             )
 
+    def answer(self, read: Reply, taken_us: int, answered_us: int) -> None:
+        """The pump takes this read, and answers it only later."""
+        register = int.from_bytes(read.frame[3:5], "little")
+        token = telegram(nibe.READ_TOKEN, b"")
+        value = self.registers.get(register, 0).to_bytes(4, "little")
+        said = telegram(nibe.READ_ANSWER, register.to_bytes(2, "little") + value)
+        for data, telegram_, reply, at in (
+            (token + read.frame, token, read, taken_us),
+            (said, said, None, answered_us),
+        ):
+            self.sent += self.control.on_exchange(
+                Exchange(
+                    data=data + b"\x06",
+                    kind=p.FrameKind.TO_GATEWAY,
+                    telegram=nibe.parse_telegram(telegram_),
+                    reply=reply,
+                    trailer=nibe.ACK,
+                    t_complete_us=at,
+                    t_reply_us=at if reply else None,
+                )
+            )
+
     def run(self, start_us: int, until_us: int, step_us: int = S) -> None:
         t = start_us
         while t <= until_us:
@@ -246,10 +270,10 @@ def test_a_change_made_by_someone_else_is_never_written_over() -> None:
 
 def test_any_message_from_the_client_keeps_it_from_triggering_and_disarm_ends_it() -> None:
     control = make()
-    client = Client(control, A, 0, asking())
+    client = Client(control, A, 0, asking(), LASTING)
     client.send(arm(), 1 * S)
     pump = Pump(control, {OFFSET: SET})
-    for t in range(600, 3000, 600):
+    for t in range(500, 3000, 500):
         client.send(p.Keepalive(), t * S)
         pump.run(t * S, t * S + 10 * S)
     assert pump.writes == []
@@ -358,7 +382,7 @@ def triggering_saved(tmp_path: Path, *, past_read: bool) -> tuple[Path, Pump]:
     tmp_path.mkdir(parents=True, exist_ok=True)
     state = tmp_path / "failsafe.json"
     control = make(state)
-    Client(control, A, 0, asking(300)).send(arm(), 299 * S)
+    Client(control, A, 0, asking(300), LASTING).send(arm(), 299 * S)
     pump = Pump(control, {OFFSET: SET})
     control.tick(599 * S)  # the read is queued
     if past_read:

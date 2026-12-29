@@ -27,6 +27,7 @@ from thermaestro_gateway import nibe
 from thermaestro_gateway import protocol as p
 from thermaestro_gateway.bus import Exchange
 from thermaestro_gateway.control import Control
+from thermaestro_gateway.failsafe import WITHIN_US
 
 LAST = 0xFFFF_FFFF
 """The highest number a message can have: none comes after it."""
@@ -167,7 +168,6 @@ def test_sent_right_after_an_answer_it_comes_within_the_lease_or_never(
     assert carried_out(control, late, arrives_s * S) is taken
 
 
-@pytest.mark.xfail(reason="a session is only ended between messages", raises=AssertionError)
 def test_nor_where_the_gateway_was_held_up_meanwhile() -> None:
     """It comes in time, waits in a gateway that does nothing for a minute, and is the first thing
     that is looked at then."""
@@ -273,7 +273,7 @@ def back_during_the_read(*, client: bytes | None = None) -> tuple[Control, Pump,
 
 
 def test_the_counts_and_reports_say_nothing_of_one_being_triggered() -> None:
-    """Armed: none. Triggered: none. No report. And then it writes, with a minute to do so."""
+    """Armed: none. Triggered: none. No report. And then it writes, seconds later."""
     control, pump, back = back_during_the_read()
     option = p.find(back.welcome.options, p.Tag.FAILSAFE)
     assert option is not None
@@ -281,12 +281,11 @@ def test_the_counts_and_reports_say_nothing_of_one_being_triggered() -> None:
     assert back.after_welcome == []
     pump.cycle(304 * S, (nibe.READ_TOKEN,))
     assert pump.writes == []
-    pump.cycle(363 * S, (nibe.WRITE_TOKEN,))  # the write waited 59 s for its token
+    pump.cycle(308 * S, (nibe.WRITE_TOKEN,))  # the write waited 4 s for its token
     assert pump.writes == [(OFFSET, FOUND)]
     assert control.failsafe is not None
 
 
-@pytest.mark.xfail(reason="its write may wait a minute", raises=AssertionError)
 def test_a_restore_isnt_written_long_after_what_it_rests_on_was_read() -> None:
     """Someone changes the register in between, at the pump: the shorter that is, the less."""
     _, pump, _ = back_during_the_read()
@@ -294,6 +293,63 @@ def test_a_restore_isnt_written_long_after_what_it_rests_on_was_read() -> None:
     pump.registers[OFFSET] = 3
     pump.cycle(363 * S, (nibe.WRITE_TOKEN,))
     assert pump.registers[OFFSET] == 3
+
+
+WITHIN_S = WITHIN_US // S
+
+
+def test_that_is_five_seconds() -> None:
+    """The time in which a change at the pump's display may be written over: part of what the
+    protocol promises (docs/gateway-protocol.md §15), so not to be made longer in passing."""
+    assert WITHIN_US == 5 * S
+
+
+@pytest.mark.parametrize(("after_us", "written"), [(-1, True), (0, False), (1, False)])
+def test_a_restore_is_written_within_that_of_asking_for_its_reading(
+    after_us: int, written: bool
+) -> None:
+    """Counted from when the pump is asked: what it answers can't be older than that. The answer
+    itself came three seconds later here."""
+    control, pump, _ = back_during_the_read()
+    read = control.engine.reply_for(nibe.MODBUS40, nibe.READ_TOKEN, 304 * S)
+    assert read is not None
+    pump.answer(read, 304 * S, 307 * S)
+    pump.cycle((304 + WITHIN_S) * S + after_us, (nibe.WRITE_TOKEN,))
+    assert bool(pump.writes) is written
+
+
+def test_an_answer_that_takes_that_long_itself_is_asked_for_again() -> None:
+    control, pump, _ = back_during_the_read()
+    control.engine.default_answer_timeout_us = 60 * S
+    read = control.engine.reply_for(nibe.MODBUS40, nibe.READ_TOKEN, 304 * S)
+    assert read is not None
+    pump.answer(read, 304 * S, 304 * S + WITHIN_US - 1000)
+    pump.registers[OFFSET] = 3
+    pump.run(310 * S, 320 * S)
+    assert pump.writes == []
+
+
+def test_read_again_as_often_as_it_takes_and_then_restored() -> None:
+    """The pump asks for a write only every seven seconds: too late each time, until it isn't."""
+    _, pump, _ = back_during_the_read()
+    for t in (304, 311, 318):
+        pump.control.tick(t * S)
+        pump.cycle(t * S, (nibe.READ_TOKEN,))
+        pump.cycle((t + 6) * S, (nibe.WRITE_TOKEN,))
+    assert pump.writes == []
+    pump.cycle(325 * S, (nibe.READ_TOKEN, nibe.WRITE_TOKEN))
+    assert pump.writes == [(OFFSET, FOUND)]
+
+
+def test_given_up_on_after_a_minute_with_nothing_written() -> None:
+    _, pump, _ = back_during_the_read()
+    for t in range(304, 380, 7):
+        pump.sent += pump.control.tick(t * S)
+        pump.cycle(t * S, (nibe.READ_TOKEN,))
+    assert pump.writes == []
+    said = [p.decode(d).message for _, d in pump.sent]
+    outcomes = [m.outcome for m in said if isinstance(m, p.Triggered)]
+    assert outcomes == [p.TriggeredOutcome.NO_ANSWER]
 
 
 ASKS: dict[str, Callable[[], p.Message]] = {

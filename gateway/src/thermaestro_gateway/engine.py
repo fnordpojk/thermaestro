@@ -20,7 +20,7 @@ collect in an outbox.
 """
 
 from collections import Counter, deque
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 
 from thermaestro_gateway import nibe
@@ -97,6 +97,9 @@ class Engine:
         """Per register, the reads the pump took, oldest first."""
         self._writes: deque[Queued] = deque()
         self._outbox: list[Outgoing] = []
+        self.on_write: Callable[[object | None, int], None] | None = None
+        """Told of each write to a register, with whose it is, as the pump takes it and again
+        once it is answered or given up on: until then the register may still change."""
 
     # --- requests in ---------------------------------------------------------------------
 
@@ -207,6 +210,7 @@ class Engine:
             if stage is not p.Stage.PUMP_NAK:
                 if entry.is_write:
                     self._writes.append(entry)
+                    self._wrote(entry)
                 elif entry.is_read:
                     self._reads.setdefault(entry.register, deque()).append(entry)
         telegram = exchange.telegram
@@ -228,6 +232,7 @@ class Engine:
         elif telegram.command == nibe.WRITE_ANSWER and self._writes:
             ambiguous = len(self._writes) > 1
             written = self._writes.popleft()
+            self._wrote(written)
             if written.client is not None and written.expect_answer:
                 if ambiguous:
                     self.stats.ambiguous_answers += 1
@@ -251,6 +256,7 @@ class Engine:
                 del self._reads[register]
         for written in [w for w in self._writes if self._overdue(w, now_us)]:
             self._writes.remove(written)
+            self._wrote(written)
             self._timeout(written, now_us)
 
     # --- out -----------------------------------------------------------------------------
@@ -332,6 +338,10 @@ class Engine:
         if entry.client is not None and entry.expect_answer:
             self.stats.answer_timeouts += 1
             self._answer(entry, p.AnswerStatus.TIMEOUT, b"", now_us)
+
+    def _wrote(self, entry: Queued) -> None:
+        if self.on_write is not None:
+            self.on_write(entry.client, entry.register)
 
     def _taken(self) -> Iterable[Queued]:
         for waiting in self._reads.values():

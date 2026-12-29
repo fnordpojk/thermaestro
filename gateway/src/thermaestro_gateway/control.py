@@ -101,7 +101,7 @@ class Control:
         self._last_error_us: dict[Address, int] = {}
         self._bus_active = False
         self.failsafe = (
-            FailsafeTimeout(engine.submit, settings.started_us, state=settings.failsafe_state)
+            FailsafeTimeout(engine, settings.started_us, state=settings.failsafe_state)
             if settings.psk is not None and settings.failsafe_state is not None
             else None
         )
@@ -116,6 +116,11 @@ class Control:
 
     def handle(self, datagram: bytes, addr: Address, now_us: int) -> list[Datagram]:
         session = self._sessions.get(addr)
+        if session is not None and session.expires_us <= now_us:
+            # Over, though no tick has said so yet: a gateway that was held up takes what came
+            # meanwhile before it ticks.
+            self._end(session)
+            session = None
         try:
             decoded = p.decode(datagram)
         except p.ProtocolError as e:
@@ -238,7 +243,11 @@ class Control:
         features = (
             BASE_FEATURES
             | (p.Feature.AUTH if s.psk else 0)
-            | (p.Feature.FAILSAFE if self.failsafe is not None else 0)
+            | (
+                p.Feature.FAILSAFE | p.Feature.CONFIRMED_IS_STORED
+                if self.failsafe is not None
+                else 0
+            )
         )
         options = [
             p.Option.u32(p.Tag.BOOT_ID, s.boot_id),
@@ -306,9 +315,9 @@ class Control:
                 session.client, msg, session.failsafe_entries, session.failsafe_s, now_us
             )
         elif isinstance(msg, p.Disarm):
-            answer = self.failsafe.disarm(session.client, msg.entry, msg.id)
+            answer = self.failsafe.disarm(session.client, msg.entry, msg.id, now_us)
         else:
-            answer = self.failsafe.ack_triggered(session.client, msg.entry, msg.id)
+            answer = self.failsafe.ack_triggered(session.client, msg.entry, msg.id, now_us)
         return dataclasses.replace(answer, gw_time_us=now_us)
 
     # --- events out ----------------------------------------------------------------------
