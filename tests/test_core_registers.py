@@ -80,10 +80,10 @@ SITUATIONS: dict[str, tuple[Event, ...]] = {
     "restoring": RESTORING,
     "accepted back": RESTORED,
     "restored": (*RESTORED, Read(FOUND, 5)),
-    "started again": (*CHANGED, Started()),
-    "left to a person": (*CHANGED, Started(), Read(OURS, 6)),
+    "started again": (*CHANGED, Started(5)),
+    "left to a person": (*CHANGED, Started(5), Read(OURS, 6)),
     "said to be well": (*CHANGED, Confirmed()),
-    "reported": (*CHANGED, Reconnected(), Reported(Outcome.RESTORED, 4)),
+    "reported": (*CHANGED, Reconnected(), Reported(Outcome.RESTORED, 4, 4)),
     "a person's under way": PERSON,
     "a person's": (*PERSON, Answered("p", Word.ACCEPTED, 2)),
 }
@@ -102,23 +102,24 @@ EVENTS: dict[str, Event] = {
     "b ruled out": RuledOut("b", 7),
     "p accepted": Answered("p", Word.ACCEPTED, 7),
     "p ruled out": RuledOut("p", 7),
-    "started": Started(),
+    "started": Started(7),
     "reconnected": Reconnected(),
     "arming": Arming(OURS),
     "armed": Armed(OURS),
-    "all armed": AllArmed(),
+    "all armed": AllArmed(7),
     "disarming": Disarming(),
     "disarmed": Disarmed(),
     "acknowledged": Acknowledged(),
-    "gateway restored": Reported(Outcome.RESTORED, 7),
-    "gateway skipped": Reported(Outcome.SKIPPED, 7),
-    "gateway unclear": Reported(Outcome.UNCLEAR, 7),
+    "gateway restored": Reported(Outcome.RESTORED, 7, 7),
+    "gateway skipped": Reported(Outcome.SKIPPED, 7, 7),
+    "gateway unclear": Reported(Outcome.UNCLEAR, 7, 7),
     "reads found": Read(FOUND, 8),
     "reads ours": Read(OURS, 8),
     "reads theirs": Read(THEIRS, 8),
     "reads old": Read(THEIRS, 0.5),
-    "written": Written(THEIRS, 8),
-    "written, no time": Written(THEIRS, None),
+    "written": Written(THEIRS, 8, 8),
+    "ours written, no time": Written(OURS, None, 7),
+    "written, no time": Written(THEIRS, None, 7),
     "confirmed": Confirmed(),
     "vouched": Vouched(),
     "due": Due("pause"),
@@ -229,7 +230,7 @@ EACH: dict[str, Callable[..., tuple[Event, ...]]] = {
     "accepted": lambda *_: (Answered("x", Word.ACCEPTED, 3),),
     "reads": lambda _, value: (Read(value, 3),),
     "reports": lambda _, outcome: (
-        Reported(Outcome.UNCLEAR if outcome == "unclear" else Outcome.RESTORED, 3),
+        Reported(Outcome.UNCLEAR if outcome == "unclear" else Outcome.RESTORED, 3, 3),
     ),
     "hears_a_person": lambda *_: (Confirmed(),),
     "comes": lambda _, address, told: (Reconnected(),),
@@ -259,7 +260,7 @@ def test_it_learns_what_the_model_learns(monkeypatch: pytest.MonkeyPatch) -> Non
     for name, core, args, then in came:
         events = EACH[name](None, *args)
         if name == "comes" and then.there:
-            events = (*events, AllArmed())
+            events = (*events, AllArmed(3))
         if name == "hears_a_person" and then.said and not core.armed:
             then = then.closed()  # with no entry to wait for, that is one step here
         key = name, as_record(core), events
@@ -371,22 +372,22 @@ def test_a_disarm_not_confirmed_leaves_the_entry_unsure() -> None:
 
 def test_an_entry_not_known_to_have_been_there_isnt_armed_again() -> None:
     """Armed anew, one that was missing would restore what someone else has set since."""
-    now = after(*CHANGED, Started())
+    now = after(*CHANGED, Started(5))
     with pytest.raises(Unlisted):
         learn(now, Armed(OURS))
-    assert after(AllArmed(), Armed(OURS), start=now).entry is Entry.THERE
+    assert after(AllArmed(6), Armed(OURS), start=now).entry is Entry.THERE
 
 
 def test_a_reading_that_came_before_an_earlier_report_stands() -> None:
-    now = after(*CHANGED, Reconnected(), Read(OURS, 9), Reported(Outcome.RESTORED, 5))
+    now = after(*CHANGED, Reconnected(), Read(OURS, 9), Reported(Outcome.RESTORED, 5, 9))
     assert now.owed is None
     assert now.owner is Owner.OTHER  # the same value, and set after the gateway had restored it
-    now = after(*CHANGED, Reconnected(), Read(FOUND, 9), Reported(Outcome.RESTORED, 5))
+    now = after(*CHANGED, Reconnected(), Read(FOUND, 9), Reported(Outcome.RESTORED, 5, 9))
     assert now.known is Known.VERIFIED
 
 
 def test_what_isnt_what_the_gateway_restored_is_someone_elses() -> None:
-    now = after(*CHANGED, Reconnected(), Reported(Outcome.RESTORED, 4), Acknowledged())
+    now = after(*CHANGED, Reconnected(), Reported(Outcome.RESTORED, 4, 4), Acknowledged())
     for value in (OURS, THEIRS):
         read = learn(now, Read(value, 5))
         assert (read.owner, read.closed) == (Owner.OTHER, Closed.THEIRS)
@@ -400,23 +401,84 @@ def test_what_isnt_what_the_gateway_restored_is_someone_elses() -> None:
 
 
 def test_a_report_without_a_time_wants_a_new_reading() -> None:
-    now = after(*CHANGED, Reconnected(), Reported(Outcome.RESTORED, None))
+    now = after(*CHANGED, Reconnected(), Reported(Outcome.RESTORED, None, 4))
     assert now.owed is None
     assert not now.read_since
-    assert after(Read(FOUND, 4), start=now).known is Known.VERIFIED
+    assert after(Read(FOUND, 5), start=now).known is Known.VERIFIED
+
+
+def restorable(now: Record) -> bool:
+    try:
+        learn(learn(now, Due("stop")), Reserved("z", By.RESTORE, FOUND))
+    except Unlisted:
+        return False
+    return True
+
+
+def test_a_reading_learned_before_the_word_it_follows_is_judged_when_that_comes() -> None:
+    words = (Answered("a", Word.ACCEPTED, 2), RuledOut("a", 2))
+    for word in words:
+        assert restorable(after(*CHANGING, Read(OURS, 3), word))
+        assert after(*CHANGING, Read(FOUND, 3), word).known is Known.VERIFIED
+        now = after(*CHANGING, Read(THEIRS, 3), word)
+        assert (now.owner, now.closed) == (Owner.OTHER, Closed.THEIRS)
+    now = after(*RESTORING, Read(OURS, 5), Answered("b", Word.ACCEPTED, 4))
+    assert now.ask  # accepted, and Thermaestro's value there again
 
 
 def test_someone_elses_write_during_ones_own_is_unclear() -> None:
-    now = after(*CHANGING, Written(OURS, 2), Answered("a", Word.ACCEPTED, 3))
-    now = learn(now, Read(OURS, 4))
-    assert now.owner is Owner.THERMAESTRO  # its own was the last to be accepted
-    now = after(*CHANGED, Written(OURS, None), Read(OURS, 4))
-    assert now.owner is Owner.UNCLEAR
-    assert now.ask
+    """Which of the two came last isn't known. If they differ, a reading tells."""
+    accepted = Answered("a", Word.ACCEPTED, 3)
+    for theirs in (OURS, None):
+        now = after(*CHANGING, Written(theirs, 2, 2), accepted)
+        assert now.owner is Owner.UNCLEAR
+        now = learn(now, Read(OURS, 4))
+        assert (now.owner, now.ask) == (Owner.UNCLEAR, True)
+        assert not restorable(now)
+    now = after(*CHANGING, Written(THEIRS, 2, 2), accepted)
+    assert restorable(learn(now, Read(OURS, 4)))
+    assert learn(now, Read(THEIRS, 4)).closed is Closed.THEIRS
+
+
+def test_someone_elses_write_at_no_known_time_wants_a_new_reading() -> None:
+    for theirs in (OURS, THEIRS):
+        now = after(*CHANGED, Written(theirs, None, 4))
+        assert now.owner is Owner.UNCLEAR
+        assert now.waits_for is Waits.READING
+        assert after(Read(THEIRS, 5), start=now).closed is Closed.THEIRS
+        assert restorable(learn(now, Read(OURS, 5))) is (theirs == THEIRS)
+
+
+def test_a_write_told_of_late_counts_by_when_it_was() -> None:
+    """Told of once Thermaestro's own has been accepted and read."""
+    now = after(*CHANGING, Answered("a", Word.ACCEPTED, 3), Read(OURS, 4))
+    assert learn(now, Written(THEIRS, 2, 5)) == now  # its own came after that
+    same = learn(now, Written(OURS, 2, 5))
+    assert same.ask
+    assert not restorable(same)
+
+
+def test_a_reading_from_before_a_start_restores_nothing() -> None:
+    bare = (Read(FOUND, 1), Reserved("a", By.SETTING, OURS, "offset"), HandedOver("a"))
+    changed = after(*bare, Answered("a", Word.ACCEPTED, 2), Read(OURS, 3))
+    assert restorable(changed)
+    now = learn(changed, Started(5))
+    assert now.waits_for is Waits.READING
+    assert learn(now, Read(OURS, 6)).ask  # it had no entry: who has set it isn't known
+    now = after(*CHANGED, Started(5), AllArmed(6))
+    assert not restorable(now)
+    assert not restorable(learn(now, Read(OURS, 6)))  # nor from before it was counted
+    assert restorable(learn(now, Read(OURS, 7)))
+
+
+def test_a_word_from_before_a_start_makes_no_older_reading_count() -> None:
+    for word in (Answered("a", Word.ACCEPTED, 4), RuledOut("a", 4)):
+        now = after(*CHANGING, Started(6), word, Read(OURS, 5))
+        assert now.waits_for is Waits.READING
 
 
 def test_what_a_person_vouches_for_is_restored() -> None:
-    now = after(*CHANGED, Started(), Read(OURS, 6), Vouched(), Due("stop"))
+    now = after(*CHANGED, Started(5), Read(OURS, 6), Vouched(), Due("stop"))
     assert now.waits_for is Waits.ENTRY
     now = after(Armed(OURS), start=now)
     assert now.phase is Phase.DUE
@@ -426,7 +488,7 @@ def test_what_a_person_vouches_for_is_restored() -> None:
 def test_a_request_never_handed_over_changed_nothing() -> None:
     now = after(*CHANGING[:4], Answered("a", Word.NOT_SENT, 2))
     assert (now.owed, now.closed) == (None, Closed.UNCHANGED)
-    killed = after(*CHANGING[:4], Started())
+    killed = after(*CHANGING[:4], Started(5))
     assert killed.delivery is not None
     assert killed.delivery.handed_over
 
@@ -454,11 +516,18 @@ def test_whatever_comes_nothing_is_forgotten() -> None:
             if isinstance(event, Reserved):
                 event = replace(event, id=rng.choice("abp"))
             elif isinstance(event, Answered | RuledOut | Read | Written | Reported):
-                event = replace(event, at=at) if rng.random() < 0.8 else event
+                event = replace(event, at=at - rng.choice((0, 0, 0, 1.5, 3.5)))
+            if isinstance(event, Reported | Written):
+                event = replace(event, told=at, at=rng.choice((None, event.at)))
+            if isinstance(event, Started | AllArmed):
+                event = replace(event, at=at)
             try:
                 then = learn(now, event)
             except Unlisted:
                 continue
+            if then.owed is not None and then.read_since:  # judged, whatever came first
+                assert then.value in then.owed.ours, (seed, event)
+                assert then.ask or then.owner is Owner.THERMAESTRO, (seed, event)
             if then.owed is not None and then.entry is Entry.THERE:
                 assert then.owed.ours <= then.armed_for, (seed, event)
             if now.owed is not None and then.owed is None:

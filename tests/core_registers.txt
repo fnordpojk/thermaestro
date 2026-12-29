@@ -12,7 +12,7 @@ never read: as found
     b ruled out: -
     p accepted: -
     p ruled out: -
-    started: -
+    started: as found *
     reconnected: -
     arming: as found [may be armed]
     armed: REFUSED, it wasn't asked for
@@ -28,6 +28,7 @@ never read: as found
     reads theirs: as found *
     reads old: as found *
     written: someone else's
+    ours written, no time: unclear
     written, no time: unclear
     confirmed: REFUSED, there is nothing to confirm
     vouched: REFUSED, it isn't a person's to say
@@ -47,7 +48,7 @@ as found: as found
     b ruled out: -
     p accepted: -
     p ruled out: -
-    started: -
+    started: as found *
     reconnected: -
     arming: as found [may be armed]
     armed: REFUSED, it wasn't asked for
@@ -63,6 +64,7 @@ as found: as found
     reads theirs: someone else's
     reads old: -
     written: someone else's
+    ours written, no time: unclear
     written, no time: unclear
     confirmed: REFUSED, there is nothing to confirm
     vouched: REFUSED, it isn't a person's to say
@@ -98,6 +100,7 @@ armed: as found [armed]
     reads theirs: someone else's [armed]
     reads old: -
     written: someone else's [armed]
+    ours written, no time: unclear [armed]
     written, no time: unclear [armed]
     confirmed: REFUSED, there is nothing to confirm
     vouched: REFUSED, it isn't a person's to say
@@ -132,8 +135,9 @@ reserved: as found a- owed:standing [armed]
     reads ours: as found a- owed:standing [armed] *
     reads theirs: as found a- owed:standing [armed] *
     reads old: -
-    written: unclear a- owed:standing? [armed]
-    written, no time: unclear a- owed:standing? [armed]
+    written: unclear a- owed:standing [armed]
+    ours written, no time: unclear a- owed:standing? [armed]
+    written, no time: unclear a- owed:standing [armed]
     confirmed: as found a- owed:standing [armed] ask
     vouched: REFUSED, it isn't a person's to say
     due: as found a- owed:due [armed]
@@ -167,8 +171,9 @@ outstanding: as found a owed:standing [armed]
     reads ours: as found a owed:standing [armed] *
     reads theirs: as found a owed:standing [armed] *
     reads old: -
-    written: unclear a owed:standing? [armed]
-    written, no time: unclear a owed:standing? [armed]
+    written: unclear a owed:standing [armed]
+    ours written, no time: unclear a owed:standing? [armed]
+    written, no time: unclear a owed:standing [armed]
     confirmed: as found a owed:standing [armed] ask
     vouched: REFUSED, it isn't a person's to say
     due: as found a owed:due [armed]
@@ -203,7 +208,8 @@ changed: Thermaestro's owed:standing [armed]
     reads theirs: someone else's [armed] (someone else's value stands)
     reads old: -
     written: someone else's [armed] (someone else's value stands)
-    written, no time: unclear owed:standing? [armed]
+    ours written, no time: unclear owed:standing? [armed]
+    written, no time: unclear owed:standing [armed]
     confirmed: Thermaestro's owed:standing [armed] said
     vouched: REFUSED, it isn't a person's to say
     due: Thermaestro's owed:due [armed]
@@ -237,8 +243,9 @@ restoring: Thermaestro's b owed:due [armed]
     reads ours: Thermaestro's b owed:due [armed] *
     reads theirs: Thermaestro's b owed:due [armed] *
     reads old: -
-    written: unclear b owed:due? [armed]
-    written, no time: unclear b owed:due? [armed]
+    written: unclear b owed:due [armed]
+    ours written, no time: unclear b owed:due? [armed]
+    written, no time: unclear b owed:due [armed]
     confirmed: Thermaestro's b owed:due [armed] ask
     vouched: REFUSED, it isn't a person's to say
     due: Thermaestro's b owed:due [armed] *
@@ -273,6 +280,7 @@ accepted back: Thermaestro's owed:due? [armed]
     reads theirs: someone else's [armed] (someone else's value stands)
     reads old: -
     written: someone else's [armed] (someone else's value stands)
+    ours written, no time: unclear owed:due? [armed]
     written, no time: unclear owed:due? [armed]
     confirmed: Thermaestro's owed:due? [armed] said
     vouched: REFUSED, it isn't a person's to say
@@ -308,6 +316,7 @@ restored: as found [armed] (read as restored)
     reads theirs: someone else's [armed] (read as restored)
     reads old: -
     written: someone else's [armed] (read as restored)
+    ours written, no time: unclear [armed] (read as restored)
     written, no time: unclear [armed] (read as restored)
     confirmed: REFUSED, there is nothing to confirm
     vouched: REFUSED, it isn't a person's to say
@@ -327,7 +336,7 @@ started again: Thermaestro's owed:standing [may be armed]
     b ruled out: -
     p accepted: -
     p ruled out: -
-    started: -
+    started: Thermaestro's owed:standing [may be armed] *
     reconnected: -
     arming: -
     armed: REFUSED, it isn't to be armed again until it is known to have been there
@@ -343,7 +352,8 @@ started again: Thermaestro's owed:standing [may be armed]
     reads theirs: someone else's [may be armed] (someone else's value stands)
     reads old: -
     written: someone else's [may be armed] (someone else's value stands)
-    written, no time: unclear owed:standing? [may be armed]
+    ours written, no time: unclear owed:standing? [may be armed]
+    written, no time: unclear owed:standing [may be armed]
     confirmed: Thermaestro's owed:standing [may be armed] said
     vouched: REFUSED, it isn't a person's to say
     due: Thermaestro's owed:due [may be armed]
@@ -362,7 +372,7 @@ left to a person: unclear owed:standing [may be armed] ask
     b ruled out: -
     p accepted: -
     p ruled out: -
-    started: -
+    started: unclear owed:standing [may be armed] ask *
     reconnected: -
     arming: -
     armed: REFUSED, it isn't to be armed again until it is known to have been there
@@ -378,7 +388,8 @@ left to a person: unclear owed:standing [may be armed] ask
     reads theirs: someone else's [may be armed] (someone else's value stands)
     reads old: -
     written: someone else's [may be armed] (someone else's value stands)
-    written, no time: unclear owed:standing? [may be armed] ask
+    ours written, no time: unclear owed:standing? [may be armed] ask
+    written, no time: unclear owed:standing [may be armed] ask *
     confirmed: unclear owed:standing [may be armed] ask said
     vouched: Thermaestro's owed:standing [may be armed]
     due: unclear owed:due [may be armed] ask
@@ -413,7 +424,8 @@ said to be well: Thermaestro's owed:standing [armed] said
     reads theirs: someone else's [armed] (someone else's value stands)
     reads old: -
     written: someone else's [armed] (someone else's value stands)
-    written, no time: unclear owed:standing? [armed] said
+    ours written, no time: unclear owed:standing? [armed] said
+    written, no time: unclear owed:standing [armed] said
     confirmed: -
     vouched: REFUSED, it isn't a person's to say
     due: Thermaestro's owed:due [armed] said
@@ -448,6 +460,7 @@ reported: as found [reported] (restored by the gateway)
     reads theirs: someone else's [reported] (someone else's value stands)
     reads old: -
     written: someone else's [reported] (restored by the gateway)
+    ours written, no time: unclear [reported] (restored by the gateway)
     written, no time: unclear [reported] (restored by the gateway)
     confirmed: REFUSED, there is nothing to confirm
     vouched: REFUSED, it isn't a person's to say
@@ -467,7 +480,7 @@ a person's under way: as found p
     b ruled out: -
     p accepted: a person's
     p ruled out: unclear
-    started: -
+    started: as found p *
     reconnected: -
     arming: as found p [may be armed]
     armed: REFUSED, it wasn't asked for
@@ -483,6 +496,7 @@ a person's under way: as found p
     reads theirs: as found p *
     reads old: -
     written: unclear p
+    ours written, no time: unclear p
     written, no time: unclear p
     confirmed: as found p ask
     vouched: REFUSED, it isn't a person's to say
@@ -502,7 +516,7 @@ a person's: a person's
     b ruled out: -
     p accepted: -
     p ruled out: -
-    started: -
+    started: a person's *
     reconnected: -
     arming: a person's [may be armed]
     armed: REFUSED, it wasn't asked for
@@ -518,6 +532,7 @@ a person's: a person's
     reads theirs: someone else's
     reads old: -
     written: someone else's
+    ours written, no time: unclear
     written, no time: unclear
     confirmed: REFUSED, there is nothing to confirm
     vouched: REFUSED, it isn't a person's to say
