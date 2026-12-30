@@ -22,6 +22,10 @@ READ_TOKEN = 0x69
 READ_ANSWER = 0x6A
 WRITE_TOKEN = 0x6B
 WRITE_ANSWER = 0x6C
+PUSHED = 0x68
+"""What the pump sends by itself (its LOG.SET): registers of two bytes, each with one word."""
+EMPTY_SLOT = 0xFFFF
+"""The register of a place in it that has none."""
 ACCESSORY_TOKEN = 0xEE
 """The pump asks which accessory answers; esphome-nibe's examples reply with a constant."""
 MODBUS40_ACCESSORY_REPLY = bytes((0x0A, 0x00, 0x01))

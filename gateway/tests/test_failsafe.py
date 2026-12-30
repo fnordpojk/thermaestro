@@ -33,7 +33,13 @@ LASTING = p.Option.u16(p.Tag.LEASE_S, 600)
 """For a session that goes on through minutes without a message."""
 
 
-def make(state: Path | None = None, *, psk: bytes | None = PSK, stored: bool = True) -> Control:
+def make(
+    state: Path | None = None,
+    *,
+    psk: bytes | None = PSK,
+    stored: bool = True,
+    started_us: int = 0,
+) -> Control:
     """A gateway with a state file for the fail-safe timeout (a temporary one unless `state` is
     given), or, `stored` False, without one."""
     from thermaestro_gateway.engine import Engine
@@ -41,7 +47,13 @@ def make(state: Path | None = None, *, psk: bytes | None = PSK, stored: bool = T
     if state is None and stored:
         state = Path(tempfile.mkdtemp()) / "failsafe.json"
     engine = Engine(keys={(nibe.MODBUS40, nibe.READ_TOKEN), (nibe.MODBUS40, nibe.WRITE_TOKEN)})
-    settings = Settings(psk=psk, boot_id=BOOT, plain_ports=(9999, 0), failsafe_state=state)
+    settings = Settings(
+        psk=psk,
+        boot_id=BOOT,
+        plain_ports=(9999, 0),
+        failsafe_state=state,
+        started_us=started_us,
+    )
     return Control(engine, BusStats(), settings)
 
 
@@ -620,7 +632,7 @@ def held(**changes: object) -> dict[str, object]:
         (held(id=RIG.hex(), armed=[{**ENTRY, "number": 16}]), "number isn't from 0 to 15: 16"),
         (held(id=RIG.hex(), armed=[{**ENTRY, "number": -1}]), "number isn't from 0 to 15: -1"),
         (held(id=RIG.hex(), armed=[{**ENTRY, "width": 3}]), "would be refused: BAD_WIDTH"),
-        (held(id=RIG.hex(), armed=[{**ENTRY, "width": 8}]), "width isn't from 2 to 4: 8"),
+        (held(id=RIG.hex(), armed=[{**ENTRY, "width": 8}]), "width isn't from 1 to 4: 8"),
         (
             held(id=RIG.hex(), armed=[{**ENTRY, "register": 0x10000}]),
             "register isn't from 0 to 65535: 65536",

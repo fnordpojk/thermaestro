@@ -81,6 +81,8 @@ class Session:
     """The timeout granted to it."""
     client: bytes = b""
     """The client it said it is (`CLIENT_ID`), whose entries it may arm."""
+    failsafe_waits: bool = False
+    """It wasn't granted any, as what the gateway has stored wasn't known."""
 
 
 @dataclass(slots=True)
@@ -136,7 +138,7 @@ class Control:
             if refusal is not None:
                 return refusal
         session.expires_us = now_us + session.lease_us
-        if session.failsafe_entries and self.failsafe is not None:
+        if session.client and self.failsafe is not None:
             self.failsafe.heard(session.client, now_us)
         out: list[Datagram] = []
         match msg:
@@ -287,12 +289,16 @@ class Control:
         ):
             asked_s, asked_entries, _, _ = failsafe.unpack()
             granted = dm.grant(client.value, asked_s, asked_entries, now_us)
+            # Also where none is granted: it is there, so what it armed before isn't restored.
+            session.client = client.value
+            dm.heard(client.value, now_us)
+            if granted is None and not dm.established:
+                session.failsafe_waits = True
+                options[1] = p.Option.u32(p.Tag.FEATURES, features & ~p.Feature.CONFIRMED_IS_STORED)
             if granted is not None:
                 seconds, entries = granted
                 session.failsafe_entries = entries
                 session.failsafe_s = seconds
-                session.client = client.value
-                dm.heard(client.value, now_us)
                 armed, triggered = dm.counts(client.value)
                 options.append(p.Option.pack(p.Tag.FAILSAFE, seconds, entries, armed, triggered))
                 reports = dm.reports(client.value, now_us)
@@ -354,6 +360,10 @@ class Control:
             self.failsafe.tick(now_us)
         for session in [s for s in self._sessions.values() if s.expires_us <= now_us]:
             self._end(session)
+        waiting = [s for s in self._sessions.values() if s.failsafe_waits]
+        if waiting and self.failsafe is not None and self.failsafe.established:
+            for session in waiting:  # it asks again in a new one, and is granted it then
+                self._end(session)
         last = self.bus_stats.last_byte_us
         active = last is not None and now_us - last < OFFLINE_AFTER_US
         changed, self._bus_active = active != self._bus_active, active

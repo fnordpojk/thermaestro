@@ -33,6 +33,8 @@ DEFAULT_QUEUE_CAP = 3
 DEFAULT_PROTOCOL_SLOTS = 1
 """Entries per queue reserved for each protocol client's requests, on top of the plain ones."""
 DEFAULT_ANSWER_TIMEOUT_US = 5_000_000
+PUSH_AGE_US = 2_000_000
+"""How long before it sent it the pump may have looked at a value it pushes: it doesn't say."""
 
 Key = tuple[int, int]
 
@@ -117,6 +119,9 @@ class Engine:
         self.on_write: Callable[[Queued, Passed, int], None] | None = None
         """Told of each write, and when, as the pump takes it and again once it is answered or
         given up on: until then the register may still change."""
+        self.on_value: Callable[[int, bytes, int, int], None] | None = None
+        """Told of each value the pump says a register holds, before anyone else is: the register,
+        its bytes, from when on it can have been so, and when it was told."""
 
     # --- requests in ---------------------------------------------------------------------
 
@@ -242,6 +247,7 @@ class Engine:
                 self._timeout(waiting.popleft(), now)
             if waiting:
                 read = waiting.popleft()
+                self._holds(register, telegram.payload[2:], read.sent_us or 0, now)
                 if read.client is not None and read.expect_answer:
                     self._answer(read, p.AnswerStatus.OK, raw, now)
             if not waiting:
@@ -256,6 +262,12 @@ class Engine:
                     self.stats.ambiguous_answers += 1
                 status = p.AnswerStatus.AMBIGUOUS if ambiguous else p.AnswerStatus.OK
                 self._answer(written, status, raw, now)
+        elif telegram.command == nibe.PUSHED:
+            words = telegram.payload
+            for i in range(0, len(words) - 3, 4):
+                register = int.from_bytes(words[i : i + 2], "little")
+                if register != nibe.EMPTY_SLOT:
+                    self._holds(register, words[i + 2 : i + 4], now - PUSH_AGE_US, now)
 
     def tick(self, now_us: int) -> None:
         """Expire queued requests and give up on answers that didn't come."""
@@ -360,6 +372,10 @@ class Engine:
     def _wrote(self, entry: Queued, passed: Passed, now_us: int) -> None:
         if self.on_write is not None:
             self.on_write(entry, passed, now_us)
+
+    def _holds(self, register: int, value: bytes, from_us: int, now_us: int) -> None:
+        if self.on_value is not None:
+            self.on_value(register, value, from_us, now_us)
 
     def _taken(self) -> Iterable[Queued]:
         for waiting in self._reads.values():

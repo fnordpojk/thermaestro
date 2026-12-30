@@ -13,7 +13,8 @@ That the register holds the entry's value doesn't say that the client wrote it: 
 have got to send it, or have restored the register since, and someone chosen the same. So each
 entry remembers whether the last write to its register that passed through the gateway was its
 client's, of its value. Where it wasn't, the entry is reported as `NO_ANSWER`, with nothing
-written: whose the value is, the client has to find out.
+written: whose the value is, the client has to find out. The same where the pump has said since
+that the register held another value: read by anyone, or pushed.
 
 It is a client of the engine like any other: its reads and writes wait in the same
 queues, and a write waits for the one in flight. It is sent only within `WITHIN_US` of the
@@ -21,7 +22,9 @@ reading it rests on, and only if no other write to the register has passed throu
 gateway since: otherwise the register is read again.
 
 There is no I/O here but the state file. An answer about an entry, and a granted timeout,
-is given only once the file has it: what is confirmed outlasts a loss of power.
+is given only once the file is known to have just what is held here: what is confirmed outlasts
+a loss of power. A save that failed once the file was being replaced leaves it unknown which of
+the two the disk has, and so does a file that can't be read: then nothing is confirmed.
 """
 
 import contextlib
@@ -83,6 +86,10 @@ class Entry:
     its client's, of this value."""
     wrote_before: bool = field(default=False, compare=False)
     """The same before the one under way, should that be refused."""
+    under_way: int = field(default=0, compare=False)
+    """Writes to its register that the pump may have taken, and hasn't answered."""
+    over_us: int = field(default=0, compare=False)
+    """When the last one was over: what the pump looked at before that may be from before it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,6 +179,7 @@ class FailsafeTimeout:
         self._engine = engine
         self._submit: Submit = engine.submit
         engine.on_write = self._passed
+        engine.on_value = self._seen
         self.clients: dict[bytes, Client] = {}
         self._triggering: set[bytes] = set()
         self._queue: list[tuple[bytes, Entry]] = []
@@ -192,8 +200,17 @@ class FailsafeTimeout:
         self._failed = False
         """The latest save did."""
         self._saved_us = now_us
+        self._disk: str | None = None
+        """What the file is known to have, through a loss of power too. None: that isn't known."""
+        self._unread = False
+        """There is a file, and it couldn't be read. It isn't written over: it is tried again."""
         if state is not None:
             self._load(state, now_us)
+
+    @property
+    def established(self) -> bool:
+        """The file is known to have just what is held here."""
+        return self._state is None or (not self._unread and self._disk == self._body())
 
     # --- the client ----------------------------------------------------------------------
 
@@ -201,8 +218,9 @@ class FailsafeTimeout:
         self, client: bytes, asked_s: int, asked_entries: int, now_us: int
     ) -> tuple[int, int] | None:
         """The timeout and entries granted to a session of `client`; None when the gateway
-        already holds entries for as many other clients as it can. For entries it holds, another
-        timeout is granted only once it is stored, and else the one before."""
+        already holds entries for as many other clients as it can. Another timeout is granted
+        only once it is stored, and else the one before. None too where neither is known to be
+        what the file has (`established`)."""
         low, _, high = SILENCE_S
         seconds = min(max(asked_s, low), high)
         known = self.clients.get(client)
@@ -212,12 +230,12 @@ class FailsafeTimeout:
                 return None
             else:
                 known = self.clients[client] = Client(seconds * 1_000_000, now_us)
-        before = known.failsafe_us
-        if seconds * 1_000_000 != before:
-            known.failsafe_us = seconds * 1_000_000
-            if self._occupies(client) and not self.save(now_us):
-                known.failsafe_us = before
-                seconds = before // 1_000_000
+        before, known.failsafe_us = known.failsafe_us, seconds * 1_000_000
+        if not self.established and not self.save(now_us):
+            known.failsafe_us = before
+            if not self.established:
+                return None
+            seconds = before // 1_000_000
         return seconds, min(max(asked_entries, 0), ENTRIES)
 
     def counts(self, client: bytes) -> tuple[int, int]:
@@ -252,7 +270,7 @@ class FailsafeTimeout:
         entry = Entry(msg.entry, msg.width, msg.register, msg.expected, msg.frame)
         if before is not None and replace(before, frame=msg.frame) == entry:
             # The same value again, in a new session or to restore another: who wrote it stands.
-            entry = replace(entry, wrote=before.wrote, wrote_before=before.wrote_before)
+            entry = replace(before, frame=msg.frame)
         known.armed[msg.entry] = entry
         # Saved before it is confirmed: a client sent "armed" may stop, and a reboot of the
         # gateway after that must still trigger it.
@@ -265,13 +283,13 @@ class FailsafeTimeout:
         return p.Armed(entry=msg.entry, result=p.ArmResult.ARMED, id=msg.id)
 
     def disarm(self, client: bytes, entry: int, msg_id: int, now_us: int) -> p.Armed:
-        """Also of one it doesn't hold: after a failed save, the file may."""
+        """Also of one it doesn't hold: the file may."""
         refusal = self._triggered(client, entry)
         if refusal is not None:
             return p.Armed(entry=entry, result=p.ArmResult.REFUSED, detail=refusal, id=msg_id)
         known = self.clients.get(client)
         before = known.armed.pop(entry, None) if known is not None else None
-        if (before is not None or self._dirty) and not self.save(now_us):
+        if not self.established and not self.save(now_us):
             if known is not None and before is not None:
                 known.armed[entry] = before
             return _not_stored(entry, msg_id)
@@ -291,7 +309,7 @@ class FailsafeTimeout:
     def ack_triggered(self, client: bytes, entry: int, msg_id: int, now_us: int) -> p.Armed:
         known = self.clients.get(client)
         before = known.triggered.pop(entry, None) if known is not None else None
-        if (before is not None or self._dirty) and not self.save(now_us):
+        if not self.established and not self.save(now_us):
             if known is not None and before is not None:
                 known.triggered[entry] = before
             return _not_stored(entry, msg_id)
@@ -340,7 +358,7 @@ class FailsafeTimeout:
     def _refusal(msg: p.Arm, entries: int) -> p.ArmRefusal | None:
         if not 0 <= msg.entry < entries:
             return p.ArmRefusal.NO_SUCH_ENTRY
-        if msg.width not in (2, 4):
+        if msg.width not in (1, 2, 4):
             return p.ArmRefusal.BAD_WIDTH
         try:
             nibe.validate_reply(msg.frame)
@@ -373,7 +391,10 @@ class FailsafeTimeout:
             self._next(now_us)
         self._forget(now_us)
         every = SAVE_AGAIN_US if self._failed else SAVE_EVERY_US
-        if self._dirty and now_us - self._saved_us >= every:
+        if self._unread:
+            if now_us - self._saved_us >= SAVE_AGAIN_US:
+                self._load_again(now_us)
+        elif self._dirty and now_us - self._saved_us >= every:
             self.save(now_us)
 
     def _forget(self, now_us: int) -> None:
@@ -511,12 +532,36 @@ class FailsafeTimeout:
                     its = (
                         whose == client and (write.value ^ entry.expected) & _mask(entry.width) == 0
                     )
-                    return replace(entry, wrote=its, wrote_before=entry.wrote)
+                    return replace(
+                        entry, wrote=its, wrote_before=entry.wrote, under_way=entry.under_way + 1
+                    )
                 case Passed.REFUSED:  # it has set nothing
-                    return replace(entry, wrote=entry.wrote_before)
+                    entry = replace(entry, wrote=entry.wrote_before)
                 case Passed.OVER:
-                    return replace(entry, wrote_before=False)
+                    entry = replace(entry, wrote_before=False)
+            return replace(entry, under_way=max(0, entry.under_way - 1), over_us=now_us)
 
+        self._now_known(now, now_us)
+
+    def _seen(self, register: int, value: bytes, from_us: int, now_us: int) -> None:
+        """The pump says that the register holds this, and that it did so at some time since
+        `from_us`. If that isn't what a client wrote there before, its value is there no more,
+        whatever is found there later. Stored before anyone is told of the reading."""
+
+        def now(_: bytes, entry: Entry) -> Entry:
+            size = min(entry.width, len(value))
+            if entry.register != register or from_us < entry.over_us or size == 0:
+                return entry
+            if (int.from_bytes(value[:size], "little") ^ entry.expected) & _mask(size) == 0:
+                return entry
+            if entry.under_way:  # what is under way may come after it
+                return replace(entry, wrote_before=False)
+            return replace(entry, wrote=False, wrote_before=False)
+
+        self._now_known(now, now_us)
+
+    def _now_known(self, now: Callable[[bytes, Entry], Entry], now_us: int) -> None:
+        """Each entry as it is by what was learned. Stored at once if that is another."""
         changed = False
         for client, known in self.clients.items():
             for number, entry in known.armed.items():
@@ -574,6 +619,34 @@ class FailsafeTimeout:
         self._dirty = self._failed = False
         if self._state is None:
             return True
+        if self._unread:  # what is there may still be to restore
+            self._dirty = self._failed = True
+            return False
+        body = self._body()
+        tmp = self._state.with_suffix(".tmp")
+        try:
+            with tmp.open("w") as f:
+                f.write(body)
+                f.flush()
+                os.fsync(f.fileno())
+            self._disk = None  # from here on it may have either, until the directory is there too
+            os.replace(tmp, self._state)
+            directory = os.open(self._state.parent, os.O_RDONLY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+        except OSError as e:
+            log.error(
+                "fail-safe timeout: the state file %s couldn't be written: %s", self._state, e
+            )
+            self._dirty = self._failed = True
+            return False
+        self._disk = body
+        return True
+
+    def _body(self) -> str:
+        """What is held, as the file has it."""
         body = {
             "clients": [
                 {
@@ -604,25 +677,7 @@ class FailsafeTimeout:
                 if self._occupies(client)
             ],
         }
-        tmp = self._state.with_suffix(".tmp")
-        try:
-            with tmp.open("w") as f:
-                f.write(json.dumps(body))
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp, self._state)
-            directory = os.open(self._state.parent, os.O_RDONLY)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
-        except OSError as e:
-            log.error(
-                "fail-safe timeout: the state file %s couldn't be written: %s", self._state, e
-            )
-            self._dirty = self._failed = True
-            return False
-        return True
+        return json.dumps(body)
 
     def _stored(self, client: bytes, known: Client) -> list[Entry]:
         """Its armed entries, and the one being triggered: that is still to be restored
@@ -633,19 +688,36 @@ class FailsafeTimeout:
             armed.setdefault(self._current[1].number, self._current[1])
         return list(armed.values())
 
+    def _load_again(self, now_us: int) -> None:
+        """What is there now is what was held as the gateway started."""
+        if self._state is None:
+            return
+        self._saved_us, self._unread = now_us, False
+        try:
+            self._load(self._state, now_us)
+        except StateFileError as e:
+            log.error("fail-safe timeout: %s", e)
+            self._unread = True
+
     def _load(self, path: Path, now_us: int) -> None:
-        """What the state file holds. One that can't be read, or isn't JSON at all, is
-        logged, and the gateway starts holding nothing. JSON in another form (another
-        revision's, keys renamed since, a field of the wrong kind) raises StateFileError:
+        """What the state file holds. One that can't be read now is tried again, and until then
+        nothing is confirmed. What isn't JSON at all is lost: it is logged, the gateway starts
+        holding nothing, and nothing is confirmed before that is stored. JSON in another form
+        (another revision's, keys renamed since, a field of the wrong kind) raises StateFileError:
         nothing in it is dropped in silence, and nothing is taken from it in part. So is
         a value this gateway couldn't have stored: one out of the protocol's range, or an
         entry an ARM couldn't have armed."""
         try:
             body = json.loads(path.read_text())
         except FileNotFoundError:
+            self._disk = self._body()  # nothing
             return
-        except (OSError, ValueError) as e:
+        except ValueError as e:
+            log.error("fail-safe timeout: the state file %s is no JSON, so lost: %s", path, e)
+            return
+        except OSError as e:
             log.error("fail-safe timeout: the state file %s couldn't be read: %s", path, e)
+            self._unread = True
             return
         found = _keys(path, "the file", body, frozenset({"clients"}))["clients"]
         loaded: dict[bytes, Client] = {}
@@ -663,11 +735,12 @@ class FailsafeTimeout:
                 raw = _keys(path, "an armed entry", item, ENTRY_KEYS)
                 entry = Entry(
                     _int(path, "an armed entry's number", raw["number"], 0, last),
-                    _int(path, "an armed entry's width", raw["width"], 2, 4),
+                    _int(path, "an armed entry's width", raw["width"], 1, 4),
                     _int(path, "an armed entry's register", raw["register"], 0, U16),
                     _int(path, "an armed entry's expected", raw["expected"], 0, U32),
                     _hex(path, "an armed entry's frame", raw["frame"]),
                     _bool(path, "an armed entry's wrote", raw["wrote"]),
+                    over_us=now_us,
                 )
                 arm = p.Arm(
                     entry=entry.number,
@@ -707,6 +780,7 @@ class FailsafeTimeout:
         # More clients than it takes on are all kept: the limit is on taking on another, and
         # each of these holds what is still to be restored or reported.
         self.clients = loaded
+        self._disk = self._body()
         log.info(
             "fail-safe timeout: %d entries armed for %d clients from %s",
             sum(len(k.armed) for k in self.clients.values()),
