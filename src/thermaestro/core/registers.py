@@ -25,6 +25,10 @@ Whatever the order in which things are told, a reading that counts (`read_since`
 all that is known now. So one learned before the word it follows is judged when that word comes, and
 what may have changed the register since makes a new one necessary.
 
+**A person's word is of the value they were shown.** Both what they say is well and what they say is
+Thermaestro's: it is taken only if every reading since then has shown that value, and it ends with
+the first that shows another. That one is judged as if they had said nothing.
+
 What whoever tells of an event sees to, as it can't be seen here:
 
 - how old a reading is, and which session it came in, is checked again before a request is sent;
@@ -189,7 +193,8 @@ class Obligation:
     """It may have held another value since it was changed: Thermaestro's found there now may be
     someone else's."""
     vouched: bool = False
-    """A person says that what is there is Thermaestro's: so until something may have changed it."""
+    """A person says that the only one left in `ours` is Thermaestro's, as they were shown it: so
+    until something may have changed it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -202,6 +207,8 @@ class Record:
     value: Value | None = None
     """The latest reading, and when it was taken."""
     read_at: float | None = None
+    value_since: float | None = None
+    """From when on every reading has shown that same value."""
     settled_at: float = float("-inf")
     """From when nothing sent before could arrive: only a reading taken since says what came of
     it."""
@@ -211,6 +218,8 @@ class Record:
     """It is left to a person."""
     said: bool = False
     """A person says that all is well. It counts once the gateway can't restore it any more."""
+    said_of: Value | None = None
+    """The value they were shown. None: no reading counted then."""
     witnessed: bool = False
     """Changed in this run, with nothing missed since."""
     closed: Closed | None = None
@@ -418,10 +427,20 @@ class Written:
 class Confirmed:
     """A person says that all is well as it is."""
 
+    value: Value | None
+    """What they were shown to be there. None: that nothing was known of it."""
+    at: float | None
+    """When that reading was taken, not when they answered."""
+
 
 @dataclass(frozen=True, slots=True)
 class Vouched:
     """A person says that what is there is Thermaestro's, and is to be restored."""
+
+    value: Value
+    """What they were shown to be there."""
+    at: float
+    """When that reading was taken, not when they answered."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -486,18 +505,24 @@ def learn(now: Record, event: Event) -> Record:
             return _read(now, value, at)
         case Written():
             return _written(now, event)
-        case Confirmed():
+        case Confirmed(value, at):
             if now.delivery is not None:  # it may still change what they saw: asked again then
                 return replace(now, ask=True)
             if now.owed is None and not now.ask and now.owner is not Owner.UNCLEAR:
                 raise Unlisted("there is nothing to confirm")
-            return _settled(replace(now, said=True))
-        case Vouched():
+            if (value is not None or now.read_since) and not _shown(now, value, at):
+                raise Unlisted("that isn't what is known to be there")
+            return _settled(replace(now, said=True, said_of=value))
+        case Vouched(value, at):
             if now.owed is None or now.delivery is not None or not now.ask:
                 raise Unlisted("it isn't a person's to say")
-            since = max(now.settled_at, now.read_at or now.settled_at)
-            owed = replace(now.owed, vouched=True, activated=True, doubt=False)
-            owed = replace(owed, expected=None, since=since, accepted=False)
+            if not _shown(now, value, at):
+                raise Unlisted("that isn't what is known to be there")
+            if value not in now.owed.ours:
+                raise Unlisted("Thermaestro never set it to that")
+            # Of that value, and of no other that Thermaestro has set it to.
+            owed = replace(now.owed, ours=frozenset({value}), vouched=True, activated=True)
+            owed = replace(owed, doubt=False, expected=None, since=at, accepted=False)
             return replace(now, owed=owed, owner=Owner.THERMAESTRO, ask=False)
         case Due(reason):
             if now.owed is None:
@@ -512,6 +537,14 @@ def learn(now: Record, event: Event) -> Record:
 def _delivery(now: Record, id: str) -> Delivery | None:
     """The one under way, if this is it. An earlier one is over, whatever is said of it later."""
     return now.delivery if now.delivery is not None and now.delivery.id == id else None
+
+
+def _shown(now: Record, value: Value | None, at: float | None) -> bool:
+    """A person who was shown this reading was shown what is known to be there now: it counts yet,
+    and no other value has been read since."""
+    if not now.read_since or value != now.value or at is None or now.value_since is None:
+        return False
+    return at > now.settled_at and at >= now.value_since
 
 
 def _missed(now: Record, at: float) -> Record:
@@ -590,7 +623,8 @@ def _changing(now: Record, event: Reserved) -> Record:
         ours = frozenset({value})
         owed = Obligation(event.setting, ours, now.value, now.owner, block=event.block)
     else:
-        owed = replace(owed, ours=owed.ours | {value}, accepted=False)
+        # What a person vouched for is what was there before this.
+        owed = replace(owed, ours=owed.ours | {value}, accepted=False, vouched=False)
         owed = replace(owed, since=float("inf"), another_at=float("-inf"))
     if event.unguarded and not now.entries:
         pass
@@ -692,7 +726,7 @@ def _entry(now: Record, event: _OfEntry) -> Record:
         case Armed(id):
             held = _held(now, id)
             if held.there is There.UNSURE:
-                _may_arm_again(now)
+                _may_arm_again(now, held.value)
             return _with(now, replace(held, there=There.ARMED))
         case Acknowledged(id):
             if _held(now, id, reported=True).there is not There.REPORTED:
@@ -718,7 +752,7 @@ def _arming(now: Record, event: Arming) -> Record:
     if now.said:
         raise Unlisted("a person says that all is well")
     if now.any(There.UNSURE):
-        _may_arm_again(now)
+        _may_arm_again(now, event.value)
     if now.owed is None and not (now.read_since and event.restore == now.value):
         raise Unlisted("what it would restore is to be read first")
     held = next((held for held in now.entries if held.id == event.id), None)
@@ -737,11 +771,13 @@ def _arming(now: Record, event: Arming) -> Record:
     return _with(now, Held(event.id, event.value, event.restore, There.QUIET))
 
 
-def _may_arm_again(now: Record) -> None:
+def _may_arm_again(now: Record, value: Value | None) -> None:
     """That one is there now doesn't say that it was: armed anew, it would restore what someone else
     has set since. So not for what is to be restored, unless a person says that it is Thermaestro's,
-    or it is to be released whoever's it is."""
-    if now.owed is not None and not now.owed.vouched and not now.protective:
+    this very value, or it is to be released whoever's it is."""
+    if now.owed is None or now.protective:
+        return
+    if not (now.owed.vouched and value in now.owed.ours):
         raise Unlisted("it isn't to be armed again until it is known to have been there")
 
 
@@ -807,8 +843,11 @@ def _read(now: Record, value: Value, at: float) -> Record:
     if now.owed is not None and value not in now.owed.ours:
         now = _replaced(now, now.owed, at)
     if now.read_at is not None and at <= now.read_at:  # an older one says nothing of now
+        if value != now.value and now.value_since is not None and at > now.value_since:
+            now = replace(now, value_since=now.read_at)
         return _judged(now, now.value) if now.read_since and now.value is not None else now
-    seen = replace(now, value=value, read_at=at)
+    same = value == now.value and now.value_since is not None
+    seen = replace(now, value=value, read_at=at, value_since=now.value_since if same else at)
     if now.owed is None and seen.read_since:
         return _read_free(now, seen, value)
     return _judged(seen, value) if seen.read_since else seen
@@ -846,7 +885,13 @@ def _caught_up(now: Record, then: Record) -> Record:
     return _judged(then, then.value)
 
 
+def _heeded(seen: Record, value: Value) -> Record:
+    """What a person said is of another value than this: it says nothing of it."""
+    return replace(seen, said=False) if seen.said and value != seen.said_of else seen
+
+
 def _judged(seen: Record, value: Value) -> Record:
+    seen = _heeded(seen, value)
     owed = seen.owed
     if owed is None:
         return _read_free(seen, seen, value)
@@ -871,7 +916,7 @@ def _judged(seen: Record, value: Value) -> Record:
 
 def _read_free(now: Record, seen: Record, value: Value) -> Record:
     """With nothing of Thermaestro's there."""
-    seen = replace(seen, persons=None)
+    seen = replace(_heeded(seen, value), persons=None)
     if value == now.persons:
         return replace(seen, owner=Owner.PERSON)
     changed = now.value is not None and value != now.value
