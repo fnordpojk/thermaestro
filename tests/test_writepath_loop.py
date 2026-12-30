@@ -48,7 +48,7 @@ BY_GATEWAY = {
     "restored by the gateway: the same number, set since",
     "restored by the gateway: the same number, it lost power before storing its write",
 }
-"""The first is accepted. The second is **open, and holds a release up**: `INVARIANTS.md`."""
+"""Both are accepted, and nothing wider: `INVARIANTS.md`."""
 BY_THERMAESTRO = {
     "restored by Thermaestro: the same number, set since",
     "restored by Thermaestro: the same number, Thermaestro's never came",

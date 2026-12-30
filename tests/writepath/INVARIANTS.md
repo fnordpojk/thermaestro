@@ -91,6 +91,11 @@ A change made at the device's own display **between the gateway's own reading an
 - **It holds only where nobody could have known.** The gateway restores nothing unless the last write it passed on to the register was a request of the entry's own client, of the entry's value. Tested in both gateways. One that doesn't look at that isn't covered.
 - `loop.py` names each way it comes about, and the tests hold those names to a list.
 
+**The gateway passes on a write that replaces Thermaestro's value, loses power before it has stored that, and someone sets Thermaestro's number then.** It is restored as if it were Thermaestro's. The household has accepted this as well, and nothing wider.
+
+- **It holds only for a gateway that stores it at once,** and tries again every 10 seconds where that failed. Tested in both gateways. Usually storing takes a moment; while the gateway's storage fails, it lasts until that works again.
+- The other choice was a gateway that writes nothing while it can't store, and then a block could stay for as long as its storage fails.
+
 ## What the models leave out
 
 Agreement between code and model says nothing of what neither has. This is what each of the two has of the world; a change to either changes this table.
@@ -165,8 +170,7 @@ Two different things, and a report has to give both: **what a model has** (above
 - Someone changes it between the gateway's own reading and its restoration: the exception above.
 - A person says that a value is Thermaestro's, and it isn't.
 - A block the household has set is released for the minimum temperature or a pause, if Thermaestro had activated the same one and nothing that was read or told has shown it to end. The household has accepted this.
-- Someone sets the very number of Thermaestro's where that is, or was just lost: the exception above.
-- **The gateway passes on a write that replaces Thermaestro's value, loses power before it has stored that, and someone sets Thermaestro's number then.** It is restored as if it were Thermaestro's. **This is open, and holds a release up** until it is prevented or accepted. Usually storing takes a moment. While the gateway's storage fails, it lasts until that works again.
+- Someone sets the very number of Thermaestro's where that is, or was just lost; or where the gateway lost power before it had stored that it was replaced: the exceptions above.
 
 ## The files
 
