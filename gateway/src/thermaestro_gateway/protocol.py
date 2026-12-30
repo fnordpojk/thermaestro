@@ -2,7 +2,7 @@
 
 One message per UDP datagram: a 20-byte header, a fixed core per message type, then TLV
 options. An authenticated message ends with a trailer: a sequence number and a MAC.
-Numbers are little-endian. The registry is the spec's §7, revision 6.
+Numbers are little-endian. The registry is the spec's §7, revision 7.
 """
 
 import hashlib
@@ -14,7 +14,7 @@ from typing import ClassVar
 
 MAGIC = b"TG"
 VERSION_MAJOR = 0
-REGISTRY_REVISION = 6
+REGISTRY_REVISION = 7
 MAX_DATAGRAM = 512
 FLAG_AUTHENTICATED = 0x80
 CRITICAL = 0x8000
@@ -126,6 +126,8 @@ class TriggeredOutcome(IntEnum):
     REFUSED = 2
     SKIPPED = 3
     NO_ANSWER = 4
+    UNVERIFIED = 5
+    """Of a block to be released: written, and not read as released. It is armed yet."""
 
 
 class BusState(IntEnum):
@@ -149,6 +151,7 @@ class Feature(IntFlag):
     AUTH = 1 << 6
     FAILSAFE = 1 << 7
     CONFIRMED_IS_STORED = 1 << 8
+    RELEASES = 1 << 9
 
 
 class RequestFlag(IntFlag):
@@ -203,6 +206,7 @@ class Tag(IntEnum):
     REPLAYS_REJECTED = 0x0317
     WIFI_RSSI = 0x0318
     FREE_HEAP = 0x0319
+    RELEASE = 0x0401
     FAILSAFE = 0x0801
 
 
@@ -245,6 +249,7 @@ _SPECS: dict[int, _Spec] = {
     Tag.CLIENTS: _U8,
     Tag.QUEUE_DEPTH: _Spec("HBB", repeatable=True),
     Tag.WIFI_RSSI: _Spec("b"),
+    Tag.RELEASE: _U8,
     Tag.FAILSAFE: _Spec("HBBB"),
 }
 for _tag in Tag:

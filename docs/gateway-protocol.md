@@ -25,7 +25,7 @@ This protocol adds, on its own UDP port alongside the plain NibeGW ports, which 
 6. **a bus path that never waits on the network**: everything the gateway sends is non-blocking, and what it can't send is counted;
 7. **health counters that expose stalls**, not just averages: the longest gap between passes of the gateway's loop, and the pump's NAKs of the gateway's replies;
 8. **optional authentication** with a pre-shared key (§11);
-9. **a fail-safe timeout**, with a key: what a client changed is restored to its original value if the client stops responding, and only where nobody else changed it since (§15).
+9. **a fail-safe timeout**, with a key: what a client changed is restored to its original value if the client stops responding, and only where nobody else is known to have changed it since (§15).
 
 The gateway doesn't parse payloads, with two exceptions: it reads the register number of a `0x6A`, to pair answers (§8), and the fail-safe timeout reads the values of the registers it has entries for, wherever the pump states them: in the answer to anyone's read, and in the `0x68` it sends by itself (§15).
 
@@ -52,7 +52,7 @@ A plain NibeGW gateway takes requests on one UDP port per (address, token), by c
 |---|---|---|---|
 | 0 | 2 | `magic` | `0x54 0x47` ("TG") |
 | 2 | 1 | `ver_major` | incompatible changes; 0 for this version |
-| 3 | 1 | `ver_minor` | informational: the registry revision the sender was built against (§7); 6 here |
+| 3 | 1 | `ver_minor` | informational: the registry revision the sender was built against (§7); 7 here |
 | 4 | 1 | `type` | message type (§6) |
 | 5 | 1 | `flags` | bit 7: authenticated (§11); the others are 0 |
 | 6 | 2 | `body_len` | bytes after the header, not counting the authentication trailer |
@@ -91,7 +91,7 @@ A message body is a **fixed core**, the few fields that message type always has 
 | `0x0100`–`0x01FF` | gateway information: WELCOME |
 | `0x0200`–`0x02FF` | ERROR details |
 | `0x0300`–`0x03FF` | HEALTH values |
-| `0x0400`–`0x04FF` | per-request and per-event options: REQUEST, FATE, ANSWER, FRAME |
+| `0x0400`–`0x04FF` | per-request and per-event options: REQUEST, FATE, ANSWER, FRAME, ARM |
 | `0x0800`–`0x0FFF` | features with parameters, asked for in HELLO and granted in WELCOME |
 | `0x7F00`–`0x7FFF` | implementation-private diagnostics; never critical |
 
@@ -109,7 +109,7 @@ A message body is a **fixed core**, the few fields that message type always has 
 | `0x04` | SUBSCRIBE | none | `SUBSCRIBE`: the new mask |
 | `0x10` | REQUEST | `address` u16, `token` u8, `flags` u8 (bit 0 PRIORITY, bit 1 EXPECT_ANSWER), `ttl_ms` u16 (0: no limit), `answer_timeout_ms` u16 (0: the gateway's default), `frame_len` u8, `frame`: the `C0` reply frame to send on the token | none yet |
 | `0x11` | CANCEL | none; the header `id` names the queued request | none |
-| `0x20` | ARM | `entry` u8, `width` u8 (1, 2 or 4), `register` u16, `expected` u32, `frame_len` u8, `frame`: the `C0 6B` write that restores the register | none yet. §15 |
+| `0x20` | ARM | `entry` u8, `width` u8 (1, 2 or 4), `register` u16, `expected` u32, `frame_len` u8, `frame`: the `C0 6B` write that restores the register | `RELEASE`. §15 |
 | `0x21` | DISARM | `entry` u8 | none yet. §15 |
 | `0x22` | ACK_TRIGGERED | `entry` u8: the TRIGGERED report was read | none yet. §15 |
 
@@ -126,9 +126,9 @@ A message body is a **fixed core**, the few fields that message type always has 
 | `0xB0` | HEALTH | none | the values of §10, one option each |
 | `0xE0` | ERROR | `code` u16 | `ERR_TAG` (the offending option), `ERR_DETAIL`. The header `id` echoes the offending message's |
 
-## 7. Registry, revision 6
+## 7. Registry, revision 7
 
-Revision 2 added `PROTOCOL_SLOTS` and the queue entries reserved for protocol requests (§8). Revision 3 added the fail-safe timeout (§15): `FAILSAFE`, the messages ARM, DISARM, ACK_TRIGGERED, ARMED and TRIGGERED, and `FEATURES` bit 7. Revision 4 reserves `PROTOCOL_SLOTS` entries for each protocol client, rather than for all of them together, so two protocol clients don't push each other's requests out. Revision 5 gives each client of the fail-safe timeout its own entries, timeout and reports, known by `CLIENT_ID`, and has an ARM saved before it is confirmed; it adds the refusals `NO_ROOM` and `NOT_STORED`. Revision 6 adds `FEATURES` bit 8: what the gateway confirms of an entry is stored first, and a restoration is written within 5 seconds of its reading (§15).
+Revision 2 added `PROTOCOL_SLOTS` and the queue entries reserved for protocol requests (§8). Revision 3 added the fail-safe timeout (§15): `FAILSAFE`, the messages ARM, DISARM, ACK_TRIGGERED, ARMED and TRIGGERED, and `FEATURES` bit 7. Revision 4 reserves `PROTOCOL_SLOTS` entries for each protocol client, rather than for all of them together, so two protocol clients don't push each other's requests out. Revision 5 gives each client of the fail-safe timeout its own entries, timeout and reports, known by `CLIENT_ID`, and has an ARM saved before it is confirmed; it adds the refusals `NO_ROOM` and `NOT_STORED`. Revision 6 adds `FEATURES` bit 8: what the gateway confirms of an entry is stored first, and a restoration is written within 5 seconds of its reading (§15). Revision 7 adds entries that only release a block: `RELEASE`, `FEATURES` bit 9 and the outcome `UNVERIFIED`; an ACK_TRIGGERED may be answered with `ARMED` (§15).
 
 ### 7.1 FATE `stage` (u8)
 
@@ -173,7 +173,7 @@ Types are little-endian; "str" is UTF-8; R = repeatable.
 | `0x0102` | `IMPL` | str | WELCOME | e.g. `esphome-nibe`, `thermaestro-gateway` |
 | `0x0103` | `IMPL_VERSION` | str | WELCOME | |
 | `0x0104` | `UPTIME_S` | u32 | WELCOME, HEALTH | |
-| `0x0105` | `FEATURES` | u32 | WELCOME | bit 0 fate, 1 answer pairing, 2 frames, 3 health, 4 priority, 5 ttl, 6 auth (a key is configured and required), 7 fail-safe timeout (§15), 8 confirmed is stored: a loss of power undoes nothing the gateway has confirmed of an entry (§15) |
+| `0x0105` | `FEATURES` | u32 | WELCOME | bit 0 fate, 1 answer pairing, 2 frames, 3 health, 4 priority, 5 ttl, 6 auth (a key is configured and required), 7 fail-safe timeout (§15), 8 confirmed is stored: a loss of power undoes nothing the gateway has confirmed of an entry (§15), 9 releases: `RELEASE` is known (§15; revision 7) |
 | `0x0106` | `QUEUE_CAP` | u8 | WELCOME | plain requests per (address, token) |
 | `0x0107` | `MAX_CLIENTS` | u8 | WELCOME | |
 | `0x0108` | `ANSWER_TIMEOUT_MS` | u16 | WELCOME | the default |
@@ -184,6 +184,7 @@ Types are little-endian; "str" is UTF-8; R = repeatable.
 | `0x0200` | `ERR_TAG` | u16 | ERROR | the option that caused it |
 | `0x0201` | `ERR_DETAIL` | str | ERROR | human-readable |
 | `0x0301`–`0x0319` | HEALTH values | §10 | HEALTH | |
+| `0x0401` | `RELEASE` | u8 | ARM | 1: `expected` blocks something, and `frame` only releases that (§15; revision 7). Sent as critical, so that a gateway that doesn't know it refuses the ARM |
 | `0x0801` | `FAILSAFE` | u16 `failsafe_s`, u8 `entries`, u8 `armed`, u8 `triggered` | HELLO; WELCOME | §15. In HELLO, `armed` and `triggered` are 0 |
 | `0x0802` | | | | reserved for a future feature |
 
@@ -199,9 +200,9 @@ Lease 120 s (granted between 10 and 600), health interval 10 s (1 to 3600), answ
 
 ### 7.10 The fail-safe timeout's codes
 
-ARMED `result` (u8): 1 `ARMED`, 2 `DISARMED` (also the answer to ACK_TRIGGERED), 3 `REFUSED`. Its `detail` for a refusal (u16): 1 `NOT_GRANTED` (the session wasn't granted the fail-safe timeout), 2 `NO_SUCH_ENTRY` (past the entries granted), 3 `INVALID_FRAME` (not a valid `C0 6B` write of 6 data bytes), 4 `REGISTER_MISMATCH` (the frame writes another register), 5 `BAD_WIDTH`, 6 `TRIGGERED` (the entry is being triggered, or its outcome isn't acknowledged yet), 7 `NO_ROOM` (the gateway holds entries or reports for as many other clients as it can), 8 `NOT_STORED` (the entry couldn't be saved, so it isn't armed).
+ARMED `result` (u8): 1 `ARMED`, 2 `DISARMED`, 3 `REFUSED`. ACK_TRIGGERED is answered with `DISARMED`, or with `ARMED` where the entry is armed yet (§15). Its `detail` for a refusal (u16): 1 `NOT_GRANTED` (the session wasn't granted the fail-safe timeout), 2 `NO_SUCH_ENTRY` (past the entries granted), 3 `INVALID_FRAME` (not a valid `C0 6B` write of 6 data bytes), 4 `REGISTER_MISMATCH` (the frame writes another register), 5 `BAD_WIDTH`, 6 `TRIGGERED` (the entry is being triggered, or its outcome isn't acknowledged yet), 7 `NO_ROOM` (the gateway holds entries or reports for as many other clients as it can), 8 `NOT_STORED` (the entry couldn't be saved, so it isn't armed).
 
-TRIGGERED `outcome` (u8): 1 `RESTORED` (the pump's `0x6C` was 1), 2 `REFUSED` (it was 0), 3 `SKIPPED` (the register no longer held `expected`; `read` is what it held), 4 `NO_ANSWER` (the read or the write got no answer, an ambiguous one, or was dropped; or the register held `expected`, and it isn't known to be the client's, §15).
+TRIGGERED `outcome` (u8): 1 `RESTORED` (the pump's `0x6C` was 1), 2 `REFUSED` (it was 0), 3 `SKIPPED` (the register no longer held `expected`; `read` is what it held), 4 `NO_ANSWER` (the read or the write got no answer, an ambiguous one, or was dropped; or the register held `expected`, and it isn't known to be the client's, §15), 5 `UNVERIFIED` (only for an entry with `RELEASE`: the pump has taken the write, and the register hasn't been read as released; the entry is armed yet).
 
 ## 8. A request's life, and pairing answers
 
@@ -348,7 +349,7 @@ A Nibe pump keeps every setting written to it; nothing in it expires. A client t
 
 **Granted only with a key, to a client that says who it is.** A client asks for it in HELLO with `FAILSAFE` (the timeout in seconds, and how many entries it wants) and `CLIENT_ID`: 16 random bytes it made once and stores, so that each of its sessions, after a restart or from another address, is the same client. A gateway with a key grants it to an authenticated session in WELCOME, possibly with a shorter or longer timeout (300 to 7200 s) and fewer entries (at most 16). In WELCOME, `armed` and `triggered` say how many of that client's entries the gateway holds armed, and how many have been triggered without the client having acknowledged them. Without a key, a gateway never grants it: anyone could arm writes. Without `CLIENT_ID`, a gateway of revision 5 doesn't grant it.
 
-**Each client its own.** A client's entries are its own: entry 0 of one client is not entry 0 of another, and ARM, DISARM and ACK_TRIGGERED from a session touch only the entries of its client. Its timeout is its own: another client's traffic doesn't keep its entries from being triggered. Its reports are its own: they go only to its sessions, and only it can acknowledge them. A gateway holds entries or reports for at most 4 clients; a client whose entry is being triggered keeps its place, and a client is forgotten once it has nothing armed, nothing being triggered and no report waiting. A fifth is granted no fail-safe timeout while four hold some, and an ARM that would make a fifth is refused with `NO_ROOM`. A report no session of its client acknowledges within 30 days is dropped, so a client that never comes back doesn't hold a place for good.
+**Each client its own.** A client's entries are its own: entry 0 of one client is not entry 0 of another, and ARM, DISARM and ACK_TRIGGERED from a session touch only the entries of its client. Its timeout is its own: another client's traffic doesn't keep its entries from being triggered. Its reports are its own: they go only to its sessions, and only it can acknowledge them. A gateway holds entries or reports for at most 4 clients; a client whose entry is being triggered keeps its place, and a client is forgotten once it has nothing armed, nothing being triggered and no report waiting. A fifth is granted no fail-safe timeout while four hold some, and an ARM that would make a fifth is refused with `NO_ROOM`. A report no session of its client acknowledges within 30 days is dropped, so a client that never comes back doesn't hold a place for good; but not one of an entry that is armed yet.
 
 **Arming.** Before the client writes a value it will want restored, it sends ARM:
 - `entry`, a number below the entries granted, of its choosing;
@@ -373,6 +374,7 @@ A second ARM for an entry replaces the first. DISARM drops an entry: the client 
 - A write counts as soon as the pump may have taken it. Every write to that register counts: another client's, a plain program's, and the gateway's own.
 - One that the pump answered with a refusal has set nothing, and what was so before it stands. Where two writes overlap, so that which one was refused isn't certain, neither is taken to be the client's.
 - An entry armed again with the same `register`, `width` and `expected` keeps what the gateway knows of it. Any other starts with nothing known. **So a client arms an entry before it writes the value.** One armed after its value was written, or again at a gateway that lost its entries, isn't restored: it comes back as `NO_ANSWER`.
+- **It counts until the pump is handed the write.** Whatever ends it while the gateway's own write waits for its token withdraws that write, and the register is read again.
 - It is stored with the entry as soon as it changes. If that fails it is tried again every 10 seconds. A gateway that loses power before it has stored it knows only what was so before.
 
 - **It heeds what the pump says.** If the pump states another value for the register than `expected`, after the client's write was over, the client's value is there no more, whoever asked. The same number found later isn't the client's. The gateway stores that before it passes the value on. If that fails, it passes the value on all the same, and tries again every 10 seconds: one that loses power before that has worked has forgotten it. A read counts by when it was asked, not by when it was answered. A value the pump sends by itself counts as up to 2 seconds old.
@@ -381,11 +383,32 @@ What this can't tell apart is the same number set at the pump's own display afte
 
 **The write follows its reading within 5 seconds,** counted from when the pump is handed the read request to when it is handed the write. If no write token comes in time, the gateway drops the write and reads again. It also reads again if another write to the register, or to one beside it, passes through the gateway in between, or is still unanswered. After a minute of that it gives up (`NO_ANSWER`), with nothing written. What it can't see is a change at the pump's own display in those seconds: that is written over.
 
-Each entry is triggered once, and then holds an outcome (§7.10) instead of being armed. A register that already holds what `frame` writes (a triggering before a restart wrote it, or someone restored it) counts as `RESTORED`, and isn't written again. A session of that client that starts meanwhile stops the triggering of its entries after the one under way; the rest stay armed. There is no read-back after the write: accepted isn't applied (§2), so the client reads the register when it returns.
+Each entry is triggered once, and then holds an outcome (§7.10) instead of being armed. One that only releases a block is another matter (below). A register that already holds what `frame` writes (a triggering before a restart wrote it, or someone restored it) counts as `RESTORED`, and isn't written again. A client that is heard meanwhile stops the triggering of its entries after the one under way; the rest stay armed. There is no read-back after the write: accepted isn't applied (§2), so the client reads the register when it returns.
 
-**Coming back.** After a WELCOME that grants the fail-safe timeout, the gateway sends one TRIGGERED for each of the client's entries that has been triggered since it last acknowledged it: `outcome`, the `register`, `read` (the value found), and `triggered_us`, the gateway's clock when it was triggered (0 when that was before the gateway restarted). An entry whose triggering finishes after that (the one under way as the session started) is reported at once to that client's sessions, as is any that is triggered while one lingers. The client answers each with ACK_TRIGGERED once it has taken it in. Until then, every later WELCOME reports it again.
+**An entry that only releases a block.** Some changes keep something from running, such as hot-water charges, and do harm if they stay. With the option `RELEASE` = 1, an ARM says that `expected` is such a block, and that `frame` only releases it. A gateway that sets `FEATURES` bit 9 treats that entry so:
+- **It also releases a block of which it can't tell whose it is by now.** Once the pump has accepted the client's own write of `expected`, the gateway releases that value wherever it finds it, whoever wrote last, until the pump states another value for the register. So the very same block, set by someone else before the next reading, is released too.
+- **It takes no answer for a release.** Whatever the pump says to the write, the gateway reads the register again, and tries again until that holds something else.
+- **One attempt at a time.** An attempt is a reading and at most one write. The next comes after 5 seconds, then after twice as long each time, at most 15 minutes, and behind the entries that wait. So a register that never answers keeps the others waiting for one attempt, never for good. There is no last attempt.
+- **Its outcome** is `RESTORED` once the register is read to hold what `frame` writes, and `SKIPPED` if it holds another value. If it holds `expected`, the client wasn't the last to write it, and the pump was never heard to accept it from the client, the outcome is `NO_ANSWER`, with nothing written.
+
+A block stays if the gateway never heard the pump accept it and something else was written to the register since; if the gateway lost power just as the block was activated; and if it lost what it had stored.
+
+Without `RELEASE`, or with 0, an entry is as described before this. A client sends the option as critical (§5), and never writes a block on an ARM that wasn't confirmed: a gateway that doesn't know the option refuses the message.
+
+**Handing a block back.** Neither side takes for granted that the other has stopped.
+1. **What ends the gateway's turn** is any authenticated message of a session of that client, a HELLO included. From then on it begins nothing for that client's entries. A reading or a write of a block's that the pump hasn't taken yet is withdrawn at once, and the entry is armed as before.
+2. **A write that the pump has taken** can't be withdrawn. Until it is answered, or given up on, the entry counts neither as `armed` nor as `triggered` in WELCOME, and ARM, DISARM and ACK_TRIGGERED for it are refused with `TRIGGERED`.
+3. **Then the gateway reports it:** `UNVERIFIED`, as nothing has read the register since. The same report comes after a WELCOME if any earlier attempt wrote, and the register was never read as released.
+4. **The client's turn begins** with the answer to its ACK_TRIGGERED. Until then it sends no write to that register, whatever it is for. Where WELCOME counts fewer entries than the client has armed, it waits for the report of the one that is missing.
+5. **The entry stays armed** through all of this: the answer to that ACK_TRIGGERED is `ARMED`. If the client is gone again for its timeout, the gateway goes on, whether the report was acknowledged or not.
+
+What is written is stored as a report as the pump takes it, so a gateway that loses power then still reports it.
+
+**Coming back.** After a WELCOME that grants the fail-safe timeout, the gateway sends one TRIGGERED for each of the client's entries that has been triggered since it last acknowledged it: `outcome`, the `register`, `read` (the value found), and `triggered_us`, the gateway's clock when it was triggered (0 when that was before the gateway restarted). An entry whose triggering finishes after that (the one under way as the session started) is reported at once to that client's sessions, as is any that is triggered while one lingers. The client answers each with ACK_TRIGGERED once it has taken it in. Until then, every later WELCOME reports it again. The answer says whether the entry is armed: `ARMED` for a block that wasn't read as released, and for an entry whose outcome the gateway lost with its power before it had stored it. A client that is told so disarms it, or arms it anew, as it sees fit.
 
 **Through a restart of the gateway.** A gateway may keep each client's armed entries and unacknowledged outcomes through a restart. `thermaestro-gateway` stores them in the file given with `--state-file`: whatever it confirms, before it does, and an entry that is triggered at once. An outcome that couldn't be saved is tried again every 10 seconds. Without a state file it offers no fail-safe timeout (no `FEATURES` bit 7, no `FAILSAFE` in WELCOME), since an entry confirmed as armed would be lost in a restart. An entry being triggered is saved as still armed until its outcome is stored, so a restart in the middle of a triggering triggers it again. After a restart, each client's timeout counts from the boot. `thermaestro-gateway` refuses to start with a state file in another form than the one it writes (another revision's, keys renamed since, or a field of the wrong kind) or holding what it couldn't have written (a timeout, entry number, register or value out of the range it grants or sends, or an entry an ARM would have been refused), saying what differs, and takes nothing from it in part, rather than start holding nothing: what the file holds may still be to restore or to report, so it is converted, or removed once nothing in it is needed. A state file that can't be read is logged and tried again (see "A failed save", above). One that isn't JSON at all is lost: that is logged, and the gateway starts holding nothing.
+
+**While what is stored can't be read,** the gateway doesn't know its entries, but it remembers what passes: which registers were written, and what the pump said they held. Once it can read them, each entry is told that before anything is triggered, just as if it had been there all along. What clients ask for meanwhile never puts off the next try.
 
 **What it doesn't cover.** A plain NibeGW gateway has no fail-safe timeout. A gateway that loses power with the pump comes back with it, and the client's own start (§13) then restores things as it would. The fail-safe timeout writes only what a client armed, and only to the register named in its frame.
 

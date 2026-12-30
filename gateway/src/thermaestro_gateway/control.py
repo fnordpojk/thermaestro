@@ -246,7 +246,7 @@ class Control:
             BASE_FEATURES
             | (p.Feature.AUTH if s.psk else 0)
             | (
-                p.Feature.FAILSAFE | p.Feature.CONFIRMED_IS_STORED
+                p.Feature.FAILSAFE | p.Feature.CONFIRMED_IS_STORED | p.Feature.RELEASES
                 if self.failsafe is not None
                 else 0
             )

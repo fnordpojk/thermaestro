@@ -555,6 +555,8 @@ ENTRY = {
     "expected": SET,
     "frame": nibe.write_request(OFFSET, FOUND).hex(),
     "wrote": True,
+    "release": False,
+    "activated": False,
 }
 REPORT = {"entry": 1, "outcome": int(p.TriggeredOutcome.RESTORED), "register": OFFSET, "read": SET}
 
@@ -719,6 +721,8 @@ def test_a_state_file_at_the_edges_is_loaded_and_its_reports_sent(tmp_path: Path
                 "expected": most,
                 "frame": nibe.write_request(top, 0).hex(),
                 "wrote": False,
+                "release": True,
+                "activated": True,
             }
         ],
         "triggered": [{**REPORT, "entry": 0, "register": 0, "read": 0}],

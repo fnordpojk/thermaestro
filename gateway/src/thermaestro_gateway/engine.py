@@ -46,8 +46,10 @@ class Passed(Enum):
     """The pump took it, or may have."""
     REFUSED = "refused"
     """It answered that it didn't carry it out."""
+    ACCEPTED = "accepted"
+    """It answered that it did."""
     OVER = "over"
-    """It answered, or was given up on, or which write it answered isn't certain."""
+    """It was given up on, or which write the pump answered isn't certain."""
 
 
 @dataclass(eq=False, slots=True)
@@ -255,8 +257,11 @@ class Engine:
         elif telegram.command == nibe.WRITE_ANSWER and self._writes:
             ambiguous = len(self._writes) > 1
             written = self._writes.popleft()
-            refused = not ambiguous and telegram.payload[:1] not in (b"", b"\x01")
-            self._wrote(written, Passed.REFUSED if refused else Passed.OVER, now)
+            if ambiguous or not telegram.payload:
+                self._wrote(written, Passed.OVER, now)
+            else:
+                accepted = telegram.payload[0] == 1
+                self._wrote(written, Passed.ACCEPTED if accepted else Passed.REFUSED, now)
             if written.client is not None and written.expect_answer:
                 if ambiguous:
                     self.stats.ambiguous_answers += 1

@@ -176,12 +176,13 @@ def nibe_vectors() -> dict[str, Any]:
 # --- The Thermaestro gateway protocol (docs/gateway-protocol.md) ---------------------------------
 
 VER_MAJOR = 0
-VER_MINOR = 6
+VER_MINOR = 7
 CRITICAL = 0x8000
 
 HELLO, KEEPALIVE, BYE, SUBSCRIBE, REQUEST, CANCEL = 0x01, 0x02, 0x03, 0x04, 0x10, 0x11
 WELCOME, FATE, ANSWER, FRAME, HEALTH, ERROR = 0x81, 0x90, 0x91, 0xA0, 0xB0, 0xE0
 ARM, DISARM, ACK_TRIGGERED, ARMED, TRIGGERED = 0x20, 0x21, 0x22, 0x92, 0x93
+RELEASE = 0x0401
 FAILSAFE = 0x0801
 CLIENT_ID = 0x0006
 CLIENT = bytes(range(0xC0, 0xD0))
@@ -269,6 +270,8 @@ def gw_vectors() -> dict[str, Any]:
     # The fail-safe timeout: the offset 47011 set to -2, to be put back to -4 (0xFFFC as the 4 bytes
     # of a write) if Thermaestro goes offline.
     restore_47011 = reply(0x6B, struct.pack("<HI", 47011, 0xFFFC))
+    # A block: the start temperature 47044 set to 15.0 °C, to be released to 45.0 °C.
+    release_47044 = reply(0x6B, struct.pack("<HI", 47044, 450))
 
     messages = [
         described(
@@ -460,7 +463,7 @@ def gw_vectors() -> dict[str, Any]:
             {"ver_major": 0, "ver_minor": VER_MINOR},
             struct.pack("<BB", 0, VER_MINOR),
             [
-                (0x0105, struct.pack("<I", 0b11111111)),
+                (0x0105, struct.pack("<I", 0b11_1111_1111)),
                 (FAILSAFE, struct.pack("<HBBB", 900, 16, 2, 1)),
             ],
             msg_id=4,
@@ -479,6 +482,20 @@ def gw_vectors() -> dict[str, Any]:
             struct.pack("<BBHIB", 0, 2, 47011, 0xFFFE, len(restore_47011)) + restore_47011,
             [],
             msg_id=50,
+        ),
+        described(
+            "ARM entry 3: 47044, 2 bytes, expected 15.0 °C, only to be released, to 45.0 °C",
+            ARM,
+            {
+                "entry": 3,
+                "width": 2,
+                "register": 47044,
+                "expected": 150,
+                "frame": release_47044.hex(),
+            },
+            struct.pack("<BBHIB", 3, 2, 47044, 150, len(release_47044)) + release_47044,
+            [(RELEASE | CRITICAL, b"\x01")],
+            msg_id=56,
         ),
         described("DISARM entry 0", DISARM, {"entry": 0}, struct.pack("<B", 0), [], msg_id=51),
         described(
@@ -548,6 +565,21 @@ def gw_vectors() -> dict[str, Any]:
             [],
             msg_id=0,
             gw_time_us=12_000,
+        ),
+        described(
+            "TRIGGERED: entry 3 written, and not read as released",
+            TRIGGERED,
+            {
+                "entry": 3,
+                "outcome": 5,
+                "register": 47044,
+                "read": 150,
+                "triggered_us": 961_000_000,
+            },
+            struct.pack("<BBHIQ", 3, 5, 47044, 150, 961_000_000),
+            [],
+            msg_id=0,
+            gw_time_us=990_000_100,
         ),
         described(
             "ERROR: unsupported option",
@@ -633,6 +665,16 @@ def gw_vectors() -> dict[str, Any]:
             "name": "ARM frame_len runs past the body",
             "hex": message(
                 ARM, struct.pack("<BBHIB", 0, 2, 47011, 0, 12) + restore_47011, [], 1
+            ).hex(),
+            "error": "malformed",
+        },
+        {
+            "name": "RELEASE option with the wrong length",
+            "hex": message(
+                ARM,
+                struct.pack("<BBHIB", 3, 2, 47044, 150, len(release_47044)) + release_47044,
+                [(RELEASE | CRITICAL, b"\x01\x00")],
+                1,
             ).hex(),
             "error": "malformed",
         },

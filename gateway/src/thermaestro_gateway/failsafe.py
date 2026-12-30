@@ -14,7 +14,22 @@ have got to send it, or have restored the register since, and someone chosen the
 entry remembers whether the last write to its register that passed through the gateway was its
 client's, of its value. Where it wasn't, the entry is reported as `NO_ANSWER`, with nothing
 written: whose the value is, the client has to find out. The same where the pump has said since
-that the register held another value: read by anyone, or pushed.
+that the register held another value: read by anyone, or pushed. That holds until the pump is
+handed the write: one that waits is withdrawn.
+
+**An entry that only releases a block** (`Entry.release`) is another matter: left there, a block
+does harm. The gateway releases one that the pump has accepted from its client, until the pump says
+that the register held another value, though it can't tell whose it is by now. It takes no answer of
+the pump's for it: it reads what came of it, and tries again, ever less often, until the register
+holds something else. One attempt at a time, each in its turn, so that a register that never answers
+keeps no other waiting for long.
+
+**It is the client's again once a session of the client is heard.** From then on nothing is written:
+what the pump hasn't taken is withdrawn. Where it has taken the write, that can't be stopped: until
+it is over, the entry is counted neither as armed nor as reported, and can't be armed, disarmed or
+acknowledged. If anything was written and not read as released, the entry has a report
+(`UNVERIFIED`), and is the client's once it has acknowledged that; the entry is armed all the while,
+and if the client is gone again the gateway goes on.
 
 It is a client of the engine like any other: its reads and writes wait in the same
 queues, and a write waits for the one in flight. It is sent only within `WITHIN_US` of the
@@ -49,7 +64,9 @@ SILENCE_S = (300, 900, 7200)  # minimum, default, maximum
 SAVE_EVERY_US = 600_000_000
 """How often what nobody waits for is saved, at most."""
 SAVE_AGAIN_US = 10_000_000
-"""How soon after it couldn't be saved it is tried again."""
+"""How soon after it couldn't be saved it is tried again, or read again after it couldn't be."""
+RELEASE_AGAIN_US = (5_000_000, 900_000_000)
+"""How soon a block is looked at again: at first, and at most. Twice as long after each time."""
 REPORT_KEPT_US = 30 * 24 * 3600 * 1_000_000
 """A report no session of its client acknowledges is dropped after this long."""
 TRIGGER_US = 60_000_000
@@ -89,7 +106,48 @@ class Entry:
     under_way: int = field(default=0, compare=False)
     """Writes to its register that the pump may have taken, and hasn't answered."""
     over_us: int = field(default=0, compare=False)
-    """When the last one was over: what the pump looked at before that may be from before it."""
+    """When the last one that may have set something was over: what the pump looked at before that
+    may be from before it."""
+    release: bool = False
+    """It blocks something, and to restore it only releases that."""
+    activated: bool = field(default=False, compare=False)
+    """Of a block: the pump has accepted its client's write of this value, and has said of no other
+    value that it was there since."""
+    activated_us: int = field(default=0, compare=False)
+    tries: int = field(default=0, compare=False)
+    """How often it has been tried to release it since its client was heard."""
+    next_us: int = field(default=0, compare=False)
+    """Not before this, again."""
+
+    @property
+    def may_write(self) -> bool:
+        """What is there, if it is this value, is to be restored."""
+        return self.wrote or (self.release and self.activated)
+
+
+@dataclass(slots=True)
+class Meanwhile:
+    """What was learned of a register while it couldn't be read what entries there are."""
+
+    value: int = 0
+    size: int = 0
+    """The first value the pump said it held, and its bytes. 0: none."""
+    differs: int = 0
+    """The bits in which any other that it said differed from that."""
+    passed: bool = False
+    """A write to it has passed, and wasn't refused."""
+    under_way: int = 0
+    over_us: int = 0
+
+    def said(self, value: bytes) -> None:
+        held, size = int.from_bytes(value, "little"), min(self.size, len(value))
+        self.differs |= (held ^ self.value) & _mask(size)
+        if len(value) > self.size:
+            self.value, self.size = held, len(value)
+
+    def another_than(self, entry: "Entry") -> bool:
+        size = min(self.size, entry.width)
+        return bool(((self.value ^ entry.expected) | self.differs) & _mask(size))
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,7 +179,9 @@ CLIENT_ID_BYTES = 16
 """The size of the CLIENT_ID option a client says who it is with."""
 U16, U32 = 0xFFFF, 0xFFFF_FFFF
 CLIENT_KEYS = frozenset({"id", "failsafe_s", "armed", "triggered"})
-ENTRY_KEYS = frozenset({"number", "width", "register", "expected", "frame", "wrote"})
+ENTRY_KEYS = frozenset(
+    {"number", "width", "register", "expected", "frame", "wrote", "release", "activated"}
+)
 OUTCOME_KEYS = frozenset({"entry", "outcome", "register", "read"})
 
 
@@ -181,7 +241,6 @@ class FailsafeTimeout:
         engine.on_write = self._passed
         engine.on_value = self._seen
         self.clients: dict[bytes, Client] = {}
-        self._triggering: set[bytes] = set()
         self._queue: list[tuple[bytes, Entry]] = []
         self._current: tuple[bytes, Entry] | None = None
         self._pending: tuple[int, str] | None = None
@@ -199,11 +258,14 @@ class FailsafeTimeout:
         """The file may differ from what is held here."""
         self._failed = False
         """The latest save did."""
-        self._saved_us = now_us
+        self._saved_us = self._read_us = now_us
+        self._started_us = now_us
         self._disk: str | None = None
         """What the file is known to have, through a loss of power too. None: that isn't known."""
         self._unread = False
         """There is a file, and it couldn't be read. It isn't written over: it is tried again."""
+        self._meanwhile = dict[int, Meanwhile]()
+        """What was learned since then, by register: the entries are to be told of it."""
         if state is not None:
             self._load(state, now_us)
 
@@ -239,22 +301,48 @@ class FailsafeTimeout:
         return seconds, min(max(asked_entries, 0), ENTRIES)
 
     def counts(self, client: bytes) -> tuple[int, int]:
-        """What the gateway holds for `client`: entries armed, and reports not acknowledged."""
+        """What the gateway holds for `client`: entries armed, and reports not acknowledged. One
+        that has both is counted as reported, and one being triggered as neither."""
         known = self.clients.get(client)
-        return (len(known.armed), len(known.triggered)) if known is not None else (0, 0)
+        if known is None:
+            return 0, 0
+        return len(known.armed.keys() - known.triggered.keys()), len(self._told(client, known))
+
+    def _told(self, client: bytes, known: Client) -> list[Outcome]:
+        """The reports it is to know of: not of an entry being triggered, whose outcome is open."""
+        current = self._current
+        busy = current[1].number if current is not None and current[0] == client else None
+        return [o for n, o in sorted(known.triggered.items()) if n != busy]
 
     def heard(self, client: bytes, now_us: int) -> None:
-        """A session of `client` spoke: its timeout starts again, and a triggering of its
-        entries under way stops after the entry being triggered."""
+        """A session of `client` spoke: its timeout starts again, and its entries are its own to
+        restore. No more of them is triggered, nor one again. One being triggered now is finished,
+        unless it is a block, and the pump hasn't taken its release."""
         known = self.clients.get(client)
         if known is None:
             return
         known.heard_us = now_us
-        if client in self._triggering:
-            left = [e for c, e in self._queue if c == client]
+        self._hand_over(client, known, now_us)
+        left = [e for c, e in self._queue if c == client]
+        if left:
             log.info("fail-safe timeout: the client is back, %d entries left armed", len(left))
-            self._triggering.discard(client)
             self._queue = [(c, e) for c, e in self._queue if c != client]
+        for number, entry in known.armed.items():
+            if entry.tries:
+                known.armed[number] = replace(entry, tries=0, next_us=0)
+
+    def _hand_over(self, client: bytes, known: Client, now_us: int) -> None:
+        if self._current is None or self._pending is None:
+            return
+        whose, entry = self._current
+        if whose != client or not entry.release:
+            return
+        request, step = self._pending
+        withdrawn = self._engine.cancel(self, request, now_us)
+        if step == "write" and not withdrawn:
+            return  # the pump has it
+        self._current = self._pending = None
+        known.armed[entry.number] = replace(entry, tries=0, next_us=0)
 
     def arm(self, client: bytes, msg: p.Arm, entries: int, failsafe_s: int, now_us: int) -> p.Armed:
         """`entries` and `failsafe_s` as granted to the session."""
@@ -267,10 +355,12 @@ class FailsafeTimeout:
         if known is None:  # it held nothing, and was forgotten while its session lasted
             known = self.clients[client] = Client(failsafe_s * 1_000_000, now_us)
         before = known.armed.get(msg.entry)
-        entry = Entry(msg.entry, msg.width, msg.register, msg.expected, msg.frame)
-        if before is not None and replace(before, frame=msg.frame) == entry:
+        asked = p.find(msg.options, p.Tag.RELEASE)
+        release = asked is not None and bool(asked.as_int())
+        entry = Entry(msg.entry, msg.width, msg.register, msg.expected, msg.frame, release=release)
+        if before is not None and replace(before, frame=msg.frame, release=release) == entry:
             # The same value again, in a new session or to restore another: who wrote it stands.
-            entry = replace(before, frame=msg.frame)
+            entry = replace(before, frame=msg.frame, release=release)
         known.armed[msg.entry] = entry
         # Saved before it is confirmed: a client sent "armed" may stop, and a reboot of the
         # gateway after that must still trigger it.
@@ -301,19 +391,27 @@ class FailsafeTimeout:
         known = self.clients.get(client)
         if known is not None and entry in known.triggered:
             return p.ArmRefusal.TRIGGERED
+        return p.ArmRefusal.TRIGGERED if self._being_triggered(client, entry) else None
+
+    def _being_triggered(self, client: bytes, entry: int) -> bool:
         current = self._current
-        if current is not None and current[0] == client and current[1].number == entry:
-            return p.ArmRefusal.TRIGGERED
-        return None
+        return current is not None and current[0] == client and current[1].number == entry
 
     def ack_triggered(self, client: bytes, entry: int, msg_id: int, now_us: int) -> p.Armed:
+        """The answer says whether the entry is armed: a block that wasn't read as released, or one
+        whose report was lost with the power before it was stored."""
+        if self._being_triggered(client, entry):
+            refusal = p.ArmRefusal.TRIGGERED
+            return p.Armed(entry=entry, result=p.ArmResult.REFUSED, detail=refusal, id=msg_id)
         known = self.clients.get(client)
         before = known.triggered.pop(entry, None) if known is not None else None
         if not self.established and not self.save(now_us):
             if known is not None and before is not None:
                 known.triggered[entry] = before
             return _not_stored(entry, msg_id)
-        return p.Armed(entry=entry, result=p.ArmResult.DISARMED, id=msg_id)
+        armed = known is not None and entry in known.armed
+        result = p.ArmResult.ARMED if armed else p.ArmResult.DISARMED
+        return p.Armed(entry=entry, result=result, id=msg_id)
 
     def stop(self, now_us: int) -> None:
         """The gateway is stopping: an entry being triggered is armed again, and what is
@@ -325,7 +423,6 @@ class FailsafeTimeout:
                 known.armed.setdefault(entry.number, entry)
         self._current = None
         self._pending = None
-        self._triggering = set()
         self._queue = []
         self.save(now_us)
 
@@ -333,7 +430,7 @@ class FailsafeTimeout:
         known = self.clients.get(client)
         if known is None:
             return []
-        return [_report(o, now_us) for o in sorted(known.triggered.values(), key=lambda o: o.entry)]
+        return [_report(o, now_us) for o in self._told(client, known)]
 
     def just_triggered(self, now_us: int) -> list[tuple[bytes, p.Triggered]]:
         """The entries that triggered since this was last asked, each with its client: sent
@@ -375,24 +472,28 @@ class FailsafeTimeout:
     def tick(self, now_us: int) -> None:
         for client in sorted(self.clients):
             known = self.clients[client]
-            if (
-                client not in self._triggering
-                and known.armed
-                and now_us - known.heard_us >= known.failsafe_us
-            ):
+            if now_us - known.heard_us < known.failsafe_us:
+                continue
+            waiting = {e.number for c, e in self._queue if c == client}
+            due = [
+                e
+                for n, e in sorted(known.armed.items())
+                if n not in waiting and now_us >= e.next_us
+            ]
+            if any(not e.tries for e in due):
                 log.warning(
                     "fail-safe timeout: a client offline for %d s, restoring %d",
                     known.failsafe_us // 10**6,
-                    len(known.armed),
+                    len(due),
                 )
-                self._triggering.add(client)
-                self._queue += [(client, known.armed[n]) for n in sorted(known.armed)]
+            # Behind those that wait: each has one attempt, and then it is another's turn.
+            self._queue += [(client, e) for e in due]
         if self._current is None:
             self._next(now_us)
         self._forget(now_us)
         every = SAVE_AGAIN_US if self._failed else SAVE_EVERY_US
         if self._unread:
-            if now_us - self._saved_us >= SAVE_AGAIN_US:
+            if now_us - self._read_us >= SAVE_AGAIN_US:
                 self._load_again(now_us)
         elif self._dirty and now_us - self._saved_us >= every:
             self.save(now_us)
@@ -400,15 +501,17 @@ class FailsafeTimeout:
     def _forget(self, now_us: int) -> None:
         """Drop the reports nobody acknowledged in time, then the clients holding nothing
         whose sessions have timed out."""
-        for known in self.clients.values():
+        for client, known in self.clients.items():
             for entry, o in list(known.triggered.items()):
+                if entry in known.armed or self._being_triggered(client, entry):
+                    continue  # that it was written is news as long as it isn't released
                 if now_us - o.stored_us >= REPORT_KEPT_US:
                     log.warning(
                         "fail-safe timeout: entry %d's report was never acknowledged", entry
                     )
                     del known.triggered[entry]
                     self._dirty = True
-        busy = {c for c, _ in self._queue} | self._triggering
+        busy = {c for c, _ in self._queue}
         if self._current is not None:
             busy.add(self._current[0])
         for client in [
@@ -429,24 +532,20 @@ class FailsafeTimeout:
             elif step == "write" and (message.stage, message.detail) in _NOT_IN_TIME:
                 self._read(now_us)
             elif message.stage in (p.Stage.DROPPED, p.Stage.PUMP_NAK):
-                self._done(
-                    Outcome(entry.number, p.TriggeredOutcome.NO_ANSWER, entry.register), now_us
-                )
+                self._unanswered(entry, now_us)
             return
         if message.status != p.AnswerStatus.OK:
-            self._done(Outcome(entry.number, p.TriggeredOutcome.NO_ANSWER, entry.register), now_us)
+            self._unanswered(entry, now_us)
             return
         try:
             payload = nibe.parse_telegram(message.frame).payload
         except nibe.FrameError:
-            self._done(Outcome(entry.number, p.TriggeredOutcome.NO_ANSWER, entry.register), now_us)
+            self._unanswered(entry, now_us)
             return
         if step == "read":
             value = _value(payload, entry.width)
             if value is None or int.from_bytes(payload[:2], "little") != entry.register:
-                self._done(
-                    Outcome(entry.number, p.TriggeredOutcome.NO_ANSWER, entry.register), now_us
-                )
+                self._unanswered(entry, now_us)
             elif value == _restores(entry):
                 # Already restored: a triggering before a restart wrote it, or someone did.
                 self._done(
@@ -460,7 +559,7 @@ class FailsafeTimeout:
                 )
             elif self._disturbed:
                 self._read(now_us)
-            elif not entry.wrote:
+            elif not entry.may_write:
                 log.warning(
                     "fail-safe timeout: %d holds the value of entry %d, which its client wasn't"
                     " the last to write",
@@ -474,6 +573,8 @@ class FailsafeTimeout:
                 self._read(now_us)
             else:
                 self._request(nibe.WRITE_TOKEN, entry.frame, "write", left_us, now_us)
+        elif entry.release:
+            self._again(now_us)  # what came of it, reading it is to say
         else:
             taken = bool(payload) and payload[0] == 1
             outcome = p.TriggeredOutcome.RESTORED if taken else p.TriggeredOutcome.REFUSED
@@ -483,8 +584,6 @@ class FailsafeTimeout:
         while self._queue:
             client, entry = self._queue.pop(0)
             known = self.clients.get(client)
-            if not any(c == client for c, _ in self._queue):
-                self._triggering.discard(client)  # its last entry: once done, it isn't triggering
             if known is None or known.armed.get(entry.number) != entry:
                 continue  # disarmed or armed anew since the triggering began: the client knows best
             self._current = (client, known.armed.pop(entry.number))
@@ -500,7 +599,7 @@ class FailsafeTimeout:
             return
         entry, left_us = self._current[1], self._until_us - now_us
         if left_us < 1000:  # a time to live of 0 would be none at all
-            self._done(Outcome(entry.number, p.TriggeredOutcome.NO_ANSWER, entry.register), now_us)
+            self._unanswered(entry, now_us)
             return
         self._disturbed = False
         self._asked_us = now_us
@@ -510,19 +609,49 @@ class FailsafeTimeout:
         """A write has passed through the gateway, or been answered. If it is another's, to what
         is being restored, the reading may be from before it: read again. A write carries two
         registers' worth, so its neighbors count too."""
-        self._remember(write, passed, now_us)
+        news = write.client is self and passed is Passed.TAKEN and self._now_written(now_us)
+        self._remember(write, passed, now_us, news=news)
         if write.client is self or self._current is None or self._pending is None:
             return
         if abs(write.register - self._current[1].register) > 1:
             return
         self._disturbed = True
-        if self._pending[1] == "write":  # if it waits yet, its fate has it read again
+        self._withdraw()
+
+    def _withdraw(self) -> None:
+        """The write of the entry being triggered, if it waits yet: its fate has it read again."""
+        if self._pending is not None and self._pending[1] == "write":
             self._engine.cancel(self, self._pending[0], 0)
 
-    def _remember(self, write: Queued, passed: Passed, now_us: int) -> None:
-        """Whether each entry for its register has its client's write as the last. Stored at
-        once: a gateway that lost power before that would know what was so before."""
+    def _now_written(self, now_us: int) -> bool:
+        """The pump may have taken the release of a block. Until it is read to have come of it, its
+        client is to know that, whatever becomes of the gateway. False: it is to know already."""
+        if self._current is None or not self._current[1].release:
+            return False
+        client, entry = self._current
+        known = self.clients.get(client)
+        if known is None:
+            return False
+        told = entry.number in known.triggered
+        outcome = p.TriggeredOutcome.UNVERIFIED
+        known.triggered[entry.number] = Outcome(
+            entry.number, outcome, entry.register, entry.expected, now_us, now_us
+        )
+        return not told
+
+    def _remember(self, write: Queued, passed: Passed, now_us: int, *, news: bool) -> None:
+        """Whether each entry for its register has its client's write as the last, and whether that
+        was accepted. Stored at once: a gateway that lost power before that would know what was so
+        before."""
         whose = getattr(write.client, "client", None)
+        if self._unread:
+            since = self._meanwhile.setdefault(write.register, Meanwhile())
+            if passed is Passed.TAKEN:
+                since.under_way += 1
+            else:
+                since.under_way = max(0, since.under_way - 1)
+                if passed is not Passed.REFUSED:
+                    since.passed, since.over_us = True, now_us
 
         def now(client: bytes, entry: Entry) -> Entry:
             if entry.register != write.register:
@@ -535,24 +664,33 @@ class FailsafeTimeout:
                     return replace(
                         entry, wrote=its, wrote_before=entry.wrote, under_way=entry.under_way + 1
                     )
-                case Passed.REFUSED:  # it has set nothing
-                    entry = replace(entry, wrote=entry.wrote_before)
-                case Passed.OVER:
-                    entry = replace(entry, wrote_before=False)
-            return replace(entry, under_way=max(0, entry.under_way - 1), over_us=now_us)
+                case Passed.REFUSED:  # it has set nothing: what was so before is so yet
+                    under_way = max(0, entry.under_way - 1)
+                    return replace(entry, wrote=entry.wrote_before, under_way=under_way)
+                case Passed.ACCEPTED if entry.release and entry.wrote:
+                    # No other is under way, so it is its client's that the pump accepted.
+                    entry = replace(entry, activated=True, activated_us=now_us)
+            under_way = max(0, entry.under_way - 1)
+            return replace(entry, wrote_before=False, under_way=under_way, over_us=now_us)
 
-        self._now_known(now, now_us)
+        self._now_known(now, now_us, news=news)
 
     def _seen(self, register: int, value: bytes, from_us: int, now_us: int) -> None:
         """The pump says that the register holds this, and that it did so at some time since
         `from_us`. If that isn't what a client wrote there before, its value is there no more,
         whatever is found there later. Stored before anyone is told of the reading."""
+        if self._unread and from_us >= self._started_us:
+            self._meanwhile.setdefault(register, Meanwhile()).said(value)
 
         def now(_: bytes, entry: Entry) -> Entry:
             size = min(entry.width, len(value))
-            if entry.register != register or from_us < entry.over_us or size == 0:
+            if entry.register != register or size == 0:
                 return entry
             if (int.from_bytes(value[:size], "little") ^ entry.expected) & _mask(size) == 0:
+                return entry
+            if from_us >= entry.activated_us:
+                entry = replace(entry, activated=False)
+            if from_us < entry.over_us:
                 return entry
             if entry.under_way:  # what is under way may come after it
                 return replace(entry, wrote_before=False)
@@ -560,18 +698,22 @@ class FailsafeTimeout:
 
         self._now_known(now, now_us)
 
-    def _now_known(self, now: Callable[[bytes, Entry], Entry], now_us: int) -> None:
-        """Each entry as it is by what was learned. Stored at once if that is another."""
-        changed = False
+    def _now_known(
+        self, now: Callable[[bytes, Entry], Entry], now_us: int, *, news: bool = False
+    ) -> None:
+        """Each entry as it is by what was learned. Stored at once if that is another. And if the
+        one being triggered isn't to be written by that, no write of it that waits yet is sent."""
         for client, known in self.clients.items():
             for number, entry in known.armed.items():
                 known.armed[number] = now(client, entry)
-                changed |= known.armed[number].wrote != entry.wrote
+                news |= _differ(known.armed[number], entry)
         if self._current is not None:
             client, entry = self._current
             self._current = client, now(client, entry)
-            changed |= self._current[1].wrote != entry.wrote
-        if changed:
+            news |= _differ(self._current[1], entry)
+            if not self._current[1].may_write:
+                self._withdraw()
+        if news:
             self.save(now_us)
 
     def _request(self, token: int, frame: bytes, step: str, ttl_us: int, now_us: int) -> None:
@@ -586,6 +728,30 @@ class FailsafeTimeout:
             id=self._next_id,
         )
         self._submit(self, request, now_us)
+
+    def _unanswered(self, entry: Entry, now_us: int) -> None:
+        if entry.release:
+            self._again(now_us)
+        else:
+            self._done(Outcome(entry.number, p.TriggeredOutcome.NO_ANSWER, entry.register), now_us)
+
+    def _again(self, now_us: int) -> None:
+        """This attempt to release a block is over, and what came of it isn't known. It is armed as
+        before; the next is due in a while, if its client isn't heard until then."""
+        if self._current is None:
+            return
+        client, entry = self._current
+        first, most = RELEASE_AGAIN_US
+        wait = min(first << min(entry.tries, 16), most)
+        known = self.clients.get(client)
+        if known is not None:
+            known.armed[entry.number] = replace(entry, tries=entry.tries + 1, next_us=now_us + wait)
+            report = known.triggered.get(entry.number)
+            if report is not None:
+                self._just_triggered.append((client, report))
+        self._current = None
+        self._pending = None
+        self._next(now_us)
 
     def _done(self, outcome: Outcome, now_us: int) -> None:
         if self._current is None:
@@ -660,6 +826,8 @@ class FailsafeTimeout:
                             "expected": e.expected,
                             "frame": e.frame.hex(),
                             "wrote": e.wrote,
+                            "release": e.release,
+                            "activated": e.activated,
                         }
                         for e in self._stored(client, known)
                     ],
@@ -689,15 +857,42 @@ class FailsafeTimeout:
         return list(armed.values())
 
     def _load_again(self, now_us: int) -> None:
-        """What is there now is what was held as the gateway started."""
+        """What is there now is what was held as the gateway started. What has been learned since is
+        told to each entry before it is gone by."""
         if self._state is None:
             return
-        self._saved_us, self._unread = now_us, False
+        self._read_us, self._unread = now_us, False
         try:
             self._load(self._state, now_us)
         except StateFileError as e:
             log.error("fail-safe timeout: %s", e)
             self._unread = True
+        if self._unread:
+            return
+        news = False
+        for known in self.clients.values():
+            for number, entry in known.armed.items():
+                known.armed[number] = self._caught_up(entry)
+                news |= _differ(known.armed[number], entry)
+        self._meanwhile.clear()
+        if news:
+            self.save(now_us)
+
+    def _caught_up(self, entry: Entry) -> Entry:
+        entry = replace(entry, over_us=self._started_us, activated_us=self._started_us)
+        since = self._meanwhile.get(entry.register)
+        if since is None:
+            return entry
+        another = since.another_than(entry)
+        wrote = entry.wrote and not another and not since.passed
+        return replace(
+            entry,
+            wrote=wrote and not since.under_way,
+            wrote_before=wrote and bool(since.under_way),
+            under_way=since.under_way,
+            over_us=max(since.over_us, self._started_us),
+            activated=entry.activated and not another,
+        )
 
     def _load(self, path: Path, now_us: int) -> None:
         """What the state file holds. One that can't be read now is tried again, and until then
@@ -741,6 +936,9 @@ class FailsafeTimeout:
                     _hex(path, "an armed entry's frame", raw["frame"]),
                     _bool(path, "an armed entry's wrote", raw["wrote"]),
                     over_us=now_us,
+                    release=_bool(path, "an armed entry's release", raw["release"]),
+                    activated=_bool(path, "an armed entry's activated", raw["activated"]),
+                    activated_us=now_us,
                 )
                 arm = p.Arm(
                     entry=entry.number,
@@ -804,6 +1002,11 @@ def _report(o: Outcome, now_us: int) -> p.Triggered:
         triggered_us=o.triggered_us,
         gw_time_us=now_us,
     )
+
+
+def _differ(one: Entry, other: Entry) -> bool:
+    """In what is stored of what is known."""
+    return (one.wrote, one.activated) != (other.wrote, other.activated)
 
 
 def _mask(width: int) -> int:

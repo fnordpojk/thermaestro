@@ -2,6 +2,7 @@
 loss of power leaves (docs/gateway-protocol.md §15). Where it can't tell what its disk has, it
 confirms nothing."""
 
+import dataclasses
 import itertools
 import os
 import tempfile
@@ -14,6 +15,7 @@ from test_failsafe import (
     FOUND,
     LASTING,
     OFFSET,
+    RIG,
     SET,
     THERMAESTRO,
     A,
@@ -25,7 +27,9 @@ from test_failsafe import (
     asking,
     make,
 )
-from test_power_loss import answered, told
+from test_power_loss import answered, takes, told, writes
+from test_seen import reads, says
+from thermaestro_gateway import nibe
 from thermaestro_gateway import protocol as p
 from thermaestro_gateway.control import Control
 from thermaestro_gateway.failsafe import SAVE_AGAIN_US
@@ -344,6 +348,165 @@ def test_what_isnt_readable_at_all_is_lost_and_nothing_is_confirmed_before_it_is
     assert told(Client(make(state), A, 0, asking())) == (0, 0, [])
     assert told(Client(make(state), A, 0, asking())) == (0, 0, [])
     assert state.read_text() != "{not json"
+
+
+# --- What was learned until it could be read ----------------------------------------------
+
+
+def unread(state: Path, m: pytest.MonkeyPatch, *, wrote: bool = True) -> tuple[Control, Pump]:
+    """A gateway that started again, and can't read that it has an entry."""
+    client = Client(make(state), A, 0, asking(300))
+    client.changes(arm(), 1 * S) if wrote else client.send(arm(), 1 * S)
+    unreadable(m)
+    control = make(state)
+    return control, Pump(control, {OFFSET: SET})
+
+
+def readable_again(control: Control, pump: Pump) -> tuple[list[tuple[int, int]], int]:
+    """What it writes once it can read it, and has waited its time; and what is there then."""
+    pump.writes.clear()
+    pump.run(30 * S, 400 * S)
+    assert control.failsafe is not None
+    assert control.failsafe.established
+    return pump.writes, pump.registers[OFFSET]
+
+
+def test_what_it_would_restore_is_restored_where_nothing_was_learned_meanwhile(
+    state: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with monkeypatch.context() as during:
+        control, pump = unread(state, during)
+        says(pump, SET, 5 * S)
+        reads(Client(control, B, 6 * S, client=RIG), 6 * S)
+        pump.cycle(6 * S)
+        says(pump, 7, 7 * S, OFFSET + 1)
+    assert readable_again(control, pump) == ([(OFFSET, FOUND)], FOUND)
+
+
+@pytest.mark.parametrize("width", [1, 2])
+@pytest.mark.parametrize("route", ["pushed", "read"])
+@pytest.mark.parametrize("values", [(3,), (SET, 3), (3, SET), (SET, 3, SET, SET)])
+def test_another_value_said_meanwhile_isnt_forgotten(
+    state: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    values: tuple[int, ...],
+    route: str,
+    width: int,
+) -> None:
+    """Nothing is lost there but the time in which it couldn't be read: the gateway runs on."""
+    with monkeypatch.context() as during:
+        client = Client(make(state), A, 0, asking(300))
+        client.changes(dataclasses.replace(arm(), width=width), 1 * S)
+        unreadable(during)
+        control = make(state)
+        pump = Pump(control, {})
+        other = Client(control, B, 4 * S, client=RIG)
+        for n, value in enumerate(values):
+            pump.registers[OFFSET] = value
+            if route == "pushed":
+                says(pump, value, (5 + n) * S)
+            else:
+                reads(other, (5 + n) * S)
+                pump.cycle((5 + n) * S)
+        pump.registers[OFFSET] = SET
+    assert readable_again(control, pump) == ([], SET)
+
+
+@pytest.mark.parametrize("plain", [False, True])
+@pytest.mark.parametrize("value", [SET, 3])
+def test_nor_is_a_write_that_passed_meanwhile(
+    state: Path, monkeypatch: pytest.MonkeyPatch, value: int, plain: bool
+) -> None:
+    with monkeypatch.context() as during:
+        control, pump = unread(state, during)
+        if plain:
+            frame = nibe.write_request(OFFSET, value)
+            control.engine.submit_plain(nibe.MODBUS40, nibe.WRITE_TOKEN, frame, 5 * S)
+        else:
+            writes(Client(control, B, 5 * S, client=RIG), value, 5 * S)
+        pump.cycle(5 * S)
+        pump.registers[OFFSET] = SET
+    assert readable_again(control, pump) == ([], SET)
+
+
+def test_but_one_the_pump_refused_has_set_nothing(
+    state: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with monkeypatch.context() as during:
+        control, pump = unread(state, during)
+        pump.refuses = True
+        writes(Client(control, B, 5 * S, client=RIG), 3, 5 * S)
+        pump.cycle(5 * S)
+        pump.refuses = False
+    assert readable_again(control, pump) == ([(OFFSET, FOUND)], FOUND)
+
+
+@pytest.mark.parametrize("answer", [b"\x01", b"\x00", None])
+def test_nor_is_one_still_unanswered_as_it_can_be_read(
+    state: Path, monkeypatch: pytest.MonkeyPatch, answer: bytes | None
+) -> None:
+    with monkeypatch.context() as during:
+        control, pump = unread(state, during)
+        control.tick(9 * S)
+        writes(Client(control, B, 9 * S, client=RIG), SET, 9 * S)
+        takes(control, nibe.WRITE_TOKEN, 9 * S)
+    control.tick(12 * S)
+    assert runs(control) == (300, {0}, set())
+    if answer is not None:
+        pump.says(nibe.WRITE_ANSWER, answer, 13 * S)
+    refused = answer == b"\x00"
+    then = ([(OFFSET, FOUND)], FOUND) if refused else ([], SET)
+    assert readable_again(control, pump) == then
+
+
+def test_what_was_learned_meanwhile_is_stored_as_it_can_be_read(
+    state: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with monkeypatch.context() as during:
+        control, pump = unread(state, during)
+        says(pump, 3, 5 * S)
+    control.tick(12 * S)
+    again = make(state)
+    assert readable_again(again, Pump(again, {OFFSET: SET})) == ([], SET)
+
+
+def test_what_the_pump_may_have_looked_at_before_the_gateway_started_says_nothing(
+    state: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It may have lost power with the change just taken."""
+    with monkeypatch.context() as during:
+        control, pump = unread(state, during)
+        says(pump, FOUND, 1 * S)
+    assert readable_again(control, pump) == ([(OFFSET, FOUND)], FOUND)
+
+
+@pytest.mark.parametrize("every", [1, 7, 9])
+@pytest.mark.parametrize("asks", ["for a session", "to disarm", "to acknowledge"])
+def test_no_request_puts_off_reading_it_again(
+    state: Path, monkeypatch: pytest.MonkeyPatch, asks: str, every: int
+) -> None:
+    with monkeypatch.context() as during:
+        control, _ = unread(state, during)
+        for now in range(0, 60, every):
+            _asks(control, asks, now * S)
+    began = 60
+    for now in range(began, 180, every):
+        _asks(control, asks, now * S)
+        if runs(control) is not None:
+            break
+    assert runs(control) == (300, {0}, set())
+    assert now - began <= SAVE_AGAIN_US // S + every
+
+
+def _asks(control: Control, what: str, now: int) -> None:
+    assert control.failsafe is not None
+    if what == "for a session":
+        Client(control, A, now, asking(300))
+    elif what == "to disarm":
+        control.failsafe.disarm(RIG, 0, 1, now)
+    else:
+        control.failsafe.ack_triggered(RIG, 0, 1, now)
+    control.tick(now + 1)
 
 
 # --- In every order -----------------------------------------------------------------------
