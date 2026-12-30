@@ -16,7 +16,8 @@ from settingfake import SettingDevice
 from test_core_executor import BLOCK, OFFSET, Rig, _changed, covered, rig, until
 from test_core_executor_owed import HEATING, LEFT, cancelled, put_mode
 
-from thermaestro.cap.messages import Act, FailsafeTriggered
+from thermaestro.cap import Message, Send
+from thermaestro.cap.messages import Act, FailsafeTriggered, Read
 from thermaestro.core import Executor
 from thermaestro.core.events import Events
 from thermaestro.core.executor import Claim, Result
@@ -169,21 +170,44 @@ async def test_someone_elses_value_before_a_change_lands_isnt_the_last_word(
             assert len(r.device.acts) == 1
 
 
+class TheirsNext(SettingDevice):
+    """Someone writes 0 right after the reading that shows Thermaestro's 2 was taken, and
+    before Thermaestro has it: so always while its request is under way."""
+
+    wrote = False
+
+    async def handle(self, request: Message, send: Send) -> None:
+        async def after_theirs(message: Message) -> None:
+            await self.someone_writes("x.fake.offset", 0, tell=True)
+            await send(message)
+
+        since = isinstance(request, Read) and request.after is not None
+        if since and not self.wrote and self.registers["x.fake.offset"] == 2:
+            self.wrote = True
+            await super().handle(request, after_theirs)
+        else:
+            await super().handle(request, send)
+
+
 @pytest.mark.parametrize("last", ["ours", "theirs"])
 async def test_a_write_seen_during_a_request_is_judged_by_what_stands_after_it(
     tmp_path: Path, last: str
 ) -> None:
     """Another client's write is seen while a change is under way. The change landing after
     it, the setting is still Thermaestro's to restore; theirs coming last, it is released."""
-    async with rig(tmp_path, {OFFSET: "control"}, watchdog_s=60.0) as r:
-        r.device.delay_s = 0.4
-        acting = asyncio.create_task(_changed(r, OFFSET))
-        await until(lambda: bool(r.device.acts))
-        if last == "theirs":
-            await until(lambda: r.device.registers["x.fake.offset"] == 2)
-        await r.device.someone_writes("x.fake.offset", 0, tell=True)
-        await acting
-        r.device.delay_s = 0.0
+    device = TheirsNext() if last == "theirs" else SettingDevice()
+    async with rig(tmp_path, {OFFSET: "control"}, device, watchdog_s=60.0) as r:
+        if last == "ours":
+            device.late = lands = asyncio.Event()
+            acting = asyncio.create_task(_changed(r, OFFSET))
+            await until(lambda: bool(device.acts))
+            await device.someone_writes("x.fake.offset", 0, tell=True)
+            lands.set()
+            await acting
+            device.late = None
+        else:
+            await _changed(r, OFFSET)
+            assert device.wrote  # type: ignore[attr-defined]
         claim = r.executor.claims[OFFSET]
         if last == "theirs":
             await until(lambda: claim.drift is not None)

@@ -50,9 +50,12 @@ def owed(r: Rig, ref: str) -> bool:
 
 
 async def as_found(r: Rig, ref: str) -> None:
-    """Restored for good: nothing owed, and still so once anything late has come."""
+    """Restored for good: nothing owed, said so once that is stored, and still so once
+    anything late has come."""
     await until(lambda: not owed(r, ref), 12)
+    await until(lambda: r.executor.standing(ref) == "as_found")
     await asyncio.sleep(0.2)
+    assert not owed(r, ref)
     assert r.executor.standing(ref) == "as_found"
     assert r.executor.claims[ref].drift is None
     await until(lambda: r.executor.readiness()["unrestored"] == 0)
@@ -120,7 +123,7 @@ async def test_someone_elses_value_after_a_restore_stands(tmp_path: Path) -> Non
 
 async def test_an_unknown_result_read_back_may_still_come(tmp_path: Path) -> None:
     """The plugin doesn't know, and the device reads the value sent: someone else's, maybe."""
-    async with rig(tmp_path, {OFFSET: "control"}, act_timeout_s=1.0, watchdog_s=60.0) as r:
+    async with rig(tmp_path, {OFFSET: "control"}, act_timeout_s=ACT_S, watchdog_s=60.0) as r:
         r.device.registers["x.fake.offset"] = -4
         r.device.unknown_after_apply.add("hp1/offset")
         await _changed(r, OFFSET)
