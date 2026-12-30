@@ -135,6 +135,7 @@ class Core(NamedTuple):
             earlier=self.out or self.earlier,
             out=None,
             read=None,
+            ask=self.ask or (self.said and self.owed),
             said=False,
             reported=False,
         )
@@ -146,14 +147,17 @@ class Core(NamedTuple):
         owed = self.owed or value == OURS
         ask = self.ask or unclear
         back = self.back or unclear
-        return self._replace(out=None, earlier=None, owed=owed, read=None, ask=ask, back=back)
+        # What they said before that is of what they saw then: they are asked again.
+        ask = ask or (self.said and owed)
+        core = self._replace(out=None, earlier=None, owed=owed, read=None, ask=ask, back=back)
+        return core._replace(said=False)
 
     def accepted(self, rules: "Rules") -> "Core":
         value, core = self.out, self.is_over(rules, self.out)
         if value == OURS or not rules.on("accepted"):
             return core
         if value == FOUND or (self.owed and rules.on("kept")):
-            return core._replace(back=True, ask=self.ask, said=False)
+            return core._replace(back=True, ask=self.ask or self.said, said=False)
         return core.closed()
 
     def reports(self, rules: "Rules", outcome: str) -> "Core":
@@ -164,11 +168,13 @@ class Core(NamedTuple):
         ended = ("skipped",) if rules.on("kept") else ("skipped", "restored")
         owed = outcome not in ended and (self.owed or OURS in (self.out, self.earlier))
         core = core._replace(out=None, earlier=None, read=None, said=False)
-        ask = owed and (self.ask or outcome == "unclear")
+        ask = owed and (self.ask or self.said or outcome == "unclear")
         return core._replace(owed=owed, ask=ask, back=owed)
 
     def reads(self, rules: "Rules", value: str) -> "Core":
         core = self._replace(read=value)
+        if self.said and value != self.read:  # not what they were shown: they are asked again
+            core = core._replace(said=False, ask=self.ask or self.owed)
         if not self.owed:
             return core
         if value != OURS:  # restored, or theirs
@@ -177,7 +183,7 @@ class Core(NamedTuple):
             return core
         # Restored, so this is another's; or it may have been: whose, a person says.
         unsure = self.back or not (self.armed and self.there)
-        return core._replace(ask=self.ask or unsure)
+        return core._replace(ask=core.ask or unsure)
 
     def hears_a_person(self, rules: "Rules") -> "Core":
         """All is well, they say."""

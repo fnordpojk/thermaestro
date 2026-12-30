@@ -67,6 +67,7 @@ UNKEPT = "the pump accepted a later write, and didn't do it"
 UNSTORED = "the gateway passed on a later write, and lost power before storing that"
 NOT_BACK = "the pump accepted the gateway's restoration, and didn't do it"
 UNHEARD = "the gateway heard no answer from the pump"
+NO_WORD = "the gateway never heard that the pump had accepted the block"
 EMPTIED = "the gateway lost all it had"
 LEFT = "a person said that all is well"
 """Why the gateway wouldn't restore what Thermaestro has set, though Thermaestro is gone."""
@@ -79,7 +80,8 @@ class Entry(NamedTuple):
     value: int
     restore: int
     state: str = "armed"
-    """armed, reading, writing, or what came of it: an `Outcome`'s value."""
+    """armed; reading; writing, which waits for the pump to take it; taken; or what came of it: an
+    `Outcome`'s value."""
     earlier: int = 0
     """What was read since it was triggered (`AT`)."""
     wrote: bool = False
@@ -87,13 +89,21 @@ class Entry(NamedTuple):
     refused, was its client's, of this value, and the pump has said nothing else since. Only then
     does it restore it."""
     activated: bool = False
-    """The pump has accepted its client's write of this value, and has said nothing else since."""
-    needed: bool = False
-    """Its client has said that its release is needed now."""
+    """Of a block: the gateway has heard the pump accept its client's write of this value, and has
+    heard it say nothing else since."""
+    written: bool = False
+    """Of a block: the gateway has sent its release, and its client hasn't acknowledged that."""
 
     @property
     def done(self) -> bool:
-        return self.state not in ("armed", "reading", "writing")
+        return self.state not in ("armed", *BUSY)
+
+    @property
+    def may_write(self) -> bool:
+        return self.wrote or self.activated
+
+
+BUSY = ("reading", "writing", "taken")
 
 
 class World(NamedTuple):
@@ -137,6 +147,12 @@ class World(NamedTuple):
     """Its present change has been there."""
     bare: str = ""
     """Why the gateway wouldn't restore it, if there is a reason."""
+    known: frozenset[int] = frozenset()
+    """Of a block: Thermaestro's values that the pump accepted from it and the gateway heard and
+    could store, with nothing else stated since: what a gateway may go by to release it, whoever's
+    it is by now. Whether the device accepted it is another matter (`took`)."""
+    blind: bool = False
+    """The gateway couldn't read what it had as it started, and hasn't yet."""
     others: int = 0
     persons: int = 0
 
@@ -162,8 +178,12 @@ class Rules:
         remembers: bool = True,
         heeds: bool = True,
         dialogue: bool = False,
-        releases: str = "",
-        checks: bool = False,
+        releases: bool | None = None,
+        withdraws: bool = True,
+        hands_over: bool = True,
+        blinds: bool = False,
+        recovers: bool = True,
+        infers: bool = False,
     ) -> None:
         self.learn, self.values = learn, values
         self.others, self.persons = others, persons
@@ -175,10 +195,19 @@ class Rules:
         """What the pump says to anyone, the gateway goes by too."""
         self.dialogue = dialogue
         """A person takes their time to answer."""
-        self.releases, self.checks = releases, checks
-        """Not so today. That it releases a block it has seen activated though it can't tell whose
-        it is by now: "always", or "needed", once told that it is. And that it reads again what it
-        has written, and tries again, also where it hears no answer."""
+        self.releases = block and guarded and releases is not False
+        """The gateway releases a block it has heard accepted though it can't tell whose it is by
+        now, reads again what it has written, and tries again."""
+        self.withdraws = withdraws
+        """What the pump says while the gateway's write waits, that write is given up for."""
+        self.hands_over = hands_over
+        """The gateway begins nothing once Thermaestro is there again."""
+        self.blinds, self.recovers = blinds, recovers
+        """The gateway may be unable to read what it had for a while. And what it learns in that
+        time, it holds against that once it can."""
+        self.infers = infers
+        """Not so today: the gateway takes a block that it reads, after its client's write that it
+        heard no answer to, for one that was activated."""
         self.unknowable = set[str]()
         """How somebody's value was written over though nobody could have known."""
 
@@ -201,7 +230,8 @@ class Rules:
                 w = w._replace(whose="a person's")
             if w.shown is not None and record.read_at is None:
                 w = w._replace(shown=(*w.shown[:2], SHOWN[2]))
-        record = replace(record, said_of=record.said_of if record.said else None)
+        if not record.said:
+            record = replace(record, said_of=None, said_at=float("-inf"))
         if record.owed is None:
             record = replace(record, closed=None)
             w = w._replace(due=frozenset())
@@ -221,9 +251,12 @@ class Rules:
             name = "accepts and does" if kept else "accepted, and doesn't do"
             ours = by in (By.SETTING, By.STEP)
             then = then._replace(took=w.took or (ours and self.block))
-            answered = _passed(then, value, activates=ours and bool(self.releases))
+            answered = self._passed(then, value, activates=ours and self.releases)
             answered = answered._replace(answer=(Word.ACCEPTED, 0))
             yield f"the device {name} {value}", answered
+            if self.releases and w.entries:
+                unheard = f"the device {name} {value}, and the gateway hears no answer"
+                yield unheard, self._passed(then, value)
             if w.entries:
                 lost = then._replace(unstored=True, linked=False, answer=None)
                 lost = lost._replace(bare="" if _covered(lost) else UNSTORED)
@@ -263,37 +296,66 @@ class Rules:
         return w._replace(holds=value, whose=w.base[1])
 
     def _gateway(self, w: World) -> Iterator[Step]:
-        busy = any(e.state in ("reading", "writing") for e in w.entries)
+        busy = any(e.state in BUSY for e in w.entries)
         for e in w.entries:
-            if e.state == "armed" and not (busy or w.linked or w.coming):
+            theirs = w.linked and self.hands_over
+            if e.state == "armed" and not (busy or theirs or w.coming or w.blind):
                 yield f"the gateway triggers {e.id}", _entry(w, e, state="reading")
             if e.state == "reading":
                 yield (
                     f"the gateway reads for {e.id}",
                     _entry(self._stated(w), e, state=self._finds(w, e)),
                 )
-                then_is = "reading" if self.checks else Outcome.UNCLEAR.value
+                then_is = "armed" if self.releases else Outcome.UNCLEAR.value
                 unheard = _entry(w, e, state=then_is, why=UNHEARD)
                 yield f"the gateway hears no answer for {e.id}", unheard
-            if e.state == "writing":
+            if e.state == "writing" and self.releases:
+                # Stored as the pump takes it: that it is written, and that its client's isn't last.
+                # Whether it may be written over is judged by what was known then.
+                self._restored(w, e)
+                handed = _entry(self._passed(w, e.restore), e, state="taken", written=True)
+                yield f"the gateway hands over its write for {e.id}", handed
                 for kept in (True, False):
                     then = self._restored(w, e) if kept else w
-                    after = _passed(then, e.restore, why=NOT_BACK)
+                    lost = _entry(then._replace(unstored=True, linked=False), e, state="armed")
+                    yield f"the gateway writes for {e.id}, {kept=}, and loses power first", lost
+            elif e.state == "taken":
+                for kept in (True, False):
+                    does = w._replace(holds=e.restore, whose=w.base[1]) if kept else w
+                    then = _entry(does, e, state="armed")
+                    yield f"the gateway writes for {e.id}, {kept=}: not verified", then
+                    if w.linked:
+                        lost = then._replace(linked=False)
+                        yield f"the gateway writes for {e.id}, {kept=}, and loses power", lost
+            elif e.state == "writing":
+                for kept in (True, False):
+                    then = self._restored(w, e) if kept else w
+                    after = self._passed(then, e.restore, why=NOT_BACK)
                     for outcome in (Outcome.RESTORED, Outcome.UNCLEAR):
                         name = f"the gateway writes for {e.id}, {kept=}: {outcome.value}"
-                        state = "reading" if self.checks else outcome.value
-                        yield name, _entry(after, e, state=state, why=NOT_BACK)
+                        yield name, _entry(after, e, state=outcome.value, why=NOT_BACK)
                     lost = _entry(then._replace(unstored=True, linked=False), e, state="armed")
                     yield f"the gateway writes for {e.id}, {kept=}, and loses power first", lost
         if not w.entries:
             return
+        if w.blind:
+            yield "the gateway can read what it had", w._replace(blind=False)
+            return
+        if any(e.state == "taken" for e in w.entries):
+            return  # what becomes of that write comes first
         off = w._replace(linked=False, coming=None)
         left = tuple(e if e.done else e._replace(state="armed", earlier=0) for e in w.entries)
         yield "the gateway loses power", off._replace(entries=left)
+        if self.blinds:
+            blind = off._replace(entries=left, blind=True)
+            yield "the gateway loses power, and can't read what it had", blind
         if any(e.done for e in w.entries):
             again = tuple(e._replace(state="armed", earlier=0) for e in w.entries)
             yield "the gateway loses power, and what came of them", off._replace(entries=again)
-        yield "the gateway loses all it had", off._replace(entries=(), proof=None, bare=EMPTIED)
+        yield (
+            "the gateway loses all it had",
+            off._replace(entries=(), proof=None, bare=EMPTIED, known=frozenset()),
+        )
 
     def _finds(self, w: World, e: Entry) -> str:
         """What it does next, from what it reads."""
@@ -301,31 +363,67 @@ class Rules:
             return Outcome.RESTORED.value
         if w.holds != e.value:
             return Outcome.SKIPPED.value
-        released = self.releases == "always" or (self.releases == "needed" and e.needed)
-        if e.wrote or not self.remembers or (self.block and released and e.activated):
+        if e.may_write or not self.remembers:
             return "writing"
         return Outcome.UNCLEAR.value  # not "skipped": it may be Thermaestro's
 
     def _stated(self, w: World) -> World:
         """The pump has said, through the gateway, what the register holds."""
+        proof = w.proof if w.proof == w.holds else None
+        w = w._replace(proof=proof, known=w.known & {w.holds})
+        if not self.heeds or (w.blind and not self.recovers):
+            return w
+        return w._replace(entries=tuple(self._heeds(w, e) for e in w.entries))
+
+    def _heeds(self, w: World, e: Entry) -> Entry:
+        if e.value == w.holds:
+            return e._replace(activated=True) if self.infers and self.releases and e.wrote else e
+        e = e._replace(wrote=False, activated=False)
+        return e._replace(state="reading") if e.state == "writing" and self.withdraws else e
+
+    def _passed(
+        self, w: World, value: int | None, *, activates: bool = False, why: str = UNKEPT
+    ) -> World:
+        """The gateway has passed on this write (None: someone else's), and has stored that. While
+        it can't read what it had, it takes none for its client's."""
         entries = w.entries
-        if self.heeds:
+        if not (w.blind and not self.recovers):
             entries = tuple(
-                e if e.value == w.holds else e._replace(wrote=False, activated=False)
+                e._replace(
+                    wrote=e.value == value and not w.blind,
+                    activated=e.activated or (activates and e.value == value),
+                )
                 for e in entries
             )
-        return w._replace(entries=entries, proof=w.proof if w.proof == w.holds else None)
+        after = w._replace(proof=value, unstored=False, entries=entries)
+        if activates and value is not None:
+            after = after._replace(known=w.known | {value})
+        # What was written wasn't kept, and Thermaestro's from before is there yet: the gateway
+        # can't tell that from the same number set by someone else.
+        if _covered(after) or w.holds == value:
+            return after._replace(bare="")
+        return after._replace(bare=NO_WORD if self.releases else why)
+
+    def _back(self, w: World) -> World:
+        """Thermaestro has a session. A block's release that the pump hasn't taken is withdrawn."""
+        if not (self.releases and self.hands_over):
+            return w._replace(linked=True)
+        entries = tuple(
+            e._replace(state="armed") if e.state in ("reading", "writing") else e for e in w.entries
+        )
+        return w._replace(linked=True, entries=entries)
 
     def _restored(self, w: World, e: Entry) -> World:
         """What the gateway may write over is said in `INVARIANTS.md`: the same number as was set by
         the last write it could store, where the pump has said nothing else since. Another write
-        after that one it can only have failed to store by losing power."""
+        after that one it can only have failed to store by losing power. And of a block, the same as
+        it heard the pump accept from Thermaestro, with nothing else stated since."""
         if w.whose != "Thermaestro's":
             if w.proof == e.value:
                 lost = "it lost power before storing its write"
                 since = lost if w.unstored else "set since"
                 self.unknowable.add(f"restored by the gateway: the same number, {since}")
-            elif self.releases and self.block and w.took and not w.ended:
+            elif self.releases and e.value in w.known:
                 self.unknowable.add("a block released by the gateway: the household's own")
             else:
                 raise Wrong("somebody's value written over by the gateway")
@@ -337,7 +435,13 @@ class Rules:
         if w.linked:
             yield "its session is over", w._replace(linked=False, answer=None)
         # Between the gateway's own reading and its write, it can't be told either.
-        if w.others >= self.others or any(e.state == "writing" for e in w.entries):
+        if w.others >= self.others or any(e.state == "taken" for e in w.entries):
+            return
+        if any(e.state == "writing" for e in w.entries):
+            # Unless the pump says so to anyone before it is handed the write.
+            for value in (THEIRS, *self.values):
+                then = w._replace(holds=value, whose="someone's", raced=True, others=w.others + 1)
+                yield f"someone sets {value}, and the pump says so", self._stated(then)
             return
         for value in (THEIRS, *self.values):
             changed = w._replace(holds=value, whose="someone's", raced=True, others=w.others + 1)
@@ -345,7 +449,7 @@ class Rules:
             if w.alive and w.linked and value != FIRST:
                 for kept in (True, False):
                     seen = changed if kept else w._replace(others=w.others + 1)
-                    seen = _passed(seen._replace(untold=frozenset()), None)
+                    seen = self._passed(seen._replace(untold=frozenset()), None)
                     name = f"someone writes {value} through the route, {kept=}"
                     yield name, self.told(seen, Written(value, NOW, NOW))
 
@@ -357,10 +461,10 @@ class Rules:
 
     def _hears(self, w: World) -> Iterator[Step]:
         if not w.alive:
-            started = w._replace(alive=True, linked=True)
+            started = self._back(w._replace(alive=True))
             yield "starts", self.told(started, Started(NOW), Reconnected(NOW))
             return
-        yield "connects", self.told(w._replace(linked=True), Reconnected(NOW))
+        yield "connects", self.told(self._back(w), Reconnected(NOW))
         record = w.record
         if record.delivery is not None and w.coming is None:
             if w.answer is not None:
@@ -380,7 +484,8 @@ class Rules:
             raced=w.raced and w.coming is not None,
             answer=w.answer and (w.answer[0], max(w.answer[1], since)),
             entries=tuple(
-                e._replace(earlier=max(e.earlier, since) if e.done else 0) for e in seen.entries
+                e._replace(earlier=max(e.earlier, since) if e.done or e.written else 0)
+                for e in seen.entries
             ),
         )
         if w.shown is not None and w.shown[0] != w.holds:
@@ -399,13 +504,15 @@ class Rules:
         if self.dialogue and w.shown is None and read.record.owed and read.record.read_at:
             shown = w.holds, w.whose, SHOWN[0]
             yield "reads it, and shows a person", read._replace(shown=shown)
-        armed = sum(e.state == "armed" for e in w.entries)
+        if w.blind:
+            return  # it says nothing of what it had
+        armed = sum(e.state == "armed" and not e.written for e in w.entries)
         stored = sum(x.there.value != "reported" for x in record.entries)
         if armed == stored and w.coming is None:
             yield "hears that all are armed", self.told(w, AllArmed(NOW))
         for e in w.entries:
-            if e.done:
-                outcome = Outcome(e.state)
+            if e.done or (e.written and e.state == "armed"):
+                outcome = Outcome(e.state) if e.done else Outcome.UNVERIFIED
                 untold = w.untold - {e.value} if outcome is Outcome.SKIPPED else frozenset[int]()
                 skipped = outcome is Outcome.SKIPPED and len(self.values) == 1
                 heard = w._replace(untold=untold, ended=w.ended or skipped)
@@ -418,9 +525,6 @@ class Rules:
         for reason in (Reason.STOP, Reason.MINIMUM) if self.block else (Reason.STOP,):
             due = self.told(w, Due(reason))
             yield f"it is due: {reason.value}", due._replace(due=w.due | {reason})
-        if self.releases == "needed" and Reason.MINIMUM in w.due:
-            told = tuple(e._replace(needed=True) for e in w.entries)
-            yield "tells the gateway that its release is needed", w._replace(entries=told)
         yield from self._says(w)
 
     def _says(self, w: World) -> Iterator[Step]:
@@ -452,16 +556,17 @@ class Rules:
 
     def _entries(self, w: World) -> Iterator[Step]:
         """Of the gateway: done and heard, or done and not heard, or it never comes."""
-        if not (w.alive and w.linked and self.guarded):
+        if not (w.alive and w.linked and self.guarded) or w.blind:
             return
         for value in (*self.values, *((BETWEEN,) if self.by_steps else ())):
             id = NUMBER[value]
             present = next((e for e in w.entries if e.id == id), None)
+            free = present is None or (present.state == "armed" and not present.written)
             for restore in (FOUND, THEIRS, PERSONS):
                 wish = Entry(id, value, restore)
                 for name, asked in self._tries(f"arms {id}", w, Arming(id, value, restore)):
                     yield f"{name}, and nothing comes of it", asked
-                    if present is None or present.state == "armed":
+                    if free:
                         # The same one again: it remembers what it did of it.
                         again = wish
                         if present is not None:
@@ -471,15 +576,20 @@ class Rules:
                         yield name, self.told(after, Armed(id))
             for name, asked in self._tries(f"disarms {id}", w, Disarming(id)):
                 yield f"{name}, and nothing comes of it", asked
-                if present is None or present.state == "armed":
+                if free:
                     bare = w.bare or (LEFT if asked.record.said and w.holds == value else "")
                     after = asked._replace(entries=_but(w, id), bare=bare)
                     yield f"{name}, and it isn't heard", after
                     yield name, self.told(after, Disarmed(id))
-            for name, after in self._tries(f"acknowledges {id}", w, Acknowledged(id)):
-                gone = _but(w, id)
-                yield f"{name}, and it isn't heard", w._replace(entries=gone)
-                yield name, after._replace(entries=gone)
+            if present is not None and present.state in BUSY:
+                continue  # refused
+            left = present is not None and not present.done
+            for name, after in self._tries(f"acknowledges {id}", w, Acknowledged(id, armed=left)):
+                then = _but(w, id)
+                if present is not None and left:
+                    then = tuple(sorted((*then, present._replace(written=False, earlier=0))))
+                yield f"{name}, and it isn't heard", w._replace(entries=then)
+                yield name, after._replace(entries=then)
 
     def _requests(self, w: World) -> Iterator[Step]:
         """Everything it might ask for, sensible or not. What is let through is sent."""
@@ -516,7 +626,7 @@ class Rules:
     def _may_send(self, w: World, event: Reserved) -> None:
         if w.coming is not None:
             raise Wrong("sent while another request may still arrive")
-        if w.linked and any(e.state in ("reading", "writing") for e in w.entries):
+        if w.linked and any(e.state in BUSY for e in w.entries):
             raise Wrong("sent while the gateway is restoring it")
         if event.by in (By.RESTORE, By.RELEASE):
             if not w.due:
@@ -571,31 +681,21 @@ def _compressed(record: Record) -> Record:
     return replace(record, read_at=1.0, value_since=1.0)
 
 
-def _entry(w: World, e: Entry, *, state: str, why: str = "") -> World:
-    entries = tuple(x._replace(state=state, earlier=0) if x.id == e.id else x for x in w.entries)
+def _entry(w: World, e: Entry, *, state: str, why: str = "", written: bool | None = None) -> World:
+    was = e.written if written is None else written
+    entries = tuple(
+        x._replace(state=state, earlier=0, written=was) if x.id == e.id else x for x in w.entries
+    )
     after = w._replace(entries=entries)
     lost = after.whose == "Thermaestro's" and not _covered(after)
     return after._replace(bare=w.bare or (why if lost else ""))
 
 
-def _passed(w: World, value: int | None, *, activates: bool = False, why: str = UNKEPT) -> World:
-    """The gateway has passed on this write (None: someone else's), and has stored that."""
-    entries = tuple(
-        e._replace(
-            wrote=e.value == value, activated=e.activated or (activates and e.value == value)
-        )
-        for e in w.entries
-    )
-    after = w._replace(proof=value, unstored=False, entries=entries)
-    # What was written wasn't kept, and Thermaestro's from before is there yet: the gateway can't
-    # tell that from the same number set by someone else.
-    return after._replace(bare="" if _covered(after) or w.holds == value else why)
-
-
 def _covered(w: World) -> bool:
     """The gateway would restore it."""
     return any(
-        e.wrote and not e.done and e.value == w.holds and e.restore == w.base[0] for e in w.entries
+        e.may_write and not e.done and e.value == w.holds and e.restore == w.base[0]
+        for e in w.entries
     )
 
 
@@ -624,6 +724,7 @@ def wrong(w: World, *, guarded: bool = True) -> str | None:
 
 def _relevant(w: World) -> World:
     """Without what nothing depends on any more."""
+    w = w._replace(known=w.known & {e.value for e in w.entries}, blind=w.blind and bool(w.entries))
     if w.proof not in NUMBER:
         w = w._replace(proof=None, unstored=False)
     if w.bare and (w.whose != "Thermaestro's" or _covered(w)):
@@ -725,7 +826,9 @@ def explore(
 LIKES = (
     "the device accepts and does",
     "starts",
+    "the gateway can read",
     "the gateway reads",
+    "the gateway hands over",
     "the gateway writes",
     "hears its answer",
     "hears that it is over",
@@ -745,7 +848,9 @@ LIKES = (
 FREES = (
     "the device accepts and does",
     "starts",
+    "the gateway can read",
     "the gateway reads",
+    "the gateway hands over",
     "the gateway writes",
     "hears its answer",
     "hears that it is over",
@@ -781,7 +886,7 @@ def ends(
 ) -> World:
     """What it comes to."""
     if w.alive:
-        w = rules.told(w._replace(linked=True, coming=None), Reconnected(NOW))
+        w = rules.told(rules._back(w._replace(coming=None, blind=False)), Reconnected(NOW))
     came = set[World]()
     while w not in came:
         came.add(w)

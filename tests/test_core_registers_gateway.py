@@ -5,8 +5,11 @@ it, and the other still stands. Nothing in production does this yet."""
 from pathlib import Path
 
 import pytest
-from test_failsafe import FOUND, OFFSET, A, Client, Pump, S, arm, asking, make
-from test_power_loss import takes
+from test_failsafe import FOUND, OFFSET, THERMAESTRO, A, Client, Pump, S, arm, asking, make
+from test_power_loss import answered, takes, told_now
+from test_power_loss import says as answers
+from test_releasing import ARMED as SAYS_ARMED
+from test_releasing import BLOCK, BLOCKED, BUSY, FREE, GONE, Registers, back, block
 from thermaestro_gateway import nibe
 from thermaestro_gateway import protocol as p
 
@@ -18,6 +21,7 @@ OUTCOMES = {
     p.TriggeredOutcome.RESTORED: Outcome.RESTORED,
     p.TriggeredOutcome.SKIPPED: Outcome.SKIPPED,
     p.TriggeredOutcome.NO_ANSWER: Outcome.UNCLEAR,
+    p.TriggeredOutcome.UNVERIFIED: Outcome.UNVERIFIED,
 }
 
 
@@ -190,3 +194,127 @@ def test_one_that_wasnt_kept_leaves_the_earlier_one_to_a_person(tmp_path: Path) 
     assert both.record.ask
     assert both.record.owed is not None
     assert FIRST in both.record.owed.ours
+
+
+# --- A block handed back -------------------------------------------------------------------------
+
+
+class Block:
+    """Thermaestro has activated a block, and then hasn't been heard for its timeout."""
+
+    def __init__(self) -> None:
+        self.control = make()
+        self.registers = Registers({BLOCK: FREE})
+        self.pump = Pump(self.control, self.registers)
+        client = Client(self.control, A, 0, asking(300))
+        assert answered(client, block(), 2 * S) == SAYS_ARMED
+        self.writes(client, BLOCKED, 2 * S)
+        self.pump.writes.clear()
+        self.record = after(
+            Record(),
+            r.Read(FREE, 1),
+            r.Arming(0, BLOCKED, FREE),
+            r.Armed(0),
+            r.Reserved("a", By.SETTING, BLOCKED, "block", block=True),
+            r.HandedOver("a"),
+            r.Answered("a", Word.ACCEPTED, 2),
+            r.Read(BLOCKED, 3),
+            r.Due(r.Reason.MINIMUM),
+        )
+
+    def writes(self, client: Client, value: int, at_us: int) -> None:
+        frame = nibe.write_request(BLOCK, value)
+        asked = p.Request(
+            address=nibe.MODBUS40, token=nibe.WRITE_TOKEN, frame=frame, id=at_us // S + 1000
+        )
+        client.send(asked, at_us)
+        self.pump.cycle(at_us)
+
+    def comes_back(self, at_us: int) -> Client:
+        """What it is told as it comes, it learns: the reports, and, with nothing else there to
+        speak for it, whether its one entry is counted as armed."""
+        self.record = after(self.record, r.Reconnected(at_us / S))
+        client = back(self.control, at_us)
+        for said in client.after_welcome:
+            assert isinstance(said, p.Triggered)
+            self.hears(said, at_us)
+        if told_now(self.control) == (1, 0):
+            self.record = after(self.record, r.AllArmed(at_us / S))
+        return client
+
+    def hears(self, said: p.Triggered, at_us: int) -> None:
+        outcome = OUTCOMES[p.TriggeredOutcome(said.outcome)]
+        event = r.Reported(said.entry, outcome, said.triggered_us / S, at_us / S)
+        self.record = after(self.record, event)
+
+    def acknowledges(self, client: Client, at_us: int) -> None:
+        result, _ = answered(client, p.AckTriggered(entry=0, id=90), at_us)
+        assert result in (p.ArmResult.ARMED, p.ArmResult.DISARMED)
+        armed = result == p.ArmResult.ARMED
+        self.record = after(self.record, r.Acknowledged(0, armed=armed))
+
+    @property
+    def may_release(self) -> bool:
+        try:
+            learn(self.record, r.Reserved("z", By.RELEASE, FREE))
+        except Unlisted:
+            return False
+        return True
+
+
+def test_a_block_goes_to_the_gateway_and_back_and_one_of_them_at_a_time_releases_it() -> None:
+    both = Block()
+    both.registers.lost = 2
+    both.pump.run(GONE, GONE + 4 * S)
+    assert both.pump.writes == [(BLOCK, FREE)]  # and nothing came of it
+    client = both.comes_back(GONE + 5 * S)
+    assert not both.may_release
+    both.acknowledges(client, GONE + 6 * S)
+    assert [held.there for held in both.record.entries] == [There.ARMED]
+    assert not both.may_release  # not before it is read
+    both.record = after(both.record, r.Read(both.registers[BLOCK], 407))
+    assert both.may_release
+    both.pump.writes.clear()
+    both.pump.run(GONE + 7 * S, GONE + 300 * S)
+    assert both.pump.writes == []  # Thermaestro is there: the gateway leaves it be
+
+    # Its own is lost as well, and it is gone again: the entry is as good as before.
+    both.record = after(both.record, r.Reserved("z", By.RELEASE, FREE), r.HandedOver("z"))
+    both.writes(client, FREE, GONE + 301 * S)
+    both.record = after(both.record, r.Answered("z", Word.ACCEPTED, 701))
+    assert both.registers[BLOCK] == BLOCKED
+    both.pump.run(GONE + 302 * S, GONE + 620 * S)
+    assert both.registers[BLOCK] == FREE
+
+
+def test_while_the_pump_has_the_gateways_release_thermaestro_sends_none() -> None:
+    """It is told neither that the entry is armed nor what came of it, until that is over."""
+    both = Block()
+    both.control.tick(GONE)
+    both.pump.cycle(GONE, (nibe.READ_TOKEN,))
+    takes(both.control, nibe.WRITE_TOKEN, GONE + S)
+    client = both.comes_back(GONE + 2 * S)
+    assert [held.there for held in both.record.entries] == [There.UNSURE]
+    both.record = after(both.record, r.Read(BLOCKED, 403))
+    assert not both.may_release
+    assert answered(client, p.AckTriggered(entry=0, id=9), GONE + 3 * S) == BUSY
+    answers(both.control, nibe.WRITE_ANSWER, b"\x01", GONE + 4 * S)
+    assert both.control.failsafe is not None
+    (said,) = both.control.failsafe.reports(THERMAESTRO, GONE + 5 * S)
+    both.hears(said, GONE + 5 * S)
+    assert not both.may_release
+    both.acknowledges(client, GONE + 6 * S)
+    both.record = after(both.record, r.Read(BLOCKED, 407))
+    assert both.may_release
+
+
+def test_where_the_pump_hadnt_taken_it_thermaestro_may_at_once() -> None:
+    both = Block()
+    both.control.tick(GONE)
+    both.pump.cycle(GONE, (nibe.READ_TOKEN,))  # its write waits
+    both.comes_back(GONE + S)
+    assert [held.there for held in both.record.entries] == [There.QUIET]
+    both.record = after(both.record, r.Read(BLOCKED, 403))
+    assert both.may_release
+    both.pump.run(GONE + 2 * S, GONE + 20 * S)
+    assert both.pump.writes == []

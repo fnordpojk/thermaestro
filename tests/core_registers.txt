@@ -26,9 +26,11 @@ never read: as found
     disarming: REFUSED, there is no entry 1
     disarmed: REFUSED, there is no entry 1
     acknowledged: REFUSED, there is no entry 1
+    acknowledged, armed yet: REFUSED, there is no entry 1
     gateway restored: as found [1 reported]
     gateway skipped: as found [1 reported]
     gateway unclear: as found [1 reported]
+    gateway unverified: as found [1 reported]
     reads found: as found *
     reads ours: as found *
     reads the second: as found *
@@ -72,9 +74,11 @@ as found: as found
     disarming: REFUSED, there is no entry 1
     disarmed: REFUSED, there is no entry 1
     acknowledged: REFUSED, there is no entry 1
+    acknowledged, armed yet: REFUSED, there is no entry 1
     gateway restored: as found [1 reported]
     gateway skipped: as found [1 reported]
     gateway unclear: as found [1 reported]
+    gateway unverified: as found [1 reported]
     reads found: as found *
     reads ours: someone else's
     reads the second: someone else's
@@ -118,9 +122,11 @@ armed: as found [1 armed]
     disarming: as found [1 quiet]
     disarmed: as found
     acknowledged: REFUSED, there was no report
+    acknowledged, armed yet: REFUSED, there was no report
     gateway restored: as found [1 reported]
     gateway skipped: as found [1 reported]
     gateway unclear: as found [1 reported]
+    gateway unverified: as found [1 reported]
     reads found: as found [1 armed] *
     reads ours: someone else's [1 armed]
     reads the second: someone else's [1 armed]
@@ -164,9 +170,11 @@ reserved: as found a- owed:standing [1 armed]
     disarming: REFUSED, a request may still arrive
     disarmed: REFUSED, a request may still arrive
     acknowledged: REFUSED, there was no report
+    acknowledged, armed yet: REFUSED, there was no report
     gateway restored: as found owed:standing? [1 reported]
     gateway skipped: as found owed:standing[] [1 reported]
     gateway unclear: unclear owed:standing? [1 reported] ask
+    gateway unverified: unclear owed:standing? [1 reported] ask
     reads found: as found a- owed:standing [1 armed] *
     reads ours: as found a- owed:standing [1 armed] *
     reads the second: as found a- owed:standing [1 armed] *
@@ -210,9 +218,11 @@ outstanding: as found a owed:standing [1 armed]
     disarming: REFUSED, a request may still arrive
     disarmed: REFUSED, a request may still arrive
     acknowledged: REFUSED, there was no report
+    acknowledged, armed yet: REFUSED, there was no report
     gateway restored: as found owed:standing? [1 reported]
     gateway skipped: as found owed:standing[] [1 reported]
     gateway unclear: unclear owed:standing? [1 reported] ask
+    gateway unverified: unclear owed:standing? [1 reported] ask
     reads found: as found a owed:standing [1 armed] *
     reads ours: as found a owed:standing [1 armed] *
     reads the second: as found a owed:standing [1 armed] *
@@ -256,9 +266,11 @@ accepted: as found owed:standing [1 armed]
     disarming: REFUSED, the gateway is to restore it yet
     disarmed: REFUSED, the gateway is to restore it yet
     acknowledged: REFUSED, there was no report
+    acknowledged, armed yet: REFUSED, there was no report
     gateway restored: as found owed:standing? [1 reported]
     gateway skipped: as found owed:standing[] [1 reported]
     gateway unclear: unclear owed:standing? [1 reported] ask
+    gateway unverified: unclear owed:standing? [1 reported] ask
     reads found: as found [1 armed] (read as restored)
     reads ours: Thermaestro's owed:standing [1 armed]
     reads the second: someone else's [1 armed] (someone else's value stands)
@@ -302,9 +314,11 @@ changed: Thermaestro's owed:standing [1 armed]
     disarming: REFUSED, the gateway is to restore it yet
     disarmed: REFUSED, the gateway is to restore it yet
     acknowledged: REFUSED, there was no report
+    acknowledged, armed yet: REFUSED, there was no report
     gateway restored: Thermaestro's owed:standing? [1 reported]
     gateway skipped: Thermaestro's owed:standing[] [1 reported]
     gateway unclear: unclear owed:standing? [1 reported] ask
+    gateway unverified: unclear owed:standing? [1 reported] ask
     reads found: as found [1 armed] (read as restored)
     reads ours: Thermaestro's owed:standing [1 armed] *
     reads the second: someone else's [1 armed] (someone else's value stands)
@@ -315,7 +329,7 @@ changed: Thermaestro's owed:standing [1 armed]
     written, no time: unclear owed:standing? [1 armed]
     confirmed, never read: REFUSED, that isn't what is known to be there
     confirmed as read at 3: Thermaestro's owed:standing [1 armed] said
-    confirmed as read at 6: Thermaestro's owed:standing [1 armed] said
+    confirmed as read at 6: REFUSED, that isn't what is known to be there
     vouched as read at 6: REFUSED, it isn't a person's to say
     vouched for the second: REFUSED, it isn't a person's to say
     due: Thermaestro's owed:due [1 armed]
@@ -348,9 +362,11 @@ changing again: Thermaestro's c owed:standing[-2, 0] [1 armed] [2 armed]
     disarming: REFUSED, a request may still arrive
     disarmed: REFUSED, a request may still arrive
     acknowledged: REFUSED, there was no report
+    acknowledged, armed yet: REFUSED, there was no report
     gateway restored: Thermaestro's owed:standing?[-2, 0] [1 reported] [2 unsure]
     gateway skipped: Thermaestro's owed:standing[0] [1 reported] [2 unsure]
     gateway unclear: unclear owed:standing?[-2, 0] [1 reported] [2 unsure] ask
+    gateway unverified: unclear owed:standing?[-2, 0] [1 reported] [2 unsure] ask
     reads found: Thermaestro's c owed:standing[0] [1 armed] [2 armed]
     reads ours: Thermaestro's c owed:standing[-2, 0] [1 armed] [2 armed] *
     reads the second: Thermaestro's c owed:standing[-2, 0] [1 armed] [2 armed] *
@@ -394,9 +410,11 @@ accepted again: Thermaestro's owed:standing[-2, 0] [1 armed] [2 armed]
     disarming: REFUSED, the gateway is to restore it yet
     disarmed: REFUSED, the gateway is to restore it yet
     acknowledged: REFUSED, there was no report
+    acknowledged, armed yet: REFUSED, there was no report
     gateway restored: Thermaestro's owed:standing?[-2, 0] [1 reported] [2 unsure]
     gateway skipped: Thermaestro's owed:standing[0] [1 reported] [2 unsure]
     gateway unclear: unclear owed:standing?[-2, 0] [1 reported] [2 unsure] ask
+    gateway unverified: unclear owed:standing?[-2, 0] [1 reported] [2 unsure] ask
     reads found: as found [1 armed] [2 armed] (read as restored)
     reads ours: unclear owed:standing[-2, 0] [1 armed] [2 armed] ask
     reads the second: Thermaestro's owed:standing[0] [1 armed] [2 armed]
@@ -440,9 +458,11 @@ restoring: Thermaestro's b owed:due [1 armed]
     disarming: REFUSED, a request may still arrive
     disarmed: REFUSED, a request may still arrive
     acknowledged: REFUSED, there was no report
+    acknowledged, armed yet: REFUSED, there was no report
     gateway restored: Thermaestro's owed:due? [1 reported]
     gateway skipped: Thermaestro's owed:due[] [1 reported]
     gateway unclear: unclear owed:due? [1 reported] ask
+    gateway unverified: unclear owed:due? [1 reported] ask
     reads found: Thermaestro's b owed:due[] [1 armed]
     reads ours: Thermaestro's b owed:due [1 armed] *
     reads the second: Thermaestro's b owed:due[] [1 armed]
@@ -486,9 +506,11 @@ accepted back: Thermaestro's owed:due? [1 armed]
     disarming: REFUSED, the gateway is to restore it yet
     disarmed: REFUSED, the gateway is to restore it yet
     acknowledged: REFUSED, there was no report
+    acknowledged, armed yet: REFUSED, there was no report
     gateway restored: Thermaestro's owed:due? [1 reported]
     gateway skipped: Thermaestro's owed:due?[] [1 reported]
     gateway unclear: unclear owed:due? [1 reported] ask
+    gateway unverified: unclear owed:due? [1 reported] ask
     reads found: as found [1 armed] (read as restored)
     reads ours: unclear owed:due? [1 armed] ask
     reads the second: someone else's [1 armed] (someone else's value stands)
@@ -532,9 +554,11 @@ restored: as found [1 armed] (read as restored)
     disarming: as found [1 quiet] (read as restored)
     disarmed: as found (read as restored)
     acknowledged: REFUSED, there was no report
+    acknowledged, armed yet: REFUSED, there was no report
     gateway restored: as found [1 reported] (read as restored)
     gateway skipped: as found [1 reported] (read as restored)
     gateway unclear: as found [1 reported] (read as restored)
+    gateway unverified: as found [1 reported] (read as restored)
     reads found: as found [1 armed] (read as restored) *
     reads ours: someone else's [1 armed] (read as restored)
     reads the second: someone else's [1 armed] (read as restored)
@@ -578,9 +602,11 @@ started again: Thermaestro's owed:standing [1 unsure]
     disarming: REFUSED, the gateway is to restore it yet
     disarmed: REFUSED, the gateway is to restore it yet
     acknowledged: REFUSED, there was no report
+    acknowledged, armed yet: REFUSED, there was no report
     gateway restored: Thermaestro's owed:standing? [1 reported]
     gateway skipped: Thermaestro's owed:standing[] [1 reported]
     gateway unclear: unclear owed:standing? [1 reported] ask
+    gateway unverified: unclear owed:standing? [1 reported] ask
     reads found: as found [1 unsure] (read as restored)
     reads ours: unclear owed:standing [1 unsure] ask
     reads the second: someone else's [1 unsure] (someone else's value stands)
@@ -624,9 +650,11 @@ left to a person: unclear owed:standing [1 unsure] ask
     disarming: REFUSED, the gateway is to restore it yet
     disarmed: REFUSED, the gateway is to restore it yet
     acknowledged: REFUSED, there was no report
+    acknowledged, armed yet: REFUSED, there was no report
     gateway restored: unclear owed:standing? [1 reported] ask
     gateway skipped: unclear owed:standing[] [1 reported]
     gateway unclear: unclear owed:standing? [1 reported] ask
+    gateway unverified: unclear owed:standing? [1 reported] ask
     reads found: as found [1 unsure] (read as restored)
     reads ours: unclear owed:standing [1 unsure] ask *
     reads the second: someone else's [1 unsure] (someone else's value stands)
@@ -661,8 +689,8 @@ said to be well: Thermaestro's owed:standing [1 armed] said
     c accepted: -
     p accepted: -
     p ruled out: -
-    started: Thermaestro's owed:standing [1 unsure]
-    reconnected: Thermaestro's owed:standing [1 unsure]
+    started: Thermaestro's owed:standing [1 unsure] ask
+    reconnected: Thermaestro's owed:standing [1 unsure] ask
     arming: REFUSED, a person says that all is well
     arming another: REFUSED, a person says that all is well
     armed: -
@@ -670,20 +698,22 @@ said to be well: Thermaestro's owed:standing [1 armed] said
     disarming: Thermaestro's owed:standing [1 quiet] said
     disarmed: a person's (confirmed by a person)
     acknowledged: REFUSED, there was no report
-    gateway restored: Thermaestro's owed:standing? [1 reported]
+    acknowledged, armed yet: REFUSED, there was no report
+    gateway restored: Thermaestro's owed:standing? [1 reported] ask
     gateway skipped: Thermaestro's owed:standing[] [1 reported]
     gateway unclear: unclear owed:standing? [1 reported] ask
+    gateway unverified: unclear owed:standing? [1 reported] ask
     reads found: as found [1 armed] (read as restored)
     reads ours: Thermaestro's owed:standing [1 armed] said *
     reads the second: someone else's [1 armed] (someone else's value stands)
     reads theirs: someone else's [1 armed] (someone else's value stands)
     reads old: -
-    written: unclear owed:standing? [1 armed] said
-    ours written, no time: unclear owed:standing? [1 armed] said
-    written, no time: unclear owed:standing? [1 armed] said
+    written: unclear owed:standing? [1 armed] ask
+    ours written, no time: unclear owed:standing? [1 armed] ask
+    written, no time: unclear owed:standing? [1 armed] ask
     confirmed, never read: REFUSED, that isn't what is known to be there
     confirmed as read at 3: -
-    confirmed as read at 6: -
+    confirmed as read at 6: REFUSED, that isn't what is known to be there
     vouched as read at 6: REFUSED, it isn't a person's to say
     vouched for the second: REFUSED, it isn't a person's to say
     due: Thermaestro's owed:due [1 armed] said
@@ -716,9 +746,11 @@ vouched for, of two: Thermaestro's owed:standing [1 armed] [2 armed]
     disarming: REFUSED, the gateway is to restore it yet
     disarmed: REFUSED, the gateway is to restore it yet
     acknowledged: REFUSED, there was no report
+    acknowledged, armed yet: REFUSED, there was no report
     gateway restored: Thermaestro's owed:standing? [1 reported] [2 unsure]
     gateway skipped: Thermaestro's owed:standing[] [1 reported] [2 unsure]
     gateway unclear: unclear owed:standing? [1 reported] [2 unsure] ask
+    gateway unverified: unclear owed:standing? [1 reported] [2 unsure] ask
     reads found: as found [1 armed] [2 armed] (read as restored)
     reads ours: Thermaestro's owed:standing [1 armed] [2 armed] *
     reads the second: someone else's [1 armed] [2 armed] (someone else's value stands)
@@ -762,9 +794,11 @@ reported: Thermaestro's owed:standing? [1 reported]
     disarming: REFUSED, its report is to be acknowledged first
     disarmed: REFUSED, its report is to be acknowledged first
     acknowledged: Thermaestro's owed:standing?
+    acknowledged, armed yet: Thermaestro's owed:standing? [1 armed]
     gateway restored: -
     gateway skipped: -
     gateway unclear: -
+    gateway unverified: -
     reads found: as found [1 reported] (read as restored)
     reads ours: unclear owed:standing? [1 reported] ask
     reads the second: someone else's [1 reported] (someone else's value stands)
@@ -808,9 +842,11 @@ one of two reported: Thermaestro's owed:standing[0] [1 reported] [2 unsure]
     disarming: REFUSED, its report is to be acknowledged first
     disarmed: REFUSED, its report is to be acknowledged first
     acknowledged: Thermaestro's owed:standing[0] [2 unsure]
+    acknowledged, armed yet: Thermaestro's owed:standing[0] [1 armed] [2 unsure]
     gateway restored: -
     gateway skipped: -
     gateway unclear: -
+    gateway unverified: -
     reads found: as found [1 reported] [2 unsure] (read as restored)
     reads ours: someone else's [1 reported] [2 unsure] (someone else's value stands)
     reads the second: unclear owed:standing[0] [1 reported] [2 unsure] ask
@@ -854,9 +890,11 @@ a person's under way: as found p
     disarming: REFUSED, there is no entry 1
     disarmed: REFUSED, there is no entry 1
     acknowledged: REFUSED, there is no entry 1
+    acknowledged, armed yet: REFUSED, there is no entry 1
     gateway restored: as found p [1 reported]
     gateway skipped: as found p [1 reported]
     gateway unclear: as found p [1 reported]
+    gateway unverified: as found p [1 reported]
     reads found: as found p *
     reads ours: as found p *
     reads the second: as found p *
@@ -900,9 +938,11 @@ a person's: as found
     disarming: REFUSED, there is no entry 1
     disarmed: REFUSED, there is no entry 1
     acknowledged: REFUSED, there is no entry 1
+    acknowledged, armed yet: REFUSED, there is no entry 1
     gateway restored: as found [1 reported]
     gateway skipped: as found [1 reported]
     gateway unclear: as found [1 reported]
+    gateway unverified: as found [1 reported]
     reads found: as found *
     reads ours: someone else's
     reads the second: someone else's
@@ -946,9 +986,11 @@ a person's over a change: Thermaestro's owed:standing? [1 armed]
     disarming: REFUSED, the gateway is to restore it yet
     disarmed: REFUSED, the gateway is to restore it yet
     acknowledged: REFUSED, there was no report
+    acknowledged, armed yet: REFUSED, there was no report
     gateway restored: Thermaestro's owed:standing? [1 reported]
     gateway skipped: Thermaestro's owed:standing?[] [1 reported]
     gateway unclear: unclear owed:standing? [1 reported] ask
+    gateway unverified: unclear owed:standing? [1 reported] ask
     reads found: as found [1 armed] (read as restored)
     reads ours: unclear owed:standing? [1 armed] ask
     reads the second: someone else's [1 armed] (someone else's value stands)
@@ -992,9 +1034,11 @@ a block to be released: as found owed:due [1 armed]
     disarming: REFUSED, the gateway is to restore it yet
     disarmed: REFUSED, the gateway is to restore it yet
     acknowledged: REFUSED, there was no report
+    acknowledged, armed yet: REFUSED, there was no report
     gateway restored: as found owed:due? [1 reported]
     gateway skipped: as found owed:due[] [1 reported]
     gateway unclear: unclear owed:due? [1 reported] ask
+    gateway unverified: unclear owed:due? [1 reported] ask
     reads found: as found [1 armed] (read as restored)
     reads ours: Thermaestro's owed:due [1 armed]
     reads the second: someone else's [1 armed] (someone else's value stands)

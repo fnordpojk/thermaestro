@@ -14,6 +14,7 @@ from writepath.loop import (
     FOUND,
     FREES,
     LEFT,
+    NO_WORD,
     NOT_BACK,
     SECOND,
     THEIRS,
@@ -63,6 +64,7 @@ BY_THERMAESTRO = {
     "restored by Thermaestro: the same number, Thermaestro's never came",
 }
 RELEASED = {"a block released for the household's sake"}
+OWNS = {"a block released by the gateway: the household's own"}
 MISTAKEN = {"a block released that Thermaestro never activated"}
 """Accepted by itself, under its own conditions: `INVARIANTS.md`."""
 KNOWN = BY_GATEWAY | BY_THERMAESTRO | {"changed again by Thermaestro: the same number"}
@@ -85,6 +87,7 @@ WIDER: dict[str, tuple[dict[str, Any], set[str]]] = {
 
 
 UNPROTECTED = {UNKEPT, UNSTORED, NOT_BACK, UNHEARD, EMPTIED, LEFT}
+UNPROTECTED_BLOCK = {UNSTORED, EMPTIED, LEFT, NO_WORD}
 """Why the gateway would leave Thermaestro's value there: these, and no other. What each comes to,
 and who has accepted that, is in `INVARIANTS.md`."""
 
@@ -94,7 +97,11 @@ def tried(bounds: dict[str, Any], unknowable: set[str]) -> None:
     assert not found.broken, found.broken
     assert found.whole
     assert found.unknowable == unknowable
-    assert set(found.unprotected) == (UNPROTECTED if bounds.get("guarded", True) else set())
+    assert set(found.unprotected) == (causes(bounds) if bounds.get("guarded", True) else set())
+
+
+def causes(bounds: dict[str, Any]) -> set[str]:
+    return UNPROTECTED_BLOCK if bounds.get("block") else UNPROTECTED
 
 
 @pytest.mark.parametrize("name", WHOLE)
@@ -121,8 +128,8 @@ NEAREST: dict[str, dict[str, Any]] = {
 def test_nor_do_the_nearest_of_these(name: str) -> None:
     found = explore(Rules(**NEAREST[name]), 150_000)
     assert not found.broken, found.broken
-    assert found.unknowable <= KNOWN | RELEASED | MISTAKEN
-    assert set(found.unprotected) <= UNPROTECTED
+    assert found.unknowable <= KNOWN | RELEASED | MISTAKEN | OWNS
+    assert set(found.unprotected) <= causes(NEAREST[name])
     assert found.steps >= 6
 
 
@@ -131,7 +138,7 @@ def test_nor_do_the_nearest_of_these(name: str) -> None:
 def test_nor_do_more_of_these(name: str) -> None:
     found = explore(Rules(**NEAREST[name]), 2_500_000)
     assert not found.broken, found.broken
-    assert found.unknowable <= KNOWN | RELEASED | MISTAKEN
+    assert found.unknowable <= KNOWN | RELEASED | MISTAKEN | OWNS
 
 
 # --- From where it matters ----------------------------------------------------------------
@@ -147,6 +154,7 @@ FAILED = f"the device accepted, and doesn't do {FOUND}"
 
 TWO_VALUES: dict[str, Any] = {"others": 1, "persons": 0}
 BLOCK: dict[str, Any] = {**TWO_VALUES, "values": ONE, "block": True}
+BLINDS: dict[str, Any] = {**TWO_VALUES, "values": ONE, "blinds": True}
 FROM: dict[str, tuple[dict[str, Any], tuple[str, ...]]] = {
     "either of two values may be there": (TWO_VALUES, UNSURE),
     "a person is asked which": (TWO_VALUES, (*UNSURE, "reads it")),
@@ -187,6 +195,39 @@ FROM: dict[str, tuple[dict[str, Any], tuple[str, ...]]] = {
             "the gateway writes for 1, kept=False: restored",
         ),
     ),
+    "the gateway's write waits": (
+        {**TWO_VALUES, "values": ONE},
+        (*CHANGED, "its session is over", "the gateway triggers 1", "the gateway reads for 1"),
+    ),
+    "a release of the gateway's that wasn't done": (
+        BLOCK,
+        (
+            *(*CHANGED, "killed", "its session is over"),
+            *("the gateway triggers 1", "the gateway reads for 1"),
+            *("the gateway hands over its write for 1",),
+            *("the gateway writes for 1, kept=False: not verified",),
+        ),
+    ),
+    "and Thermaestro comes back while the pump has it": (
+        BLOCK,
+        (
+            *(*CHANGED, "killed", "its session is over"),
+            *("the gateway triggers 1", "the gateway reads for 1"),
+            *("the gateway hands over its write for 1", "starts"),
+        ),
+    ),
+    "a block the gateway never heard accepted": (
+        BLOCK,
+        (*CHANGE, f"{DOES}, and the gateway hears no answer", "hears that it is over", "reads it"),
+    ),
+    "a gateway that can't read what it had": (
+        BLINDS,
+        (*CHANGED, "the gateway loses power, and can't read what it had"),
+    ),
+    "the same, of a block": (
+        {**BLINDS, "block": True},
+        (*CHANGED, "the gateway loses power, and can't read what it had"),
+    ),
 }
 """States that a search from the start comes to late, or not at all, within what it can do."""
 
@@ -195,8 +236,8 @@ def from_there(name: str, most: int) -> None:
     bounds, way = FROM[name]
     found = explore(Rules(**bounds), most, start=follow(Rules(**bounds), *way))
     assert not found.broken, found.broken
-    assert found.unknowable <= KNOWN | RELEASED | MISTAKEN
-    assert set(found.unprotected) <= UNPROTECTED
+    assert found.unknowable <= KNOWN | RELEASED | MISTAKEN | OWNS
+    assert set(found.unprotected) <= causes(bounds)
     assert found.whole or found.steps >= 4
 
 
@@ -381,122 +422,176 @@ def test_a_release_that_isnt_needed_now_isnt_accepted() -> None:
 # --- A release that is lost ---------------------------------------------------------------
 
 LOST = (*CHANGED, *RELEASE, FAILED)
-TELLS = "tells the gateway that its release is needed"
-ALONE = ("its session is over", "the gateway triggers", "the gateway reads", "the gateway writes")
+ALONE = (
+    "its session is over",
+    "the gateway can read",
+    "the gateway triggers",
+    "the gateway reads",
+    "the gateway hands over",
+    "the gateway writes",
+)
 
 
 def alone(rules: Rules, w: World) -> World:
     """What the gateway makes of it by itself, with a pump that does what it accepts from now on."""
-    return ends(rules, w, ALONE)
+    return ends(rules, w, ALONE, lambda *_: False)
 
 
-def test_a_release_accepted_and_not_done_stays_so_once_thermaestro_is_gone() -> None:
-    """How it is until the gateways release what they have seen activated, and try again."""
-    rules = Rules(**BLOCK)
-    end = alone(rules, follow(rules, *LOST, "killed"))
-    assert (end.holds, end.whose, end.bare) == (FIRST, "Thermaestro's", UNKEPT)
-    assert [e.state for e in end.entries] == [Outcome.UNCLEAR.value]
-
-
-@pytest.mark.parametrize("releases", ["always", "needed"])
-def test_a_gateway_that_released_blocks_would_end_it(releases: str) -> None:
-    """And would release the household's own of the same number too: neither without the other."""
-    rules = Rules(**BLOCK, releases=releases)
-    told = (TELLS,) if releases == "needed" else ()
-    lost = follow(rules, *LOST, *told, "killed")
-    assert alone(rules, lost).holds == FOUND
-    assert not rules.unknowable
-    theirs = follow(rules, *LOST, *told, "killed", SOMEONES)
-    assert alone(rules, theirs).holds == FOUND
-    assert rules.unknowable == {"a block released by the gateway: the household's own"}
-    # Not one that was read to have ended.
-    ended = follow(rules, *LOST, *told, f"someone sets {THEIRS}", "reads it", "killed")
-    ended = ended._replace(holds=FIRST, whose="someone's")
-    assert alone(rules, ended).holds == FIRST
-
-
-def test_only_told_that_it_is_needed_would_one_of_them_release_it() -> None:
-    rules = Rules(**BLOCK, releases="needed")
-    assert alone(rules, follow(rules, *LOST, "killed")).holds == FIRST
-
-
-TRIES = "the gateway writes for 1, kept=False: restored"
-LOSSES: dict[str, tuple[str, ...]] = {
-    "Thermaestro's release wasn't done": (*LOST, "killed"),
+HANDS = "the gateway hands over its write for 1"
+TRIES = "the gateway writes for 1, kept=False: not verified"
+UNHEARD_OF = f"{DOES}, and the gateway hears no answer"
+LOSSES: dict[str, tuple[tuple[str, ...], str]] = {
+    "Thermaestro's release wasn't done": ((*LOST, "killed"), ""),
     "a person's change wasn't done": (
-        *(*CHANGED, "sends 3 for a person", "the device accepted, and doesn't do 3"),
-        "killed",
+        (*CHANGED, "sends 3 for a person", "the device accepted, and doesn't do 3", "killed"),
+        "",
     ),
-    "the gateway's own release wasn't done": (*CHANGED, "killed", *GONE[1:], TRIES),
+    "the gateway's own release wasn't done": ((*CHANGED, "killed", *GONE[1:], HANDS, TRIES), ""),
     "the pump didn't answer the gateway": (
-        *(*CHANGED, "killed", "its session is over"),
-        *("the gateway triggers 1", "the gateway hears no answer for 1"),
+        (*CHANGED, "killed", *GONE[1:3], "the gateway hears no answer for 1"),
+        "",
+    ),
+    "the gateway couldn't read what it had for a while": (
+        (*LOST, "the gateway loses power, and can't read what it had", "killed"),
+        "",
     ),
     "the gateway lost power as it activated it": (
-        *(*CHANGE, f"{DOES}, and the gateway loses power first"),
-        "killed",
+        (*CHANGE, f"{DOES}, and the gateway loses power first", "killed"),
+        UNSTORED,
     ),
-    "the gateway lost all it had": (*CHANGED, "the gateway loses all it had", "killed"),
-}
-"""How a block of Thermaestro's stays, once it is gone."""
-CHOICES: dict[str, tuple[dict[str, Any], set[str]]] = {
-    "as it is": ({}, set(LOSSES)),
-    "it only tries again": (
-        {"checks": True},
-        set(LOSSES) - {"the pump didn't answer the gateway"},
+    "the gateway lost all it had": (
+        (*CHANGED, "the gateway loses all it had", "killed"),
+        EMPTIED,
     ),
-    "it releases where told that it is needed": (
-        {"releases": "needed"},
-        set(LOSSES) - {"Thermaestro's release wasn't done"},
-    ),
-    "and tries again": (
-        {"releases": "needed", "checks": True},
-        set(LOSSES) - {"Thermaestro's release wasn't done", "the pump didn't answer the gateway"},
-    ),
-    "it releases what it has seen activated": (
-        {"releases": "always"},
-        set(LOSSES) - {"Thermaestro's release wasn't done", "a person's change wasn't done"},
-    ),
-    "and tries again too": (
-        {"releases": "always", "checks": True},
-        {"the gateway lost power as it activated it", "the gateway lost all it had"},
+    "the gateway never heard that it was accepted": (
+        (*CHANGE, UNHEARD_OF, "hears that it is over", "reads it", *RELEASE, FAILED, "killed"),
+        NO_WORD,
     ),
 }
-"""What the gateway could do about it, and of `LOSSES`, those that it wouldn't end."""
+"""How a block of Thermaestro's could stay once it is gone, and why it does. No reason: it is
+released."""
 
 
-@pytest.mark.parametrize("choice", CHOICES)
-def test_what_each_choice_leaves(choice: str) -> None:
-    also, left = CHOICES[choice]
-    stays = set[str]()
-    for loss, way in LOSSES.items():
-        rules = Rules(**{**BLOCK, "persons": 1}, **also)
-        if also.get("releases") == "needed" and FAILED in way:
-            way = (*way[:-1], TELLS, way[-1])
-        end = alone(rules, follow(rules, *way))
-        if end.holds != FOUND:
-            stays.add(loss)
-    assert stays == left
+@pytest.mark.parametrize("name", LOSSES)
+def test_a_block_left_behind_is_released_but_for_these(name: str) -> None:
+    way, why = LOSSES[name]
+    rules = Rules(**{**BLOCK, "persons": 1}, blinds=True)
+    end = alone(rules, follow(rules, *way))
+    assert (end.holds, end.bare) == ((FIRST, why) if why else (FOUND, ""))
+    assert not rules.unknowable
 
 
-@pytest.mark.parametrize("releases", ["", "always"])
-def test_a_gateway_that_read_again_what_it_wrote_would_try_again(releases: str) -> None:
-    """Its own restoration, accepted and not done. For what isn't released so, it can't tell by then
-    whose it is: reading again alone ends nothing."""
-    way = (*CHANGED, "killed", *GONE[1:], "the gateway writes for 1, kept=False: restored")
-    today = Rules(**BLOCK)
-    assert alone(today, follow(today, *way)).holds == FIRST
-    rules = Rules(**BLOCK, releases=releases, checks=True)
-    assert alone(rules, follow(rules, *way)).holds == (FOUND if releases else FIRST)
+def test_a_block_whose_answer_was_lost_is_released_as_long_as_nothing_else_was_sent() -> None:
+    """Its client's was the last write yet: that is what any entry goes by."""
+    rules = Rules(**BLOCK)
+    way = (*CHANGE, UNHEARD_OF, "hears that it is over", "reads it", "killed")
+    assert alone(rules, follow(rules, *way)).holds == FOUND
 
 
-@pytest.mark.parametrize("releases", ["always", "needed"])
-def test_nothing_else_would_come_of_that(releases: str) -> None:
-    rules = Rules(**BLOCK, releases=releases, checks=True)
-    found = explore(rules, 100_000, start=follow(rules, *LOST))
-    assert not found.broken, found.broken
-    own = {"a block released by the gateway: the household's own"}
-    assert found.unknowable <= KNOWN | RELEASED | MISTAKEN | own
+def test_taking_a_reading_for_that_would_end_one_more_and_release_the_households_too() -> None:
+    """Not so in any gateway, as nobody has accepted it: Thermaestro's was accepted and not done,
+    without the gateway hearing that, and someone set the same before the next reading."""
+    never = f"the device accepted, and doesn't do {FIRST}, and the gateway hears no answer"
+    lost = (*LOSSES["the gateway never heard that it was accepted"][0],)
+    rules = Rules(**BLOCK, infers=True)
+    assert alone(rules, follow(rules, *lost)).holds == FOUND
+    theirs = (*CHANGE, never, "hears that it is over", SOMEONES, "reads it", *RELEASE, FAILED)
+    with pytest.raises(Wrong, match="written over by the gateway"):
+        alone(rules, follow(rules, *theirs, "killed"))
+    now = Rules(**BLOCK)
+    assert alone(now, follow(now, *theirs, "killed")).holds == FIRST
+
+
+def test_the_households_own_block_is_released_only_where_that_is_accepted() -> None:
+    rules = Rules(**BLOCK)
+    assert alone(rules, follow(rules, *LOST, "killed", SOMEONES)).holds == FOUND
+    assert rules.unknowable == OWNS
+    # Not one that was read to have ended.
+    rules = Rules(**{**BLOCK, "others": 2})
+    ended = follow(rules, *LOST, f"someone sets {THEIRS}", "reads it", SOMEONES, "killed")
+    assert alone(rules, ended).holds == FIRST
+    # Nor one that Thermaestro never activated, for all the gateway heard.
+    never = f"the device refused, and doesn't do {FIRST}"
+    refused = follow(rules, *CHANGE, never, SOMEONES, "killed")
+    assert alone(rules, refused).holds == FIRST
+
+
+# --- Handing over -------------------------------------------------------------------------
+
+STUCK = (*CHANGED, "killed", *GONE[1:], HANDS, TRIES)
+"""The gateway has tried to release it, and nothing came of that."""
+
+
+def test_once_thermaestro_is_back_the_gateway_begins_nothing() -> None:
+    rules = Rules(**BLOCK)
+    for way in ((*STUCK, "starts"), (*CHANGED, "killed", *GONE[1:], "starts")):
+        there = follow(rules, *way)
+        assert [e.state for e in there.entries] == ["armed"]
+        names = [name for name, _ in rules._gateway(there)]
+        assert not [n for n in names if "triggers" in n or "writes" in n or "hands" in n]
+
+
+def test_what_the_pump_has_taken_is_over_before_thermaestro_may_send() -> None:
+    rules = Rules(**BLOCK)
+    there = follow(rules, *CHANGED, "killed", *GONE[1:], HANDS, "starts")
+    due = ("it is due: the minimum temperature",)
+    names = [name for part in rules.steps(follow(rules, *due, start=there)) for name, _ in part]
+    assert not [n for n in names if n.startswith(("sends", "hears the report", "hears that all"))]
+    heard = (TRIES, "hears the report of 1", *due, "acknowledges 1")
+    then = follow(rules, *heard, start=there)
+    assert [(e.state, e.written) for e in then.entries] == [("armed", False)]
+    assert [held.there for held in then.record.entries] == [There.ARMED]
+    released = follow(
+        rules, "reads it", RELEASE[1], f"the device accepts and does {FOUND}", start=then
+    )
+    assert released.holds == FOUND
+
+
+def test_and_gone_again_the_gateway_goes_on() -> None:
+    rules = Rules(**BLOCK)
+    for heard in ((), ("hears the report of 1",), ("hears the report of 1", "acknowledges 1")):
+        there = follow(rules, *STUCK, "starts", *heard, "killed")
+        assert alone(rules, there).holds == FOUND
+
+
+def test_a_gateway_that_goes_on_though_thermaestro_is_back_is_found() -> None:
+    rules = Rules(**BLOCK, hands_over=False)
+    start = follow(rules, *STUCK)
+    found = explore(rules, 200_000, all_of_it=False, start=start)
+    assert "sent while the gateway is restoring it" in found.broken
+
+
+# --- What is said while a write waits, or while nothing can be read --------------------------
+
+
+@pytest.mark.parametrize("block", [False, True])
+def test_a_gateway_that_writes_though_it_was_told_otherwise_is_found(block: bool) -> None:
+    bounds: dict[str, Any] = {"others": 1, "persons": 0, "values": ONE, "block": block}
+    way = (*CHANGED, *GONE, f"someone sets {THEIRS}, and the pump says so")
+    rules = Rules(**bounds, withdraws=False)
+    there = follow(rules, *way)
+    with pytest.raises(Wrong, match="written over by the gateway"):
+        follow(rules, HANDS if block else WRITES, start=there)
+    now = Rules(**bounds)
+    assert [e.state for e in follow(now, *way).entries] == ["reading"]
+
+
+BLIND = "the gateway loses power, and can't read what it had"
+
+
+def test_one_that_forgets_what_it_learned_until_it_could_read_is_found() -> None:
+    bounds: dict[str, Any] = {"others": 2, "persons": 0, "values": ONE, "blinds": True}
+    ways = (
+        (f"someone sets {THEIRS}", "connects", "reads it", SOMEONES),
+        ("connects", f"someone writes {THEIRS} through the route, kept=True", SOMEONES),
+    )
+    for way in ways:
+        whole = (*CHANGED, BLIND, *way, "the gateway can read what it had")
+        rules = Rules(**bounds, recovers=False)
+        with pytest.raises(Wrong, match="written over by the gateway"):
+            alone(rules, follow(rules, *whole, "killed"))
+        now = Rules(**bounds)
+        assert alone(now, follow(now, *whole, "killed")).holds == FIRST
 
 
 # --- What has to come about ---------------------------------------------------------------
@@ -523,7 +618,7 @@ def test_a_block_is_released_without_a_person_wherever_it_is_known_to_be_activat
     """Needed for the minimum temperature, and everything works from here on."""
     rules = Rules(others=0, persons=0, values=ONE, block=True)
     left = 0
-    for w in explore(rules).states[::41]:
+    for w in explore(rules, 150_000).states[::41]:
         if w.whose != "Thermaestro's":
             continue
         end = ends(rules, w)

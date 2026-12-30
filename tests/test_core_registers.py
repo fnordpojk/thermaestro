@@ -2,6 +2,8 @@
 refused; and the same as the model of `writepath/delivery.py` in everything that one can come to
 know. What it lets through is tried on a device in `test_writepath_loop.py`. Nothing uses it yet."""
 
+import contextlib
+import itertools
 import random
 from collections.abc import Callable
 from dataclasses import replace
@@ -154,9 +156,11 @@ EVENTS: dict[str, Event] = {
     "disarming": Disarming(1),
     "disarmed": Disarmed(1),
     "acknowledged": Acknowledged(1),
+    "acknowledged, armed yet": Acknowledged(1, armed=True),
     "gateway restored": Reported(1, Outcome.RESTORED, 7, 7),
     "gateway skipped": Reported(1, Outcome.SKIPPED, 7, 7),
     "gateway unclear": Reported(1, Outcome.UNCLEAR, 7, 7),
+    "gateway unverified": Reported(1, Outcome.UNVERIFIED, 7, 7),
     "reads found": Read(FOUND, 8),
     "reads ours": Read(OURS, 8),
     "reads the second": Read(SECOND, 8),
@@ -256,6 +260,7 @@ def as_record(core: model.Core, shown: r.Value | None = None) -> Record:
         ask=core.ask,
         said=core.said,
         said_of=shown,
+        said_at=2 if shown is None else 4,
         read_at=1,
         settled_at=2,
     )
@@ -311,8 +316,8 @@ def test_it_learns_what_the_model_learns(monkeypatch: pytest.MonkeyPatch) -> Non
             events = (*events, AllArmed(3))
         if name == "hears_a_person" and then.said and not core.armed:
             then = then.closed()  # with no entry to wait for, that is one step here
-        # That another value than they were shown ends their word, it doesn't have: tried below.
-        shown = args[0] if name == "reads" and core.said else None
+        # What they were shown is what had been read by then.
+        shown = core.read if name == "reads" and core.said else None
         key = name, as_record(core, shown), events
         heard.setdefault(key, set()).add(told_apart(as_record(then)))
     assert {name for name, *_ in heard} == set(EACH)
@@ -547,6 +552,19 @@ def test_but_for_an_earlier_request_and_for_the_gateway() -> None:
     told = after(Reconnected(3), Reported(1, Outcome.UNCLEAR, 3, 3), start=now)
     assert refused(told, RELEASE)
     assert not refused(after(Acknowledged(1), Read(OURS, 5), start=told), RELEASE)
+
+
+def test_what_the_gateway_didnt_verify_is_thermaestros_to_release_once_acknowledged() -> None:
+    """It has the entry armed all the while: nothing is armed anew, and none of it is forgotten."""
+    told = after(*BLOCK, Due(Reason.PAUSE), Reconnected(3), Reported(1, Outcome.UNVERIFIED, 3, 3))
+    assert refused(told, RELEASE)
+    assert refused(after(Read(OURS, 5), start=told), RELEASE)
+    has = after(Acknowledged(1, armed=True), start=told)
+    assert [held.there for held in has.entries] == [There.ARMED]
+    assert has.release_waits_for is Waits.READING
+    assert after(Read(OURS, 5), RELEASE, start=has).phase is Phase.SENDING
+    done = after(Read(FOUND, 5), start=has)
+    assert (done.owed, done.known) == (None, Known.VERIFIED)
 
 
 def test_what_may_have_ended_by_now_is_read_before_it_is_released() -> None:
@@ -1019,6 +1037,76 @@ def test_what_is_said_to_be_well_is_that_value_and_no_other() -> None:
     assert not after(Read(FOUND, 7), start=left).said
 
 
+LEARNED: dict[str, tuple[Event, bool]] = {
+    "the same again": (Read(OURS, 9), True),
+    "the same, sooner": (Read(OURS, 6.5), True),
+    "another, before what they were shown": (Read(SECOND, 5.5), True),
+    "a write before that": (Written(THEIRS, 5.5, 9), True),
+    "another of its values since": (Read(SECOND, 7), False),
+    "someone else's since": (Read(THEIRS, 8), False),
+    "a write since": (Written(SECOND, 7, 7), False),
+    "a write since, of the same": (Written(OURS, 7.5, 9), False),
+    "a write, no telling when": (Written(THEIRS, None, 8), False),
+    "a write at that very time": (Written(THEIRS, 6, 9), False),
+}
+"""What may be learned while a person's word waits for the entries to be gone, and whether what they
+were shown, read at 6, is all that is known of the register since."""
+
+
+def test_their_word_closes_only_what_they_were_shown_in_whatever_order_the_rest_is_learned() -> (
+    None
+):
+    said, gone = after(*ASKED, Confirmed(OURS, 6)), (Disarmed(1), Disarmed(2))
+    for size in range(4):
+        for names in itertools.permutations(LEARNED, size):
+            events = [LEARNED[name][0] for name in names]
+            holds = all(LEARNED[name][1] for name in names)
+            # The entries may be gone at any time, one before all that is learned, or after it.
+            for first in range(size + 1):
+                now = said
+                for event in (*events[:first], gone[0], *events[first:], gone[1]):
+                    with contextlib.suppress(Unlisted):
+                        now = learn(now, event)
+                assert (now.closed is Closed.CONFIRMED) == holds, (names, first)
+
+
+def test_nor_does_it_hold_past_a_request_or_a_count_of_the_entries() -> None:
+    """It would be refused after them, so it doesn't outlast them either."""
+    said = after(*ASKED, Confirmed(OURS, 6))
+    asks = Reserved("p", By.PERSON, PERSONS)
+    for word in (Word.ACCEPTED, Word.REFUSED):
+        assert not after(*sent(asks, Answered("p", word, 8)), start=said).said
+    unsure = after(Reconnected(7), Read(OURS, 8), Confirmed(OURS, 8), start=said)
+    assert unsure.said
+    assert after(Disarmed(1), Disarmed(2), start=unsure).closed is Closed.CONFIRMED
+    assert not after(AllArmed(9), start=unsure).said
+
+
+def test_once_their_word_is_over_they_are_asked_again_if_anything_is_owed() -> None:
+    said = after(*BLOCK, Read(OURS, 6), Confirmed(OURS, 6))
+    assert said.said
+    assert not said.ask
+    assert after(Written(THEIRS, 7, 7), start=said).ask
+    theirs = after(Read(THEIRS, 8), start=said)
+    assert (theirs.owed, theirs.ask) == (None, False)
+
+
+def test_nobody_can_have_been_shown_what_isnt_known_yet() -> None:
+    asked = after(*ASKED)
+    assert refused(asked, Confirmed(OURS, 6.5))
+    assert refused(asked, Vouched(OURS, 6.5))
+    assert not refused(after(Read(OURS, 6.5), start=asked), Confirmed(OURS, 6.5))
+
+
+def test_a_word_where_nothing_was_known_ends_with_the_first_that_is() -> None:
+    unread = after(*TWO, Answered("c", Word.ACCEPTED, 5), Confirmed(None, None))
+    gone = (Disarmed(1), Disarmed(2))
+    assert after(*gone, start=unread).closed is Closed.CONFIRMED
+    for event in (Read(OURS, 6), Written(THEIRS, 6, 6), Written(OURS, None, 6)):
+        assert not after(event, start=unread).said
+    assert after(Read(OURS, 4), start=unread).said  # from before the last request was over
+
+
 def test_a_word_on_one_value_arms_no_entry_for_another() -> None:
     now = after(*ASKED, Vouched(OURS, 6), Reconnected(7), Read(OURS, 8))
     now = after(Vouched(OURS, 8), start=now)
@@ -1048,6 +1136,7 @@ MORE = (
     Disarming(2),
     Disarmed(2),
     Acknowledged(2),
+    Acknowledged(2, armed=True),
     *(Reported(2, outcome, 7, 7) for outcome in Outcome),
     Due(Reason.MINIMUM),
     Reserved("n", By.SETTING, OURS, "block", block=True),
@@ -1083,6 +1172,8 @@ def test_whatever_comes_nothing_is_forgotten() -> None:
             if now.delivery is not None and then.delivery is None:
                 assert isinstance(event, ends), (seed, event)
             gone = {held.id for held in now.entries} - {held.id for held in then.entries}
-            allowed = {event.id} if isinstance(event, Disarmed | Acknowledged) else set[int]()
+            said_gone = isinstance(event, Disarmed | Acknowledged)
+            said_gone = said_gone and event != Acknowledged(event.id, armed=True)
+            allowed = {event.id} if said_gone else set[int]()
             assert gone <= allowed, (seed, event)
             now = then
