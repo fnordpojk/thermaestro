@@ -128,6 +128,9 @@ class World(NamedTuple):
     """It has passed on another since, and lost power before storing that."""
     took: bool = False
     """The device has accepted its present change."""
+    mistook: bool = False
+    """It hasn't, as far as this goes: the same number, set by someone else, was read as if it had,
+    with nothing Thermaestro was told that shows otherwise."""
     shown: tuple[int, str, float] | None = None
     """What a person was shown, whose it was then, and when (`SHOWN`). They haven't answered."""
     came: bool = False
@@ -248,6 +251,8 @@ class Rules:
         if theirs and w.holds != value and not w.raced:
             if by is By.RELEASE and w.holds in self.values and w.took and not w.ended:
                 self.unknowable.add("a block released for the household's sake")
+            elif by is By.RELEASE and w.holds in self.values and w.mistook and not w.ended:
+                self.unknowable.add("a block released that Thermaestro never activated")
             elif w.holds in w.untold:
                 since = "set since" if w.came else "Thermaestro's never came"
                 self.unknowable.add(f"restored by Thermaestro: the same number, {since}")
@@ -387,6 +392,8 @@ class Rules:
         changing = record.delivery is not None and record.delivery.by is By.SETTING
         if w.holds not in self.values and not changing:
             seen = seen._replace(ended=True)
+        if self.block and w.whose != "Thermaestro's" and w.holds in w.untold and w.coming is None:
+            seen = seen._replace(mistook=w.mistook or not w.took)
         read = self.told(seen, Read(w.holds, NOW))
         yield "reads it", read
         if self.dialogue and w.shown is None and read.record.owed and read.record.read_at:
@@ -494,7 +501,9 @@ class Rules:
                 self._may_send(w, event)
                 if event.by is By.SETTING and w.record.owed is None:
                     after = after._replace(base=(w.holds if not w.raced else _read(w), w.whose))
-                    after = after._replace(came=False, untold=frozenset(), ended=False, took=False)
+                    after = after._replace(
+                        came=False, untold=frozenset(), ended=False, took=False, mistook=False
+                    )
                 if event.by is By.PERSON:
                     after = after._replace(persons=w.persons + 1)
                 if event.by in (By.SETTING, By.STEP):
@@ -633,6 +642,7 @@ def _relevant(w: World) -> World:
         unstored=w.unstored and bool(w.entries),
         came=False,
         took=False,
+        mistook=False,
         ended=False,
         bare="",
     )

@@ -98,6 +98,8 @@ A change made at the device's own display **between the gateway's own reading an
 - **It holds only for a gateway that stores it at once,** and tries again every 10 seconds where that failed; and only if no other value was read since. Tested in both gateways. Usually storing takes a moment; while the gateway's storage fails, it lasts until that works again.
 - The other choice was a gateway that writes nothing while it can't store, and then a block could stay for as long as its storage fails.
 
+**Open, and accepted by nobody: a block that Thermaestro never activated is released.** Thermaestro's own request is lost, someone sets the very same block before the next reading, and that is read as Thermaestro's. Thermaestro tries to restore it, which the device accepts and doesn't do. The block is still there, and is then released for protection. The first of the three conditions, that Thermaestro activated it, isn't so, and nothing it was told shows that. `loop.py` names it by itself (`OPEN`). The other choice is to take only the device's own acceptance for an activation: then a block whose answer was lost waits for a person, however cold the tank.
+
 ## Where nothing would restore
 
 The other side of the same rules: while Thermaestro is gone, its value may stay, also a block that protection needs gone. **That breaks no promise above, and is reported apart.** `loop.py` gives the cause of every such state, with the shortest way to it, and the tests hold the causes to this list.

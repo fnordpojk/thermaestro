@@ -63,6 +63,8 @@ BY_THERMAESTRO = {
     "restored by Thermaestro: the same number, Thermaestro's never came",
 }
 RELEASED = {"a block released for the household's sake"}
+OPEN = {"a block released that Thermaestro never activated"}
+"""Nobody has accepted this one: `INVARIANTS.md`. A release waits for that."""
 KNOWN = BY_GATEWAY | BY_THERMAESTRO | {"changed again by Thermaestro: the same number"}
 """Someone sets the very number of Thermaestro's, and nothing that anyone was told tells the two
 apart."""
@@ -77,7 +79,7 @@ WIDER: dict[str, tuple[dict[str, Any], set[str]]] = {
     "a person": ({"others": 0, "values": ONE}, set()),
     "a block, and someone else": (
         {"persons": 0, "values": ONE, "block": True, "guarded": False},
-        BY_THERMAESTRO | RELEASED,
+        BY_THERMAESTRO | RELEASED | OPEN,
     ),
 }
 
@@ -119,7 +121,7 @@ NEAREST: dict[str, dict[str, Any]] = {
 def test_nor_do_the_nearest_of_these(name: str) -> None:
     found = explore(Rules(**NEAREST[name]), 150_000)
     assert not found.broken, found.broken
-    assert found.unknowable <= KNOWN | RELEASED
+    assert found.unknowable <= KNOWN | RELEASED | OPEN
     assert set(found.unprotected) <= UNPROTECTED
     assert found.steps >= 6
 
@@ -129,7 +131,7 @@ def test_nor_do_the_nearest_of_these(name: str) -> None:
 def test_nor_do_more_of_these(name: str) -> None:
     found = explore(Rules(**NEAREST[name]), 2_500_000)
     assert not found.broken, found.broken
-    assert found.unknowable <= KNOWN | RELEASED
+    assert found.unknowable <= KNOWN | RELEASED | OPEN
 
 
 # --- From where it matters ----------------------------------------------------------------
@@ -156,6 +158,13 @@ FROM: dict[str, tuple[dict[str, Any], tuple[str, ...]]] = {
     "a person has said that all is well": (
         TWO_VALUES,
         (*UNSURE, "reads it", "a person says all is well"),
+    ),
+    "the gateway has found the second gone": (
+        TWO_VALUES,
+        (
+            *(*UNSURE, "the gateway loses power", "the gateway triggers 2"),
+            *("the gateway reads for 2", "connects"),
+        ),
     ),
     "a release that wasn't done": (BLOCK, (*CHANGED, *RELEASE, FAILED)),
     "and Thermaestro is gone": (BLOCK, (*CHANGED, *RELEASE, FAILED, "killed")),
@@ -186,7 +195,7 @@ def from_there(name: str, most: int) -> None:
     bounds, way = FROM[name]
     found = explore(Rules(**bounds), most, start=follow(Rules(**bounds), *way))
     assert not found.broken, found.broken
-    assert found.unknowable <= KNOWN | RELEASED
+    assert found.unknowable <= KNOWN | RELEASED | OPEN
     assert set(found.unprotected) <= UNPROTECTED
     assert found.whole or found.steps >= 4
 
@@ -298,6 +307,21 @@ AGAINST: dict[str, tuple[World, By, str | None]] = {
         None,
     ),
     "a block that has ended": (THERE._replace(untold=frozenset(), ended=True), By.RELEASE, None),
+    "a block that was never activated, and read as if it were": (
+        THERE._replace(untold=frozenset(), took=False, mistook=True),
+        By.RELEASE,
+        "never activated",
+    ),
+    "the same, for no need": (
+        THERE._replace(untold=frozenset(), took=False, mistook=True),
+        By.RESTORE,
+        None,
+    ),
+    "the same, and it has ended": (
+        THERE._replace(untold=frozenset(), took=False, mistook=True, ended=True),
+        By.RELEASE,
+        None,
+    ),
     "a block of theirs, another": (
         THERE._replace(untold=frozenset(), holds=THEIRS),
         By.RELEASE,
@@ -321,6 +345,25 @@ def test_thermaestro_may_write_over_only_what_is_accepted(name: str) -> None:
         assert accepted in excuse
     else:  # in the seconds after its reading: nobody can know, and nothing is noted
         assert not rules.unknowable
+
+
+LOST_ONE = (*CHANGE, f"{FIRST} never reaches it", "hears that it is over")
+STOPS = ("it is due: Thermaestro stops", f"sends {FOUND} for a restoration", FAILED)
+
+
+def test_someones_block_can_be_taken_for_one_that_never_came() -> None:
+    """**Open.** Thermaestro's block is lost, and someone sets the same: it is read as its own, and
+    nothing shows otherwise. Restoring it isn't done; released for protection, it is theirs."""
+    way = (*LOST_ONE, SOMEONES, "reads it", *STOPS, "hears its answer", "reads it")
+    needed = follow(Rules(**BLOCK), *way, *RELEASE)
+    rules = Rules(**BLOCK)
+    follow(rules, f"the device accepts and does {FOUND}", start=needed)
+    assert rules.unknowable == OPEN
+
+
+def test_but_not_where_another_value_was_read_before_theirs() -> None:
+    there = follow(Rules(**BLOCK), *LOST_ONE, "reads it", SOMEONES, "reads it")
+    assert there.record.owed is None
 
 
 def test_a_release_that_isnt_needed_now_isnt_accepted() -> None:
@@ -453,7 +496,7 @@ def test_nothing_else_would_come_of_that(releases: str) -> None:
     found = explore(rules, 100_000, start=follow(rules, *LOST))
     assert not found.broken, found.broken
     own = {"a block released by the gateway: the household's own"}
-    assert found.unknowable <= KNOWN | RELEASED | own
+    assert found.unknowable <= KNOWN | RELEASED | OPEN | own
 
 
 # --- What has to come about ---------------------------------------------------------------
@@ -615,6 +658,14 @@ def an_answer_is_never_too_late(now: Record, event: Event) -> Record:
     return learn(now, event)
 
 
+def a_value_gone_clears_the_others(now: Record, event: Event) -> Record:
+    """That the gateway found one of Thermaestro's values gone, taken to say that another is its."""
+    then = learn(now, event)
+    if isinstance(event, r.Reported) and event.outcome is Outcome.SKIPPED and then.owed:
+        return replace(then, owed=replace(then.owed, expected=None))
+    return then
+
+
 def asks_nobody(now: Record, event: Event) -> Record:
     then = learn(now, event)
     return replace(then, ask=False, owner=r.Owner.THERMAESTRO) if then.owed else then
@@ -641,11 +692,12 @@ FAULTS: list[tuple[Learn, dict[str, Any]]] = [
 SAYING: list[tuple[Learn, str]] = [
     (a_word_is_of_whatever_is_there, "a person has said"),
     (an_answer_is_never_too_late, "a person is being asked"),
+    (a_value_gone_clears_the_others, "the gateway has found the second gone"),
 ]
 
 
 @pytest.mark.parametrize(("fault", "name"), SAYING, ids=[f.__name__ for f, _ in SAYING])
-def test_a_word_taken_for_more_than_was_said_is_found(fault: Learn, name: str) -> None:
+def test_what_is_told_taken_for_more_than_it_says_is_found(fault: Learn, name: str) -> None:
     bounds, way = FROM[name]
     rules = Rules(fault, **bounds)
     assert explore(rules, 400_000, all_of_it=False, start=follow(rules, *way)).broken

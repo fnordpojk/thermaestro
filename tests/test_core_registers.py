@@ -959,6 +959,18 @@ def test_another_value_read_while_they_are_asked_makes_it_another_question() -> 
         assert not refused(after(*ASKED, same), Vouched(OURS, 6))
 
 
+def test_that_the_second_is_gone_doesnt_say_whose_the_first_is() -> None:
+    """The second was accepted, and the gateway finds it gone. The first, read then, was there all
+    the time, or someone has set it since."""
+    second = (*TWO, Answered("c", Word.ACCEPTED, 5), Reconnected(6))
+    gone = (Reported(2, Outcome.SKIPPED, 7, 8), AllArmed(9), Read(OURS, 10))
+    now = after(*second, *gone)
+    assert (now.ask, now.owner) == (True, Owner.UNCLEAR)
+    assert not restorable(after(Acknowledged(2), start=now))
+    # Whichever comes first.
+    assert after(*second, Read(OURS, 7.5), *gone).ask
+
+
 def test_an_answer_is_of_that_value_as_read_then() -> None:
     asked = after(*ASKED)
     for other in (Vouched(SECOND, 6), Confirmed(SECOND, 6), Confirmed(None, 6), Vouched(OURS, 5)):

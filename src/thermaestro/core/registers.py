@@ -824,9 +824,10 @@ def _reported(now: Record, event: Reported) -> Record:
     if done.delivery is None and owed.since == float("inf"):
         owed = _there_since(owed, at)
     if held is not None and event.outcome is Outcome.SKIPPED:
-        # Its value wasn't there. Another of Thermaestro's may have been.
+        # Its value wasn't there. Another of Thermaestro's may have been: if this one was accepted
+        # after that, it wasn't kept, or someone has set the other since (`expected`).
         ours = owed.ours - {x for x in (held.value,) if x is not None}
-        owed = replace(owed, ours=ours, expected=None)
+        owed = replace(owed, ours=ours)
         done = replace(done, owed=owed, ask=now.ask and bool(ours))
     elif held is not None and event.outcome is Outcome.RESTORED:
         done = replace(done, owed=_back(owed))
