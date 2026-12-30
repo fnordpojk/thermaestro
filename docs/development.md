@@ -85,7 +85,7 @@ On the first start, the database is created and migrated, and the log shows a se
 
 ## Checks and tests
 
-CI (`.github/workflows/ci.yml`) runs these, in this order, for every push or pull request that changes more than the docs and the website (`docs/docker.md` counts as code: CI runs its backup and move). A push to `main` of a commit CI has already passed on its branch, as a fast-forward is, isn't run again. The sign-off check (`signoff.yml`) runs for every one. Run them before pushing:
+CI (`.github/workflows/ci.yml`) runs these for every push or pull request that changes more than the docs and the website (`docs/docker.md` counts as code: CI runs its backup and move). A push to `main` of a commit CI has already passed on its branch, as a fast-forward is, isn't run again. The sign-off check (`signoff.yml`) runs for every one. Run them before pushing:
 
 ```sh
 uv lock --check
@@ -99,7 +99,7 @@ uv run pytest -n auto --durations=25
 
 - **ruff** formats and lints, with a line length of 100. The rule sets are in `pyproject.toml`, with the few per-file exceptions and why each is there.
 - **mypy** runs in strict mode over `src`, `gateway/src`, both test folders and `scripts`.
-- **pytest** runs `tests/` and `gateway/tests/`, with `-n auto` a worker per core (pytest-xdist), so a test mustn't depend on another's files, ports or order. Warnings are errors, and an `xfail` that passes fails. Async tests need no marker.
+- **pytest** runs `tests/` and `gateway/tests/`, with `-n auto` a worker per core (pytest-xdist), so a test mustn't depend on another's files, ports or order. Warnings are errors, and an `xfail` that passes fails. Async tests need no marker. CI splits the tests over four machines, and passes only if all four do. `TEST_PART=0/4` before the command runs the first of those parts.
 
 `uv run pytest tests/test_core_values.py` runs one file, as usual.
 

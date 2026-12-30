@@ -1,10 +1,12 @@
 """A simulated pump with the Python gateway in front of it, on localhost."""
 
 import contextlib
+import os
 from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
+from parts import part_of
 from simpump import TEST_PSK, PtyEnd, SimPump
 from thermaestro_gateway import nibe
 from thermaestro_gateway.server import Config, Gateway
@@ -16,6 +18,16 @@ REGISTERS = {
     47135: 30,
     47387: 1,
 }
+
+
+@pytest.hookimpl(trylast=True)  # after "-m" has left out its own
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """With TEST_PART set, only that part of the tests: "0/4" is the first of four."""
+    if part := os.environ.get("TEST_PART"):
+        mine = part_of([item.nodeid for item in items], part)
+        others = [item for item in items if item.nodeid not in mine]
+        items[:] = [item for item in items if item.nodeid in mine]
+        config.hook.pytest_deselected(items=others)
 
 
 @pytest.fixture
