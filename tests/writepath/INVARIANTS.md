@@ -98,24 +98,28 @@ A change made at the device's own display **between the gateway's own reading an
 - **It holds only for a gateway that stores it at once,** and tries again every 10 seconds where that failed; and only if no other value was read since. Tested in both gateways. Usually storing takes a moment; while the gateway's storage fails, it lasts until that works again.
 - The other choice was a gateway that writes nothing while it can't store, and then a block could stay for as long as its storage fails.
 
-**Open, and accepted by nobody: a block that Thermaestro never activated is released.** Thermaestro's own request is lost, someone sets the very same block before the next reading, and that is read as Thermaestro's. Thermaestro tries to restore it, which the device accepts and doesn't do. The block is still there, and is then released for protection. The first of the three conditions, that Thermaestro activated it, isn't so, and nothing it was told shows that. `loop.py` names it by itself (`OPEN`). The other choice is to take only the device's own acceptance for an activation: then a block whose answer was lost waits for a person, however cold the tank.
+**A block that Thermaestro never activated is released for protection.** The household has accepted this as well, and nothing wider. Thermaestro's own request is lost, someone sets the very same block before the next reading, and that is read as Thermaestro's. Thermaestro tries to restore it, which the device accepts and doesn't do. The block is still there, and is then released for protection. The first of the three conditions, that Thermaestro activated it, isn't so, and nothing it was told shows that. It holds only while nothing read or told has shown another value since Thermaestro's request, and only for a release that is needed now. `loop.py` names it by itself. The other choice was to take only the device's own acceptance for an activation: then a block whose answer was lost waits for a person, however cold the tank.
 
-**Open too: a reading that the gateway couldn't store.** The device states another value than Thermaestro's while the gateway's storage is failing. The gateway passes that on, and loses power before it could store it. Then someone sets Thermaestro's number, and Thermaestro stays away: it is restored as if it were Thermaestro's. It is like the exception right above, but there was a reading in between, so that doesn't cover it. `loop.py` leaves it out, as it has no storage that fails for longer.
+**A reading that the gateway couldn't store is forgotten.** The household has accepted this as well. The device states another value than Thermaestro's while the gateway's storage is failing. The gateway passes that on, and loses power before it could store it. Then someone sets Thermaestro's number, and Thermaestro stays away: it is restored as if it were Thermaestro's. It holds only for a gateway that tries again every 10 seconds, and only until its storage works. The other choice was a gateway that holds readings back while it can't store: then nothing can be restored either. `loop.py` leaves it out, as it has no storage that fails for longer.
 
 ## Where nothing would restore
 
 The other side of the same rules: while Thermaestro is gone, its value may stay, also a block that protection needs gone. **That breaks no promise above, and is reported apart.** `loop.py` gives the cause of every such state, with the shortest way to it, and the tests hold the causes to this list.
 
-| Cause | Accepted? |
+**For a block, the household has decided:** once Thermaestro has been gone for the timeout, the gateway is to release one that it has seen activated, with no other value stated since, though it can't tell whose it is by now; to read after its write; and to try again. **No gateway does that yet,** and until both do, what is marked so below is an open defect. A block of the household's own, of the very same number, set after a release that worked and before the next reading, is then released too: accepted with it.
+
+| Cause | For a block |
 |---|---|
-| The pump accepted a later write, and didn't do it: Thermaestro's own release, a person's change, or someone else's | **open** |
-| The pump accepted the gateway's restoration, and didn't do it | **open** |
-| The gateway heard no answer from the pump | **open** |
-| The gateway passed on a write, and lost power before storing that | **open** |
-| The gateway lost all it had | **open** |
+| The pump accepted a later write, and didn't do it: Thermaestro's own release, a person's change, or someone else's | **open** until the gateways do that |
+| The pump accepted the gateway's restoration, and didn't do it | **open** until then |
+| The gateway heard no answer from the pump | **open** until then |
+| The gateway passed on a write, and lost power before storing that | stays where that write activated the block: known when the choice was made, and no choice ended it |
+| The gateway lost all it had | the same |
 | A person said that all is well, or that it may stay | yes: it is what they chose |
 
-The gateway tries once, doesn't read again after its write, and doesn't return to an entry it couldn't tell. What it could do instead, and which of these each choice would end, is in `CHOICES` in `test_writepath_loop.py`. No gateway does any of it.
+An ordinary setting, such as the heating offset, stays as it is wherever it can't be told whose it is, as decided for those.
+
+Today the gateway tries once, doesn't read again after its write, and doesn't return to an entry it couldn't tell. What each choice would end is in `CHOICES` in `test_writepath_loop.py`; the one decided is the last.
 
 Outside it: a gateway without power or without contact with the pump, for as long as that lasts.
 

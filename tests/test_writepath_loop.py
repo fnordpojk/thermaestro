@@ -63,8 +63,8 @@ BY_THERMAESTRO = {
     "restored by Thermaestro: the same number, Thermaestro's never came",
 }
 RELEASED = {"a block released for the household's sake"}
-OPEN = {"a block released that Thermaestro never activated"}
-"""Nobody has accepted this one: `INVARIANTS.md`. A release waits for that."""
+MISTAKEN = {"a block released that Thermaestro never activated"}
+"""Accepted by itself, under its own conditions: `INVARIANTS.md`."""
 KNOWN = BY_GATEWAY | BY_THERMAESTRO | {"changed again by Thermaestro: the same number"}
 """Someone sets the very number of Thermaestro's, and nothing that anyone was told tells the two
 apart."""
@@ -79,7 +79,7 @@ WIDER: dict[str, tuple[dict[str, Any], set[str]]] = {
     "a person": ({"others": 0, "values": ONE}, set()),
     "a block, and someone else": (
         {"persons": 0, "values": ONE, "block": True, "guarded": False},
-        BY_THERMAESTRO | RELEASED | OPEN,
+        BY_THERMAESTRO | RELEASED | MISTAKEN,
     ),
 }
 
@@ -121,7 +121,7 @@ NEAREST: dict[str, dict[str, Any]] = {
 def test_nor_do_the_nearest_of_these(name: str) -> None:
     found = explore(Rules(**NEAREST[name]), 150_000)
     assert not found.broken, found.broken
-    assert found.unknowable <= KNOWN | RELEASED | OPEN
+    assert found.unknowable <= KNOWN | RELEASED | MISTAKEN
     assert set(found.unprotected) <= UNPROTECTED
     assert found.steps >= 6
 
@@ -131,7 +131,7 @@ def test_nor_do_the_nearest_of_these(name: str) -> None:
 def test_nor_do_more_of_these(name: str) -> None:
     found = explore(Rules(**NEAREST[name]), 2_500_000)
     assert not found.broken, found.broken
-    assert found.unknowable <= KNOWN | RELEASED | OPEN
+    assert found.unknowable <= KNOWN | RELEASED | MISTAKEN
 
 
 # --- From where it matters ----------------------------------------------------------------
@@ -195,7 +195,7 @@ def from_there(name: str, most: int) -> None:
     bounds, way = FROM[name]
     found = explore(Rules(**bounds), most, start=follow(Rules(**bounds), *way))
     assert not found.broken, found.broken
-    assert found.unknowable <= KNOWN | RELEASED | OPEN
+    assert found.unknowable <= KNOWN | RELEASED | MISTAKEN
     assert set(found.unprotected) <= UNPROTECTED
     assert found.whole or found.steps >= 4
 
@@ -352,13 +352,13 @@ STOPS = ("it is due: Thermaestro stops", f"sends {FOUND} for a restoration", FAI
 
 
 def test_someones_block_can_be_taken_for_one_that_never_came() -> None:
-    """**Open.** Thermaestro's block is lost, and someone sets the same: it is read as its own, and
+    """Accepted. Thermaestro's block is lost, and someone sets the same: it is read as its own, and
     nothing shows otherwise. Restoring it isn't done; released for protection, it is theirs."""
     way = (*LOST_ONE, SOMEONES, "reads it", *STOPS, "hears its answer", "reads it")
     needed = follow(Rules(**BLOCK), *way, *RELEASE)
     rules = Rules(**BLOCK)
     follow(rules, f"the device accepts and does {FOUND}", start=needed)
-    assert rules.unknowable == OPEN
+    assert rules.unknowable == MISTAKEN
 
 
 def test_but_not_where_another_value_was_read_before_theirs() -> None:
@@ -391,7 +391,7 @@ def alone(rules: Rules, w: World) -> World:
 
 
 def test_a_release_accepted_and_not_done_stays_so_once_thermaestro_is_gone() -> None:
-    """How it is today: a consequence for the owner to accept, or to change."""
+    """How it is until the gateways release what they have seen activated, and try again."""
     rules = Rules(**BLOCK)
     end = alone(rules, follow(rules, *LOST, "killed"))
     assert (end.holds, end.whose, end.bare) == (FIRST, "Thermaestro's", UNKEPT)
@@ -496,7 +496,7 @@ def test_nothing_else_would_come_of_that(releases: str) -> None:
     found = explore(rules, 100_000, start=follow(rules, *LOST))
     assert not found.broken, found.broken
     own = {"a block released by the gateway: the household's own"}
-    assert found.unknowable <= KNOWN | RELEASED | OPEN | own
+    assert found.unknowable <= KNOWN | RELEASED | MISTAKEN | own
 
 
 # --- What has to come about ---------------------------------------------------------------
