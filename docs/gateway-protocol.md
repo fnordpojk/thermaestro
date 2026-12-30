@@ -375,7 +375,7 @@ A second ARM for an entry replaces the first. DISARM drops an entry: the client 
 - An entry armed again with the same `register`, `width` and `expected` keeps what the gateway knows of it. Any other starts with nothing known. **So a client arms an entry before it writes the value.** One armed after its value was written, or again at a gateway that lost its entries, isn't restored: it comes back as `NO_ANSWER`.
 - It is stored with the entry as soon as it changes. If that fails it is tried again every 10 seconds. A gateway that loses power before it has stored it knows only what was so before.
 
-- **It heeds what the pump says.** If the pump states another value for the register than `expected`, after the client's write was over, the client's value is there no more, whoever asked. The same number found later isn't the client's. That is stored before anyone is told of the value. A read counts by when it was asked, not by when it was answered. A value the pump sends by itself counts as up to 2 seconds old.
+- **It heeds what the pump says.** If the pump states another value for the register than `expected`, after the client's write was over, the client's value is there no more, whoever asked. The same number found later isn't the client's. The gateway stores that before it passes the value on. If that fails, it passes the value on all the same, and tries again every 10 seconds: one that loses power before that has worked has forgotten it. A read counts by when it was asked, not by when it was answered. A value the pump sends by itself counts as up to 2 seconds old.
 
 What this can't tell apart is the same number set at the pump's own display after the client's write, with nothing else read in between: that is restored as the client's.
 
