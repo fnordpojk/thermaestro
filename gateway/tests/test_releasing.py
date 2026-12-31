@@ -199,8 +199,9 @@ def test_nor_is_one_the_pump_hasnt_said_it_accepted(answer: bytes | None) -> Non
 
 
 def test_nor_one_the_pump_said_was_another_since() -> None:
+    """Once its own can't but show: `test_shown.py`."""
     control, pump = left()
-    says(pump, ELSE, 10 * S, BLOCK)
+    says(pump, ELSE, 30 * S, BLOCK)
     pump.run(GONE, GONE + 100 * S)
     assert (pump.writes, outcomes(control, GONE)) == ([], [NO_ANSWER])
 
@@ -360,7 +361,7 @@ def test_a_block_whose_release_cant_be_stored_is_released_all_the_same(
 def test_what_is_stored_of_it(tmp_path: Path) -> None:
     left(tmp_path / "state.json")
     (entry,) = json.loads((tmp_path / "state.json").read_text())["clients"][0]["armed"]
-    assert (entry["release"], entry["activated"]) == (True, True)
+    assert (entry["release"], entry["activated"]) == (True, "accepted")
 
 
 def test_armed_again_for_the_same_it_stays_known_to_be_activated() -> None:

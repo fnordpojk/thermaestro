@@ -18,10 +18,12 @@ that the register held another value: read by anyone, or pushed. That holds unti
 handed the write: one that waits is withdrawn.
 
 **An entry that only releases a block** (`Entry.release`) is another matter: left there, a block
-does harm. The gateway releases one that the pump has accepted from its client, until the pump says
-that the register held another value, though it can't tell whose it is by now. It takes no answer of
-the pump's for it: it reads what came of it, and tries again, ever less often, until the register
-holds something else. One attempt at a time, each in its turn, so that a register that never answers
+does harm. The gateway releases one that its client has activated, until the pump says that the
+register held another value, though it can't tell whose it is by now. That it was activated, the
+pump has said: by accepting its client's write, or, where that wasn't heard, by holding that value
+once the write could show, with no other write or value in between. It takes no answer of the
+pump's for it: it reads what came of it, and tries again, ever less often, until the register holds
+something else. One attempt at a time, each in its turn, so that a register that never answers
 keeps no other waiting for long.
 
 **It is the client's again once a session of the client is heard.** From then on nothing is written:
@@ -30,6 +32,11 @@ it is over, the entry is counted neither as armed nor as reported, and can't be 
 acknowledged. If anything was written and not read as released, the entry has a report
 (`UNVERIFIED`), and is the client's once it has acknowledged that; the entry is armed all the while,
 and if the client is gone again the gateway goes on.
+
+**What a write has done shows only a while after it was accepted** (`SHOWS_US`). What is read before
+that tells neither that a block was activated nor that it has ended, and nothing is written on it if
+someone else's write was that recent. And the report of a release is of when its write was over, not
+of when the pump took it: what was read in between says nothing of it.
 
 It is a client of the engine like any other: its reads and writes wait in the same
 queues, and a write waits for the one in flight. It is sent only within `WITHIN_US` of the
@@ -48,12 +55,13 @@ import logging
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from enum import Enum
 from pathlib import Path
 from typing import Any
 
 from thermaestro_gateway import nibe
 from thermaestro_gateway import protocol as p
-from thermaestro_gateway.engine import Engine, Passed, Queued
+from thermaestro_gateway.engine import DEFAULT_ANSWER_TIMEOUT_US, Engine, Passed, Queued
 
 log = logging.getLogger(__name__)
 
@@ -65,7 +73,10 @@ SAVE_EVERY_US = 600_000_000
 """How often what nobody waits for is saved, at most."""
 SAVE_AGAIN_US = 10_000_000
 """How soon after it couldn't be saved it is tried again, or read again after it couldn't be."""
-RELEASE_AGAIN_US = (5_000_000, 900_000_000)
+SHOWS_US = 10_000_000
+"""How long after the pump has answered a write, or that was given up on, it may still show what was
+there before. Not measured yet: taken to be long."""
+RELEASE_AGAIN_US = (SHOWS_US, 900_000_000)
 """How soon a block is looked at again: at first, and at most. Twice as long after each time."""
 REPORT_KEPT_US = 30 * 24 * 3600 * 1_000_000
 """A report no session of its client acknowledges is dropped after this long."""
@@ -91,6 +102,16 @@ class StateFileError(Exception):
     holding nothing: what it holds may still be to restore or to report."""
 
 
+class Activated(Enum):
+    """Whether a block of its client's was there, and how that is known."""
+
+    NO = "no"
+    ACCEPTED = "accepted"
+    """The pump accepted its client's write."""
+    READ = "read"
+    """Nobody heard what it answered. Once that write could show, it said the block was there."""
+
+
 @dataclass(frozen=True, slots=True)
 class Entry:
     number: int
@@ -110,10 +131,13 @@ class Entry:
     may be from before it."""
     release: bool = False
     """It blocks something, and to restore it only releases that."""
-    activated: bool = field(default=False, compare=False)
-    """Of a block: the pump has accepted its client's write of this value, and has said of no other
-    value that it was there since."""
-    activated_us: int = field(default=0, compare=False)
+    activated: Activated = field(default=Activated.NO, compare=False)
+    """Of a block: it was, and the pump has said of no other value that it was there since."""
+    shows_us: int = field(default=0, compare=False)
+    """Of a block: from when on its client's latest write of it can't but show. What the pump looked
+    at before that tells nothing of it."""
+    recent: bool = field(default=False, compare=False)
+    """That wasn't yet, as far as is stored."""
     tries: int = field(default=0, compare=False)
     """How often it has been tried to release it since its client was heard."""
     next_us: int = field(default=0, compare=False)
@@ -122,32 +146,46 @@ class Entry:
     @property
     def may_write(self) -> bool:
         """What is there, if it is this value, is to be restored."""
-        return self.wrote or (self.release and self.activated)
+        return self.wrote or (self.release and self.activated is not Activated.NO)
+
+
+@dataclass(slots=True)
+class Said:
+    """What the pump has said that a register held."""
+
+    value: int = 0
+    size: int = 0
+    """The first value, and its bytes. 0: none."""
+    differs: int = 0
+    """The bits in which any other differed from that."""
+    before: int = 0
+    """The most bytes it said before any write to it."""
+
+    def add(self, value: bytes, *, before: bool) -> None:
+        held, size = int.from_bytes(value, "little"), min(self.size, len(value))
+        self.differs |= (held ^ self.value) & _mask(size)
+        if len(value) > self.size:
+            self.value, self.size = held, len(value)
+        if before:
+            self.before = max(self.before, len(value))
+
+    def another_than(self, entry: "Entry") -> bool:
+        size = min(self.size, entry.width)
+        return bool(((self.value ^ entry.expected) | self.differs) & _mask(size))
 
 
 @dataclass(slots=True)
 class Meanwhile:
     """What was learned of a register while it couldn't be read what entries there are."""
 
-    value: int = 0
-    size: int = 0
-    """The first value the pump said it held, and its bytes. 0: none."""
-    differs: int = 0
-    """The bits in which any other that it said differed from that."""
+    early: Said = field(default_factory=Said)
+    """So soon after the start that a write from right before it may not have shown."""
+    said: Said = field(default_factory=Said)
+    """After that."""
     passed: bool = False
     """A write to it has passed, and wasn't refused."""
     under_way: int = 0
     over_us: int = 0
-
-    def said(self, value: bytes) -> None:
-        held, size = int.from_bytes(value, "little"), min(self.size, len(value))
-        self.differs |= (held ^ self.value) & _mask(size)
-        if len(value) > self.size:
-            self.value, self.size = held, len(value)
-
-    def another_than(self, entry: "Entry") -> bool:
-        size = min(self.size, entry.width)
-        return bool(((self.value ^ entry.expected) | self.differs) & _mask(size))
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,7 +218,10 @@ CLIENT_ID_BYTES = 16
 U16, U32 = 0xFFFF, 0xFFFF_FFFF
 CLIENT_KEYS = frozenset({"id", "failsafe_s", "armed", "triggered"})
 ENTRY_KEYS = frozenset(
-    {"number", "width", "register", "expected", "frame", "wrote", "release", "activated"}
+    {
+        *("number", "width", "register", "expected", "frame"),
+        *("wrote", "release", "activated", "recent"),
+    }
 )
 OUTCOME_KEYS = frozenset({"entry", "outcome", "register", "read"})
 
@@ -226,6 +267,13 @@ def _bool(path: Path, what: str, found: object) -> bool:
     return found
 
 
+def _activated(path: Path, what: str, found: object) -> Activated:
+    try:
+        return Activated(found)
+    except ValueError:
+        raise _refused(path, f"{what} isn't one of its values: {found!r}") from None
+
+
 def _hex(path: Path, what: str, found: object) -> bytes:
     if isinstance(found, str):
         with contextlib.suppress(ValueError):
@@ -251,6 +299,8 @@ class FailsafeTimeout:
         """When the pump was asked for the current entry's latest reading."""
         self._disturbed = False
         """Another write to its register has passed through since it was asked for."""
+        self._others = dict[int, int]()
+        """When the last write of someone else's to each register was over, if not long ago."""
         self._just_triggered: list[tuple[bytes, Outcome]] = []
         self._next_id = FIRST_ID
         self._state = state
@@ -268,6 +318,11 @@ class FailsafeTimeout:
         """What was learned since then, by register: the entries are to be told of it."""
         if state is not None:
             self._load(state, now_us)
+
+    @property
+    def _all_shows_us(self) -> int:
+        """From when on also what the pump had taken right before the start can't but show."""
+        return self._started_us + DEFAULT_ANSWER_TIMEOUT_US + SHOWS_US
 
     @property
     def established(self) -> bool:
@@ -490,6 +545,7 @@ class FailsafeTimeout:
             self._queue += [(client, e) for e in due]
         if self._current is None:
             self._next(now_us)
+        self._now_shows(now_us)
         self._forget(now_us)
         every = SAVE_AGAIN_US if self._failed else SAVE_EVERY_US
         if self._unread:
@@ -497,6 +553,15 @@ class FailsafeTimeout:
                 self._load_again(now_us)
         elif self._dirty and now_us - self._saved_us >= every:
             self.save(now_us)
+
+    def _now_shows(self, now_us: int) -> None:
+        """Stored too, so that what is read right after a restart counts."""
+
+        def now(_: bytes, entry: Entry) -> Entry:
+            over = entry.recent and not entry.under_way and now_us >= entry.shows_us
+            return replace(entry, recent=False) if over else entry
+
+        self._now_known(now, now_us)
 
     def _forget(self, now_us: int) -> None:
         """Drop the reports nobody acknowledged in time, then the clients holding nothing
@@ -557,7 +622,7 @@ class FailsafeTimeout:
                 self._done(
                     Outcome(entry.number, p.TriggeredOutcome.SKIPPED, entry.register, value), now_us
                 )
-            elif self._disturbed:
+            elif self._disturbed or self._may_not_show(entry.register):
                 self._read(now_us)
             elif not entry.may_write:
                 log.warning(
@@ -609,23 +674,34 @@ class FailsafeTimeout:
         """A write has passed through the gateway, or been answered. If it is another's, to what
         is being restored, the reading may be from before it: read again. A write carries two
         registers' worth, so its neighbors count too."""
-        news = write.client is self and passed is Passed.TAKEN and self._now_written(now_us)
+        news = write.client is self and self._now_written(now_us, over=passed is not Passed.TAKEN)
         self._remember(write, passed, now_us, news=news)
-        if write.client is self or self._current is None or self._pending is None:
+        if write.client is self:
+            return
+        if passed in (Passed.ACCEPTED, Passed.OVER):
+            lately = {r: at for r, at in self._others.items() if now_us < at + SHOWS_US}
+            self._others = {**lately, write.register: now_us}
+        if self._current is None or self._pending is None:
             return
         if abs(write.register - self._current[1].register) > 1:
             return
         self._disturbed = True
         self._withdraw()
 
+    def _may_not_show(self, register: int) -> bool:
+        """The current entry's reading may be from before what someone else has written shows."""
+        beside = (register - 1, register, register + 1)
+        return any(self._asked_us < self._others.get(r, -SHOWS_US) + SHOWS_US for r in beside)
+
     def _withdraw(self) -> None:
         """The write of the entry being triggered, if it waits yet: its fate has it read again."""
         if self._pending is not None and self._pending[1] == "write":
             self._engine.cancel(self, self._pending[0], 0)
 
-    def _now_written(self, now_us: int) -> bool:
+    def _now_written(self, now_us: int, *, over: bool) -> bool:
         """The pump may have taken the release of a block. Until it is read to have come of it, its
-        client is to know that, whatever becomes of the gateway. False: it is to know already."""
+        client is to know that, whatever becomes of the gateway; and, once that write is `over`,
+        when it was: nothing read before that tells what came of it. False: nothing new to store."""
         if self._current is None or not self._current[1].release:
             return False
         client, entry = self._current
@@ -637,7 +713,7 @@ class FailsafeTimeout:
         known.triggered[entry.number] = Outcome(
             entry.number, outcome, entry.register, entry.expected, now_us, now_us
         )
-        return not told
+        return not (told or over)
 
     def _remember(self, write: Queued, passed: Passed, now_us: int, *, news: bool) -> None:
         """Whether each entry for its register has its client's write as the last, and whether that
@@ -661,15 +737,17 @@ class FailsafeTimeout:
                     its = (
                         whose == client and (write.value ^ entry.expected) & _mask(entry.width) == 0
                     )
-                    return replace(
-                        entry, wrote=its, wrote_before=entry.wrote, under_way=entry.under_way + 1
-                    )
+                    recent = entry.recent or (entry.release and its)
+                    entry = replace(entry, under_way=entry.under_way + 1, recent=recent)
+                    return replace(entry, wrote=its, wrote_before=entry.wrote)
                 case Passed.REFUSED:  # it has set nothing: what was so before is so yet
                     under_way = max(0, entry.under_way - 1)
                     return replace(entry, wrote=entry.wrote_before, under_way=under_way)
-                case Passed.ACCEPTED if entry.release and entry.wrote:
-                    # No other is under way, so it is its client's that the pump accepted.
-                    entry = replace(entry, activated=True, activated_us=now_us)
+                case _ if entry.release and entry.wrote:
+                    # No other is under way, so it is its client's.
+                    accepted = passed is Passed.ACCEPTED
+                    activated = Activated.ACCEPTED if accepted else entry.activated
+                    entry = replace(entry, activated=activated, shows_us=now_us + SHOWS_US)
             under_way = max(0, entry.under_way - 1)
             return replace(entry, wrote_before=False, under_way=under_way, over_us=now_us)
 
@@ -678,18 +756,24 @@ class FailsafeTimeout:
     def _seen(self, register: int, value: bytes, from_us: int, now_us: int) -> None:
         """The pump says that the register holds this, and that it did so at some time since
         `from_us`. If that isn't what a client wrote there before, its value is there no more,
-        whatever is found there later. Stored before anyone is told of the reading."""
+        whatever is found there later. If it is, and a block, it has been activated. Stored before
+        anyone is told of the reading."""
         if self._unread and from_us >= self._started_us:
-            self._meanwhile.setdefault(register, Meanwhile()).said(value)
+            since = self._meanwhile.setdefault(register, Meanwhile())
+            said = since.early if from_us < self._all_shows_us else since.said
+            said.add(value, before=not since.passed and not since.under_way)
 
         def now(_: bytes, entry: Entry) -> Entry:
             size = min(entry.width, len(value))
             if entry.register != register or size == 0:
                 return entry
+            shows = not entry.release or from_us >= entry.shows_us
             if (int.from_bytes(value[:size], "little") ^ entry.expected) & _mask(size) == 0:
+                its = entry.wrote and not entry.under_way and from_us >= entry.over_us
+                return _read_there(entry) if its and shows and size == entry.width else entry
+            if not shows:
                 return entry
-            if from_us >= entry.activated_us:
-                entry = replace(entry, activated=False)
+            entry = replace(entry, activated=Activated.NO)
             if from_us < entry.over_us:
                 return entry
             if entry.under_way:  # what is under way may come after it
@@ -827,7 +911,8 @@ class FailsafeTimeout:
                             "frame": e.frame.hex(),
                             "wrote": e.wrote,
                             "release": e.release,
-                            "activated": e.activated,
+                            "activated": e.activated.value,
+                            "recent": e.recent,
                         }
                         for e in self._stored(client, known)
                     ],
@@ -879,11 +964,13 @@ class FailsafeTimeout:
             self.save(now_us)
 
     def _caught_up(self, entry: Entry) -> Entry:
-        entry = replace(entry, over_us=self._started_us, activated_us=self._started_us)
         since = self._meanwhile.get(entry.register)
         if since is None:
             return entry
-        another = since.another_than(entry)
+        counts = [since.said] if entry.recent else [since.early, since.said]
+        another = any(said.another_than(entry) for said in counts)
+        if entry.wrote and not another and any(said.before >= entry.width for said in counts):
+            entry = _read_there(entry)
         wrote = entry.wrote and not another and not since.passed
         return replace(
             entry,
@@ -891,7 +978,7 @@ class FailsafeTimeout:
             wrote_before=wrote and bool(since.under_way),
             under_way=since.under_way,
             over_us=max(since.over_us, self._started_us),
-            activated=entry.activated and not another,
+            activated=Activated.NO if another else entry.activated,
         )
 
     def _load(self, path: Path, now_us: int) -> None:
@@ -928,6 +1015,7 @@ class FailsafeTimeout:
             known = Client(failsafe_s * 1_000_000, now_us)
             for item in _list(path, "a client's armed", c["armed"]):
                 raw = _keys(path, "an armed entry", item, ENTRY_KEYS)
+                recent = _bool(path, "an armed entry's recent", raw["recent"])
                 entry = Entry(
                     _int(path, "an armed entry's number", raw["number"], 0, last),
                     _int(path, "an armed entry's width", raw["width"], 1, 4),
@@ -935,10 +1023,11 @@ class FailsafeTimeout:
                     _int(path, "an armed entry's expected", raw["expected"], 0, U32),
                     _hex(path, "an armed entry's frame", raw["frame"]),
                     _bool(path, "an armed entry's wrote", raw["wrote"]),
-                    over_us=now_us,
+                    over_us=self._started_us,
                     release=_bool(path, "an armed entry's release", raw["release"]),
-                    activated=_bool(path, "an armed entry's activated", raw["activated"]),
-                    activated_us=now_us,
+                    activated=_activated(path, "an armed entry's activated", raw["activated"]),
+                    shows_us=self._all_shows_us if recent else self._started_us,
+                    recent=recent,
                 )
                 arm = p.Arm(
                     entry=entry.number,
@@ -1006,7 +1095,21 @@ def _report(o: Outcome, now_us: int) -> p.Triggered:
 
 def _differ(one: Entry, other: Entry) -> bool:
     """In what is stored of what is known."""
-    return (one.wrote, one.activated) != (other.wrote, other.activated)
+    known, before = ((e.wrote, e.activated, e.recent) for e in (one, other))
+    return known != before
+
+
+def _read_there(entry: Entry) -> Entry:
+    """Its client's own, once nothing else can have shown. A block was activated then, if nobody
+    heard that before."""
+    if not entry.release or entry.activated is not Activated.NO:
+        return entry
+    log.info(
+        "fail-safe timeout: %d holds the block of entry %d, whose acceptance was never heard",
+        entry.register,
+        entry.number,
+    )
+    return replace(entry, activated=Activated.READ)
 
 
 def _mask(width: int) -> int:

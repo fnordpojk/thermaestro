@@ -12,9 +12,21 @@ from test_releasing import ARMED as SAYS_ARMED
 from test_releasing import BLOCK, BLOCKED, BUSY, FREE, GONE, Registers, back, block
 from thermaestro_gateway import nibe
 from thermaestro_gateway import protocol as p
+from thermaestro_gateway.engine import DEFAULT_ANSWER_TIMEOUT_US
+from thermaestro_gateway.failsafe import SHOWS_US
 
 from thermaestro.core import registers as r
-from thermaestro.core.registers import By, Outcome, Record, There, Unlisted, Word, learn
+from thermaestro.core.registers import (
+    By,
+    Outcome,
+    Record,
+    There,
+    Unlisted,
+    Waits,
+    Word,
+    learn,
+    shows_from,
+)
 
 FIRST, SECOND = 0xFFFE, 0  # -2 and 0, as the register has them
 OUTCOMES = {
@@ -202,8 +214,8 @@ def test_one_that_wasnt_kept_leaves_the_earlier_one_to_a_person(tmp_path: Path) 
 class Block:
     """Thermaestro has activated a block, and then hasn't been heard for its timeout."""
 
-    def __init__(self) -> None:
-        self.control = make()
+    def __init__(self, state: Path | None = None) -> None:
+        self.control = make(state)
         self.registers = Registers({BLOCK: FREE})
         self.pump = Pump(self.control, self.registers)
         client = Client(self.control, A, 0, asking(300))
@@ -244,8 +256,9 @@ class Block:
 
     def hears(self, said: p.Triggered, at_us: int) -> None:
         outcome = OUTCOMES[p.TriggeredOutcome(said.outcome)]
-        event = r.Reported(said.entry, outcome, said.triggered_us / S, at_us / S)
-        self.record = after(self.record, event)
+        over = said.triggered_us / S if said.triggered_us else None
+        at = shows_from(over, at_us / S, SHOWS_US / S)
+        self.record = after(self.record, r.Reported(said.entry, outcome, at, at_us / S))
 
     def acknowledges(self, client: Client, at_us: int) -> None:
         result, _ = answered(client, p.AckTriggered(entry=0, id=90), at_us)
@@ -273,6 +286,8 @@ def test_a_block_goes_to_the_gateway_and_back_and_one_of_them_at_a_time_releases
     assert [held.there for held in both.record.entries] == [There.ARMED]
     assert not both.may_release  # not before it is read
     both.record = after(both.record, r.Read(both.registers[BLOCK], 407))
+    assert not both.may_release  # nor by what the gateway's own may not show in yet
+    both.record = after(both.record, r.Read(both.registers[BLOCK], 415))
     assert both.may_release
     both.pump.writes.clear()
     both.pump.run(GONE + 7 * S, GONE + 300 * S)
@@ -304,7 +319,61 @@ def test_while_the_pump_has_the_gateways_release_thermaestro_sends_none() -> Non
     both.hears(said, GONE + 5 * S)
     assert not both.may_release
     both.acknowledges(client, GONE + 6 * S)
+    assert not both.may_release  # by what was read at 403, while the pump had it
+    assert both.record.release_waits_for is Waits.READING
     both.record = after(both.record, r.Read(BLOCKED, 407))
+    assert not both.may_release  # it may not show yet
+    both.record = after(both.record, r.Read(BLOCKED, 404 + SHOWS_US / S + 1))
+    assert both.may_release
+
+
+@pytest.mark.parametrize("told", ["at once", "in the next session", "after a loss of power"])
+@pytest.mark.parametrize("answer", [b"\x01", b"\x00", None])
+def test_what_is_read_before_its_release_can_show_permits_none(
+    tmp_path: Path, answer: bytes | None, told: str
+) -> None:
+    """Accepted, refused or never answered; and however late Thermaestro is told. Each reading is
+    taken when it is said to be, and only one from after that time permits another release."""
+    both = Block(tmp_path / "state.json")
+    both.control.tick(GONE)
+    both.pump.cycle(GONE, (nibe.READ_TOKEN,))
+    takes(both.control, nibe.WRITE_TOKEN, GONE + S)
+    now_us, over = GONE + 2 * S, GONE + 4 * S
+    if told == "after a loss of power":
+        both.control = make(tmp_path / "state.json")
+        now_us = 2 * S  # by its own clock; Thermaestro goes by its own as well
+        both.record = after(both.record, r.Read(BLOCKED, 401.5))
+        client = back(both.control, now_us)
+        both.record = after(both.record, r.Reconnected(402))
+        (said,) = client.after_welcome
+        assert isinstance(said, p.Triggered)
+        assert said.triggered_us == 0
+        shows = 402 + (DEFAULT_ANSWER_TIMEOUT_US + SHOWS_US) / S
+        event = r.Reported(0, Outcome.UNVERIFIED, shows_from(None, 402, SHOWS_US / S), 402)
+        both.record = after(both.record, event)
+    else:
+        client = both.comes_back(now_us)
+        both.record = after(both.record, r.Read(BLOCKED, 403))
+        if answer is None:
+            over = GONE + S + DEFAULT_ANSWER_TIMEOUT_US
+            both.control.tick(over)
+        else:
+            answers(both.control, nibe.WRITE_ANSWER, answer, over)
+        now_us = over + S
+        if told == "at once":
+            assert both.control.failsafe is not None
+            (said,) = both.control.failsafe.reports(THERMAESTRO, now_us)
+            both.hears(said, now_us)
+        else:  # what it was told was lost with its session
+            client = both.comes_back(now_us)
+        shows = (over + SHOWS_US) / S
+    assert not both.may_release
+    both.acknowledges(client, now_us + S)
+    assert not both.may_release
+    for at in (shows - 5, shows):
+        both.record = after(both.record, r.Read(BLOCKED, at))
+        assert (both.may_release, both.record.release_waits_for) == (False, Waits.READING)
+    both.record = after(both.record, r.Read(BLOCKED, shows + 0.1))
     assert both.may_release
 
 

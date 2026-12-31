@@ -556,7 +556,8 @@ ENTRY = {
     "frame": nibe.write_request(OFFSET, FOUND).hex(),
     "wrote": True,
     "release": False,
-    "activated": False,
+    "activated": "no",
+    "recent": False,
 }
 REPORT = {"entry": 1, "outcome": int(p.TriggeredOutcome.RESTORED), "register": OFFSET, "read": SET}
 
@@ -623,6 +624,7 @@ def held(**changes: object) -> dict[str, object]:
         (held(id="not hex"), "a client's id isn't bytes as hex"),
         (held(id=RIG.hex(), armed=[{**ENTRY, "frame": 7}]), "an armed entry's frame isn't"),
         (held(id=RIG.hex(), armed=[{**ENTRY, "width": 2.5}]), "an armed entry's width isn't"),
+        (held(id=RIG.hex(), armed=[{**ENTRY, "recent": 1}]), "an armed entry's recent isn't"),
         (held(id=RIG.hex(), armed=[ENTRY, ENTRY]), "entry 3 is armed twice"),
         (held(id=RIG.hex(), triggered=[{**REPORT, "outcome": 99}]), "outcome isn't one: 99"),
         (held(id=RIG.hex(), triggered=[REPORT, REPORT]), "entry 1 is reported twice"),
@@ -722,7 +724,8 @@ def test_a_state_file_at_the_edges_is_loaded_and_its_reports_sent(tmp_path: Path
                 "frame": nibe.write_request(top, 0).hex(),
                 "wrote": False,
                 "release": True,
-                "activated": True,
+                "activated": "accepted",
+                "recent": True,
             }
         ],
         "triggered": [{**REPORT, "entry": 0, "register": 0, "read": 0}],

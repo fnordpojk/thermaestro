@@ -103,7 +103,36 @@ A change made at the device's own display **between the gateway's own reading an
 
 **A reading that the gateway couldn't store is forgotten.** The household has accepted this as well. The device states another value than Thermaestro's while the gateway's storage is failing. The gateway passes that on, and loses power before it could store it. Then someone sets Thermaestro's number, and Thermaestro stays away: it is restored as if it were Thermaestro's. It holds only for a gateway that tries again every 10 seconds, only until its storage works, and **only with a loss of power in between**: a gateway that goes on running forgets nothing, also of what it learned before it could read what it had stored. The other choice was a gateway that holds readings back while it can't store: then nothing can be restored either. `loop.py` leaves it out, as it can't fail to store for longer.
 
-**The gateway releases a block of the household's own.** The household has accepted this as well, and nothing wider. Thermaestro is gone for the timeout. The gateway has heard the pump accept Thermaestro's block, and nobody has been told of another value since. Meanwhile a release did work, and someone set the very same block before the next reading. It holds for blocks only, never for an ordinary setting such as the heating offset. `loop.py` names it by itself. The other choice was a block that stays for as long as Thermaestro is gone.
+**The gateway releases a block of the household's own.** The household has accepted this as well, and nothing wider. Thermaestro is gone for the timeout. Thermaestro's block was activated, as far as the gateway knows (below), and nobody has been told of another value since. Meanwhile a release did work, and someone set the very same block before the next reading. It holds for blocks only, never for an ordinary setting such as the heating offset. `loop.py` names it by itself. The other choice was a block that stays for as long as Thermaestro is gone.
+
+**The gateway takes a reading of a block for its activation.** The household has accepted this as well, under these conditions and no wider. The gateway heard no answer to Thermaestro's block, and a later reading shows it. If Thermaestro's own was never done and someone set the very same block before that reading, theirs is released. Each condition has a test in both gateways that fails without it:
+
+| Condition | Its nearest neighbor, which isn't released on it |
+|---|---|
+| the gateway handed the pump Thermaestro's own write | one still waiting, or dropped; a person's or another program's |
+| the pump didn't refuse it | refused |
+| what was read is from after the write could show: 10 seconds after it was over | read before that, and answered after |
+| the exact value, on that very register, in full | another number; the register beside it; half of the value |
+| nothing since shows that it ended, or that someone else wrote | another value stated, or another write passed on, before that reading |
+| the entry is marked as one that only releases | the heating offset, or any other ordinary setting |
+
+It is stored like an acceptance that was heard, lasts through failed releases and restarts, and ends with a reading of another value. The gateway keeps the two apart (`accepted`, `read`). `loop.py` names what it releases of someone else's by itself.
+
+## When a reading counts
+
+"Accepted" doesn't say that the pump shows it yet. A reading taken too soon after a write can show the value from before it, and be wrong both ways: that a block never came, or that a release did nothing. **How long that lasts hasn't been measured.** Until it has, both gateways and Thermaestro's side (`shows_from`) take 10 seconds, counted from when the write was over: answered, or given up on. That is a requirement on the pump, not a known fact, and has to be measured before the gateway is installed.
+
+| | A reading from before that |
+|---|---|
+| of the block, after Thermaestro's write of it | doesn't say that it was activated |
+| of another value, after Thermaestro's write of the block | doesn't say that it ended |
+| after someone else's write to the register or one beside it | the gateway writes nothing on it, and reads again |
+| while the gateway's own release was out, or right after it | says nothing of what came of that. The report's time is when that write was over, never when the pump took it |
+| **of another value, after Thermaestro's write of an ordinary setting** | **counts all the same: the gateway then leaves that setting.** If it was only too soon, and Thermaestro is gone for good, its value stays |
+
+The last row errs on the side of not writing over anyone, as decided for ordinary settings. The price of the others is that a change made at the display within those 10 seconds isn't seen as one, and that a release may wait that long for a reading.
+
+**Whose write came last is judged by when each was over,** and not by which was learned of first.
 
 ## Who restores, and when
 
@@ -115,13 +144,13 @@ Thermaestro and its gateway can both restore a register. **Neither takes for gra
 | **Ends** | with any message of Thermaestro's that the gateway takes. What the pump hasn't taken is withdrawn there and then | never by itself. It sends nothing on a session that is lost |
 | **In between** | a write that the pump has taken can't be withdrawn. Until it is over, the entry is counted neither as armed nor as reported, and can't be armed, disarmed or acknowledged | it sees that one is missing, and waits for the report |
 
-An entry that only releases a block stays armed through all of this. If Thermaestro is gone again, the gateway goes on, acknowledged or not. The rules are tried in `loop.py`, in both gateways' own tests, and with Thermaestro's `learn` on the Python gateway's real code (`test_core_registers_gateway.py`). A gateway that goes on although Thermaestro is back is found.
+An entry that only releases a block stays armed through all of this. If Thermaestro is gone again, the gateway goes on, acknowledged or not. **The acknowledgment of a report hands the register back, and shows nothing of it:** the next release takes a reading from after the gateway's write was over and could show. The rules are tried in `loop.py`, in both gateways' own tests, and with Thermaestro's `learn` on the Python gateway's real code (`test_core_registers_gateway.py`, and `joint.py` below). A gateway that goes on although Thermaestro is back is found.
 
 ## Where nothing would restore
 
 The other side of the same rules: while Thermaestro is gone, its value may stay, also a block that protection needs gone. **That breaks no promise above, and is reported apart.** `loop.py` gives the cause of every such state, with the shortest way to it, and the tests hold the causes to this list.
 
-**For a block, the gateway goes on until it reads that it is released.** Once Thermaestro has been gone for the timeout, it releases one that it has heard the pump accept from Thermaestro, with no other value stated since, though it can't tell whose it is by now. It takes no answer for a release, reads again, and tries again: after 5 seconds, then twice as long each time, at most 15 minutes. Both gateways do, in their source; none is installed.
+**For a block, the gateway goes on until it reads that it is released.** Once Thermaestro has been gone for the timeout, it releases one of Thermaestro's that was activated, by the pump's answer or a later reading, with no other value stated since, though it can't tell whose it is by now. It takes no answer for a release, reads again, and tries again: after 10 seconds, then twice as long each time, at most 15 minutes. Both gateways do, in their source; none is installed.
 
 | Cause | An ordinary setting | A block |
 |---|---|---|
@@ -131,12 +160,14 @@ The other side of the same rules: while Thermaestro is gone, its value may stay,
 | The gateway couldn't read what it had stored for a while | restored once it can | released once it can |
 | The gateway passed on a write, and lost power before storing that | stays | stays where that write activated the block: known when the choice was made, and no choice ended it |
 | The gateway lost all it had | stays | the same |
-| **The gateway never heard that the pump accepted the block,** and something else was sent there since, which wasn't done | stays | **stays: not decided.** Found with this correction, and no part of what the household was asked about |
+| The gateway never heard that the pump accepted the block, and has read it since. Then a release, Thermaestro's or its own, is accepted and not done | stays | released |
+| **The same, but something else was sent there, and not done, before anything read the block** | stays | **stays.** The conditions the household set leave it out: a write in between |
+| **The pump showed the earlier value for a moment after Thermaestro's change, and it was read then** | **stays** | released: too soon to count |
 | A person said that all is well, or that it may stay | stays | stays: it is what they chose |
 
 An ordinary setting, such as the heating offset, stays as it is wherever it can't be told whose it is, as decided for those.
 
-**The one that isn't decided.** What the pump did and what the gateway knows of it are apart in `loop.py`: the block may be there with its answer lost. As long as nothing else is sent to the register, the gateway releases it all the same, as the last write is Thermaestro's. After that it goes only by an acceptance it heard. It could take a reading of the block for one: `infers` in `loop.py` does, and then this cause is gone. But if Thermaestro's own was never done, and someone set the very same block before that reading, theirs is released. No decision covers that, so no gateway does it.
+What the pump did and what the gateway knows of it are apart in `loop.py`: the block may be there with its answer lost. As long as nothing else is sent to the register, the gateway releases it all the same, as the last write is Thermaestro's. `infers=False` in `loop.py` is a gateway that takes no reading for an activation: the tests hold that the block then stays, and that no block of someone else's is released on one.
 
 Outside the table: a gateway without power or without contact with the pump, for as long as that lasts.
 
@@ -154,6 +185,7 @@ Agreement between code and model says nothing of what neither has. This is what 
 | The gateway failing to store | represented | simplified: what it has just passed on may be lost with a loss of power. That storing fails for longer, or in part, is **excluded**; in the gateways' own tests, at each step |
 | The gateway can't read what it had stored, and later can | **excluded** | represented: what is said and written meanwhile, and what clients do. Thermaestro is granted nothing then |
 | What the pump accepted, apart from what the gateway heard of it | **excluded** | represented, for a block |
+| What the pump has done, apart from what it shows yet | **excluded** | represented with `lags`: after any write the earlier value may be read until it can't any more. **Together with a gateway that can't read what it had stored: excluded** |
 | The gateway's own write: waiting, taken by the pump, over | **excluded**: it is one step | represented. What becomes of one that was taken comes before anything else |
 | The gateway trying again; Thermaestro back at any point of it, and gone again | **excluded** | represented, for a block. **How long it waits, and other registers in its queue, are excluded**; in the gateways' own tests |
 | Whose the last write was that the gateway passed on, by which it restores | **excluded**: it restores whatever has the number, so more than it does | represented |
@@ -164,12 +196,12 @@ Agreement between code and model says nothing of what neither has. This is what 
 | Sibling entries with different fates; triggered one after another | **excluded** | represented |
 | The count of entries, not saying which is missing | represented, with another register's entry | represented for one register; another's is left out |
 | A report without a time | simplified: no times at all | **excluded**; in `test_core_registers.py` |
-| Someone else's change, at the display or through the gateway | represented, once or twice; not told of | represented, once; told of or not |
+| Someone else's change, at the display or through the gateway | represented, once or twice; not told of | represented, once, and twice from two of the states in `FROM`; told of or not |
 | The same number set by someone else | represented; what can't be told apart is listed | the same, by cause |
 | A person's requests, and their word that all is well | represented | represented: one request |
 | A person's word that a value is Thermaestro's | **excluded** | represented, **assumed true** of what they were shown |
 | A person takes time to answer, and something changes meanwhile | **excluded** | represented |
-| The same evidence, learned in another order | **excluded** | **excluded**; `test_core_registers.py` tries every order of a person's word with readings, answers and reports, and compares |
+| The same evidence, learned in another order | **excluded** | represented with `stamps` for a report and the readings around it; else **excluded**. `test_core_registers.py` tries every order of a person's word with readings, answers and reports, and of one's own write with someone else's, and compares |
 | Why something is restored, and to what | **excluded** | represented: a stop and the minimum temperature |
 | Requests that make no sense | **excluded** | represented: wrong targets, no reason, wrong kind |
 | Which reading counts, by when it was taken | simplified: read when nothing is under way | simplified: before or after the last word, no more |
@@ -178,6 +210,16 @@ Agreement between code and model says nothing of what neither has. This is what 
 | Two settings on one register; several registers for one setting; two devices | **excluded** | **excluded** |
 | Two people; two programs with entries of their own | **excluded** | **excluded** |
 | The value read as something slightly else than what was written (rounding) | **excluded** | **excluded** |
+
+## The model against the real code
+
+`loop.py` and the code can each be right by itself and still disagree. `joint.py` takes the same named steps through both: `loop.py`'s model on one side; the Python gateway's real code, its real sessions, a clock and Thermaestro's `learn` on the other. What happens, and what the pump holds, the model says. After every step the rest is compared: what the gateway holds and goes by, all that Thermaestro knows, and what it may do next. Any difference fails.
+
+- **By name,** always run: a reading taken while the gateway's release is out, then its report and the acknowledgment, after which nothing may be released without another reading; the same with a reading taken before the pump shows what it accepted; a block whose answer was lost, with Thermaestro's release or the gateway's own accepted and not done; each condition for taking a reading for an activation. The gateway's write refused, unanswered, or its report lost: `test_core_registers_gateway.py`.
+- **At random,** from a seed: 400 runs of 30 steps in every test run, thirty thousand at night.
+- **Planted faults** show that a difference would be found: among them a report timed when the pump took the write, and a reading that counts at once.
+
+It isn't in it: a gateway that can't read what it had stored, a write by someone else while the gateway's is late, and **the C++ gateway,** whose own tests mirror those of the Python one, case by case.
 
 ## What each promise rests on
 
@@ -212,9 +254,9 @@ Two different things, and a report has to give both: **what a model has** (above
 
 - **All of it:** every state there is within the bounds a test names: how many values, changes by others and requests by a person. `delivery.py` with one change by others and two datagrams under way, more at night. `loop.py` with one value: nobody else, a block, and a gateway that restores nothing; at night with someone else or a person.
 - **As far as named:** two values, steps, a block with two values, and a person who takes their time, the nearest states first. Nothing is said of what is further away.
-- **From where it matters** (`FROM` in `test_writepath_loop.py`): the same, but starting from states many steps in: two values where either may be there, a person being asked or having said, a release that wasn't done, Thermaestro's or the gateway's; Thermaestro back while the pump has the gateway's write; a write of the gateway's that waits; an acceptance the gateway never heard; a gateway that lost power, or can't read what it had. This goes further along those ways than a search from the start, and no further beside them.
+- **From where it matters** (`FROM` in `test_writepath_loop.py`): the same, but starting from states many steps in: two values where either may be there, a person being asked or having said, a release that wasn't done, Thermaestro's or the gateway's; Thermaestro back while the pump has the gateway's write; a write of the gateway's that waits; an acceptance the gateway never heard, and one that someone has written after; a value that doesn't show yet; a gateway that lost power, or can't read what it had. This goes further along those ways than a search from the start, and no further beside them.
 - **A sample:** what it all comes to in the end is tried from every so-manyth state.
-- **That a fault would be found** is tried by planting some: rules left out of `delivery.py`, and faults in `learn` and in the gateway for `loop.py`.
+- **That a fault would be found** is tried by planting some: rules left out of `delivery.py`, and faults in `learn` and in the gateway for `loop.py` and `joint.py`.
 
 ## What no rule prevents
 

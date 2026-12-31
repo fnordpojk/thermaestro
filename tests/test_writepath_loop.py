@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from writepath.loop import (
+    EARLY,
     EMPTIED,
     FIRST,
     FOUND,
@@ -65,11 +66,14 @@ BY_THERMAESTRO = {
 }
 RELEASED = {"a block released for the household's sake"}
 OWNS = {"a block released by the gateway: the household's own"}
+INFERRED = {"a block released by the gateway: read as Thermaestro's"}
 MISTAKEN = {"a block released that Thermaestro never activated"}
 """Accepted by itself, under its own conditions: `INVARIANTS.md`."""
 KNOWN = BY_GATEWAY | BY_THERMAESTRO | {"changed again by Thermaestro: the same number"}
 """Someone sets the very number of Thermaestro's, and nothing that anyone was told tells the two
 apart."""
+CROSSED = {"changed before the device had done what it had accepted"}
+"""In those seconds: nobody can know, and nobody can stop what the device has accepted."""
 
 WHOLE: dict[str, tuple[dict[str, Any], set[str]]] = {
     "nobody else": ({"others": 0, "persons": 0, "values": ONE}, set()),
@@ -79,15 +83,20 @@ WHOLE: dict[str, tuple[dict[str, Any], set[str]]] = {
 WIDER: dict[str, tuple[dict[str, Any], set[str]]] = {
     "someone else": ({"persons": 0, "values": ONE}, BY_GATEWAY | BY_THERMAESTRO),
     "a person": ({"others": 0, "values": ONE}, set()),
+    "nobody else, and it is done later": (
+        {"others": 0, "persons": 0, "values": ONE, "lags": True},
+        set(),
+    ),
     "a block, and someone else": (
         {"persons": 0, "values": ONE, "block": True, "guarded": False},
         BY_THERMAESTRO | RELEASED | MISTAKEN,
     ),
 }
 
+ALLOWED = KNOWN | RELEASED | MISTAKEN | OWNS | INFERRED | CROSSED
 
 UNPROTECTED = {UNKEPT, UNSTORED, NOT_BACK, UNHEARD, EMPTIED, LEFT}
-UNPROTECTED_BLOCK = {UNSTORED, EMPTIED, LEFT, NO_WORD}
+UNPROTECTED_BLOCK = {UNSTORED, EMPTIED, LEFT}
 """Why the gateway would leave Thermaestro's value there: these, and no other. What each comes to,
 and who has accepted that, is in `INVARIANTS.md`."""
 
@@ -101,7 +110,11 @@ def tried(bounds: dict[str, Any], unknowable: set[str]) -> None:
 
 
 def causes(bounds: dict[str, Any]) -> set[str]:
-    return UNPROTECTED_BLOCK if bounds.get("block") else UNPROTECTED
+    """That the gateway never heard of a block, nor read it, takes a write of someone else's."""
+    if bounds.get("block"):
+        alone = bounds.get("others") == bounds.get("persons") == 0
+        return UNPROTECTED_BLOCK if alone else UNPROTECTED_BLOCK | {NO_WORD}
+    return UNPROTECTED | {EARLY} if bounds.get("lags") else UNPROTECTED
 
 
 @pytest.mark.parametrize("name", WHOLE)
@@ -120,6 +133,11 @@ NEAREST: dict[str, dict[str, Any]] = {
     "steps": {"others": 1, "persons": 1, "values": ONE, "steps": True},
     "two values of a block": {"others": 1, "persons": 1, "block": True},
     "a person who takes their time": {"others": 1, "persons": 0, "dialogue": True},
+    "a change that is done later": {"others": 1, "persons": 1, "values": ONE, "lags": True},
+    "a block that is there later": {
+        **{"others": 1, "persons": 1, "values": ONE},
+        **{"block": True, "lags": True},
+    },
 }
 """Too many to try them all: the nearest are, up to a number of steps."""
 
@@ -128,7 +146,7 @@ NEAREST: dict[str, dict[str, Any]] = {
 def test_nor_do_the_nearest_of_these(name: str) -> None:
     found = explore(Rules(**NEAREST[name]), 150_000)
     assert not found.broken, found.broken
-    assert found.unknowable <= KNOWN | RELEASED | MISTAKEN | OWNS
+    assert found.unknowable <= ALLOWED
     assert set(found.unprotected) <= causes(NEAREST[name])
     assert found.steps >= 6
 
@@ -138,7 +156,7 @@ def test_nor_do_the_nearest_of_these(name: str) -> None:
 def test_nor_do_more_of_these(name: str) -> None:
     found = explore(Rules(**NEAREST[name]), 2_500_000)
     assert not found.broken, found.broken
-    assert found.unknowable <= KNOWN | RELEASED | MISTAKEN | OWNS
+    assert found.unknowable <= ALLOWED
 
 
 # --- From where it matters ----------------------------------------------------------------
@@ -155,6 +173,15 @@ FAILED = f"the device accepted, and doesn't do {FOUND}"
 TWO_VALUES: dict[str, Any] = {"others": 1, "persons": 0}
 BLOCK: dict[str, Any] = {**TWO_VALUES, "values": ONE, "block": True}
 BLINDS: dict[str, Any] = {**TWO_VALUES, "values": ONE, "blinds": True}
+LAGS: dict[str, Any] = {**BLOCK, "lags": True}
+LATER = f"the device accepts, and does later, {FIRST}"
+NOW_DOES = f"the device does {FIRST} now"
+UNDER_WAY = (
+    *(*CHANGED, "killed", "its session is over"),
+    *("the gateway triggers 1", "the gateway reads for 1"),
+    *("the gateway hands over its write for 1", "starts"),
+)
+"""Thermaestro comes back while the pump has the gateway's release."""
 FROM: dict[str, tuple[dict[str, Any], tuple[str, ...]]] = {
     "either of two values may be there": (TWO_VALUES, UNSURE),
     "a person is asked which": (TWO_VALUES, (*UNSURE, "reads it")),
@@ -216,9 +243,31 @@ FROM: dict[str, tuple[dict[str, Any], tuple[str, ...]]] = {
             *("the gateway hands over its write for 1", "starts"),
         ),
     ),
+    "and the pump does it only later": (LAGS, (*UNDER_WAY, "reads it")),
+    "a block accepted, and not there yet": (LAGS, (*CHANGE, LATER)),
+    "the same, and the gateway hears no answer": (
+        LAGS,
+        (*CHANGE, f"{LATER}, and the gateway hears no answer"),
+    ),
+    "a change accepted, and not done yet": (
+        {**TWO_VALUES, "values": ONE, "lags": True},
+        (*CHANGE, LATER),
+    ),
+    "a release that is yet to be done": (
+        LAGS,
+        (*CHANGED, *RELEASE, f"the device accepts, and does later, {FOUND}"),
+    ),
     "a block the gateway never heard accepted": (
         BLOCK,
         (*CHANGE, f"{DOES}, and the gateway hears no answer", "hears that it is over", "reads it"),
+    ),
+    "someone has written another since, and its answer isn't heard": (
+        {**TWO_VALUES, "others": 2, "values": ONE},
+        (*CHANGE, DOES, "someone writes 1 through the route, kept=False"),
+    ),
+    "someone has written another before it came": (
+        {**TWO_VALUES, "others": 2, "values": ONE},
+        (*CHANGE, "someone writes 1 through the route, kept=False"),
     ),
     "a gateway that can't read what it had": (
         BLINDS,
@@ -236,7 +285,7 @@ def from_there(name: str, most: int) -> None:
     bounds, way = FROM[name]
     found = explore(Rules(**bounds), most, start=follow(Rules(**bounds), *way))
     assert not found.broken, found.broken
-    assert found.unknowable <= KNOWN | RELEASED | MISTAKEN | OWNS
+    assert found.unknowable <= ALLOWED
     assert set(found.unprotected) <= causes(bounds)
     assert found.whole or found.steps >= 4
 
@@ -465,6 +514,28 @@ LOSSES: dict[str, tuple[tuple[str, ...], str]] = {
     ),
     "the gateway never heard that it was accepted": (
         (*CHANGE, UNHEARD_OF, "hears that it is over", "reads it", *RELEASE, FAILED, "killed"),
+        "",
+    ),
+    "nor was its own release done, and Thermaestro never tried": (
+        (*CHANGE, UNHEARD_OF, "reads it", "killed", *GONE[1:], HANDS, TRIES),
+        "",
+    ),
+    "nor had anyone read it but the gateway, for that": (
+        (*CHANGE, UNHEARD_OF, "killed", *GONE[1:], HANDS, TRIES),
+        "",
+    ),
+    "it never heard that, and a person's change wasn't done": (
+        (
+            *(*CHANGE, UNHEARD_OF, "hears that it is over", "reads it"),
+            *("sends 3 for a person", "the device accepted, and doesn't do 3", "killed"),
+        ),
+        "",
+    ),
+    "the same, before anyone had read the block": (
+        (
+            *(*CHANGE, UNHEARD_OF, "hears that it is over"),
+            *("sends 3 for a person", "the device accepted, and doesn't do 3", "killed"),
+        ),
         NO_WORD,
     ),
 }
@@ -488,18 +559,133 @@ def test_a_block_whose_answer_was_lost_is_released_as_long_as_nothing_else_was_s
     assert alone(rules, follow(rules, *way)).holds == FOUND
 
 
-def test_taking_a_reading_for_that_would_end_one_more_and_release_the_households_too() -> None:
-    """Not so in any gateway, as nobody has accepted it: Thermaestro's was accepted and not done,
-    without the gateway hearing that, and someone set the same before the next reading."""
-    never = f"the device accepted, and doesn't do {FIRST}, and the gateway hears no answer"
-    lost = (*LOSSES["the gateway never heard that it was accepted"][0],)
-    rules = Rules(**BLOCK, infers=True)
-    assert alone(rules, follow(rules, *lost)).holds == FOUND
-    theirs = (*CHANGE, never, "hears that it is over", SOMEONES, "reads it", *RELEASE, FAILED)
+def test_one_that_goes_by_the_pumps_answer_alone_leaves_it() -> None:
+    way = LOSSES["the gateway never heard that it was accepted"][0]
+    rules = Rules(**BLOCK, infers=False)
+    end = alone(rules, follow(rules, *way))
+    assert (end.holds, end.bare) == (FIRST, NO_WORD)
+
+
+NEVER = f"the device accepted, and doesn't do {FIRST}, and the gateway hears no answer"
+ANOTHER = f"someone writes {THEIRS} through the route, kept=False"
+"""So that it isn't released as whatever its client's last write has set."""
+READ_AS: dict[str, tuple[tuple[str, ...], str | None]] = {
+    "read as the block": ((*CHANGE, NEVER, SOMEONES, "reads it", ANOTHER), "read as"),
+    "never read": ((*CHANGE, NEVER, SOMEONES, ANOTHER), None),
+    "refused": (
+        (*CHANGE, f"the device refused, and doesn't do {FIRST}", SOMEONES, "reads it", ANOTHER),
+        None,
+    ),
+    "it never reached the pump": (
+        (*CHANGE, f"{FIRST} never reaches it", SOMEONES, "reads it", ANOTHER),
+        None,
+    ),
+    "read before as not there": (
+        (*CHANGE, NEVER, "reads it", SOMEONES, "reads it", ANOTHER),
+        None,
+    ),
+    "read since as over": (
+        (
+            *(*CHANGE, NEVER, SOMEONES, "reads it", f"someone sets {THEIRS}", "reads it"),
+            *(SOMEONES, ANOTHER),
+        ),
+        None,
+    ),
+    "another was written before it was read": (
+        (*CHANGE, NEVER, ANOTHER, SOMEONES, "reads it"),
+        None,
+    ),
+    "read before it could show": (
+        (
+            *(*CHANGE, f"{LATER}, and the gateway hears no answer", SOMEONES, "reads it"),
+            *(f"the device never does {FIRST}", ANOTHER),
+        ),
+        None,
+    ),
+    "the gateway heard it accepted": (
+        (*CHANGE, f"the device accepted, and doesn't do {FIRST}", SOMEONES, "reads it", ANOTHER),
+        "own",
+    ),
+}
+"""What went before a gateway that remembers nothing releases someone's block: what is accepted, for
+one that was read as Thermaestro's, and its nearest neighbors, which aren't."""
+
+
+@pytest.mark.parametrize("name", READ_AS)
+def test_a_block_read_as_thermaestros_is_released_only_where_that_is_accepted(name: str) -> None:
+    way, accepted = READ_AS[name]
+    bounds = {**LAGS, "others": 4}
+    rules = Rules(**bounds, remembers=False)
+    writing = follow(rules, *way, *GONE)
+    assert (writing.holds, writing.whose) == (FIRST, "someone's")
+    if accepted is None:
+        with pytest.raises(Wrong, match="written over by the gateway"):
+            follow(rules, HANDS, start=writing)
+    else:
+        follow(rules, HANDS, start=writing)
+        (excuse,) = rules.unknowable
+        assert accepted in excuse
+    now = Rules(**bounds)
+    there = alone(now, follow(now, *way, "killed"))
+    assert there.holds == (FIRST if accepted is None else FOUND)
+
+
+def test_nor_is_any_setting_that_isnt_a_block() -> None:
+    never = f"the device accepted, and doesn't do {FIRST}"
+    way = (*CHANGE, never, SOMEONES, "reads it", ANOTHER)
+    rules = Rules(**{**LAGS, "block": False, "others": 4}, remembers=False)
     with pytest.raises(Wrong, match="written over by the gateway"):
-        alone(rules, follow(rules, *theirs, "killed"))
-    now = Rules(**BLOCK)
-    assert alone(now, follow(now, *theirs, "killed")).holds == FIRST
+        follow(rules, *way, *GONE, WRITES)
+
+
+# --- What the device does later -----------------------------------------------------------
+
+
+def test_a_reading_from_before_the_gateways_release_was_over_permits_none() -> None:
+    """Read while the pump has the gateway's release, told of that, and acknowledged. The same
+    against the gateway's own code: `test_writepath_joint.py`."""
+    due = "it is due: the minimum temperature"
+    for done in (True, False, None):
+        over = f"the gateway writes for 1, kept={done}: not verified"
+        way = (*UNDER_WAY, "reads it", over, "hears the report of 1", due, "acknowledges 1")
+        rules = Rules(**LAGS)
+        there = follow(rules, *way)
+        assert (there.record.read_since, there.record.release_waits_for) == (
+            False,
+            r.Waits.READING,
+        )
+        if done is None:  # read before that shows, it says no more than it did
+            there = follow(rules, "reads it", start=there)
+            assert there.record.release_waits_for is r.Waits.READING
+            there = follow(rules, f"the device never does {FOUND}", start=there)
+        if done is not True:
+            released = follow(rules, "reads it", RELEASE[1], start=there)
+            assert released.coming == (FOUND, By.RELEASE)
+
+
+def test_a_report_of_when_the_pump_took_it_is_found() -> None:
+    """Not of when that was over: what was read in between would count."""
+    rules = Rules(**LAGS, stamps=False)
+    found = explore(rules, 200_000, all_of_it=False, start=follow(rules, *UNDER_WAY, "reads it"))
+    assert "released again, and nothing was read since the last write" in found.broken
+
+
+@pytest.mark.parametrize("heard", [True, False])
+def test_what_is_read_too_soon_doesnt_end_a_block(heard: bool) -> None:
+    accepted = LATER if heard else f"{LATER}, and the gateway hears no answer"
+    way = (*CHANGE, accepted, "reads it", NOW_DOES)
+    rules = Rules(**LAGS)
+    assert alone(rules, follow(rules, *way, "killed")).holds == FOUND
+    hasty = Rules(**LAGS, patient=False)
+    end = alone(hasty, follow(hasty, *way, "killed"))
+    assert (end.holds, end.bare) == (FIRST, EARLY)
+
+
+def test_but_the_gateway_leaves_any_other_setting_then() -> None:
+    """It can't be told from someone's having set it back: `INVARIANTS.md`."""
+    rules = Rules(**{**LAGS, "block": False})
+    end = alone(rules, follow(rules, *CHANGE, LATER, "reads it", NOW_DOES, "killed"))
+    assert (end.holds, end.bare) == (FIRST, EARLY)
 
 
 def test_the_households_own_block_is_released_only_where_that_is_accepted() -> None:
