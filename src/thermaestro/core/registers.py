@@ -34,7 +34,9 @@ order that is learned. What is read then is judged as if they had said nothing.
 What whoever tells of an event sees to, as it can't be seen here:
 
 - how old a reading is, and which session it came in, is checked again before a request is sent;
-- the time of an acceptance is when the device has had the time it needs to apply it;
+- the time from which anything sent before can't but show (`shows_from`) is what an answer, a
+  request ruled out, a report and someone else's write are told with. Not when the device took or
+  accepted it: what is read before it has applied it says nothing of what came of it;
 - an entry is stored here before it is armed, and is dropped here only once the gateway has said,
   after storing it, that it is gone. So the gateway never has one that isn't here.
 """
@@ -200,6 +202,18 @@ class Obligation:
     vouched: bool = False
     """A person says that the only one left in `ours` is Thermaestro's, as they were shown it: so
     until something may have changed it."""
+    own_at: float = float("-inf")
+    """When the last change of Thermaestro's that was accepted was over; or a person's reading of it
+    was taken. Not one that was only ruled out: whether it was done isn't known."""
+    written_at: float | None = None
+    """When the last write by someone else was over that was told of since the first change."""
+
+    @property
+    def doubtful(self) -> bool:
+        """Thermaestro's value found there now may be someone else's: also where someone wrote
+        another, and it isn't known that Thermaestro's own came after that. Whichever of the two was
+        learned first."""
+        return self.doubt or (self.written_at is not None and self.written_at >= self.own_at)
 
 
 @dataclass(frozen=True, slots=True)
@@ -402,7 +416,8 @@ class Reported:
     id: int
     outcome: Outcome
     at: float | None
-    """None: it doesn't know any more. It was before it was told."""
+    """From when on what it had written can't but show (`shows_from`). None: when it was told, which
+    is enough only where it has written nothing."""
     told: float
 
 
@@ -485,6 +500,17 @@ type Event = (
 )
 
 
+ANSWERED_WITHIN = 5.0
+"""How long, in seconds, the gateway waits for the device's answer to a write."""
+
+
+def shows_from(over: float | None, told: float, applies_in: float) -> float:
+    """From when on a reading says what came of a write that was `over` then: answered, or given up
+    on. None: nobody knows when, only that the device had been handed it before this was `told`, by
+    a gateway that has started again since, say."""
+    return (told + ANSWERED_WITHIN if over is None else over) + applies_in
+
+
 def learn(now: Record, event: Event) -> Record:
     """The record once this is known. Raises Unlisted, with the record as it was."""
     then = _learned(now, event)
@@ -542,6 +568,7 @@ def _learned(now: Record, event: Event) -> Record:
             # Of that value, and of no other that Thermaestro has set it to.
             owed = replace(now.owed, ours=frozenset({value}), vouched=True, activated=True)
             owed = replace(owed, doubt=False, expected=None, since=at, accepted=False)
+            owed = replace(owed, own_at=at)
             return replace(now, owed=owed, owner=Owner.THERMAESTRO, ask=False)
         case Due(reason):
             if now.owed is None:
@@ -699,7 +726,8 @@ def _answered(now: Record, id: str, word: Word, at: float) -> Record:
         return replace(over, owed=_back(owed))
     if word is Word.ACCEPTED:
         # Any doubt is of a write told of meanwhile: which of the two came last isn't known.
-        owner = Owner.UNCLEAR if owed.doubt else now.owner
+        owed = replace(owed, own_at=at)
+        owner = Owner.UNCLEAR if owed.doubtful else now.owner
         owed = replace(owed, expected=sent.value, activated=True, vouched=False)
         owed = _there_since(owed, at)
         return replace(over, owed=owed, owner=owner)
@@ -937,7 +965,7 @@ def _judged(seen: Record, value: Value) -> Record:
     covered = seen.witnessed or any(held.value == value for held in seen.entries)
     missed = seen.any(There.UNSURE) or not covered
     lost = owed.expected is not None and value != owed.expected
-    if seen.ask or owed.doubt or missed or lost:
+    if seen.ask or owed.doubtful or missed or lost:
         return replace(judged, owed=owed, ask=True, owner=Owner.UNCLEAR)
     owed = replace(owed, ours=frozenset({value}), expected=None, activated=True)
     return replace(judged, owed=owed, owner=Owner.THERMAESTRO)
@@ -959,14 +987,19 @@ def _written(now: Record, event: Written) -> Record:
     same = owed is not None and (event.value is None or event.value in owed.ours)
     # Before or after Thermaestro's own, that isn't known then.
     during = now.delivery is not None or (at is not None and at < now.settled_at)
-    if during and now.read_since and not same:
-        return now  # something else has been read since
+    before = owed is None or (at is not None and at < owed.own_at)
+    if during and now.read_since and not same and before:
+        return now  # something else has been read since, or Thermaestro's own came after it
     settled = max(now.settled_at, event.told if at is None else at)
     then = replace(now, settled_at=settled)
     if owed is None:
         return then
     # A reading tells, unless both would have left the same; or unless it is Thermaestro's again
-    # though theirs came last.
-    owed = replace(owed, doubt=owed.doubt or same or not during, replaced=True, vouched=False)
+    # though theirs may have come last (`doubtful`).
+    written_at = event.told if at is None else at
+    if owed.written_at is not None:
+        written_at = max(owed.written_at, written_at)
+    owed = replace(owed, doubt=owed.doubt or same, written_at=written_at)
+    owed = replace(owed, replaced=True, vouched=False)
     then = replace(then, owed=owed, owner=Owner.UNCLEAR)
     return _judged(then, then.value) if then.read_since and then.value is not None else then

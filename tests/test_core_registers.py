@@ -7,6 +7,7 @@ import itertools
 import random
 from collections.abc import Callable
 from dataclasses import replace
+from itertools import permutations
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +51,7 @@ from thermaestro.core.registers import (
     Word,
     Written,
     learn,
+    shows_from,
 )
 
 FOUND, OURS, SECOND, THEIRS, PERSONS = -4, -2, 0, 1, 3
@@ -183,7 +185,7 @@ def short(s: Record) -> str:
     """What the design's tables speak of."""
     owed = "" if s.owed is None else f" owed:{(s.owed.due and 'due') or 'standing'}"
     if s.owed is not None:
-        owed += "?" if s.owed.doubt else ""
+        owed += "?" if s.owed.doubtful else ""
         owed += "" if s.owed.ours == {OURS} else f"{sorted(s.owed.ours, key=str)}"
     under_way = (
         "" if s.delivery is None else f" {s.delivery.id}{'' if s.delivery.handed_over else '-'}"
@@ -829,6 +831,48 @@ def test_someone_elses_write_during_ones_own_is_unclear() -> None:
     now = after(*CHANGING, Written(THEIRS, 2, 2), accepted)
     assert restorable(learn(now, Read(OURS, 4)))
     assert learn(now, Read(THEIRS, 4)).closed is Closed.THEIRS
+
+
+@pytest.mark.parametrize("word", [Word.ACCEPTED, None])
+@pytest.mark.parametrize("theirs_at", [4, 5, 6, None])
+def test_whose_came_last_is_judged_by_when_and_not_by_what_was_learned_first(
+    word: Word | None, theirs_at: float | None
+) -> None:
+    """Thermaestro's number is read after someone wrote another: it is its own only if that is known
+    to have been accepted after theirs. Else someone may have set it since."""
+    over: Event = RuledOut("a", 5) if word is None else Answered("a", word, 5)
+    known = word is Word.ACCEPTED and theirs_at == 4
+    for events in permutations((over, Written(THEIRS, theirs_at, 7), Read(OURS, 8))):
+        now = after(*CHANGING, *events)
+        assert (now.ask, restorable(now)) == (not known, known), events
+
+
+def test_the_last_of_several_writes_counts_and_not_the_last_told_of() -> None:
+    theirs = (Written(THEIRS, 4, 7), Written(THEIRS, 6, 7))
+    told: tuple[Event, ...] = (*theirs, Answered("a", Word.ACCEPTED, 5), Read(OURS, 8))
+    for events in permutations(told):
+        now = after(*CHANGING, *events)
+        assert (now.ask, restorable(now)) == (True, False), events
+
+
+def test_a_persons_word_on_whose_it_is_comes_after_what_was_written_before_it() -> None:
+    now = after(*CHANGING, RuledOut("a", 5), Written(THEIRS, 6, 6), Read(OURS, 8))
+    assert now.ask
+    now = learn(now, Vouched(OURS, 8))
+    assert restorable(now)
+    assert now.owed is not None
+    assert not now.owed.doubtful
+
+
+@pytest.mark.parametrize(("over", "since"), [(3, 13), (None, 22)])
+def test_from_when_on_a_write_shows(over: float | None, since: float) -> None:
+    """Told of at 7. Where nobody knows when it was over, the device may have it yet."""
+    assert shows_from(over, 7, 10) == since
+
+
+def test_nor_is_one_there_yet_after_a_restoration_that_was_refused() -> None:
+    now = after(*RESTORING, Written(THEIRS, 4, 4), Answered("b", Word.REFUSED, 5), Read(OURS, 6))
+    assert now.ask
 
 
 @pytest.mark.parametrize("at", [4, None])

@@ -180,9 +180,9 @@ reserved: as found a- owed:standing [1 armed]
     reads the second: as found a- owed:standing [1 armed] *
     reads theirs: as found a- owed:standing [1 armed] *
     reads old: as found a- owed:standing [1 armed] *
-    written: unclear a- owed:standing [1 armed]
+    written: unclear a- owed:standing? [1 armed]
     ours written, no time: unclear a- owed:standing? [1 armed]
-    written, no time: unclear a- owed:standing [1 armed]
+    written, no time: unclear a- owed:standing? [1 armed]
     confirmed, never read: as found a- owed:standing [1 armed] ask
     confirmed as read at 3: as found a- owed:standing [1 armed] ask
     confirmed as read at 6: as found a- owed:standing [1 armed] ask
@@ -228,9 +228,9 @@ outstanding: as found a owed:standing [1 armed]
     reads the second: as found a owed:standing [1 armed] *
     reads theirs: as found a owed:standing [1 armed] *
     reads old: as found a owed:standing [1 armed] *
-    written: unclear a owed:standing [1 armed]
+    written: unclear a owed:standing? [1 armed]
     ours written, no time: unclear a owed:standing? [1 armed]
-    written, no time: unclear a owed:standing [1 armed]
+    written, no time: unclear a owed:standing? [1 armed]
     confirmed, never read: as found a owed:standing [1 armed] ask
     confirmed as read at 3: as found a owed:standing [1 armed] ask
     confirmed as read at 6: as found a owed:standing [1 armed] ask
@@ -372,9 +372,9 @@ changing again: Thermaestro's c owed:standing[-2, 0] [1 armed] [2 armed]
     reads the second: Thermaestro's c owed:standing[-2, 0] [1 armed] [2 armed] *
     reads theirs: Thermaestro's c owed:standing[0] [1 armed] [2 armed]
     reads old: -
-    written: unclear c owed:standing[-2, 0] [1 armed] [2 armed]
+    written: unclear c owed:standing?[-2, 0] [1 armed] [2 armed]
     ours written, no time: unclear c owed:standing?[-2, 0] [1 armed] [2 armed]
-    written, no time: unclear c owed:standing[-2, 0] [1 armed] [2 armed]
+    written, no time: unclear c owed:standing?[-2, 0] [1 armed] [2 armed]
     confirmed, never read: Thermaestro's c owed:standing[-2, 0] [1 armed] [2 armed] ask
     confirmed as read at 3: Thermaestro's c owed:standing[-2, 0] [1 armed] [2 armed] ask
     confirmed as read at 6: Thermaestro's c owed:standing[-2, 0] [1 armed] [2 armed] ask
@@ -468,9 +468,9 @@ restoring: Thermaestro's b owed:due [1 armed]
     reads the second: Thermaestro's b owed:due[] [1 armed]
     reads theirs: Thermaestro's b owed:due[] [1 armed]
     reads old: -
-    written: unclear b owed:due [1 armed]
+    written: unclear b owed:due? [1 armed]
     ours written, no time: unclear b owed:due? [1 armed]
-    written, no time: unclear b owed:due [1 armed]
+    written, no time: unclear b owed:due? [1 armed]
     confirmed, never read: Thermaestro's b owed:due [1 armed] ask
     confirmed as read at 3: Thermaestro's b owed:due [1 armed] ask
     confirmed as read at 6: Thermaestro's b owed:due [1 armed] ask
