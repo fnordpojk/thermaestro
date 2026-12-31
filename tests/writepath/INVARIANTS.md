@@ -103,7 +103,7 @@ A change made at the device's own display **between the gateway's own reading an
 
 **A reading that the gateway couldn't store is forgotten.** The household has accepted this as well. The device states another value than Thermaestro's while the gateway's storage is failing. The gateway passes that on, and loses power before it could store it. Then someone sets Thermaestro's number, and Thermaestro stays away: it is restored as if it were Thermaestro's. It holds only for a gateway that tries again every 10 seconds, only until its storage works, and **only with a loss of power in between**: a gateway that goes on running forgets nothing, also of what it learned before it could read what it had stored. The other choice was a gateway that holds readings back while it can't store: then nothing can be restored either. `loop.py` leaves it out, as it can't fail to store for longer.
 
-**The gateway releases a block of the household's own.** The household has accepted this as well, and nothing wider. Thermaestro is gone for the timeout. Thermaestro's block was activated, as far as the gateway knows (below), and nobody has been told of another value since. Meanwhile a release did work, and someone set the very same block before the next reading. It holds for blocks only, never for an ordinary setting such as the heating offset. `loop.py` names it by itself. The other choice was a block that stays for as long as Thermaestro is gone.
+**The gateway releases a block of the household's own.** The household has accepted this as well, and nothing wider. Thermaestro is gone for the timeout. Thermaestro's block was activated, as far as the gateway knows (below), and no reading that counts ("When a reading counts") has shown another value since. Meanwhile a release did work, and someone set the very same block before the next reading. It holds for blocks only, never for an ordinary setting such as the heating offset. `loop.py` names it by itself. The other choice was a block that stays for as long as Thermaestro is gone.
 
 **The gateway takes a reading of a block for its activation.** The household has accepted this as well, under these conditions and no wider. The gateway heard no answer to Thermaestro's block, and a later reading shows it. If Thermaestro's own was never done and someone set the very same block before that reading, theirs is released. Each condition has a test in both gateways that fails without it:
 
@@ -130,7 +130,7 @@ It is stored like an acceptance that was heard, lasts through failed releases an
 | while the gateway's own release was out, or right after it | says nothing of what came of that. The report's time is when that write was over, never when the pump took it |
 | **of another value, after Thermaestro's write of an ordinary setting** | **counts all the same: the gateway then leaves that setting.** If it was only too soon, and Thermaestro is gone for good, its value stays |
 
-The last row errs on the side of not writing over anyone, as decided for ordinary settings. The price of the others is that a change made at the display within those 10 seconds isn't seen as one, and that a release may wait that long for a reading.
+The last row errs on the side of not writing over anyone, as decided for ordinary settings. The price of the others is that a release may wait that long for a reading, and that a change made at the display within those 10 seconds isn't seen as one if it is read only then: should they set the very same block again after it, theirs is released. **That last isn't decided yet.**
 
 **Whose write came last is judged by when each was over,** and not by which was learned of first.
 
@@ -185,7 +185,7 @@ Agreement between code and model says nothing of what neither has. This is what 
 | The gateway failing to store | represented | simplified: what it has just passed on may be lost with a loss of power. That storing fails for longer, or in part, is **excluded**; in the gateways' own tests, at each step |
 | The gateway can't read what it had stored, and later can | **excluded** | represented: what is said and written meanwhile, and what clients do. Thermaestro is granted nothing then |
 | What the pump accepted, apart from what the gateway heard of it | **excluded** | represented, for a block |
-| What the pump has done, apart from what it shows yet | **excluded** | represented with `lags`: after any write the earlier value may be read until it can't any more. **Together with a gateway that can't read what it had stored: excluded** |
+| What the pump has done, apart from what it shows yet | **excluded** | represented with `lags`: after any write the earlier value may be read until the pump has done it. A reading after that, but still too soon to count, is **excluded**; in the gateways' own tests. **Together with a gateway that can't read what it had stored: excluded** |
 | The gateway's own write: waiting, taken by the pump, over | **excluded**: it is one step | represented. What becomes of one that was taken comes before anything else |
 | The gateway trying again; Thermaestro back at any point of it, and gone again | **excluded** | represented, for a block. **How long it waits, and other registers in its queue, are excluded**; in the gateways' own tests |
 | Whose the last write was that the gateway passed on, by which it restores | **excluded**: it restores whatever has the number, so more than it does | represented |
@@ -219,7 +219,7 @@ Agreement between code and model says nothing of what neither has. This is what 
 - **At random,** from a seed: 400 runs of 30 steps in every test run, thirty thousand at night.
 - **Planted faults** show that a difference would be found: among them a report timed when the pump took the write, and a reading that counts at once.
 
-It isn't in it: a gateway that can't read what it had stored, a write by someone else while the gateway's is late, and **the C++ gateway,** whose own tests mirror those of the Python one, case by case.
+It isn't in it: a gateway that can't read what it had stored, a write by someone else while the gateway's is late, Thermaestro hearing that an earlier request is over while the gateway is at an entry, and **the C++ gateway,** whose own tests mirror those of the Python one, case by case.
 
 ## What each promise rests on
 

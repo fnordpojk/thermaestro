@@ -397,8 +397,8 @@ def names(joint: Joint) -> list[str]:
     sent = joint.w.coming is not None  # the gateway hands over what waits in turn
     # And withdraws it, once that port of its client's is in another session.
     waits = joint._waits(WRITE) or joint.w.late is not None
-    # A write of its own that waits it gives up on within a second: no time passes until then.
-    at_it = any(e.state in ("reading", "writing") for e in joint.w.entries)
+    # A write of its own it gives up on within seconds, waiting or taken: no time passes until then.
+    at_it = any(e.state in ("reading", "writing", "taken") for e in joint.w.entries)
     return [
         x
         for x in dict.fromkeys(steps)
