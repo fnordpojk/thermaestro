@@ -392,6 +392,13 @@ def triggered(gateway: Gateway) -> dict[int, Outcome]:
     return {n: o for c in clients(gateway) for n, o in c.triggered.items()}
 
 
+@pytest.fixture(autouse=True)
+def shows_soon(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The timeout is shortened here from minutes to a fraction of a second. So is how long the
+    gateway takes a write not to show yet, which in fact is always over long before that."""
+    monkeypatch.setattr("thermaestro_gateway.failsafe.SHOWS_US", 20_000)
+
+
 def set_failsafe(gateway: Gateway, us: int) -> None:
     for c in clients(gateway):
         c.failsafe_us = us
