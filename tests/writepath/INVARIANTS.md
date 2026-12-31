@@ -105,6 +105,8 @@ A change made at the device's own display **between the gateway's own reading an
 
 **The gateway releases a block of the household's own.** The household has accepted this as well, and nothing wider. Thermaestro is gone for the timeout. Thermaestro's block was activated, as far as the gateway knows (below), and no reading that counts ("When a reading counts") has shown another value since. Meanwhile a release did work, and someone set the very same block before the next reading. It holds for blocks only, never for an ordinary setting such as the heating offset. `loop.py` names it by itself. The other choice was a block that stays for as long as Thermaestro is gone.
 
+**The same, where another value was read too soon to count.** The household has accepted this as well, and nothing wider. Someone sets another value within 10 seconds after Thermaestro's block was over, it is read within them too, and they set the very same block again before any later reading. Theirs is released. Its nearest neighbors aren't: another value read once the 10 seconds are over ends the block, and an ordinary setting is left after any other value. Tested in both gateways, a microsecond before the limit and at it. `loop.py` leaves it out. The other choice was to count every reading of another value: then a block of Thermaestro's own that was read too soon stays for as long as Thermaestro is gone.
+
 **The gateway takes a reading of a block for its activation.** The household has accepted this as well, under these conditions and no wider. The gateway heard no answer to Thermaestro's block, and a later reading shows it. If Thermaestro's own was never done and someone set the very same block before that reading, theirs is released. Each condition has a test in both gateways that fails without it:
 
 | Condition | Its nearest neighbor, which isn't released on it |
@@ -130,7 +132,7 @@ It is stored like an acceptance that was heard, lasts through failed releases an
 | while the gateway's own release was out, or right after it | says nothing of what came of that. The report's time is when that write was over, never when the pump took it |
 | **of another value, after Thermaestro's write of an ordinary setting** | **counts all the same: the gateway then leaves that setting.** If it was only too soon, and Thermaestro is gone for good, its value stays |
 
-The last row errs on the side of not writing over anyone, as decided for ordinary settings. The price of the others is that a release may wait that long for a reading, and that a change made at the display within those 10 seconds isn't seen as one if it is read only then: should they set the very same block again after it, theirs is released. **That last isn't decided yet.**
+The last row errs on the side of not writing over anyone, as decided for ordinary settings. The household has accepted what it costs: the setting may stay changed for as long as Thermaestro is gone. The price of the others is that a release may wait that long for a reading, and that a change made at the display within those 10 seconds isn't seen as one if it is read only then: should they set the very same block again after it, theirs is released, which the household has accepted (above).
 
 **Whose write came last is judged by when each was over,** and not by which was learned of first.
 
