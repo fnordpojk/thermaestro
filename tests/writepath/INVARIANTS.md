@@ -122,7 +122,7 @@ It is stored like an acceptance that was heard, lasts through failed releases an
 
 ## When a reading counts
 
-"Accepted" doesn't say that the pump shows it yet. A reading taken too soon after a write can show the value from before it, and be wrong both ways: that a block never came, or that a release did nothing. **How long that lasts hasn't been measured.** Until it has, both gateways and Thermaestro's side (`shows_from`) take 10 seconds, counted from when the write was over: answered, or given up on. That is a requirement on the pump, not a known fact, and has to be measured before the gateway is installed.
+"Accepted" doesn't say that the pump shows it yet. A reading taken too soon after a write can show the value from before it, and be wrong both ways: that a block never came, or that a release did nothing. **How long that lasts hasn't been measured.** Until it has, both gateways and Thermaestro's side (`shows_from`) take 10 seconds, counted from when the write was over: answered, or given up on. **A reading counts from that very microsecond on,** in both gateways, in Thermaestro's function and in the models alike; one from a microsecond before doesn't. What something else says was so *at* a moment, such as a start or a report, is another matter: only a reading from after that moment is newer. That is a requirement on the pump, not a known fact, and has to be measured before the gateway is installed.
 
 | | A reading from before that |
 |---|---|
@@ -134,7 +134,9 @@ It is stored like an acceptance that was heard, lasts through failed releases an
 
 The last row errs on the side of not writing over anyone, as decided for ordinary settings. The household has accepted what it costs: the setting may stay changed for as long as Thermaestro is gone. The price of the others is that a release may wait that long for a reading, and that a change made at the display within those 10 seconds isn't seen as one if it is read only then: should they set the very same block again after it, theirs is released, which the household has accepted (above).
 
-**Whose write came last is judged by when each was over,** and not by which was learned of first.
+**Whether a reading counts is settled by when it was asked for,** never by what has happened since. So the gateway keeps what it knows of others' writes for as long as the reading that is out may not show them, also when something else is written meanwhile.
+
+**Whose write came last is judged by when each was over,** and not by which was learned of first. One with no time counts from 5 seconds after it was told, and then the 10: until then, nothing read says that Thermaestro's value is back. Thermaestro's function takes that time in one form only, worked out by `shows_from`, and refuses a write without it.
 
 ## Who restores, and when
 
@@ -187,11 +189,11 @@ Agreement between code and model says nothing of what neither has. This is what 
 | The gateway failing to store | represented | simplified: what it has just passed on may be lost with a loss of power. That storing fails for longer, or in part, is **excluded**; in the gateways' own tests, at each step |
 | The gateway can't read what it had stored, and later can | **excluded** | represented: what is said and written meanwhile, and what clients do. Thermaestro is granted nothing then |
 | What the pump accepted, apart from what the gateway heard of it | **excluded** | represented, for a block |
-| What the pump has done, apart from what it shows yet | **excluded** | represented with `lags`: after any write the earlier value may be read until the pump has done it. A reading after that, but still too soon to count, is **excluded**; in the gateways' own tests. **Together with a gateway that can't read what it had stored: excluded** |
+| What the pump has done, apart from what it shows yet | **excluded** | represented with `lags`: after any write the earlier value may be read until the pump has done it. A reading after that, but still too soon to count, is **excluded**; in `timed.py`. **Together with a gateway that can't read what it had stored: excluded** |
 | The gateway's own write: waiting, taken by the pump, over | **excluded**: it is one step | represented. What becomes of one that was taken comes before anything else |
 | The gateway trying again; Thermaestro back at any point of it, and gone again | **excluded** | represented, for a block. **How long it waits, and other registers in its queue, are excluded**; in the gateways' own tests |
 | Whose the last write was that the gateway passed on, by which it restores | **excluded**: it restores whatever has the number, so more than it does | represented |
-| What the pump has stated since, to anyone | **excluded**, the same | represented: at once, and in order, also while the gateway's write waits. When it was asked, and a write under way meanwhile: in the gateways' own tests |
+| What the pump has stated since, to anyone | **excluded**, the same | represented: at once, and in order, also while the gateway's write waits. When it was asked, and a write under way meanwhile: in `timed.py` |
 | An answer lost; accepted, and not kept | represented | represented |
 | "Refused" when it was carried out | excluded (A2) | excluded (A2) |
 | Several values of Thermaestro's on one register, with an entry each | **excluded**: one value | represented: two, and a step between |
@@ -206,9 +208,10 @@ Agreement between code and model says nothing of what neither has. This is what 
 | The same evidence, learned in another order | **excluded** | represented with `stamps` for a report and the readings around it; else **excluded**. `test_core_registers.py` tries every order of a person's word with readings, answers and reports, and of one's own write with someone else's, and compares |
 | Why something is restored, and to what | **excluded** | represented: a stop and the minimum temperature |
 | Requests that make no sense | **excluded** | represented: wrong targets, no reason, wrong kind |
-| Which reading counts, by when it was taken | simplified: read when nothing is under way | simplified: before or after the last word, no more |
+| Which reading counts, by when it was taken | simplified: read when nothing is under way | simplified: before or after the last word, no more. To the microsecond: in `timed.py` |
 | A reading that is wrong, or says a wrong time | excluded (A3) | excluded (A3) |
 | How long anything takes, and how much comes in meanwhile | **excluded**, so no rule can rest on it. Nor is any limit in time shown: that requests without end don't hold up the gateway's next try at its storage is in the gateways' own tests | the same |
+| Something else written to another register meanwhile | **excluded** | **excluded**; in `timed.py`, to the registers beside and to one further off |
 | Two settings on one register; several registers for one setting; two devices | **excluded** | **excluded** |
 | Two people; two programs with entries of their own | **excluded** | **excluded** |
 | The value read as something slightly else than what was written (rounding) | **excluded** | **excluded** |
@@ -221,7 +224,17 @@ Agreement between code and model says nothing of what neither has. This is what 
 - **At random,** from a seed: 400 runs of 30 steps in every test run, thirty thousand at night.
 - **Planted faults** show that a difference would be found: among them a report timed when the pump took the write, and a reading that counts at once.
 
-It isn't in it: a gateway that can't read what it had stored, a write by someone else while the gateway's is late, Thermaestro hearing that an earlier request is over while the gateway is at an entry, and **the C++ gateway,** whose own tests mirror those of the Python one, case by case.
+It isn't in it: a gateway that can't read what it had stored, a write by someone else while the gateway's is late, and Thermaestro hearing that an earlier request is over while the gateway is at an entry. Nor is any time but before and after: that is the next one's.
+
+## By the clock
+
+The models above have an order of events and no times. `timed.py` has the times, to the microsecond. It runs the Python gateway's real code and Thermaestro's `learn` on one series of steps, and judges each by itself: no second description of the rules, only what was so on the pump (`Facts`) and what Thermaestro was told (`Told`). Each has one thing it must never do: write on a reading that may not show someone else's write, or restore or release a value that may be theirs.
+
+- **What it has that the others don't:** writes to other registers while a reading is out, beside it and further off; writes by others told of with no time; and steps placed right at a limit, a microsecond before it and a microsecond after.
+- **At random** it draws those moments far more often than others: 4,000 runs in every test run, 300,000 at night. What it finds is reduced to the fewest steps.
+- **In order:** what is written elsewhere while a reading is out, for each register, limit and moment; another value read at each of the three moments, then the former one, in every order of learning.
+- **The C++ gateway** is given the same steps. What the Python one holds after each is in `testvectors/failsafe-runs.txt`, and the C++ one has to have the same. A test holds the file to the Python code.
+- **It leaves out** restarts, a failing storage, a person, Thermaestro coming back to a gateway that is restoring, and more than one value of Thermaestro's: the others have those.
 
 ## What each promise rests on
 
@@ -258,7 +271,7 @@ Two different things, and a report has to give both: **what a model has** (above
 - **As far as named:** two values, steps, a block with two values, and a person who takes their time, the nearest states first. Nothing is said of what is further away.
 - **From where it matters** (`FROM` in `test_writepath_loop.py`): the same, but starting from states many steps in: two values where either may be there, a person being asked or having said, a release that wasn't done, Thermaestro's or the gateway's; Thermaestro back while the pump has the gateway's write; a write of the gateway's that waits; an acceptance the gateway never heard, and one that someone has written after; a value that doesn't show yet; a gateway that lost power, or can't read what it had. This goes further along those ways than a search from the start, and no further beside them.
 - **A sample:** what it all comes to in the end is tried from every so-manyth state.
-- **That a fault would be found** is tried by planting some: rules left out of `delivery.py`, and faults in `learn` and in the gateway for `loop.py` and `joint.py`.
+- **That a fault would be found** is tried by planting some: rules left out of `delivery.py`, and faults in `learn` and in the gateway for `loop.py`, `joint.py` and `timed.py`.
 
 ## What no rule prevents
 

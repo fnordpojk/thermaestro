@@ -14,6 +14,7 @@ from thermaestro_gateway import nibe
 from thermaestro_gateway import protocol as p
 from thermaestro_gateway.engine import DEFAULT_ANSWER_TIMEOUT_US
 from thermaestro_gateway.failsafe import SHOWS_US
+from writepath.told import shows
 
 from thermaestro.core import registers as r
 from thermaestro.core.registers import (
@@ -75,7 +76,7 @@ class Both:
                 self.record,
                 r.Reserved(f"{n}", By.SETTING, value, "offset"),
                 r.HandedOver(f"{n}"),
-                r.Answered(f"{n}", word if n else Word.ACCEPTED, at),
+                r.Answered(f"{n}", word if n else Word.ACCEPTED, shows(at)),
                 *([r.Read(value, at + 0.5)] if n == 0 else []),
             )
         self.pump.refuses = False
@@ -113,7 +114,7 @@ class Both:
             assert isinstance(said, p.Triggered)
             outcome = OUTCOMES[p.TriggeredOutcome(said.outcome)]
             self.outcomes[said.entry] = outcome
-            self.record = after(self.record, r.Reported(said.entry, outcome, 350, 400))
+            self.record = after(self.record, r.Reported(said.entry, outcome, shows(350)))
         self.now_us = now_us
 
     def counted(self) -> int:
@@ -229,7 +230,7 @@ class Block:
             r.Armed(0),
             r.Reserved("a", By.SETTING, BLOCKED, "block", block=True),
             r.HandedOver("a"),
-            r.Answered("a", Word.ACCEPTED, 2),
+            r.Answered("a", Word.ACCEPTED, shows(2)),
             r.Read(BLOCKED, 3),
             r.Due(r.Reason.MINIMUM),
         )
@@ -258,7 +259,7 @@ class Block:
         outcome = OUTCOMES[p.TriggeredOutcome(said.outcome)]
         over = said.triggered_us / S if said.triggered_us else None
         at = shows_from(over, at_us / S, SHOWS_US / S)
-        self.record = after(self.record, r.Reported(said.entry, outcome, at, at_us / S))
+        self.record = after(self.record, r.Reported(said.entry, outcome, at))
 
     def acknowledges(self, client: Client, at_us: int) -> None:
         result, _ = answered(client, p.AckTriggered(entry=0, id=90), at_us)
@@ -296,7 +297,7 @@ def test_a_block_goes_to_the_gateway_and_back_and_one_of_them_at_a_time_releases
     # Its own is lost as well, and it is gone again: the entry is as good as before.
     both.record = after(both.record, r.Reserved("z", By.RELEASE, FREE), r.HandedOver("z"))
     both.writes(client, FREE, GONE + 301 * S)
-    both.record = after(both.record, r.Answered("z", Word.ACCEPTED, 701))
+    both.record = after(both.record, r.Answered("z", Word.ACCEPTED, shows(701)))
     assert both.registers[BLOCK] == BLOCKED
     both.pump.run(GONE + 302 * S, GONE + 620 * S)
     assert both.registers[BLOCK] == FREE
@@ -348,8 +349,8 @@ def test_what_is_read_before_its_release_can_show_permits_none(
         (said,) = client.after_welcome
         assert isinstance(said, p.Triggered)
         assert said.triggered_us == 0
-        shows = 402 + (DEFAULT_ANSWER_TIMEOUT_US + SHOWS_US) / S
-        event = r.Reported(0, Outcome.UNVERIFIED, shows_from(None, 402, SHOWS_US / S), 402)
+        from_then = 402 + (DEFAULT_ANSWER_TIMEOUT_US + SHOWS_US) / S
+        event = r.Reported(0, Outcome.UNVERIFIED, shows_from(None, 402, SHOWS_US / S))
         both.record = after(both.record, event)
     else:
         client = both.comes_back(now_us)
@@ -366,14 +367,14 @@ def test_what_is_read_before_its_release_can_show_permits_none(
             both.hears(said, now_us)
         else:  # what it was told was lost with its session
             client = both.comes_back(now_us)
-        shows = (over + SHOWS_US) / S
+        from_then = (over + SHOWS_US) / S
     assert not both.may_release
     both.acknowledges(client, now_us + S)
     assert not both.may_release
-    for at in (shows - 5, shows):
+    for at in (from_then - 5, from_then - 1e-6):
         both.record = after(both.record, r.Read(BLOCKED, at))
         assert (both.may_release, both.record.release_waits_for) == (False, Waits.READING)
-    both.record = after(both.record, r.Read(BLOCKED, shows + 0.1))
+    both.record = after(both.record, r.Read(BLOCKED, from_then))
     assert both.may_release
 
 

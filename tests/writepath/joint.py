@@ -10,8 +10,6 @@ What isn't tried here, `CANT`, is what a step can't be made of without reaching 
 """
 
 import random
-import tempfile
-from pathlib import Path
 from typing import Any
 
 from test_failsafe import RIG, THERMAESTRO, A, B, Client, S, asking, make
@@ -28,6 +26,7 @@ from thermaestro_gateway.failsafe import SHOWS_US, Activated, FailsafeTimeout
 from thermaestro.core import registers as r
 from thermaestro.core.registers import By, Outcome, Record, Word, learn, shows_from
 from writepath.loop import FIRST, FOUND, Rules, World, follow
+from writepath.timed import own_directory
 
 BOUNDS: dict[str, Any] = {
     **{"others": 2, "persons": 1, "values": (FIRST,)},
@@ -61,7 +60,7 @@ class Joint:
         self.rules = Rules(**{**BOUNDS, **bounds})
         self.w = World()
         self.names: list[str] = []
-        self.state = Path(tempfile.mkdtemp()) / "state.json"
+        self.state = own_directory(self) / "state.json"
         self.now = S  # by Thermaestro's clock, and the gateway's is another since it has started
         self.boot = 0
         self.control = make(self.state)
@@ -69,7 +68,7 @@ class Joint:
         self.port = 0
         self.client = self._session(THERMAESTRO)
         self.shows = 0  # from when on nothing accepted is yet to show
-        self.at = self.over = 0.0
+        self.at = self.over = shows_from(0, 0, 0)
         self.word = Word.ACCEPTED
 
     # --- The pump, and the gateway's clock ---
@@ -171,7 +170,7 @@ class Joint:
             self._session(RIG).send(write(1, BLOCK), self.clock)
             self._takes()
             self._over(b"\x01")
-            self.learns(r.Written(1, self.over, self.now / S))
+            self.learns(r.Written(1, self.over))
         elif name.startswith("someone sets"):
             pass
         elif name in ("killed", "its session is over"):
@@ -195,7 +194,7 @@ class Joint:
             (said,) = self.failsafe.reports(THERMAESTRO, self.clock)
             over = (said.triggered_us + self.boot) / S if said.triggered_us else None
             at = shows_from(over, now, SHOWS_US / S)
-            self.learns(r.Reported(1, OUTCOMES[p.TriggeredOutcome(said.outcome)], at, now))
+            self.learns(r.Reported(1, OUTCOMES[p.TriggeredOutcome(said.outcome)], at))
             self._shows_by(round(at * S))
         elif name == "reads it":
             reads(self.client, self.clock, BLOCK)
@@ -216,7 +215,7 @@ class Joint:
         by = next(x for x in By if name.split(" for ")[1].split(",")[0] == x.value)
         setting = ("offset", True) if by is By.SETTING else ("", False)
         self.learns(r.Reserved("x", by, value, *setting))
-        self.at = self.now / S
+        self.at = shows_from(self.now / S, self.now / S, 0)
         if name.endswith("killed first"):
             self.learns(r.Started(self.now / S))
             return
@@ -269,7 +268,7 @@ class Joint:
             self.now += (TTL_MS + 1000) * 1000
             self.control.tick(self.clock)
             assert not self._waits(WRITE)
-            self.at = self.now / S
+            self.at = shows_from(self.now / S, self.now / S, 0)  # it never had it
             return
         before = self._stored()
         self._takes()

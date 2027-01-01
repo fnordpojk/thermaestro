@@ -679,7 +679,9 @@ class FailsafeTimeout:
         if write.client is self:
             return
         if passed in (Passed.ACCEPTED, Passed.OVER):
-            lately = {r: at for r, at in self._others.items() if now_us < at + SHOWS_US}
+            # What a reading that was asked for before this may not show is needed until it is read.
+            asked_us = now_us if self._current is None else min(self._asked_us, now_us)
+            lately = {r: at for r, at in self._others.items() if asked_us < at + SHOWS_US}
             self._others = {**lately, write.register: now_us}
         if self._current is None or self._pending is None:
             return

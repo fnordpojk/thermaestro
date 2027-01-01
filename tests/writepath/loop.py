@@ -49,6 +49,7 @@ from thermaestro.core.registers import (
     Written,
     learn,
 )
+from writepath.told import shows
 
 type Learn = Callable[[Record, Event], Record]
 
@@ -559,7 +560,7 @@ class Rules:
                     seen = self._passed(seen._replace(untold=frozenset()), None)
                     seen = seen._replace(answer=w.answer and (*w.answer[:2], True))
                     name = f"someone writes {value} through the route, {kept=}"
-                    yield name, self.told(seen, Written(value, NOW, NOW))
+                    yield name, self.told(seen, Written(value, shows(NOW)))
 
     def _killed(self, w: World) -> World:
         """What it is to learn as it starts, it might as well learn now: nothing is between."""
@@ -585,11 +586,12 @@ class Rules:
                 yield (
                     "hears its answer",
                     self.told(
-                        heard, Answered("x", word, AT[max(earlier, 1) if written else earlier])
+                        heard,
+                        Answered("x", word, shows(AT[max(earlier, 1) if written else earlier])),
                     ),
                 )
             else:
-                yield "hears that it is over", self.told(_told(w), RuledOut("x", NOW))
+                yield "hears that it is over", self.told(_told(w), RuledOut("x", shows(NOW)))
         if not w.linked:
             return
         another = record.owed is not None and w.holds not in record.owed.ours
@@ -635,7 +637,7 @@ class Rules:
                 untold = w.untold - {e.value} if outcome is Outcome.SKIPPED else frozenset[int]()
                 skipped = outcome is Outcome.SKIPPED and len(self.values) == 1
                 heard = w._replace(untold=untold, ended=w.ended or skipped)
-                report = Reported(e.id, outcome, AT[max(e.earlier, 0)], NOW)
+                report = Reported(e.id, outcome, shows(AT[max(e.earlier, 0)], NOW))
                 learned = self.told(_told(heard) if e.written or e.done else heard, report)
                 if learned.record != record:  # or it had heard it before
                     yield f"hears the report of {e.id}", learned

@@ -557,6 +557,40 @@ def test_nor_where_another_register_was_written_after_it() -> None:
     assert left_with(elsewhere).writes == [(BLOCK, FREE)]
 
 
+@pytest.mark.parametrize("elsewhere", [BLOCK - 2, BLOCK + 2, 47011])
+@pytest.mark.parametrize("beside", [-1, 0, 1])
+@pytest.mark.parametrize("asked", [-S, -1, 0, 1])
+@pytest.mark.parametrize("meanwhile", [1, 2, S, None])
+def test_nor_where_another_is_written_while_it_is_being_read(
+    elsewhere: int, beside: int, asked: int, meanwhile: int | None
+) -> None:
+    """Whether a reading counts is a matter of when it was asked for, and not of what has happened
+    elsewhere since: `meanwhile` after the other's change can't but show, or not at all."""
+    control = make()
+    client = Client(control, A, 0, asking(300))
+    assert answered(client, block(), S) == ARMED
+    client.send(write(BLOCKED, BLOCK), 2 * S)
+    pump = Deaf(control, Registers({BLOCK: FREE}))
+    pump.cycle(2 * S)
+    rig = Client(control, B, GONE - S, client=RIG)
+    rig.send(write(ELSE, BLOCK + beside), GONE - S)
+    takes(control, nibe.WRITE_TOKEN, GONE - S)
+    answers(control, nibe.WRITE_ANSWER, b"\x01", GONE)
+    shows = GONE + SHOWS_US
+    control.tick(shows - 2 * S)
+    takes(control, nibe.READ_TOKEN, shows + asked)
+    if meanwhile is not None:
+        rig.send(write(8, elsewhere), shows + asked + 1)
+        takes(control, nibe.WRITE_TOKEN, shows + asked + 1)
+        answers(control, nibe.WRITE_ANSWER, b"\x01", shows + asked + 1 + meanwhile)
+    payload = BLOCK.to_bytes(2, "little") + BLOCKED.to_bytes(4, "little")
+    answers(control, nibe.READ_ANSWER, payload, shows + asked + 2 * S)
+    depths = control.engine.depths()
+    writes = depths[nibe.MODBUS40, nibe.WRITE_TOKEN]
+    reads_again = depths[nibe.MODBUS40, nibe.READ_TOKEN]
+    assert (writes, reads_again) == ((1, 0) if asked >= 0 else (0, 1))
+
+
 def test_one_that_was_refused_doesnt_hold_it_up() -> None:
     assert left_with((BLOCK, GONE - 2 * S, True)).writes == [(BLOCK, FREE)]
 

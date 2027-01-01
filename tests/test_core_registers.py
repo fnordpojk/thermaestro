@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from writepath import delivery as model
+from writepath.told import shows
 
 import thermaestro
 from thermaestro.core import registers as r
@@ -85,15 +86,17 @@ CHANGING: tuple[Event, ...] = (
     *armed(1, OURS),
     *sent(Reserved("a", By.SETTING, OURS, "offset")),
 )
-CHANGED = (*CHANGING, Answered("a", Word.ACCEPTED, 2), Read(OURS, 3))
+CHANGED = (*CHANGING, Answered("a", Word.ACCEPTED, shows(2)), Read(OURS, 3))
 RESTORING = (*CHANGED, Due(Reason.STOP), *sent(Reserved("b", By.RESTORE, FOUND)))
-RESTORED = (*RESTORING, Answered("b", Word.ACCEPTED, 4))
+RESTORED = (*RESTORING, Answered("b", Word.ACCEPTED, shows(4)))
 PERSON = (Read(FOUND, 1), *sent(Reserved("p", By.PERSON, PERSONS)))
 TWO = (*CHANGED, *armed(2, SECOND), *sent(Reserved("c", By.SETTING, SECOND, "offset")))
 BLOCK = (
     Read(FOUND, 1),
     *armed(1, OURS),
-    *sent(Reserved("a", By.SETTING, OURS, "block", block=True), Answered("a", Word.ACCEPTED, 2)),
+    *sent(
+        Reserved("a", By.SETTING, OURS, "block", block=True), Answered("a", Word.ACCEPTED, shows(2))
+    ),
 )
 
 SITUATIONS: dict[str, tuple[Event, ...]] = {
@@ -102,10 +105,10 @@ SITUATIONS: dict[str, tuple[Event, ...]] = {
     "armed": CHANGING[:3],
     "reserved": CHANGING[:4],
     "outstanding": CHANGING,
-    "accepted": (*CHANGING, Answered("a", Word.ACCEPTED, 2)),
+    "accepted": (*CHANGING, Answered("a", Word.ACCEPTED, shows(2))),
     "changed": CHANGED,
     "changing again": TWO,
-    "accepted again": (*TWO, Answered("c", Word.ACCEPTED, 5)),
+    "accepted again": (*TWO, Answered("c", Word.ACCEPTED, shows(5))),
     "restoring": RESTORING,
     "accepted back": RESTORED,
     "restored": (*RESTORED, Read(FOUND, 5)),
@@ -113,19 +116,19 @@ SITUATIONS: dict[str, tuple[Event, ...]] = {
     "left to a person": (*CHANGED, Started(5), Read(OURS, 6)),
     "said to be well": (*CHANGED, Confirmed(OURS, 3)),
     "vouched for, of two": (
-        *(*TWO, Answered("c", Word.ACCEPTED, 5), Read(OURS, 6)),
+        *(*TWO, Answered("c", Word.ACCEPTED, shows(5)), Read(OURS, 6)),
         Vouched(OURS, 6),
     ),
-    "reported": (*CHANGED, Reconnected(4), Reported(1, Outcome.RESTORED, 4, 4)),
+    "reported": (*CHANGED, Reconnected(4), Reported(1, Outcome.RESTORED, shows(4))),
     "one of two reported": (
-        *(*TWO, Answered("c", Word.ACCEPTED, 5), Reconnected(6)),
-        Reported(1, Outcome.SKIPPED, 6, 6),
+        *(*TWO, Answered("c", Word.ACCEPTED, shows(5)), Reconnected(6)),
+        Reported(1, Outcome.SKIPPED, shows(6)),
     ),
     "a person's under way": PERSON,
-    "a person's": (*PERSON, Answered("p", Word.ACCEPTED, 2)),
+    "a person's": (*PERSON, Answered("p", Word.ACCEPTED, shows(2))),
     "a person's over a change": (
         *(*CHANGED, *sent(Reserved("p", By.PERSON, PERSONS))),
-        Answered("p", Word.ACCEPTED, 4),
+        Answered("p", Word.ACCEPTED, shows(4)),
     ),
     "a block to be released": (*BLOCK, Due(Reason.MINIMUM)),
 }
@@ -140,15 +143,15 @@ EVENTS: dict[str, Event] = {
     "a step": Reserved("n", By.STEP, -3),
     "a release": Reserved("n", By.RELEASE, FOUND),
     "handed over": HandedOver("a"),
-    "accepted": Answered("a", Word.ACCEPTED, 7),
-    "refused": Answered("a", Word.REFUSED, 7),
-    "ruled out": RuledOut("a", 7),
-    "b accepted": Answered("b", Word.ACCEPTED, 7),
-    "b refused": Answered("b", Word.REFUSED, 7),
-    "b ruled out": RuledOut("b", 7),
-    "c accepted": Answered("c", Word.ACCEPTED, 7),
-    "p accepted": Answered("p", Word.ACCEPTED, 7),
-    "p ruled out": RuledOut("p", 7),
+    "accepted": Answered("a", Word.ACCEPTED, shows(7)),
+    "refused": Answered("a", Word.REFUSED, shows(7)),
+    "ruled out": RuledOut("a", shows(7)),
+    "b accepted": Answered("b", Word.ACCEPTED, shows(7)),
+    "b refused": Answered("b", Word.REFUSED, shows(7)),
+    "b ruled out": RuledOut("b", shows(7)),
+    "c accepted": Answered("c", Word.ACCEPTED, shows(7)),
+    "p accepted": Answered("p", Word.ACCEPTED, shows(7)),
+    "p ruled out": RuledOut("p", shows(7)),
     "started": Started(7),
     "reconnected": Reconnected(7),
     "arming": Arming(1, OURS, FOUND),
@@ -159,18 +162,18 @@ EVENTS: dict[str, Event] = {
     "disarmed": Disarmed(1),
     "acknowledged": Acknowledged(1),
     "acknowledged, armed yet": Acknowledged(1, armed=True),
-    "gateway restored": Reported(1, Outcome.RESTORED, 7, 7),
-    "gateway skipped": Reported(1, Outcome.SKIPPED, 7, 7),
-    "gateway unclear": Reported(1, Outcome.UNCLEAR, 7, 7),
-    "gateway unverified": Reported(1, Outcome.UNVERIFIED, 7, 7),
+    "gateway restored": Reported(1, Outcome.RESTORED, shows(7)),
+    "gateway skipped": Reported(1, Outcome.SKIPPED, shows(7)),
+    "gateway unclear": Reported(1, Outcome.UNCLEAR, shows(7)),
+    "gateway unverified": Reported(1, Outcome.UNVERIFIED, shows(7)),
     "reads found": Read(FOUND, 8),
     "reads ours": Read(OURS, 8),
     "reads the second": Read(SECOND, 8),
     "reads theirs": Read(THEIRS, 8),
     "reads old": Read(THEIRS, 0.5),
-    "written": Written(THEIRS, 8, 8),
-    "ours written, no time": Written(OURS, None, 7),
-    "written, no time": Written(THEIRS, None, 7),
+    "written": Written(THEIRS, shows(8)),
+    "ours written, no time": Written(OURS, shows(None, 7)),
+    "written, no time": Written(THEIRS, shows(None, 7)),
     "confirmed, never read": Confirmed(None, None),
     "confirmed as read at 3": Confirmed(OURS, 3),
     "confirmed as read at 6": Confirmed(OURS, 6),
@@ -283,10 +286,10 @@ OUTCOMES = {
     "unclear": Outcome.UNCLEAR,
 }
 EACH: dict[str, Callable[..., tuple[Event, ...]]] = {
-    "is_over": lambda *_: (RuledOut("x", 3),),
-    "accepted": lambda *_: (Answered("x", Word.ACCEPTED, 3),),
+    "is_over": lambda *_: (RuledOut("x", shows(3)),),
+    "accepted": lambda *_: (Answered("x", Word.ACCEPTED, shows(3)),),
     "reads": lambda _, value: (Read(value, 3),),
-    "reports": lambda _, outcome: (Reported(1, OUTCOMES[outcome], 3, 3),),
+    "reports": lambda _, outcome: (Reported(1, OUTCOMES[outcome], shows(3)),),
     "hears_a_person": lambda *_: (Confirmed(None, None),),
     "comes": lambda _, address, told: (Reconnected(3),),
 }
@@ -330,7 +333,7 @@ def test_it_learns_what_the_model_learns(monkeypatch: pytest.MonkeyPatch) -> Non
 
 # --- Several entries for one register -----------------------------------------------------
 
-LEFT = (*TWO, Answered("c", Word.ACCEPTED, 5), Read(SECOND, 6), Reconnected(7))
+LEFT = (*TWO, Answered("c", Word.ACCEPTED, shows(5)), Read(SECOND, 6), Reconnected(7))
 """Changed twice, and both entries are at the gateway yet, which may have triggered them."""
 
 
@@ -339,7 +342,7 @@ LEFT = (*TWO, Answered("c", Word.ACCEPTED, 5), Read(SECOND, 6), Reconnected(7))
 def test_what_is_said_of_one_entry_says_nothing_of_the_other(
     outcome: Outcome, first: int, other: int
 ) -> None:
-    now = after(*LEFT, Reported(first, outcome, 7, 7))
+    now = after(*LEFT, Reported(first, outcome, shows(7)))
     for then in (now, after(Acknowledged(first), start=now)):
         left = {held.id: held.there for held in then.entries}
         assert left[other] is There.UNSURE
@@ -354,10 +357,10 @@ def test_what_is_said_of_one_entry_says_nothing_of_the_other(
 
 
 def test_an_entry_skipped_takes_only_its_own_value_along() -> None:
-    now = after(*LEFT, Reported(1, Outcome.SKIPPED, 7, 7), Acknowledged(1))
+    now = after(*LEFT, Reported(1, Outcome.SKIPPED, shows(7)), Acknowledged(1))
     assert now.owed is not None
     assert now.owed.ours == {SECOND}
-    now = after(Reported(2, Outcome.SKIPPED, 7, 7), start=now)
+    now = after(Reported(2, Outcome.SKIPPED, shows(7)), start=now)
     assert now.owed is not None
     assert now.owed.ours == frozenset()  # and what is there isn't known
     assert after(Read(FOUND, 8), start=now).closed is Closed.VERIFIED
@@ -383,7 +386,7 @@ def test_an_entry_left_from_before_would_restore_another_value() -> None:
 
 
 def test_a_report_of_an_entry_not_known_here_is_a_persons() -> None:
-    now = after(*CHANGED, Reported(9, Outcome.RESTORED, 4, 4))
+    now = after(*CHANGED, Reported(9, Outcome.RESTORED, shows(4)))
     assert now.ask
     assert [held.there for held in now.entries] == [There.UNSURE, There.REPORTED]
     assert after(Read(FOUND, 5), start=now).known is Known.VERIFIED
@@ -394,7 +397,7 @@ def test_a_report_of_an_entry_not_known_here_is_a_persons() -> None:
 
 def test_a_persons_write_accepted_and_not_kept_forgets_nothing() -> None:
     now = after(*CHANGED, *sent(Reserved("p", By.PERSON, PERSONS)))
-    now = after(Answered("p", Word.ACCEPTED, 5), start=now)
+    now = after(Answered("p", Word.ACCEPTED, shows(5)), start=now)
     assert now.owed is not None
     assert refused(now, Disarming(1))
     unkept = after(Read(OURS, 6), start=now)
@@ -406,7 +409,7 @@ def test_a_persons_write_accepted_and_not_kept_forgets_nothing() -> None:
 
 
 def test_a_second_change_accepted_and_not_kept_forgets_nothing() -> None:
-    now = after(*TWO, Answered("c", Word.ACCEPTED, 5))
+    now = after(*TWO, Answered("c", Word.ACCEPTED, shows(5)))
     assert now.owed is not None
     assert now.owed.ours == {OURS, SECOND}
     assert refused(now, Disarming(1))
@@ -422,7 +425,7 @@ def test_a_second_change_accepted_and_not_kept_forgets_nothing() -> None:
 
 @pytest.mark.parametrize("value", [OURS, FOUND, THEIRS])
 def test_what_the_gateway_says_it_restored_is_only_accepted(value: int) -> None:
-    now = after(*CHANGED, Reconnected(4), Reported(1, Outcome.RESTORED, 4, 4))
+    now = after(*CHANGED, Reconnected(4), Reported(1, Outcome.RESTORED, shows(4)))
     assert (now.owed is None, now.known) == (False, Known.ASSUMED)
     now = after(Read(value, 5), start=now)
     assert now.ask is (value == OURS)
@@ -430,14 +433,14 @@ def test_what_the_gateway_says_it_restored_is_only_accepted(value: int) -> None:
 
 
 def test_a_persons_write_that_wasnt_kept_leaves_what_was_there_whose_it_was() -> None:
-    now = after(*PERSON, Answered("p", Word.ACCEPTED, 2), Read(FOUND, 3))
+    now = after(*PERSON, Answered("p", Word.ACCEPTED, shows(2)), Read(FOUND, 3))
     assert now.owner is Owner.AS_FOUND
     assert after(Read(THEIRS, 4), start=now).owner is Owner.OTHER
 
 
 def test_a_persons_request_ruled_out_over_a_change_leaves_a_question() -> None:
     """It came or not. Theirs, if that is read; Thermaestro's number isn't known to be its own."""
-    now = after(*CHANGED, *sent(Reserved("p", By.PERSON, PERSONS)), RuledOut("p", 5))
+    now = after(*CHANGED, *sent(Reserved("p", By.PERSON, PERSONS)), RuledOut("p", shows(5)))
     assert (now.ask, now.owner) == (True, Owner.UNCLEAR)
     ours = after(Read(OURS, 6), start=now)
     assert (ours.ask, ours.closed) == (True, None)
@@ -446,7 +449,7 @@ def test_a_persons_request_ruled_out_over_a_change_leaves_a_question() -> None:
 
 
 def test_a_persons_write_is_theirs_once_it_is_read() -> None:
-    for word in (Answered("p", Word.ACCEPTED, 2), RuledOut("p", 2)):
+    for word in (Answered("p", Word.ACCEPTED, shows(2)), RuledOut("p", shows(2))):
         assert after(*PERSON, word, Read(PERSONS, 3)).owner is Owner.PERSON
 
 
@@ -490,7 +493,9 @@ def test_a_step_leads_from_what_is_there_to_what_is_owed() -> None:
     now = after(*CHANGED, Due(Reason.STOP), *armed(3, -3))
     for value in (-2, -4, -5, -1, True, "x"):
         assert refused(now, Reserved("s", By.STEP, value))
-    now = after(*sent(Reserved("s", By.STEP, -3), Answered("s", Word.ACCEPTED, 5)), start=now)
+    now = after(
+        *sent(Reserved("s", By.STEP, -3), Answered("s", Word.ACCEPTED, shows(5))), start=now
+    )
     assert now.owed is not None
     assert now.owed.ours == {OURS, -3}
     now = after(Read(-3, 6), start=now)
@@ -501,7 +506,7 @@ def test_a_step_leads_from_what_is_there_to_what_is_owed() -> None:
 @pytest.mark.parametrize("value", [-4, -5, -1, True, "x"])
 def test_nor_does_a_step_lead_elsewhere_where_no_entry_is_needed(value: r.Value) -> None:
     bare = Reserved("a", By.SETTING, OURS, "offset", unguarded=True)
-    now = after(Read(FOUND, 1), *sent(bare, Answered("a", Word.ACCEPTED, 2)), Read(OURS, 3))
+    now = after(Read(FOUND, 1), *sent(bare, Answered("a", Word.ACCEPTED, shows(2))), Read(OURS, 3))
     now = after(Due(Reason.STOP), start=now)
     assert refused(now, Reserved("s", By.STEP, value, unguarded=True))
     assert not refused(now, Reserved("s", By.STEP, -3, unguarded=True))
@@ -551,14 +556,16 @@ def test_nor_does_it_wait_for_a_person() -> None:
 def test_but_for_an_earlier_request_and_for_the_gateway() -> None:
     now = after(*BLOCK, Due(Reason.PAUSE))
     assert refused(after(*sent(Reserved("p", By.PERSON, PERSONS)), start=now), RELEASE)
-    told = after(Reconnected(3), Reported(1, Outcome.UNCLEAR, 3, 3), start=now)
+    told = after(Reconnected(3), Reported(1, Outcome.UNCLEAR, shows(3)), start=now)
     assert refused(told, RELEASE)
     assert not refused(after(Acknowledged(1), Read(OURS, 5), start=told), RELEASE)
 
 
 def test_what_the_gateway_didnt_verify_is_thermaestros_to_release_once_acknowledged() -> None:
     """It has the entry armed all the while: nothing is armed anew, and none of it is forgotten."""
-    told = after(*BLOCK, Due(Reason.PAUSE), Reconnected(3), Reported(1, Outcome.UNVERIFIED, 3, 3))
+    told = after(
+        *BLOCK, Due(Reason.PAUSE), Reconnected(3), Reported(1, Outcome.UNVERIFIED, shows(3))
+    )
     assert refused(told, RELEASE)
     assert refused(after(Read(OURS, 5), start=told), RELEASE)
     has = after(Acknowledged(1, armed=True), start=told)
@@ -570,7 +577,7 @@ def test_what_the_gateway_didnt_verify_is_thermaestros_to_release_once_acknowled
 
 
 def test_what_may_have_ended_by_now_is_read_before_it_is_released() -> None:
-    now = after(*BLOCK, Due(Reason.PAUSE), Written(THEIRS, 3, 3))
+    now = after(*BLOCK, Due(Reason.PAUSE), Written(THEIRS, shows(3)))
     assert refused(now, RELEASE)
     assert not refused(after(Read(OURS, 4), start=now), RELEASE)
     assert after(Read(THEIRS, 4), start=now).owed is None
@@ -584,13 +591,13 @@ BLOCKED = (*BLOCK, Read(OURS, 3), Due(Reason.MINIMUM))
 @pytest.mark.parametrize(
     "events",
     [
-        (*sent(Reserved("p", By.PERSON, PERSONS)), Answered("p", Word.ACCEPTED, 4)),
-        (*sent(Reserved("p", By.PERSON, PERSONS)), RuledOut("p", 4)),
-        (*sent(RELEASE), Answered("z", Word.ACCEPTED, 4)),
-        (*sent(RELEASE), RuledOut("z", 4)),
-        (Reconnected(4), Reported(1, Outcome.UNCLEAR, 4, 4), Acknowledged(1)),
-        (Reconnected(4), Reported(1, Outcome.RESTORED, 4, 4), Acknowledged(1)),
-        (Written(THEIRS, 4, 4),),
+        (*sent(Reserved("p", By.PERSON, PERSONS)), Answered("p", Word.ACCEPTED, shows(4))),
+        (*sent(Reserved("p", By.PERSON, PERSONS)), RuledOut("p", shows(4))),
+        (*sent(RELEASE), Answered("z", Word.ACCEPTED, shows(4))),
+        (*sent(RELEASE), RuledOut("z", shows(4))),
+        (Reconnected(4), Reported(1, Outcome.UNCLEAR, shows(4)), Acknowledged(1)),
+        (Reconnected(4), Reported(1, Outcome.RESTORED, shows(4)), Acknowledged(1)),
+        (Written(THEIRS, shows(4)),),
     ],
 )
 def test_after_any_other_write_a_release_waits_for_a_reading(events: tuple[Event, ...]) -> None:
@@ -602,7 +609,7 @@ def test_after_any_other_write_a_release_waits_for_a_reading(events: tuple[Event
 
 def test_what_isnt_a_block_or_isnt_known_to_be_activated_isnt_released_so() -> None:
     assert refused(after(*CHANGED, Due(Reason.MINIMUM)), RELEASE)
-    unknown = after(*BLOCK[:-1], RuledOut("a", 2), Due(Reason.MINIMUM))
+    unknown = after(*BLOCK[:-1], RuledOut("a", shows(2)), Due(Reason.MINIMUM))
     assert refused(unknown, RELEASE)
     assert not refused(after(Read(OURS, 3), start=unknown), RELEASE)
 
@@ -615,7 +622,9 @@ def test_with_a_gateway_that_restores_an_entry_is_armed_first() -> None:
 
 def test_nothing_is_armed_on_a_reading_that_no_longer_counts() -> None:
     """A person says that what is there is well. What was read before that isn't it."""
-    now = after(*CHANGING, Answered("a", Word.ACCEPTED, 2), Confirmed(None, None), Disarmed(1))
+    now = after(
+        *CHANGING, Answered("a", Word.ACCEPTED, shows(2)), Confirmed(None, None), Disarmed(1)
+    )
     assert now.closed is Closed.CONFIRMED
     assert now.value == FOUND
     assert refused(now, Arming(1, OURS, FOUND))
@@ -635,18 +644,18 @@ def test_the_latest_reading_counts_by_when_it_was_taken() -> None:
 def test_another_value_read_once_is_remembered() -> None:
     """While a restoration or a person's request is under way, or read late: it settles nothing yet,
     but Thermaestro's value read after that isn't known to be its own."""
-    refusal = Answered("b", Word.REFUSED, 8)
+    refusal = Answered("b", Word.REFUSED, shows(8))
     now = after(*RESTORING, Read(FOUND, 5), Read(OURS, 9), refusal)
     assert now.closed is Closed.THEIRS
     asked = after(*CHANGED, *sent(Reserved("b", By.PERSON, PERSONS)), Read(THEIRS, 5))
     assert after(refusal, Read(OURS, 9), start=asked).closed is Closed.THEIRS
-    told = (Reconnected(3), Reported(1, Outcome.UNCLEAR, 3, 3), Read(OURS, 4), Vouched(OURS, 4))
+    told = (Reconnected(3), Reported(1, Outcome.UNCLEAR, shows(3)), Read(OURS, 4), Vouched(OURS, 4))
     back = after(*CHANGING, *told, Acknowledged(1), Due(Reason.STOP))
     back = after(*sent(Reserved("b", By.RESTORE, FOUND)), Read(FOUND, 5), start=back)
-    assert after(RuledOut("b", 6), Read(OURS, 7), start=back).closed is Closed.THEIRS
+    assert after(RuledOut("b", shows(6)), Read(OURS, 7), start=back).closed is Closed.THEIRS
     late = after(*CHANGED, Read(OURS, 9), Read(THEIRS, 5))
     assert late.closed is Closed.THEIRS
-    known = after(*CHANGED, Reconnected(4), Read(OURS, 9), Reported(1, Outcome.UNCLEAR, 7, 9))
+    known = after(*CHANGED, Reconnected(4), Read(OURS, 9), Reported(1, Outcome.UNCLEAR, shows(7)))
     assert after(Read(THEIRS, 5), start=known).closed is Closed.THEIRS
     before = after(*CHANGED, Read(OURS, 9), Read(FOUND, 1.5))  # it hadn't come yet then
     assert before.owed is not None
@@ -667,33 +676,37 @@ def test_a_block_read_to_be_gone_before_its_answer_was_heard_isnt_released() -> 
 def test_nor_is_what_was_read_to_be_gone_before_it_was_known_when_it_came() -> None:
     """The same where nothing but the gateway's word says when it had come at the latest."""
     asked = after(*CHANGING, Read(THEIRS, 3), Reconnected(4))
-    for word in (RuledOut("a", 2), Reported(1, Outcome.UNCLEAR, 2, 5)):
+    for word in (RuledOut("a", shows(2)), Reported(1, Outcome.UNCLEAR, shows(2))):
         now = after(word, start=asked)
         assert now.owed is not None
         assert now.owed.ours == frozenset()
         assert not now.ask
-    for word in (RuledOut("a", 5), Reported(1, Outcome.UNCLEAR, 5, 5)):  # it may have come since
+    for word in (
+        RuledOut("a", shows(5)),
+        Reported(1, Outcome.UNCLEAR, shows(5)),
+    ):  # it may have come since
         now = after(word, start=asked)
         assert now.owed is not None
         assert now.owed.ours == {OURS}
-    again = after(*TWO, Read(THEIRS, 5), Reconnected(6), Reported(1, Outcome.UNCLEAR, 4.5, 7))
+    again = after(*TWO, Read(THEIRS, 5), Reconnected(6), Reported(1, Outcome.UNCLEAR, shows(4.5)))
     assert again.owed is not None
     assert again.owed.ours == frozenset()
 
 
 def test_what_was_replaced_before_a_second_change_comes_isnt_there() -> None:
     now = after(*TWO, Read(THEIRS, 5))
-    kept = after(Answered("c", Word.ACCEPTED, 6), Read(SECOND, 7), start=now)
+    kept = after(Answered("c", Word.ACCEPTED, shows(6)), Read(SECOND, 7), start=now)
     assert restorable(kept)
-    refusal = after(Answered("c", Word.REFUSED, 6), start=now)
+    refusal = after(Answered("c", Word.REFUSED, shows(6)), start=now)
     assert after(Read(OURS, 7), start=refusal).closed is Closed.THEIRS
 
 
 def test_a_reading_from_before_the_last_word_settles_nothing() -> None:
-    now = after(*CHANGING, Answered("a", Word.ACCEPTED, 5), Read(FOUND, 4))
+    now = after(*CHANGING, Answered("a", Word.ACCEPTED, shows(5)), Read(FOUND, 4))
     assert now.owed is not None
     assert now.waits_for is Waits.READING
-    assert after(Read(FOUND, 5), start=now).owed is not None  # nor from the very moment of it
+    assert after(Read(FOUND, 5 - 1e-6), start=now).owed is not None
+    assert after(Read(FOUND, 5), start=now).closed is Closed.VERIFIED  # from then on it shows
     assert after(Read(FOUND, 6), start=now).closed is Closed.VERIFIED
 
 
@@ -721,16 +734,16 @@ def test_a_persons_word_ends_no_request_and_is_asked_for_again() -> None:
     assert now.delivery is not None
     assert now.owed is not None
     assert [held.there for held in now.entries] == [There.ARMED]
-    now = after(RuledOut("a", 5), Read(OURS, 6), start=now)
+    now = after(RuledOut("a", shows(5)), Read(OURS, 6), start=now)
     assert now.ask
     assert now.waits_for is Waits.PERSON
 
 
 def test_a_refused_change_to_a_value_that_may_be_there_ends_nothing() -> None:
     """Changed to 0, and then back to -2, which is refused."""
-    now = after(*TWO, Answered("c", Word.ACCEPTED, 5), Read(SECOND, 6))
+    now = after(*TWO, Answered("c", Word.ACCEPTED, shows(5)), Read(SECOND, 6))
     again = after(*sent(Reserved("d", By.SETTING, OURS, "offset")), start=now)
-    refusal = learn(again, Answered("d", Word.REFUSED, 7))
+    refusal = learn(again, Answered("d", Word.REFUSED, shows(7)))
     assert refusal.owed is not None
     assert refusal.owed.ours == {SECOND}
 
@@ -743,20 +756,20 @@ def test_while_it_is_changed_again_the_gateway_would_restore_either_value() -> N
     with pytest.raises(Unlisted, match="to restore it yet"):
         learn(now, Disarming(1))
     now = after(*sent(Reserved("c", By.SETTING, SECOND, "offset")), start=now)
-    now = after(Answered("c", Word.ACCEPTED, 5), Read(SECOND, 6), start=now)
+    now = after(Answered("c", Word.ACCEPTED, shows(5)), Read(SECOND, 6), start=now)
     now = after(Disarming(1), Disarmed(1), start=now)
     assert now.entries == (Held(2, SECOND, FOUND, There.ARMED),)
 
 
 def test_changed_twice_either_value_may_be_there() -> None:
     now = after(*TWO)
-    unknown = learn(now, RuledOut("c", 5))
+    unknown = learn(now, RuledOut("c", shows(5)))
     for value in (OURS, SECOND):
         read = learn(unknown, Read(value, 6))
         assert read.owed is not None
         assert read.owed.ours == {value}
         assert read.owed.restore == FOUND
-    refusal = learn(now, Answered("c", Word.REFUSED, 5))
+    refusal = learn(now, Answered("c", Word.REFUSED, shows(5)))
     assert refusal.owed is not None
     assert refusal.owed.ours == {OURS}
 
@@ -790,16 +803,17 @@ def test_an_entry_not_known_to_have_been_there_isnt_armed_again() -> None:
 
 def test_a_reading_that_came_before_an_earlier_report_is_judged_with_it() -> None:
     now = after(*CHANGED, Reconnected(4), Read(OURS, 9))
-    now = after(Reported(1, Outcome.RESTORED, 5, 9), start=now)
+    now = after(Reported(1, Outcome.RESTORED, shows(5)), start=now)
     assert now.ask  # not kept, or set by someone else after the gateway had restored it
     now = after(*CHANGED, Reconnected(4), Read(FOUND, 9))
-    assert after(Reported(1, Outcome.RESTORED, 5, 9), start=now).known is Known.VERIFIED
+    assert after(Reported(1, Outcome.RESTORED, shows(5)), start=now).known is Known.VERIFIED
 
 
 def test_a_report_without_a_time_wants_a_new_reading() -> None:
-    now = after(*CHANGED, Reconnected(4), Reported(1, Outcome.RESTORED, None, 4))
+    now = after(*CHANGED, Reconnected(4), Reported(1, Outcome.RESTORED, shows(None, 4)))
     assert not now.read_since
-    assert after(Read(FOUND, 5), start=now).known is Known.VERIFIED
+    assert after(Read(FOUND, 5), start=now).known is Known.ASSUMED  # the pump may have it yet
+    assert after(Read(FOUND, 9), start=now).known is Known.VERIFIED
 
 
 def restorable(now: Record) -> bool:
@@ -807,28 +821,28 @@ def restorable(now: Record) -> bool:
 
 
 def test_a_reading_learned_before_the_word_it_follows_is_judged_when_that_comes() -> None:
-    words = (Answered("a", Word.ACCEPTED, 2), RuledOut("a", 2))
+    words = (Answered("a", Word.ACCEPTED, shows(2)), RuledOut("a", shows(2)))
     for word in words:
         assert restorable(after(*CHANGING, Read(OURS, 3), word))
         assert after(*CHANGING, Read(FOUND, 3), word).known is Known.VERIFIED
         now = after(*CHANGING, Read(THEIRS, 3), word)
         assert (now.owner, now.closed) == (Owner.OTHER, Closed.THEIRS)
-    now = after(*RESTORING, Read(OURS, 5), Answered("b", Word.ACCEPTED, 4))
+    now = after(*RESTORING, Read(OURS, 5), Answered("b", Word.ACCEPTED, shows(4)))
     assert now.ask  # accepted, and Thermaestro's value there again
 
 
 def test_someone_elses_write_during_ones_own_is_unclear() -> None:
     """Which of the two came last isn't known. If they differ, a reading tells."""
-    accepted = Answered("a", Word.ACCEPTED, 3)
+    accepted = Answered("a", Word.ACCEPTED, shows(3))
     for theirs in (OURS, None):
-        now = after(*CHANGING, Written(theirs, 2, 2), accepted)
+        now = after(*CHANGING, Written(theirs, shows(2)), accepted)
         assert now.owner is Owner.UNCLEAR
         now = learn(now, Read(OURS, 4))
         assert (now.owner, now.ask) == (Owner.UNCLEAR, True)
         assert not restorable(now)
-    both = after(*CHANGING, Written(OURS, 2, 2), Written(THEIRS, 2.5, 2.5), accepted)
+    both = after(*CHANGING, Written(OURS, shows(2)), Written(THEIRS, shows(2.5)), accepted)
     assert learn(both, Read(OURS, 4)).ask
-    now = after(*CHANGING, Written(THEIRS, 2, 2), accepted)
+    now = after(*CHANGING, Written(THEIRS, shows(2)), accepted)
     assert restorable(learn(now, Read(OURS, 4)))
     assert learn(now, Read(THEIRS, 4)).closed is Closed.THEIRS
 
@@ -840,28 +854,57 @@ def test_whose_came_last_is_judged_by_when_and_not_by_what_was_learned_first(
 ) -> None:
     """Thermaestro's number is read after someone wrote another: it is its own only if that is known
     to have been accepted after theirs. Else someone may have set it since."""
-    over: Event = RuledOut("a", 5) if word is None else Answered("a", word, 5)
+    over: Event = RuledOut("a", shows(5)) if word is None else Answered("a", word, shows(5))
     known = word is Word.ACCEPTED and theirs_at == 4
-    for events in permutations((over, Written(THEIRS, theirs_at, 7), Read(OURS, 8))):
+    for events in permutations((over, Written(THEIRS, shows(theirs_at, 2)), Read(OURS, 8))):
         now = after(*CHANGING, *events)
         assert (now.ask, restorable(now)) == (not known, known), events
 
 
 def test_the_last_of_several_writes_counts_and_not_the_last_told_of() -> None:
-    theirs = (Written(THEIRS, 4, 7), Written(THEIRS, 6, 7))
-    told: tuple[Event, ...] = (*theirs, Answered("a", Word.ACCEPTED, 5), Read(OURS, 8))
+    theirs = (Written(THEIRS, shows(4)), Written(THEIRS, shows(6)))
+    told: tuple[Event, ...] = (*theirs, Answered("a", Word.ACCEPTED, shows(5)), Read(OURS, 8))
     for events in permutations(told):
         now = after(*CHANGING, *events)
         assert (now.ask, restorable(now)) == (True, False), events
 
 
 def test_a_persons_word_on_whose_it_is_comes_after_what_was_written_before_it() -> None:
-    now = after(*CHANGING, RuledOut("a", 5), Written(THEIRS, 6, 6), Read(OURS, 8))
+    now = after(*CHANGING, RuledOut("a", shows(5)), Written(THEIRS, shows(6)), Read(OURS, 8))
     assert now.ask
     now = learn(now, Vouched(OURS, 8))
     assert restorable(now)
     assert now.owed is not None
     assert not now.owed.doubtful
+
+
+def test_what_shows_by_the_reading_they_were_shown_came_before_it() -> None:
+    asked = after(*CHANGING, RuledOut("a", shows(5)), Written(THEIRS, shows(6)), Read(OURS, 8))
+    vouched = learn(asked, Vouched(OURS, 8))
+    assert restorable(learn(vouched, Written(THEIRS, shows(8))))
+    later = learn(vouched, Written(THEIRS, shows(8 + 1e-6)))
+    assert not restorable(later)
+    assert learn(later, Read(OURS, 9)).ask
+
+
+@pytest.mark.parametrize(("at", "known"), [(2 - 1e-6, True), (2, False), (2 + 1e-6, False)])
+def test_one_over_in_the_same_microsecond_as_its_own_may_have_come_last(
+    at: float, known: bool
+) -> None:
+    """Told of only once a later session has read it again."""
+    now = after(*CHANGED, Reconnected(4), AllArmed(4), Read(OURS, 5))
+    assert restorable(now)
+    now = learn(now, Written(THEIRS, shows(at)))
+    assert (now.ask, restorable(now)) == (not known, known)
+
+
+@pytest.mark.parametrize(("at", "ends"), [(2 - 1e-6, False), (2, True), (2 + 1e-6, True)])
+def test_another_value_learned_of_late_ends_the_first_change_while_a_second_is_under_way(
+    at: float, ends: bool
+) -> None:
+    now = after(*TWO, Read(THEIRS, at), Answered("c", Word.REFUSED, shows(5)), Read(OURS, 6))
+    assert now.closed is (Closed.THEIRS if ends else None)
+    assert ends or restorable(now)
 
 
 @pytest.mark.parametrize(("over", "since"), [(3, 13), (None, 22)])
@@ -870,8 +913,26 @@ def test_from_when_on_a_write_shows(over: float | None, since: float) -> None:
     assert shows_from(over, 7, 10) == since
 
 
+@pytest.mark.parametrize("since", [20, 1_798_000_000])
+def test_the_same_microsecond_is_the_same_however_it_is_summed(since: int) -> None:
+    """By a clock that counts from a start, and from 1970: sums of the same differ in their last
+    digit."""
+    for n in range(0, 2_000_000, 997):
+        at = since * 1_000_000 + n  # in microseconds
+        read, over, told = at / 1e6, (at - 10_000_000) / 1e6, (at - 15_000_000) / 1e6
+        assert shows_from(over, told, 10) == shows_from(None, told, 10) == read
+        now = after(*CHANGING, Answered("a", Word.ACCEPTED, shows_from(over, told, 10)))
+        assert learn(now, Read(OURS, read)).read_since
+        assert not learn(now, Read(OURS, (at - 1) / 1e6)).read_since
+        started = learn(now, Started(read))
+        assert not learn(started, Read(OURS, read)).read_since
+        assert learn(started, Read(OURS, (at + 1) / 1e6)).read_since
+
+
 def test_nor_is_one_there_yet_after_a_restoration_that_was_refused() -> None:
-    now = after(*RESTORING, Written(THEIRS, 4, 4), Answered("b", Word.REFUSED, 5), Read(OURS, 6))
+    now = after(
+        *RESTORING, Written(THEIRS, shows(4)), Answered("b", Word.REFUSED, shows(5)), Read(OURS, 6)
+    )
     assert now.ask
 
 
@@ -881,26 +942,30 @@ def test_someone_elses_write_wants_a_new_reading_and_ends_nothing(
     at: float | None, theirs: int
 ) -> None:
     """It may not have been kept; and Thermaestro's value there after it may be theirs by now."""
-    now = after(*CHANGED, Written(theirs, at, 4))
+    now = after(*CHANGED, Written(theirs, shows(at, 4)))
     assert now.owed is not None
     assert now.owner is Owner.UNCLEAR
     assert now.waits_for is Waits.READING
-    assert after(Read(THEIRS, 5), start=now).closed is Closed.THEIRS
-    assert after(Read(OURS, 5), start=now).ask
+    assert after(Read(THEIRS, 9), start=now).closed is Closed.THEIRS
+    assert after(Read(OURS, 9), start=now).ask
+    early = after(Read(OURS, 5), start=now)
+    assert (early.ask, restorable(early)) == (at == 4, False)
 
 
 def test_a_write_told_of_late_counts_by_when_it_was() -> None:
     """Told of once Thermaestro's own has been accepted and read."""
-    now = after(*CHANGING, Answered("a", Word.ACCEPTED, 3), Read(OURS, 4))
-    assert learn(now, Written(THEIRS, 2, 5)) == now  # its own came after that
-    same = learn(now, Written(OURS, 2, 5))
+    now = after(*CHANGING, Answered("a", Word.ACCEPTED, shows(3)), Read(OURS, 4))
+    assert learn(now, Written(THEIRS, shows(2))) == now  # its own came after that
+    same = learn(now, Written(OURS, shows(2)))
     assert same.ask
     assert not restorable(same)
 
 
 def test_a_reading_from_before_a_start_restores_nothing() -> None:
     bare = Reserved("a", By.SETTING, OURS, "offset", unguarded=True)
-    changed = after(Read(FOUND, 1), *sent(bare, Answered("a", Word.ACCEPTED, 2)), Read(OURS, 3))
+    changed = after(
+        Read(FOUND, 1), *sent(bare, Answered("a", Word.ACCEPTED, shows(2))), Read(OURS, 3)
+    )
     assert restorable(changed)
     now = learn(changed, Started(5))
     assert now.waits_for is Waits.READING
@@ -912,7 +977,7 @@ def test_a_reading_from_before_a_start_restores_nothing() -> None:
 
 
 def test_a_word_from_before_a_start_makes_no_older_reading_count() -> None:
-    for word in (Answered("a", Word.ACCEPTED, 4), RuledOut("a", 4)):
+    for word in (Answered("a", Word.ACCEPTED, shows(4)), RuledOut("a", shows(4))):
         now = after(*CHANGING, Started(6), word, Read(OURS, 5))
         assert now.waits_for is Waits.READING
 
@@ -939,15 +1004,15 @@ def test_their_word_holds_for_what_is_read_after_it() -> None:
 @pytest.mark.parametrize(
     "events",
     [
-        (*sent(Reserved("p", By.PERSON, PERSONS)), Answered("p", Word.ACCEPTED, 7)),
-        (*sent(Reserved("p", By.PERSON, PERSONS)), RuledOut("p", 7)),
+        (*sent(Reserved("p", By.PERSON, PERSONS)), Answered("p", Word.ACCEPTED, shows(7))),
+        (*sent(Reserved("p", By.PERSON, PERSONS)), RuledOut("p", shows(7))),
         (
             Due(Reason.STOP),
-            *sent(Reserved("b", By.RESTORE, FOUND), Answered("b", Word.ACCEPTED, 7)),
+            *sent(Reserved("b", By.RESTORE, FOUND), Answered("b", Word.ACCEPTED, shows(7))),
         ),
-        (Reported(1, Outcome.UNCLEAR, 7, 7),),
-        (Reported(1, Outcome.RESTORED, 7, 7),),
-        (Written(THEIRS, 7, 7),),
+        (Reported(1, Outcome.UNCLEAR, shows(7)),),
+        (Reported(1, Outcome.RESTORED, shows(7)),),
+        (Written(THEIRS, shows(7)),),
     ],
 )
 def test_but_not_past_another_write(events: tuple[Event, ...]) -> None:
@@ -966,13 +1031,17 @@ def test_nor_past_a_new_session() -> None:
 
 def test_nor_past_what_the_gateway_says_of_another_entry() -> None:
     """It triggered this one as well: armed anew, it would restore what nobody vouched for."""
-    now = after(*VOUCHED, *armed(2, SECOND), Reported(1, Outcome.UNCLEAR, 7, 7), Acknowledged(1))
+    now = after(
+        *VOUCHED, *armed(2, SECOND), Reported(1, Outcome.UNCLEAR, shows(7)), Acknowledged(1)
+    )
     assert refused(now, Armed(2))
     assert refused(now, Arming(2, SECOND, FOUND))
 
 
 def test_what_a_person_vouches_for_is_activated() -> None:
-    unknown = after(*BLOCK[:-1], Started(2), RuledOut("a", 3), Read(OURS, 4), Due(Reason.MINIMUM))
+    unknown = after(
+        *BLOCK[:-1], Started(2), RuledOut("a", shows(3)), Read(OURS, 4), Due(Reason.MINIMUM)
+    )
     assert (unknown.ask, unknown.protective) == (True, False)
     assert after(Vouched(OURS, 4), start=unknown).protective
 
@@ -988,7 +1057,7 @@ def test_a_person_vouches_only_for_what_they_are_asked_about() -> None:
 
 # --- A person's word is of what they were shown -------------------------------------------
 
-ASKED = (*TWO, Answered("c", Word.ACCEPTED, 5), Read(OURS, 6))
+ASKED = (*TWO, Answered("c", Word.ACCEPTED, shows(5)), Read(OURS, 6))
 """Changed to 0, which was accepted and not kept: -2 is there, and either may be Thermaestro's."""
 
 
@@ -1024,8 +1093,8 @@ def test_another_value_read_while_they_are_asked_makes_it_another_question() -> 
 def test_that_the_second_is_gone_doesnt_say_whose_the_first_is() -> None:
     """The second was accepted, and the gateway finds it gone. The first, read then, was there all
     the time, or someone has set it since."""
-    second = (*TWO, Answered("c", Word.ACCEPTED, 5), Reconnected(6))
-    gone = (Reported(2, Outcome.SKIPPED, 7, 8), AllArmed(9), Read(OURS, 10))
+    second = (*TWO, Answered("c", Word.ACCEPTED, shows(5)), Reconnected(6))
+    gone = (Reported(2, Outcome.SKIPPED, shows(7)), AllArmed(9), Read(OURS, 10))
     now = after(*second, *gone)
     assert (now.ask, now.owner) == (True, Owner.UNCLEAR)
     assert not restorable(after(Acknowledged(2), start=now))
@@ -1035,7 +1104,12 @@ def test_that_the_second_is_gone_doesnt_say_whose_the_first_is() -> None:
 
 def test_an_answer_is_of_that_value_as_read_then() -> None:
     asked = after(*ASKED)
-    for other in (Vouched(SECOND, 6), Confirmed(SECOND, 6), Confirmed(None, 6), Vouched(OURS, 5)):
+    for other in (
+        Vouched(SECOND, 6),
+        Confirmed(SECOND, 6),
+        Confirmed(None, 6),
+        Vouched(OURS, 5 - 1e-6),
+    ):
         assert refused(asked, other)
     # What came late, and was of the same value, or of before the latest that differed, is no news.
     assert not refused(after(*ASKED, Read(OURS, 8), Read(OURS, 7)), Vouched(OURS, 6))
@@ -1044,7 +1118,7 @@ def test_an_answer_is_of_that_value_as_read_then() -> None:
 
 
 def test_nor_does_an_answer_count_past_what_makes_the_reading_too_old() -> None:
-    for missed in (Reconnected(7), Started(7), Written(OURS, 7, 7)):
+    for missed in (Reconnected(7), Started(7), Written(OURS, shows(7))):
         now = after(*ASKED, missed)
         assert refused(now, Vouched(OURS, 6))
         assert refused(now, Confirmed(OURS, 6))
@@ -1052,7 +1126,7 @@ def test_nor_does_an_answer_count_past_what_makes_the_reading_too_old() -> None:
 
 
 def test_only_what_thermaestro_may_have_set_is_vouched_for() -> None:
-    now = after(*CHANGED, *sent(Reserved("p", By.PERSON, PERSONS)), RuledOut("p", 5))
+    now = after(*CHANGED, *sent(Reserved("p", By.PERSON, PERSONS)), RuledOut("p", shows(5)))
     assert now.ask
     for value in (OURS, THEIRS):
         assert refused(now, Vouched(value, 6))  # which nobody has read
@@ -1069,11 +1143,11 @@ def test_what_is_said_to_be_well_is_that_value_and_no_other() -> None:
     assert (now.said, now.ask, now.closed) == (False, True, None)
     assert refused(now, Disarmed(2))
     # Where nothing had been read, whatever is read first is news to them.
-    unread = after(*TWO, Answered("c", Word.ACCEPTED, 5), Confirmed(None, None))
+    unread = after(*TWO, Answered("c", Word.ACCEPTED, shows(5)), Confirmed(None, None))
     assert unread.said
     assert not after(Read(SECOND, 6), start=unread).said
     # The same with nothing owed: a person's request that came or not, and an entry left over.
-    left = after(*PERSON[:1], *armed(1, OURS), *PERSON[1:], Reconnected(3), RuledOut("p", 4))
+    left = after(*PERSON[:1], *armed(1, OURS), *PERSON[1:], Reconnected(3), RuledOut("p", shows(4)))
     left = after(AllArmed(5), Read(THEIRS, 6), start=replace(left, owner=Owner.UNCLEAR))
     left = after(Confirmed(THEIRS, 6), start=replace(left, owner=Owner.UNCLEAR))
     assert left.said
@@ -1085,13 +1159,14 @@ LEARNED: dict[str, tuple[Event, bool]] = {
     "the same again": (Read(OURS, 9), True),
     "the same, sooner": (Read(OURS, 6.5), True),
     "another, before what they were shown": (Read(SECOND, 5.5), True),
-    "a write before that": (Written(THEIRS, 5.5, 9), True),
+    "a write before that": (Written(THEIRS, shows(5.5)), True),
     "another of its values since": (Read(SECOND, 7), False),
     "someone else's since": (Read(THEIRS, 8), False),
-    "a write since": (Written(SECOND, 7, 7), False),
-    "a write since, of the same": (Written(OURS, 7.5, 9), False),
-    "a write, no telling when": (Written(THEIRS, None, 8), False),
-    "a write at that very time": (Written(THEIRS, 6, 9), False),
+    "a write since": (Written(SECOND, shows(7)), False),
+    "a write since, of the same": (Written(OURS, shows(7.5)), False),
+    "a write, no telling when": (Written(THEIRS, shows(None, 8)), False),
+    "a write that shows by that very time": (Written(THEIRS, shows(6)), True),
+    "a write that shows right after it": (Written(THEIRS, shows(6 + 1e-6)), False),
 }
 """What may be learned while a person's word waits for the entries to be gone, and whether what they
 were shown, read at 6, is all that is known of the register since."""
@@ -1119,7 +1194,7 @@ def test_nor_does_it_hold_past_a_request_or_a_count_of_the_entries() -> None:
     said = after(*ASKED, Confirmed(OURS, 6))
     asks = Reserved("p", By.PERSON, PERSONS)
     for word in (Word.ACCEPTED, Word.REFUSED):
-        assert not after(*sent(asks, Answered("p", word, 8)), start=said).said
+        assert not after(*sent(asks, Answered("p", word, shows(8))), start=said).said
     unsure = after(Reconnected(7), Read(OURS, 8), Confirmed(OURS, 8), start=said)
     assert unsure.said
     assert after(Disarmed(1), Disarmed(2), start=unsure).closed is Closed.CONFIRMED
@@ -1130,7 +1205,7 @@ def test_once_their_word_is_over_they_are_asked_again_if_anything_is_owed() -> N
     said = after(*BLOCK, Read(OURS, 6), Confirmed(OURS, 6))
     assert said.said
     assert not said.ask
-    assert after(Written(THEIRS, 7, 7), start=said).ask
+    assert after(Written(THEIRS, shows(7)), start=said).ask
     theirs = after(Read(THEIRS, 8), start=said)
     assert (theirs.owed, theirs.ask) == (None, False)
 
@@ -1143,10 +1218,10 @@ def test_nobody_can_have_been_shown_what_isnt_known_yet() -> None:
 
 
 def test_a_word_where_nothing_was_known_ends_with_the_first_that_is() -> None:
-    unread = after(*TWO, Answered("c", Word.ACCEPTED, 5), Confirmed(None, None))
+    unread = after(*TWO, Answered("c", Word.ACCEPTED, shows(5)), Confirmed(None, None))
     gone = (Disarmed(1), Disarmed(2))
     assert after(*gone, start=unread).closed is Closed.CONFIRMED
-    for event in (Read(OURS, 6), Written(THEIRS, 6, 6), Written(OURS, None, 6)):
+    for event in (Read(OURS, 6), Written(THEIRS, shows(6)), Written(OURS, shows(None, 6))):
         assert not after(event, start=unread).said
     assert after(Read(OURS, 4), start=unread).said  # from before the last request was over
 
@@ -1161,14 +1236,14 @@ def test_a_word_on_one_value_arms_no_entry_for_another() -> None:
 
 def test_nor_does_it_last_past_a_change_of_thermaestros_own() -> None:
     again = Reserved("d", By.SETTING, SECOND, "offset")
-    now = after(*ASKED, Vouched(OURS, 6), *sent(again), RuledOut("d", 9), Read(SECOND, 10))
+    now = after(*ASKED, Vouched(OURS, 6), *sent(again), RuledOut("d", shows(9)), Read(SECOND, 10))
     assert now.owed is not None
     assert not now.owed.vouched
     assert now.owed.ours == {SECOND}
 
 
 def test_a_request_never_handed_over_changed_nothing() -> None:
-    now = after(*CHANGING[:4], Answered("a", Word.NOT_SENT, 2))
+    now = after(*CHANGING[:4], Answered("a", Word.NOT_SENT, shows(2)))
     assert (now.owed, now.closed) == (None, Closed.UNCHANGED)
     killed = after(*CHANGING[:4], Started(5))
     assert killed.delivery is not None
@@ -1181,7 +1256,7 @@ MORE = (
     Disarmed(2),
     Acknowledged(2),
     Acknowledged(2, armed=True),
-    *(Reported(2, outcome, 7, 7) for outcome in Outcome),
+    *(Reported(2, outcome, shows(7)) for outcome in Outcome),
     Due(Reason.MINIMUM),
     Reserved("n", By.SETTING, OURS, "block", block=True),
 )
@@ -1199,9 +1274,11 @@ def test_whatever_comes_nothing_is_forgotten() -> None:
             if isinstance(event, Reserved):
                 event = replace(event, id=rng.choice("abcp"))
             elif isinstance(event, Answered | RuledOut | Read | Written | Reported):
-                event = replace(event, at=at - rng.choice((0, 0, 0, 1.5, 3.5)))
-            if isinstance(event, Reported | Written):
-                event = replace(event, told=at, at=rng.choice((None, event.at)))
+                was: float | None = at - rng.choice((0, 0, 0, 1.5, 3.5))
+                if isinstance(event, Reported | Written):
+                    was = rng.choice((None, was))
+                timed = {"at": was} if isinstance(event, Read) else {"shows": shows(was, at)}
+                event = replace(event, **timed)
             if isinstance(event, Started | AllArmed | Reconnected):
                 event = replace(event, at=at)
             try:
@@ -1221,3 +1298,94 @@ def test_whatever_comes_nothing_is_forgotten() -> None:
             allowed = {event.id} if said_gone else set[int]()
             assert gone <= allowed, (seed, event)
             now = then
+
+
+# --- From when on it shows ----------------------------------------------------------------
+
+LAG = 10.0
+"""How long the device may take to apply what it has accepted."""
+OVER = shows_from(2, 2, LAG)
+
+
+@pytest.mark.parametrize("theirs", [THEIRS, FOUND, OURS, None])
+@pytest.mark.parametrize("read_at", [5, 12 - 1e-6, 12, 13.5, 20 - 1e-6, 20, 29])
+def test_a_write_at_no_known_time_never_leaves_what_is_there_thermaestros(
+    theirs: int | None, read_at: float
+) -> None:
+    """Told of at 5, so it may be over at 10, and show at 20. Whatever is learned first."""
+    untimed = Written(theirs, shows_from(None, 5, LAG))
+    told: tuple[Event, ...] = (Answered("a", Word.ACCEPTED, OVER), untimed, Read(OURS, read_at))
+    for events in permutations(told):
+        now = after(*CHANGING, *events)
+        assert not restorable(now), events
+        assert now.ask == (read_at >= 20), events
+        assert now.owner is Owner.UNCLEAR, events
+
+
+def test_nor_where_others_writes_are_told_of_with_their_time_as_well() -> None:
+    untimed = Written(THEIRS, shows_from(None, 5, LAG))
+    timed = Written(SECOND, shows_from(1, 5, LAG))  # before its own
+    told: tuple[Event, ...] = (
+        *(Answered("a", Word.ACCEPTED, OVER), untimed, timed),
+        *(Read(OURS, 13.5), Read(OURS, 29)),
+    )
+    for events in permutations(told):
+        now = after(*CHANGING, *events)
+        assert (now.ask, restorable(now)) == (True, False), events
+
+
+@pytest.mark.parametrize("at", [None, 2, 2.0, float("nan")])
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda at: Answered("a", Word.ACCEPTED, at),
+        lambda at: RuledOut("a", at),
+        lambda at: Reported(1, Outcome.RESTORED, at),
+        lambda at: Written(THEIRS, at),
+    ],
+)
+def test_no_other_time_is_taken_for_when_a_write_shows(
+    make: Callable[[Any], Event], at: Any
+) -> None:
+    """Not when it was over, nor when it was told of, nor none."""
+    with pytest.raises(TypeError, match="shows_from"):
+        make(at)
+
+
+@pytest.mark.parametrize(
+    ("over", "told", "applies_in"),
+    [(float("nan"), 1, 10), (None, float("inf"), 10), (1, 1, float("nan")), (1, 1, -1)],
+)
+def test_nor_is_one_made_of_what_is_no_time(
+    over: float | None, told: float, applies_in: float
+) -> None:
+    with pytest.raises(ValueError, match="from when on"):
+        shows_from(over, told, applies_in)
+
+
+@pytest.mark.parametrize("off", [-1e-6, 0, 1e-6])
+@pytest.mark.parametrize("epoch", [0, 1_798_000_000])
+def test_another_value_ends_a_change_from_the_very_microsecond_it_shows(
+    off: float, epoch: int
+) -> None:
+    """And its own found there again is someone else's then."""
+    shown = shows_from(epoch + 2.3, epoch + 2.3, LAG)
+    block = BLOCK[:-1]
+    for other, again in ((THEIRS, 1), (FOUND, 1)):
+        told: tuple[Event, ...] = (
+            Answered("a", Word.ACCEPTED, shown),
+            Read(other, epoch + 12.3 + off),
+            Read(OURS, epoch + 12.3 + again),
+        )
+        for events in permutations(told):
+            now = after(*block, *events)
+            ended = after(Due(Reason.MINIMUM), start=now) if now.owed is not None else None
+            released = ended is not None and not refused(ended, Reserved("z", By.RELEASE, FOUND))
+            assert released == (off < 0), (other, events)
+
+
+@pytest.mark.parametrize("missed", [Started, Reconnected, AllArmed])
+def test_what_was_read_at_the_moment_of_a_start_was_read_before_it(missed: Any) -> None:
+    now = after(*CHANGED, Reconnected(4), missed(7))
+    assert not after(Read(OURS, 7), start=now).read_since
+    assert after(Read(OURS, 7 + 1e-6), start=now).read_since
