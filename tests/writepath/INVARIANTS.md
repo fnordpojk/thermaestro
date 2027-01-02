@@ -149,6 +149,12 @@ The last row errs on the side of not writing over anyone, as decided for ordinar
 
 `Over` checks itself as it is made, so none of them says something that can't be. An event with a bare number for a time, or with none, is refused.
 
+## Open: another program's write right before Thermaestro's own
+
+Thermaestro reads 45. Another program sets 50 through the gateway. Thermaestro's own 15, sent before it was told of that, is accepted after it. It is told of both, and later restores 45.
+
+**I6 says otherwise:** the latest reliably established value is the one to restore, and that is 50. `learn` restores the 45 all the same, and so does a gateway left alone. Tests in `test_core_registers.py` say so on purpose, and the judges of `loop.py`, `timed.py` and `histories.py` permit it. It is no accepted exception. **It is an open defect until it is decided** whether a person is asked instead.
+
 ## Who restores, and when
 
 Thermaestro and its gateway can both restore a register. **Neither takes for granted that the other has stopped,** and I4 has no exception here either.
@@ -216,7 +222,7 @@ Agreement between code and model says nothing of what neither has. This is what 
 | A person's requests, and their word that all is well | represented | represented: one request |
 | A person's word that a value is Thermaestro's | **excluded** | represented, **assumed true** of what they were shown |
 | A person takes time to answer, and something changes meanwhile | **excluded** | represented |
-| The same evidence, learned in another order | **excluded** | represented with `stamps` for a report and the readings around it; else **excluded**. in `histories.py`, for every small history. `test_core_registers.py` tries every order of a person's word with readings, answers and reports |
+| The same evidence, learned in another order | **excluded** | represented with `stamps` for a report and the readings around it; else **excluded**; in `histories.py`, for every small history. `test_core_registers.py` tries every order of a person's word with readings, answers and reports |
 | Why something is restored, and to what | **excluded** | represented: a stop and the minimum temperature |
 | Requests that make no sense | **excluded** | represented: wrong targets, no reason, wrong kind |
 | Which reading counts, by when it was taken | simplified: read when nothing is under way | simplified: before or after the last word, no more. To the microsecond: in `timed.py` |
