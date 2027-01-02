@@ -762,7 +762,7 @@ class Rules:
                     after = after._replace(
                         came=False, untold=frozenset(), ended=False, took=False, mistook=False
                     )
-                    after = after._replace(unread=False)
+                    after = after._replace(unread=False, outdated=False)
                 if event.by is By.PERSON:
                     after = after._replace(persons=w.persons + 1)
                 if event.by in (By.SETTING, By.STEP):

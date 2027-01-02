@@ -515,6 +515,17 @@ def test_but_not_once_it_cant_go_by_its_own_last_write(then: tuple[str, ...]) ->
         alone(forgets, follow(forgets, *way))
 
 
+def test_nor_is_a_new_change_that_rests_on_what_they_wrote() -> None:
+    """The first never went out. What they wrote is read, and is what the second is to restore."""
+    rules = Rules(**{**REPLACED_IN["a setting"], "guarded": False})
+    way = ("reads it", f"sends {FIRST} for a setting, and is killed first", "starts", WROTE)
+    there = follow(rules, *way, "hears that it is over", "reads it")
+    assert there.record.owed is None
+    again = (f"sends {FIRST} for a setting", DOES, "hears its answer", "reads it", STOP)
+    there = follow(rules, *again, f"sends {THEIRS} for a restoration", start=there)
+    assert there.coming == (THEIRS, By.RESTORE)
+
+
 def test_nor_by_thermaestro_which_is_found() -> None:
     """It goes only by who came last, and that was Thermaestro."""
 
