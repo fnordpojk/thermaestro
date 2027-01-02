@@ -105,6 +105,9 @@ class Core(NamedTuple):
     armed: bool = False
     back: bool = False
     ask: bool = False
+    unsure: bool = False
+    """As it was read last, its entry wasn't known to be there: whose the value is, a person is
+    asked for as long as that is so."""
     read: str | None = None
     said: bool = False
     """A person says that all is well, with nothing on its way."""
@@ -169,7 +172,7 @@ class Core(NamedTuple):
         owed = outcome not in ended and (self.owed or OURS in (self.out, self.earlier))
         core = core._replace(out=None, earlier=None, read=None, said=False)
         ask = owed and (self.ask or self.said or outcome == "unclear")
-        return core._replace(owed=owed, ask=ask, back=owed)
+        return core._replace(owed=owed, ask=ask, unsure=owed and self.unsure, back=owed)
 
     def reads(self, rules: "Rules", value: str) -> "Core":
         core = self._replace(read=value)
@@ -182,8 +185,8 @@ class Core(NamedTuple):
                 return core.closed()
             return core
         # Restored, so this is another's; or it may have been: whose, a person says.
-        unsure = self.back or not (self.armed and self.there)
-        return core._replace(ask=core.ask or unsure)
+        unsure = not (self.armed and self.there)
+        return core._replace(ask=core.ask or self.back, unsure=unsure)
 
     def hears_a_person(self, rules: "Rules") -> "Core":
         """All is well, they say."""
@@ -193,7 +196,7 @@ class Core(NamedTuple):
 
     def closed(self) -> "Core":
         """Nothing is to be restored, and nobody is to be asked."""
-        return self._replace(owed=False, ask=False, back=False, said=False)
+        return self._replace(owed=False, ask=False, unsure=False, back=False, said=False)
 
     @property
     def may_disarm(self) -> bool:
@@ -202,7 +205,7 @@ class Core(NamedTuple):
 
     def may_restore(self, rules: "Rules") -> bool:
         known = self.read == OURS or not rules.on("read")
-        wanted = self.owed and not self.ask and not self.said
+        wanted = self.owed and not self.ask and not self.unsure and not self.said
         return self.free and wanted and known and self.armed
 
 
@@ -654,6 +657,6 @@ def settles(s: State) -> str | None:
         s = min(found, key=lambda f: f[0])[1]
     if s.core.under_way or may_land(s.real):
         return "a request never over"
-    if s.real.holds == OURS and not s.core.ask:
+    if s.real.holds == OURS and not (s.core.ask or s.core.unsure):
         return "left as Thermaestro changed it"
     return None

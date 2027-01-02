@@ -142,23 +142,40 @@ class Told:
     """All that Thermaestro has learned."""
 
     own: Wrote | None = None
+    own_between: tuple[int, int] = (0, 0)
+    """The earliest and the latest that it can have been over, by what was told."""
     said: list[Said] = field(default_factory=list)
     wrote: list[tuple[Wrote, int, bool]] = field(default_factory=list)
     """Each with the latest it can have been over, and whether its time was told."""
 
-    def _there(self) -> tuple[int, Said] | None:
+    def may_restore(self) -> bool:
+        """Whenever its own was over, of the moments that it can have been."""
+        return all(self._may_restore(at) for at in self._moments())
+
+    def may_release(self) -> bool:
+        """What allows it at most."""
+        return all(self._may_release(at) for at in self._moments())
+
+    def _moments(self) -> set[int]:
+        """Each that makes a difference."""
+        first, last = self.own_between
+        limits = [first, last, *(s.asked - SHOWS_US for s in self.said)]
+        limits += [over for _, over, _ in self.wrote]
+        return {x + d for x in limits for d in (-1, 0, 1) if first <= x + d <= last}
+
+    def _there(self, own_over: int) -> tuple[int, Said] | None:
         """From when on its own shows, and the latest reading: if none contradicts that it is there
         yet."""
         if self.own is None or self.own.over is None or not self.own.counts or not self.said:
             return None
-        shows = self.own.over + SHOWS_US
+        shows = own_over + SHOWS_US
         if any(s.value != BLOCKED and s.asked >= shows for s in self.said):
             return None
         return shows, max(self.said, key=lambda s: s.asked)
 
-    def may_restore(self) -> bool:
-        there = self._there()
-        if there is None or self.own is None or self.own.over is None:
+    def _may_restore(self, own_over: int) -> bool:
+        there = self._there(own_over)
+        if there is None or self.own is None:
             return False
         shows, last = there
         settled = max([shows, *(over + SHOWS_US for _, over, _ in self.wrote)])
@@ -168,24 +185,21 @@ class Told:
             return True
         # Its own has to have come after each, for certain, and they have to differ.
         known = self.own.word is Word.ACCEPTED
-        return known and all(
-            over < self.own.over and w.value != BLOCKED for w, over, _ in self.wrote
-        )
+        return known and all(over < own_over and w.value != BLOCKED for w, over, _ in self.wrote)
 
-    def may_release(self) -> bool:
-        """What allows it at most."""
+    def _may_release(self, own_over: int) -> bool:
         if self.own is None or self.own.over is None or not self.own.counts:
             return False
-        shows = self.own.over + SHOWS_US
+        shows = own_over + SHOWS_US
         if any(s.value != BLOCKED and s.asked >= shows for s in self.said):
             return False
-        there = self._there()
+        there = self._there(own_over)
         read = there is not None and there[1].value == BLOCKED
         last = there[1].asked if there is not None else NEVER
         if self.own.word is not Word.ACCEPTED and not (read and last >= shows):
             return False
         return all(
-            over < self.own.over or (read and last >= over + SHOWS_US) for _, over, _ in self.wrote
+            over < own_over or (read and last >= over + SHOWS_US) for _, over, _ in self.wrote
         )
 
     def has_to_release(self) -> bool:
@@ -208,7 +222,7 @@ def heard_of(w: Wrote, told: int, *, timed: bool) -> r.Event:
     """Someone else's write, as whoever tells Thermaestro of it puts it."""
     assert w.over is not None
     over = seconds(w.over) if timed else None
-    return r.Written(w.value, r.shows_from(over, seconds(told), SHOWS_US / S))
+    return r.Written(w.value, r.when_over(over, seconds(told), SHOWS_US / S))
 
 
 class Timed:
@@ -425,7 +439,10 @@ class Timed:
         elif found.who == "own":
             assert found.over is not None
             self.told.own = found
-            at = r.shows_from(seconds(found.over), seconds(step.at), SHOWS_US / S)
+            over, latest = seconds(found.over) if step.value else None, step.at + GIVEN_UP_US
+            # Without its time: later than the reading it rests on, and that is all.
+            self.told.own_between = (found.over, found.over) if step.value else (1, latest)
+            at = r.when_over(over, seconds(step.at), SHOWS_US / S)
             event = r.RuledOut("a", at) if found.word is None else r.Answered("a", found.word, at)
         else:
             assert found.over is not None

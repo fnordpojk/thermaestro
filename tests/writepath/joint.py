@@ -10,6 +10,7 @@ What isn't tried here, `CANT`, is what a step can't be made of without reaching 
 """
 
 import random
+from dataclasses import replace
 from typing import Any
 
 from test_failsafe import RIG, THERMAESTRO, A, B, Client, S, asking, make
@@ -24,7 +25,7 @@ from thermaestro_gateway.engine import DEFAULT_ANSWER_TIMEOUT_US
 from thermaestro_gateway.failsafe import SHOWS_US, Activated, FailsafeTimeout
 
 from thermaestro.core import registers as r
-from thermaestro.core.registers import By, Outcome, Record, Word, learn, shows_from
+from thermaestro.core.registers import By, Outcome, Record, Word, learn, when_over
 from writepath.loop import FIRST, FOUND, Rules, World, follow
 from writepath.timed import own_directory
 
@@ -68,7 +69,7 @@ class Joint:
         self.port = 0
         self.client = self._session(THERMAESTRO)
         self.shows = 0  # from when on nothing accepted is yet to show
-        self.at = self.over = shows_from(0, 0, 0)
+        self.at = self.over = when_over(0, 0, 0)
         self.word = Word.ACCEPTED
 
     # --- The pump, and the gateway's clock ---
@@ -114,7 +115,7 @@ class Joint:
         self._is_over(shown=shown)
 
     def _is_over(self, *, shown: bool) -> None:
-        self.over = shows_from(self.now / S, self.now / S, SHOWS_US / S)
+        self.over = when_over(self.now / S, self.now / S, SHOWS_US / S)
         self._shows_by(self.now + SHOWS_US)
         if not shown:
             self.now += SHOWS_US - 2 * S
@@ -167,6 +168,7 @@ class Joint:
         elif name.startswith(("the device", f"{FIRST} never", f"{FOUND} never", "3 never")):
             self._device(name)
         elif name.startswith("someone writes"):
+            self.now += 2 * DEFAULT_ANSWER_TIMEOUT_US  # or it may have been on its way already
             self._session(RIG).send(write(1, BLOCK), self.clock)
             self._takes()
             self._over(b"\x01")
@@ -185,17 +187,17 @@ class Joint:
             self.learns(r.Answered("x", self.word, self.at))
         elif name == "hears that it is over":
             # When it was over, nobody has said: before now.
-            self.at = shows_from(now, now, SHOWS_US / S)
+            self.at = when_over(now, now, SHOWS_US / S)
             self.learns(r.RuledOut("x", self.at))
-            self._shows_by(round(self.at * S))
+            self._shows_by(round(self.at.shows * S))
         elif name == "hears that all are armed":
             self.learns(r.AllArmed(now))
         elif name.startswith("hears the report"):
             (said,) = self.failsafe.reports(THERMAESTRO, self.clock)
             over = (said.triggered_us + self.boot) / S if said.triggered_us else None
-            at = shows_from(over, now, SHOWS_US / S)
+            at = when_over(over, now, SHOWS_US / S)
             self.learns(r.Reported(1, OUTCOMES[p.TriggeredOutcome(said.outcome)], at))
-            self._shows_by(round(at * S))
+            self._shows_by(round(at.shows * S))
         elif name == "reads it":
             reads(self.client, self.clock, BLOCK)
             taken = self.now / S
@@ -215,7 +217,7 @@ class Joint:
         by = next(x for x in By if name.split(" for ")[1].split(",")[0] == x.value)
         setting = ("offset", True) if by is By.SETTING else ("", False)
         self.learns(r.Reserved("x", by, value, *setting))
-        self.at = shows_from(self.now / S, self.now / S, 0)
+        self.at = when_over(self.now / S, self.now / S, 0)
         if name.endswith("killed first"):
             self.learns(r.Started(self.now / S))
             return
@@ -268,7 +270,7 @@ class Joint:
             self.now += (TTL_MS + 1000) * 1000
             self.control.tick(self.clock)
             assert not self._waits(WRITE)
-            self.at = shows_from(self.now / S, self.now / S, 0)  # it never had it
+            self.at = when_over(self.now / S, self.now / S, 0)  # it never had it
             return
         before = self._stored()
         self._takes()
@@ -377,12 +379,12 @@ def known(record: Record) -> dict[str, object]:
         "wait to release": record.release_waits_for,
         "right to release": record.protective,
         "question": record.ask,
-        "delivery": record.delivery,
+        "delivery": record.delivery and replace(record.delivery, after=0),
         "entries": record.entries,
         "values to restore": owed and owed.ours,
         "value to restore it to": owed and owed.restore,
-        "knowledge of the activation": owed and owed.activated,
-        "doubt": owed and (owed.doubtful, owed.replaced, owed.due),
+        "knowledge of the activation": owed and [c.value for c in owed.releasable],
+        "doubt": owed and (owed.doubtful, owed.due),
     }
 
 

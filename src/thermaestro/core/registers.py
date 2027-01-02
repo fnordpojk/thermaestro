@@ -21,9 +21,20 @@ Thermaestro's, a person's or the gateway's, what was there before may still be t
 says otherwise, and the obligation stands until then. Where Thermaestro's value is read again after
 that, nobody can tell whose it is by now: a person is asked.
 
-Whatever the order in which things are told, a reading that counts (`read_since`) has been judged by
-all that is known now. So one learned before the word it follows is judged when that word comes, and
-what may have changed the register since makes a new one necessary.
+**What is learned is kept as evidence, and what follows from it is worked out anew each time**
+(`_weighed`). So neither the order in which things are told, nor a time that is missing, adds to
+what may be done. Five questions are kept apart, as each takes evidence of its own:
+
+- *when can a write have been over?* Between two moments (`Over`), and any of them may be the one;
+- *when must it show?* From the latest of those on, and the device's own time (`Over.shows`);
+- *who came last?* Thermaestro did only if the earliest its own can have been over is later than the
+  latest the other can (`Obligation.doubts`). That something is known to be over by a moment doesn't
+  say that it was late;
+- *has Thermaestro's change ended?* It may have, if another value was read once its own can have
+  shown (`Obligation.may_have_ended`), however old that reading is by now and whatever was written
+  since; and it has, for certain, if that was once it must have shown;
+- *what is there now?* What the latest reading says, if it was taken once all must have shown
+  (`Record.current_from`). That is all this moment is for.
 
 **A person's word is of the value they were shown.** Both what they say is well and what they say is
 Thermaestro's: it is taken only if every reading since then has shown that value, and nothing else
@@ -34,16 +45,16 @@ order that is learned. What is read then is judged as if they had said nothing.
 What whoever tells of an event sees to, as it can't be seen here:
 
 - how old a reading is, and which session it came in, is checked again before a request is sent;
-- how long the device may take to apply what it has accepted, which `shows_from` is told;
+- how long the device may take to apply what it has accepted, which each `Over` says;
 - an entry is stored here before it is armed, and is dropped here only once the gateway has said,
   after storing it, that it is gone. So the gateway never has one that isn't here.
 
 **Two kinds of time**, in seconds, to the microsecond, as a gateway has them:
 
-- **from when on a write shows** (`Shows`): an answer, a request ruled out, a report and someone
-  else's write are told with that, and with nothing else. Not with when the device took or accepted
-  it, nor with none where that isn't known: `shows_from` says what it is then. A reading taken at
-  that very microsecond counts, as it does for the gateway;
+- **when a write was over** (`Over`): an answer, a request ruled out, a report and someone else's
+  write are told with that, and with no bare number. Where it isn't known, `when_over` says between
+  which moments it was. A reading taken at the very microsecond from which it shows counts, as it
+  does for the gateway;
 - **a moment**: of a start, a new session, a count, or a reading. What was read at the very time of
   a start may have been read before it, so only what was read after it counts (`_just_after`).
 """
@@ -55,9 +66,42 @@ from math import isfinite
 type Value = bool | int | float | str
 
 
-class Shows(float):
-    """From when on a reading says what came of a write. Only `shows_from` makes one: it is never
-    when a write was over, or told of, which are seconds too."""
+ANSWERED_WITHIN = 5.0
+"""How long, in seconds, the gateway waits for the device's answer to a write, or to a reading."""
+
+
+@dataclass(frozen=True, slots=True)
+class Over:
+    """When a write was over, answered or given up on: at one of the moments from `first` to `last`,
+    and nobody knows at which. Checked as it is made, so there is none that says something else."""
+
+    first: float
+    """Minus infinity: nothing is known of how early."""
+    last: float
+    applies_in: float
+    """How long the device may take to do what it has accepted, at most."""
+
+    def __post_init__(self) -> None:
+        for name in ("first", "last", "applies_in"):
+            object.__setattr__(self, name, _micro(getattr(self, name)))
+        if not (isfinite(self.last) and isfinite(self.applies_in) and self.applies_in >= 0):
+            raise ValueError(f"when was it over, and when does it show? {self}")
+        if not self.first <= self.last:  # nor where it is no number
+            raise ValueError(f"it can't have been over before it can have been over: {self}")
+
+    @property
+    def shows(self) -> float:
+        """From when on a reading says what came of it, whenever it was over."""
+        return _micro(self.last + self.applies_in)
+
+    @property
+    def may_show(self) -> float:
+        """From when on one may say so. None from before this does."""
+        return _micro(self.first + self.applies_in)
+
+    def since(self, after: float) -> "Over":
+        """It was over later than that, too."""
+        return replace(self, first=max(self.first, min(_just_after(after), self.last)))
 
 
 class Unlisted(Exception):
@@ -170,6 +214,8 @@ class Delivery:
     by: By
     value: Value
     handed_over: bool = False
+    after: float = float("-inf")
+    """When the latest reading was taken that was known as it was decided on: it was over later."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,11 +230,45 @@ class Held:
 
 
 @dataclass(frozen=True, slots=True)
+class Change:
+    """One of Thermaestro's own, to a value that is to be restored."""
+
+    value: Value
+    after: float
+    """When the reading was taken that it rests on. It was over later than that, and what had to
+    show by then has nothing to do with it."""
+    over: Over | None = None
+    """None: it may still arrive."""
+    accepted: bool = False
+    """By the device; or a person says that it is Thermaestro's."""
+    said: bool = False
+    """A person said so, of what was read `after`. So whatever may have come since counts."""
+    gone: bool = False
+    """For certain: what is there, if it has this value again, is someone else's."""
+
+
+@dataclass(frozen=True, slots=True)
+class Other:
+    """Any other write there since: someone else's, a person's, a restoration, the gateway's."""
+
+    value: Value | None
+    """None: not known."""
+    over: Over
+    after: float
+    """What was read by then was read before it."""
+    doubts: bool = True
+    """Thermaestro's value found there after it may be someone else's. Not after a restoration that
+    was ruled out: nobody says that it was done."""
+
+
+@dataclass(frozen=True, slots=True)
 class Obligation:
+    """What Thermaestro has changed. What is known of that is kept as it was learned (`changes`,
+    `others`, `reads`), and the rest follows from it."""
+
     setting: str
-    ours: frozenset[Value]
-    """What Thermaestro may have set it to: more than one while it isn't known which is there. None:
-    nothing of its own is there any more, and what is, a reading is to say."""
+    changes: tuple[Change, ...]
+    """In the order in which they were made: more than one while it isn't known which is there."""
     restore: Value
     was: Owner
     """Whose the value to restore is."""
@@ -196,38 +276,109 @@ class Obligation:
     """It blocks something, and to restore it only releases that."""
     due: frozenset[Reason] = frozenset()
     """Why it is to be restored now."""
-    activated: bool = False
-    """The device has accepted Thermaestro's change, or it has been read."""
-    since: float = float("inf")
-    """From when one of `ours` was there, if it came: another value read after that says that none
-    is any more, whatever is read later. Not known while a change is under way."""
-    another_at: float = float("-inf")
-    """When another value was read last, while a change was under way."""
-    expected: Value | None = None
-    """What was accepted last of Thermaestro's own, until a reading shows whether it is there."""
+    others: tuple[Other, ...] = ()
+    reads: tuple[tuple[Value, float], ...] = ()
+    """What was read, and when. Of these two, only what may matter yet (`_pruned`)."""
+    missed_at: float | None = None
+    """Since when something may have happened that nobody here saw, and the gateway hasn't said
+    otherwise."""
     accepted: bool = False
     """The device has accepted a restoration, the gateway's too."""
-    replaced: bool = False
-    """Another value was sent there since, by anyone, and no reading says yet whether it came."""
-    doubt: bool = False
-    """It may have held another value since it was changed: Thermaestro's found there now may be
-    someone else's."""
     vouched: bool = False
     """A person says that the only one left in `ours` is Thermaestro's, as they were shown it: so
     until something may have changed it."""
-    own_at: float = float("-inf")
-    """From when on the last change of Thermaestro's that was accepted shows; or right after a
-    person's reading of it was taken. Not one that was only ruled out: whether it was done isn't
-    known."""
-    written_at: float | None = None
-    """From when on the last write by someone else shows that was told of since the first change."""
+
+    @property
+    def ours(self) -> frozenset[Value]:
+        """What Thermaestro may have set it to. None: nothing of its own is there any more, and what
+        is, a reading is to say."""
+        return frozenset(change.value for change in self.changes if not change.gone)
+
+    def of(self, value: Value) -> Change | None:
+        return next((c for c in reversed(self.changes) if c.value == value and not c.gone), None)
+
+    def since(self, change: Change) -> list[Other]:
+        """The other writes that the reading it rests on needn't have shown."""
+        return [other for other in self.others if other.over.shows > change.after]
+
+    def doubts(self, change: Change) -> bool:
+        """Its value found there may be someone else's: another write may have come after it. Or it
+        isn't known that it came at all; or both would have left the same."""
+        return any(_casts_doubt(other, change) for other in self.since(change))
+
+    def lost(self, change: Change) -> bool:
+        """A later one of Thermaestro's own was accepted. This one found there then was never
+        replaced, or someone has set it since."""
+        later = self.changes[self.changes.index(change) + 1 :]
+        return any(c.accepted for c in later)
+
+    def may_have_ended(self, change: Change) -> bool:
+        """Another value was read when this one may have shown already."""
+        return change.over is not None and any(
+            value != change.value and at > change.after and at >= change.over.may_show
+            for value, at in self.reads
+        )
+
+    def has_ended(self, change: Change) -> bool:
+        """A value that is none of Thermaestro's was read once this one must have shown."""
+        return change.over is not None and any(
+            at > change.after
+            and at >= change.over.shows
+            and not any(c.value == value and at > c.after and not c.gone for c in self.changes)
+            for value, at in self.reads
+        )
+
+    def activated(self, change: Change) -> bool:
+        """The device has accepted it; or it was read once it must have shown, before anything else
+        can have put it there that Thermaestro knows of."""
+        if change.accepted or change.over is None:
+            return change.accepted
+        until = [other.after for other in self.since(change) if other.doubts]
+        until += [self.missed_at] if self.missed_at is not None else []
+        by = min(until, default=float("inf"))
+        return any(
+            value == change.value and change.after < at <= by and at >= change.over.shows
+            for value, at in self.reads
+        )
+
+    @property
+    def releasable(self) -> list[Change]:
+        """Thermaestro's, activated, and nothing shows that it may have ended."""
+        return [
+            change
+            for change in self.changes
+            if not change.gone and self.activated(change) and not self.may_have_ended(change)
+        ]
+
+    def unseen(self, change: Change) -> list[Other]:
+        """Those but for what came before it for certain, and must have shown by the time it was
+        read to be there: of them nothing is left."""
+        its = [at for value, at in self.reads if value == change.value and at > change.after]
+        last = max(its, default=float("-inf"))
+        return [
+            other
+            for other in self.since(change)
+            if not other.doubts or _casts_doubt(other, change) or other.over.shows > last
+        ]
+
+    @property
+    def replaced(self) -> bool:
+        """Something else was sent there too, for each of those, before or after: whether one is
+        there, a reading is to say."""
+        return all(self.unseen(change) for change in self.releasable)
 
     @property
     def doubtful(self) -> bool:
-        """Thermaestro's value found there now may be someone else's: also where someone wrote
-        another, and it isn't known that Thermaestro's own came after that. Whichever of the two was
-        learned first."""
-        return self.doubt or (self.written_at is not None and self.written_at >= self.own_at)
+        return any(self.doubts(change) for change in self.changes if not change.gone)
+
+
+def _casts_doubt(other: Other, change: Change) -> bool:
+    if not other.doubts:
+        return False
+    if change.said or not change.accepted or change.over is None:
+        return True
+    same = other.value is None or other.value == change.value
+    return same or other.over.last >= change.over.first
 
 
 @dataclass(frozen=True, slots=True)
@@ -242,19 +393,21 @@ class Record:
     read_at: float | None = None
     value_since: float | None = None
     """From when on every reading has shown that same value."""
-    settled_at: float = float("-inf")
-    """From when on a reading says what came of all that was sent before: one taken then, or
-    later."""
+    current_from: float = float("-inf")
+    """From when on a reading says what is there now: all that was sent before must have shown by
+    then. Of whose that is, or what was there before, it says nothing."""
     persons: Value | None = None
     """What a person's last request writes, until a reading shows whether it is there."""
     ask: bool = False
     """It is left to a person."""
+    again: bool = False
+    """Whatever is known: they have said something, and it couldn't be taken, or doesn't hold."""
     said: bool = False
     """A person says that all is well. It counts once the gateway can't restore it any more."""
     said_of: Value | None = None
     """The value they were shown. None: no reading counted then."""
     said_at: float = float("-inf")
-    """When that reading was taken. With none, `settled_at` as they said it."""
+    """When that reading was taken. With none, `current_from` as they said it."""
     witnessed: bool = False
     """Changed in this run, with nothing missed since."""
     closed: Closed | None = None
@@ -263,7 +416,7 @@ class Record:
     def read_since(self) -> bool:
         """Its latest reading tells what became of all that was sent."""
         return (
-            self.delivery is None and self.read_at is not None and self.read_at >= self.settled_at
+            self.delivery is None and self.read_at is not None and self.read_at >= self.current_from
         )
 
     def any(self, *states: There) -> bool:
@@ -289,7 +442,7 @@ class Record:
         owed = self.owed
         if owed is None or self.said or not (owed.block and owed.due & PROTECTIVE):
             return False
-        return owed.activated and bool(owed.ours)
+        return bool(owed.releasable)
 
     @property
     def release_waits_for(self) -> Waits | None:
@@ -360,10 +513,10 @@ class HandedOver:
 class Answered:
     id: str
     word: Word
-    shows: Shows
+    over: Over
 
     def __post_init__(self) -> None:
-        _is_shows(self.shows)
+        _is_over(self.over)
 
 
 @dataclass(frozen=True, slots=True)
@@ -371,10 +524,10 @@ class RuledOut:
     """The route's word: it can't arrive any more. Whether it did isn't known."""
 
     id: str
-    shows: Shows
+    over: Over
 
     def __post_init__(self) -> None:
-        _is_shows(self.shows)
+        _is_over(self.over)
 
 
 @dataclass(frozen=True, slots=True)
@@ -437,11 +590,11 @@ class Reported:
 
     id: int
     outcome: Outcome
-    shows: Shows
+    over: Over
     """What it had written, if anything."""
 
     def __post_init__(self) -> None:
-        _is_shows(self.shows)
+        _is_over(self.over)
 
 
 @dataclass(frozen=True, slots=True)
@@ -465,10 +618,10 @@ class Written:
     """Someone else's write, as the route tells of it. Whether the device kept it isn't known."""
 
     value: Value | None
-    shows: Shows
+    over: Over
 
     def __post_init__(self) -> None:
-        _is_shows(self.shows)
+        _is_over(self.over)
 
 
 @dataclass(frozen=True, slots=True)
@@ -524,25 +677,21 @@ type Event = (
 )
 
 
-ANSWERED_WITHIN = 5.0
-"""How long, in seconds, the gateway waits for the device's answer to a write."""
+def when_over(
+    at: float | None, told: float, applies_in: float, *, since: float = float("-inf")
+) -> Over:
+    """Of a write that was over `at`. None: nobody knows when, only that the device had been handed
+    it before this was `told`, by a gateway that has started again since, say. So it was over only a
+    while after that, at most, and not before `since`, where that is known."""
+    if at is not None:
+        return Over(at, at, applies_in)
+    return Over(since, told + ANSWERED_WITHIN, applies_in)
 
 
-def shows_from(over: float | None, told: float, applies_in: float) -> Shows:
-    """From when on a reading says what came of a write that was `over` then: answered, or given up
-    on. None: nobody knows when, only that the device had been handed it before this was `told`, by
-    a gateway that has started again since, say. So it may be over only a while after that."""
-    shows = _micro((told + ANSWERED_WITHIN if over is None else over) + applies_in)
-    if not isfinite(shows) or applies_in < 0:
-        raise ValueError(f"from when on does it show? over {over}, told {told}, {applies_in=}")
-    return Shows(shows)
-
-
-def _is_shows(shows: object) -> None:
-    """A time of another kind would have a reading count that says nothing of that write, or have it
-    taken for older than Thermaestro's own."""
-    if type(shows) is not Shows:
-        raise TypeError(f"from when on a write shows is what `shows_from` says, not {shows!r}")
+def _is_over(over: object) -> None:
+    """A number isn't taken for it: that doesn't say how early it may have been."""
+    if type(over) is not Over:
+        raise TypeError(f"when a write was over is what `Over` says, not {over!r}")
 
 
 def _micro(at: float) -> float:
@@ -560,7 +709,7 @@ def learn(now: Record, event: Event) -> Record:
     if then.said and not _upheld(then):
         then = replace(then, said=False)
     if now.said and not then.said and then.owed is not None and then.owed.ours:
-        return replace(then, ask=True)  # they said that it may stay: they are asked again
+        return replace(then, ask=True, again=True)  # they said that it may stay
     return then
 
 
@@ -573,15 +722,15 @@ def _learned(now: Record, event: Event) -> Record:
             if sent is None or sent.handed_over:
                 raise Unlisted(f"{id} isn't waiting to be handed over")
             return replace(now, delivery=replace(sent, handed_over=True))
-        case Answered(id, word, shows):
-            return _caught_up(now, _answered(now, id, word, shows))
-        case RuledOut(id, shows):
+        case Answered(id, word, over):
+            return _caught_up(now, _answered(now, id, word, over))
+        case RuledOut(id, over):
             sent = _delivery(now, id)
-            return now if sent is None else _caught_up(now, _over(now, sent, shows))
+            return now if sent is None else _caught_up(now, _ruled_out(now, sent, over))
         case Started(at):
             # Stored and perhaps handed over: nobody knows, so it may still arrive.
             sent = now.delivery and replace(now.delivery, handed_over=True)
-            return replace(_missed(now, at), delivery=sent, witnessed=False)
+            return replace(_missed(now, at, unseen=True), delivery=sent, witnessed=False)
         case Reconnected(at):
             return _missed(now, at)
         case Arming() | Armed() | AllArmed() | Disarming() | Disarmed() | Acknowledged():
@@ -595,12 +744,12 @@ def _learned(now: Record, event: Event) -> Record:
         case Confirmed(value, at):
             at = at if at is None else _micro(at)
             if now.delivery is not None:  # it may still change what they saw: asked again then
-                return replace(now, ask=True)
+                return replace(now, ask=True, again=True)
             if now.owed is None and not now.ask and now.owner is not Owner.UNCLEAR:
                 raise Unlisted("there is nothing to confirm")
             if (value is not None or now.read_since) and not _shown(now, value, at):
                 raise Unlisted("that isn't what is known to be there")
-            shown_at = now.settled_at if value is None or at is None else at
+            shown_at = now.current_from if value is None or at is None else at
             return _settled(replace(now, said=True, said_of=value, said_at=shown_at))
         case Vouched(value, at):
             at = _micro(at)
@@ -611,10 +760,10 @@ def _learned(now: Record, event: Event) -> Record:
             if value not in now.owed.ours:
                 raise Unlisted("Thermaestro never set it to that")
             # Of that value, and of no other that Thermaestro has set it to.
-            owed = replace(now.owed, ours=frozenset({value}), vouched=True, activated=True)
-            owed = replace(owed, doubt=False, expected=None, accepted=False)
-            owed = replace(owed, since=_just_after(at), own_at=_just_after(at))
-            return replace(now, owed=owed, owner=Owner.THERMAESTRO, ask=False)
+            change = Change(value, at, Over(at, at, 0), accepted=True, said=True)
+            owed = replace(now.owed, changes=(change,), vouched=True, accepted=False)
+            owed = _pruned(replace(owed, missed_at=None))
+            return replace(now, owed=owed, owner=Owner.THERMAESTRO, ask=False, again=False)
         case Due(reason):
             if now.owed is None:
                 raise Unlisted("nothing is to be restored")
@@ -636,29 +785,33 @@ def _shown(now: Record, value: Value | None, at: float | None) -> bool:
     if not now.read_since or value != now.value or at is None or now.value_since is None:
         return False
     known = now.read_at is not None and at <= now.read_at
-    return known and at >= max(now.settled_at, now.value_since)
+    return known and at >= max(now.current_from, now.value_since)
 
 
 def _upheld(now: Record) -> bool:
     """What a person said is well would be taken yet, from what they were shown then."""
     if now.said_of is None:
-        return not now.read_since and now.settled_at <= now.said_at
+        return not now.read_since and now.current_from <= now.said_at
     if now.value != now.said_of or now.value_since is None:
         return False
-    return max(now.settled_at, now.value_since) <= now.said_at
+    return max(now.current_from, now.value_since) <= now.said_at
 
 
-def _missed(now: Record, at: float) -> Record:
+def _missed(now: Record, at: float, *, unseen: bool = False) -> Record:
     """Something may have happened that nobody here has seen, nor a person who said something
     before."""
     entries = tuple(replace(held, there=There.UNSURE) for held in now.entries)
-    owed = now.owed and replace(now.owed, vouched=False)
-    settled_at = max(now.settled_at, _just_after(at))
-    return replace(now, owed=owed, entries=entries, said=False, settled_at=settled_at)
+    owed = now.owed
+    if owed is not None:
+        first = at if owed.missed_at is None else min(owed.missed_at, at)
+        owed = replace(owed, vouched=False)
+        owed = replace(owed, missed_at=first if entries or unseen else owed.missed_at)
+    current_from = max(now.current_from, _just_after(at))
+    return replace(now, owed=owed, entries=entries, said=False, current_from=current_from)
 
 
 def _closed(now: Record, how: Closed) -> Record:
-    return replace(now, owed=None, ask=False, said=False, closed=how)
+    return replace(now, owed=None, ask=False, again=False, said=False, closed=how)
 
 
 def _settled(now: Record) -> Record:
@@ -685,7 +838,8 @@ def _reserved(now: Record, event: Reserved) -> Record:
         now = _changing(now, event)
     else:
         _may_restore(now, event)
-    return replace(now, delivery=Delivery(event.id, event.by, event.value))
+    after = float("-inf") if now.read_at is None else now.read_at
+    return replace(now, delivery=Delivery(event.id, event.by, event.value, after=after))
 
 
 def _may_restore(now: Record, event: Reserved) -> None:
@@ -704,7 +858,12 @@ def _may_restore(now: Record, event: Reserved) -> None:
 def _changing(now: Record, event: Reserved) -> Record:
     """To another value of Thermaestro's, which has to be restored then."""
     owed, value = now.owed, event.value
-    if now.waits_for is not None or now.owner is Owner.UNCLEAR or now.value is None:
+    if (
+        now.waits_for is not None
+        or now.owner is Owner.UNCLEAR
+        or now.value is None
+        or now.read_at is None
+    ):
         raise Unlisted("what is there, and whose, is to be known first")
     if value == now.value:
         raise Unlisted("it changes nothing")
@@ -720,13 +879,12 @@ def _changing(now: Record, event: Reserved) -> Record:
             raise Unlisted("another setting's value is to be restored first")
         if value == owed.restore:
             raise Unlisted("that is a restoration")
+    change = Change(value, now.read_at)
     if owed is None:
-        ours = frozenset({value})
-        owed = Obligation(event.setting, ours, now.value, now.owner, block=event.block)
+        owed = Obligation(event.setting, (change,), now.value, now.owner, block=event.block)
     else:
         # What a person vouched for is what was there before this.
-        owed = replace(owed, ours=owed.ours | {value}, accepted=False, vouched=False)
-        owed = replace(owed, since=float("inf"), another_at=float("-inf"))
+        owed = replace(owed, changes=(*owed.changes, change), accepted=False, vouched=False)
     if event.unguarded and not now.entries:
         pass
     elif not any(held.value == value and held.there is There.ARMED for held in now.entries):
@@ -747,64 +905,77 @@ def _between(there: Value, step: Value, restore: Value) -> bool:
     )
 
 
-def _answered(now: Record, id: str, word: Word, at: Shows) -> Record:
+def _answered(now: Record, id: str, word: Word, over: Over) -> Record:
     sent = _delivery(now, id)
     if sent is None:
         return now
     if not sent.handed_over and word is not Word.NOT_SENT:
         raise Unlisted(f"{id} hasn't been handed over")
-    over = replace(now, delivery=None, settled_at=max(now.settled_at, at))
-    owed = now.owed
+    then = _done(now, over)
+    owed, accepted = now.owed, word is Word.ACCEPTED
     if sent.by is By.PERSON:
-        if word is not Word.ACCEPTED:
-            return over
+        if not accepted:
+            return then
         # Theirs once it is read. Until then, what was there may be there yet.
-        over = replace(over, persons=sent.value, said=False)
-        if owed is None:
-            return over
-        return replace(over, owed=replace(owed, doubt=True, replaced=True, vouched=False))
+        then = replace(then, persons=sent.value, said=False)
+        return then if owed is None else replace(then, owed=_also(owed, _by(sent, over)))
     if owed is None:
         raise Unlisted("nothing was to be restored")
     if sent.by in (By.RESTORE, By.RELEASE):
-        if word is not Word.ACCEPTED:
-            return over
-        return replace(over, owed=_back(owed))
-    if word is Word.ACCEPTED:
-        # Any doubt is of a write told of meanwhile: which of the two came last isn't known.
-        owed = replace(owed, own_at=at)
-        owner = Owner.UNCLEAR if owed.doubtful else now.owner
-        owed = replace(owed, expected=sent.value, activated=True, vouched=False)
-        owed = _there_since(owed, at)
-        return replace(over, owed=owed, owner=owner)
+        if not accepted:
+            return then
+        return replace(then, owed=replace(_also(owed, _by(sent, over)), accepted=True))
+    if accepted:
+        owed = _own_over(owed, over, accepted=True)
+        return replace(then, owed=owed, owner=Owner.UNCLEAR if owed.doubtful else now.owner)
     # Another value was read right before, so this one isn't there from an earlier request.
-    before = owed.ours - {sent.value}
-    if not before and not owed.activated:
-        return _closed(over, Closed.UNCHANGED)
-    return replace(over, owed=_there_since(replace(owed, ours=before), at))
+    before = tuple(change for change in owed.changes if change.over is not None)
+    if not before:
+        return _closed(then, Closed.UNCHANGED)
+    return replace(then, owed=replace(owed, changes=before))
 
 
-def _back(owed: Obligation) -> Obligation:
-    """A restoration was accepted. Thermaestro's value read after that is someone else's, or was
-    never replaced."""
-    return replace(owed, accepted=True, replaced=True, doubt=True, vouched=False)
+def _done(now: Record, over: Over) -> Record:
+    return replace(now, delivery=None, current_from=max(now.current_from, over.shows))
 
 
-def _over(now: Record, sent: Delivery, at: Shows) -> Record:
+def _by(sent: Delivery, over: Over, *, doubts: bool = True) -> Other:
+    return Other(sent.value, over.since(sent.after), sent.after, doubts)
+
+
+def _also(owed: Obligation, other: Other) -> Obligation:
+    return replace(owed, others=(*owed.others, other))
+
+
+def _own_over(owed: Obligation, over: Over, *, accepted: bool = False) -> Obligation:
+    """Of the one that was under way."""
+    return replace(
+        owed,
+        changes=tuple(
+            replace(change, over=over.since(change.after), accepted=accepted)
+            if change.over is None
+            else change
+            for change in owed.changes
+        ),
+    )
+
+
+def _ruled_out(now: Record, sent: Delivery, over: Over) -> Record:
     """What came of it, only a reading taken from now on says."""
-    over = replace(now, delivery=None, settled_at=max(now.settled_at, at))
+    then, owed = _done(now, over), now.owed
     if sent.by is not By.PERSON:
-        replaced = sent.by in (By.RESTORE, By.RELEASE)
-        owed = now.owed and replace(now.owed, replaced=now.owed.replaced or replaced)
-        if owed is not None and not replaced:
-            owed = _there_since(owed, at)
-        return replace(over, owed=owed, owner=Owner.UNCLEAR)
-    if now.owed is None:
-        return replace(over, persons=sent.value)
+        if owed is not None and sent.by in (By.RESTORE, By.RELEASE):
+            owed = _also(owed, _by(sent, over, doubts=False))
+        elif owed is not None:
+            owed = _own_over(owed, over)
+        return replace(then, owed=owed, owner=Owner.UNCLEAR)
+    if owed is None:
+        return replace(then, persons=sent.value)
     # It came or not, over a change that is there or not. The same number says nothing then.
-    if sent.value not in now.owed.ours:
-        over = replace(over, persons=sent.value)
-    owed = replace(now.owed, doubt=True, replaced=True, vouched=False)
-    return replace(over, owed=owed, owner=Owner.UNCLEAR, ask=bool(owed.ours))
+    if sent.value not in owed.ours:
+        then = replace(then, persons=sent.value)
+    owed = _also(owed, _by(sent, over))
+    return replace(then, owed=owed, owner=Owner.UNCLEAR, ask=bool(owed.ours))
 
 
 # --- The gateway's entries ----------------------------------------------------------------
@@ -824,7 +995,9 @@ def _entry(now: Record, event: _OfEntry) -> Record:
             for held in unsure:
                 now = _with(now, replace(held, there=There.QUIET))
             # Until that session was the only one, what an earlier one had sent could still come.
-            return replace(now, settled_at=max(now.settled_at, _just_after(at)))
+            owed = now.owed and replace(now.owed, missed_at=None)
+            current_from = max(now.current_from, _just_after(at))
+            return _weighed(replace(now, owed=owed, current_from=current_from))
         case Armed(id):
             held = _held(now, id)
             if held.there is There.UNSURE:
@@ -882,7 +1055,7 @@ def _may_arm_again(now: Record, value: Value | None) -> None:
     this very value, or it is to be released whoever's it is."""
     if now.owed is None or now.protective:
         return
-    if not (now.owed.vouched and value in now.owed.ours):
+    if not (now.owed.vouched and not now.owed.doubtful and value in now.owed.ours):
         raise Unlisted("it isn't to be armed again until it is known to have been there")
 
 
@@ -914,7 +1087,7 @@ def _reported(now: Record, event: Reported) -> Record:
     if held is not None and held.there is There.REPORTED:
         return now
     others = [replace(x, there=There.UNSURE) for x in now.entries if x.there is not There.REPORTED]
-    done = replace(now, said=False, settled_at=max(now.settled_at, event.shows))
+    done = replace(now, said=False, current_from=max(now.current_from, event.over.shows))
     for other in others:
         done = _with(done, other)
     if held is None:  # which can't be, unless what was stored here is gone
@@ -924,94 +1097,125 @@ def _reported(now: Record, event: Reported) -> Record:
     owed = now.owed
     if owed is None:
         return done
-    if done.delivery is None and owed.since == float("inf"):
-        owed = _there_since(owed, event.shows)
+    if done.delivery is None:  # its own, sent before, was over by then
+        owed = _own_over(owed, replace(event.over, first=float("-inf")))
     if held is not None and event.outcome is Outcome.SKIPPED:
         # Its value wasn't there. Another of Thermaestro's may have been: if this one was accepted
-        # after that, it wasn't kept, or someone has set the other since (`expected`).
-        ours = owed.ours - {x for x in (held.value,) if x is not None}
-        owed = replace(owed, ours=ours)
-        done = replace(done, owed=owed, ask=now.ask and bool(ours))
-    elif held is not None and event.outcome is Outcome.RESTORED:
-        done = replace(done, owed=_back(owed))
-    else:
-        owed = replace(owed, doubt=True, replaced=True, vouched=False)
-        done = replace(done, owed=owed, owner=Owner.UNCLEAR, ask=bool(owed.ours))
-    return _judged(done, done.value) if done.read_since and done.value is not None else done
+        # after that, it wasn't kept, or someone has set the other since (`lost`).
+        skipped = tuple(replace(c, gone=c.gone or c.value == held.value) for c in owed.changes)
+        owed = replace(owed, changes=skipped)
+        return _weighed(replace(done, owed=owed, ask=now.ask and bool(owed.ours)))
+    first = event.over.first - 2 * ANSWERED_WITHIN
+    owed = _also(owed, Other(owed.restore, event.over, first))
+    if held is not None and event.outcome is Outcome.RESTORED:
+        return _weighed(replace(done, owed=replace(owed, accepted=True)))
+    return _weighed(replace(done, owed=owed, owner=Owner.UNCLEAR, ask=bool(owed.ours)))
 
 
 # --- What is there ------------------------------------------------------------------------
 
 
 def _read(now: Record, value: Value, at: float) -> Record:
-    if now.owed is not None and value not in now.owed.ours:
-        now = _replaced(now, now.owed, at)
+    if now.owed is not None:
+        now = replace(now, owed=replace(now.owed, reads=(*now.owed.reads, (value, at))))
     if now.read_at is not None and at <= now.read_at:  # an older one says nothing of now
         if value != now.value and now.value_since is not None and at > now.value_since:
             # That it was the same again by then, only these two readings are known to say.
             shown = now.said and at < now.said_at
             now = replace(now, value_since=now.said_at if shown else now.read_at)
-        return _judged(now, now.value) if now.read_since and now.value is not None else now
+        return _weighed(now)
     same = value == now.value and now.value_since is not None
     seen = replace(now, value=value, read_at=at, value_since=now.value_since if same else at)
     if now.owed is None and seen.read_since:
         return _read_free(now, seen, value)
-    return _judged(seen, value) if seen.read_since else seen
-
-
-def _replaced(now: Record, owed: Obligation, at: float) -> Record:
-    """Another value was there then. Thermaestro's own, found there later, is someone else's, or
-    came after that."""
-    sent = now.delivery
-    if sent is not None and sent.by in (By.SETTING, By.STEP):
-        if at < now.settled_at:
-            return now
-        another_at = max(owed.another_at, at)
-        owed = replace(owed, ours=frozenset({sent.value}), another_at=another_at)
-        return replace(now, owed=replace(owed, vouched=False))
-    if at < owed.since:
-        return now
-    return replace(now, owed=_gone(owed), ask=False)
-
-
-def _there_since(owed: Obligation, at: float) -> Obligation:
-    """If it came, it had by then."""
-    return replace(_gone(owed) if owed.another_at >= at else owed, since=at)
-
-
-def _gone(owed: Obligation) -> Obligation:
-    """Nothing of Thermaestro's is there any more. What is, the next reading that counts says."""
-    return replace(owed, ours=frozenset(), expected=None, vouched=False)
+    return _weighed(seen)
 
 
 def _caught_up(now: Record, then: Record) -> Record:
     """A reading taken after that word may have come before it, and wasn't judged then."""
+    if then.owed is not None:
+        return _weighed(then)
     if now.read_since or not then.read_since or then.value is None:
         return then
-    return _judged(then, then.value)
+    return _read_free(then, then, then.value)
 
 
-def _judged(seen: Record, value: Value) -> Record:
-    owed = seen.owed
+def _weighed(now: Record) -> Record:
+    """What follows from all the evidence there is, whatever of it was learned last."""
+    owed = now.owed
     if owed is None:
-        return _read_free(seen, seen, value)
+        return now
+    changes = tuple(replace(c, gone=c.gone or owed.has_ended(c)) for c in owed.changes)
+    now = replace(now, owed=_pruned(replace(owed, changes=changes)))
+    if all(change.gone for change in changes):  # what is there, the next that counts says
+        now = replace(now, ask=False, again=False)
+    if not now.read_since or now.value is None or now.owed is None:
+        return now
+    return _judged(now, now.owed, now.value)
+
+
+def _judged(seen: Record, owed: Obligation, value: Value) -> Record:
+    """By what is there now."""
     judged = replace(seen, persons=None)
     if value == seen.persons:  # accepted, or no value of Thermaestro's
         return replace(_closed(judged, Closed.THEIRS), owner=Owner.PERSON)
     if value == owed.restore:
         return replace(_closed(judged, Closed.VERIFIED), owner=owed.was)
-    if value not in owed.ours:
+    change = owed.of(value)
+    if change is None:
         return replace(_closed(judged, Closed.THEIRS), owner=Owner.OTHER)
-    if owed.vouched:
+    if owed.vouched and not owed.doubts(change):
         return judged
-    owed = replace(owed, replaced=False, accepted=False)
     covered = seen.witnessed or any(held.value == value for held in seen.entries)
-    missed = seen.any(There.UNSURE) or not covered
-    lost = owed.expected is not None and value != owed.expected
-    if seen.ask or owed.doubtful or missed or lost:
+    # That an entry has been armed since doesn't say that it was there all along.
+    missed = seen.any(There.UNSURE) or owed.missed_at is not None or not covered
+    unclear = owed.doubts(change) or owed.lost(change) or owed.may_have_ended(change)
+    owed = replace(owed, accepted=False)
+    if seen.again or missed or unclear:
         return replace(judged, owed=owed, ask=True, owner=Owner.UNCLEAR)
-    owed = replace(owed, ours=frozenset({value}), expected=None, activated=True)
-    return replace(judged, owed=owed, owner=Owner.THERMAESTRO)
+    owed = _pruned(replace(owed, changes=(change,)))
+    return replace(judged, owed=owed, owner=Owner.THERMAESTRO, ask=False)
+
+
+AT_MOST = 32
+"""Readings of one value that are kept while it isn't known when that change was over. Without the
+oldest, a block may not count as activated that was; never the other way around."""
+
+
+def _pruned(owed: Obligation) -> Obligation:
+    """Without the evidence that can't matter any more, whatever is learned yet. Of each kind, what
+    decides is the latest or the earliest there is."""
+    others, reads = set[Other](), set[tuple[Value, float]]()
+    own = {change.value for change in owed.changes if not change.gone}
+    for change in owed.changes:
+        since = owed.unseen(change)
+        doubting = [x for x in since if _casts_doubt(x, change)]
+        same = [x for x in doubting if x.value is None or x.value == change.value]
+        for some in (since, doubting, same):
+            if some:
+                others.add(max(some, key=lambda x: (x.over.shows, x.over.last, *_order(x))))
+                others.add(max(some, key=lambda x: (x.over.last, x.over.shows, *_order(x))))
+        if doubting:
+            others.add(min(doubting, key=lambda x: (x.after, *_order(x))))
+        its = sorted(at for value, at in owed.reads if value == change.value and at > change.after)
+        reads |= {(change.value, at) for at in its[-1:]}
+        if change.over is None:
+            reads |= {(change.value, at) for at in its[-AT_MOST:]}
+        elif not change.accepted:
+            shown = [at for at in its if at >= change.over.shows]
+            reads |= {(change.value, at) for at in shown[:1]}
+    first = min((change.after for change in owed.changes), default=float("inf"))
+    another = [x for x in owed.reads if x[0] not in own and x[1] > first]
+    reads |= {max(another, key=lambda x: (x[1], str(x[0])))} if another else set()
+    return replace(
+        owed,
+        others=tuple(sorted(others, key=_order)),
+        reads=tuple(sorted(reads, key=lambda x: (x[1], str(x[0])))),
+    )
+
+
+def _order(x: Other) -> tuple[float, float, float, bool, str]:
+    return x.over.last, x.over.first, x.after, x.doubts, str(x.value)
 
 
 def _read_free(now: Record, seen: Record, value: Value) -> Record:
@@ -1026,20 +1230,9 @@ def _read_free(now: Record, seen: Record, value: Value) -> Record:
 
 
 def _written(now: Record, event: Written) -> Record:
-    owed, at = now.owed, event.shows
-    same = owed is not None and (event.value is None or event.value in owed.ours)
-    # Before or after Thermaestro's own, that isn't known then.
-    during = now.delivery is not None or at < now.settled_at
-    before = owed is None or at < owed.own_at
-    if during and now.read_since and not same and before:
-        return now  # something else has been read since, or Thermaestro's own came after it
-    then = replace(now, settled_at=max(now.settled_at, at))
-    if owed is None:
+    then = replace(now, current_from=max(now.current_from, event.over.shows))
+    if now.owed is None:
         return then
-    # A reading tells, unless both would have left the same; or unless it is Thermaestro's again
-    # though theirs may have come last (`doubtful`).
-    written_at = at if owed.written_at is None else max(owed.written_at, at)
-    owed = replace(owed, doubt=owed.doubt or same, written_at=written_at)
-    owed = replace(owed, replaced=True, vouched=False)
-    then = replace(then, owed=owed, owner=Owner.UNCLEAR)
-    return _judged(then, then.value) if then.read_since and then.value is not None else then
+    # It was under way for a while before it was over, and so may a reading be.
+    other = Other(event.value, event.over, event.over.first - 2 * ANSWERED_WITHIN)
+    return _weighed(replace(then, owed=_also(now.owed, other), owner=Owner.UNCLEAR))

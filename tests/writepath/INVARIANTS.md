@@ -122,7 +122,7 @@ It is stored like an acceptance that was heard, lasts through failed releases an
 
 ## When a reading counts
 
-"Accepted" doesn't say that the pump shows it yet. A reading taken too soon after a write can show the value from before it, and be wrong both ways: that a block never came, or that a release did nothing. **How long that lasts hasn't been measured.** Until it has, both gateways and Thermaestro's side (`shows_from`) take 10 seconds, counted from when the write was over: answered, or given up on. **A reading counts from that very microsecond on,** in both gateways, in Thermaestro's function and in the models alike; one from a microsecond before doesn't. What something else says was so *at* a moment, such as a start or a report, is another matter: only a reading from after that moment is newer. That is a requirement on the pump, not a known fact, and has to be measured before the gateway is installed.
+"Accepted" doesn't say that the pump shows it yet. A reading taken too soon after a write can show the value from before it, and be wrong both ways: that a block never came, or that a release did nothing. **How long it can last isn't known**, only that it hasn't been seen to last long. Both gateways and Thermaestro's side (`Over.applies_in`) take 10 seconds, counted from when the write was over: answered, or given up on. **A reading counts from that very microsecond on,** in both gateways, in Thermaestro's function and in the models alike; one from a microsecond before doesn't. What something else says was so *at* a moment, such as a start or a report, is another matter: only a reading from after that moment is newer. That is a requirement on the pump, not a known fact: measurements say how it has been, and prove no upper bound.
 
 | | A reading from before that |
 |---|---|
@@ -136,7 +136,18 @@ The last row errs on the side of not writing over anyone, as decided for ordinar
 
 **Whether a reading counts is settled by when it was asked for,** never by what has happened since. So the gateway keeps what it knows of others' writes for as long as the reading that is out may not show them, also when something else is written meanwhile.
 
-**Whose write came last is judged by when each was over,** and not by which was learned of first. One with no time counts from 5 seconds after it was told, and then the 10: until then, nothing read says that Thermaestro's value is back. Thermaestro's function takes that time in one form only, worked out by `shows_from`, and refuses a write without it.
+**When a write was over, and what follows from that, are two things.** Often it is known only between which moments a write was over (`Over`): an answer that comes with no time says "by now", and nothing of how long ago. Each question takes the end that permits the least:
+
+| Question | Goes by |
+|---|---|
+| From when on must it show? | the latest it can have been over, and the 10 seconds |
+| Who came last? | Thermaestro did only if the **earliest** its own can have been over is later than the **latest** the other's can |
+| Did Thermaestro's change end? | it may have, if another value was read once its own can have shown, by the **earliest**. Then nothing is restored or released on its account |
+| What is there now? | the latest reading, if it is from after all must show |
+
+**Two rules hold over all of that,** and are tried as such (`histories.py`): a time that is missing never adds to what may be done; and the order in which the same things are learned makes no difference to it. So a reading that says nothing of now isn't thrown away: what it says of then is kept, for as long as it may matter.
+
+`Over` checks itself as it is made, so none of them says something that can't be. An event with a bare number for a time, or with none, is refused.
 
 ## Who restores, and when
 
@@ -199,13 +210,13 @@ Agreement between code and model says nothing of what neither has. This is what 
 | Several values of Thermaestro's on one register, with an entry each | **excluded**: one value | represented: two, and a step between |
 | Sibling entries with different fates; triggered one after another | **excluded** | represented |
 | The count of entries, not saying which is missing | represented, with another register's entry | represented for one register; another's is left out |
-| A report without a time | simplified: no times at all | **excluded**; in `test_core_registers.py` |
+| A report, an answer or a write without a time | simplified: no times at all | represented for a report after the gateway has lost power; else **excluded**. In `timed.py` and `histories.py` |
 | Someone else's change, at the display or through the gateway | represented, once or twice; not told of | represented, once, and twice from two of the states in `FROM`; told of or not |
 | The same number set by someone else | represented; what can't be told apart is listed | the same, by cause |
 | A person's requests, and their word that all is well | represented | represented: one request |
 | A person's word that a value is Thermaestro's | **excluded** | represented, **assumed true** of what they were shown |
 | A person takes time to answer, and something changes meanwhile | **excluded** | represented |
-| The same evidence, learned in another order | **excluded** | represented with `stamps` for a report and the readings around it; else **excluded**. `test_core_registers.py` tries every order of a person's word with readings, answers and reports, and of one's own write with someone else's, and compares |
+| The same evidence, learned in another order | **excluded** | represented with `stamps` for a report and the readings around it; else **excluded**. in `histories.py`, for every small history. `test_core_registers.py` tries every order of a person's word with readings, answers and reports |
 | Why something is restored, and to what | **excluded** | represented: a stop and the minimum temperature |
 | Requests that make no sense | **excluded** | represented: wrong targets, no reason, wrong kind |
 | Which reading counts, by when it was taken | simplified: read when nothing is under way | simplified: before or after the last word, no more. To the microsecond: in `timed.py` |
@@ -235,6 +246,25 @@ The models above have an order of events and no times. `timed.py` has the times,
 - **In order:** what is written elsewhere while a reading is out, for each register, limit and moment; another value read at each of the three moments, then the former one, in every order of learning.
 - **The C++ gateway** is given the same steps. What the Python one holds after each is in `testvectors/failsafe-runs.txt`, and the C++ one has to have the same. A test holds the file to the Python code.
 - **It leaves out** restarts, a failing storage, a person, Thermaestro coming back to a gateway that is restoring, and more than one value of Thermaestro's: the others have those.
+
+## Every small history
+
+`histories.py` has neither a gateway nor chance. A history is a few facts, each with the moment it was so: Thermaestro's own change, others' writes, readings. The function learns them **in every order there is**, and **with each choice of times left out**. Three things have to hold:
+
+- what may be done in the end is the same in every order;
+- with a time left out, nothing is permitted that isn't with it;
+- with one change of Thermaestro's, it is what `right` says. That knows what was so, and nothing of how the function goes about it. Where a time was left out it tries each moment that can have been, and permits only what all of them do.
+
+| | In every test run, all of them | At night |
+|---|---|---|
+| From one change | up to one write by others and one reading, or two readings: 2,280 histories | all 26,730 with a write and two readings, or two writes and a reading |
+| After more: a second change, a new session before or after the answer, a restoration, each thing the gateway can report with and without its time | up to one write and one reading: 4,800 | all 19,680 with two readings, or two writes and a reading; every fifth of the 60,480 with a write and two readings |
+
+The values are Thermaestro's own, the one to restore, another, and a second of Thermaestro's. The moments are those at each limit, a microsecond to either side of it, and some between.
+
+- **What isn't kept changes nothing:** the function drops evidence that can't matter any more. The same histories are tried with nothing dropped, and compared.
+- **Planted faults are found** among those of every test run: that the latest a write can have been over is taken for when it was; that a reading from before all shows is passed over; and two more of each kind.
+- **It leaves out** four facts or more beside Thermaestro's own, a person's word, what the gateway itself does, and whatever the last column doesn't name.
 
 ## What each promise rests on
 
@@ -267,11 +297,11 @@ For the correction, not for today's write path, which breaks them in the ways `k
 
 Two different things, and a report has to give both: **what a model has** (above), and **how much of that was tried**.
 
-- **All of it:** every state there is within the bounds a test names: how many values, changes by others and requests by a person. `delivery.py` with one change by others and two datagrams under way, more at night. `loop.py` with one value: nobody else, a block, and a gateway that restores nothing; at night with someone else or a person.
+- **All of it:** every state there is within the bounds a test names: how many values, changes by others and requests by a person; and every small history, as its table says. `delivery.py` with one change by others and two datagrams under way, more at night. `loop.py` with one value: nobody else, a block, and a gateway that restores nothing; at night with someone else or a person.
 - **As far as named:** two values, steps, a block with two values, and a person who takes their time, the nearest states first. Nothing is said of what is further away.
 - **From where it matters** (`FROM` in `test_writepath_loop.py`): the same, but starting from states many steps in: two values where either may be there, a person being asked or having said, a release that wasn't done, Thermaestro's or the gateway's; Thermaestro back while the pump has the gateway's write; a write of the gateway's that waits; an acceptance the gateway never heard, and one that someone has written after; a value that doesn't show yet; a gateway that lost power, or can't read what it had. This goes further along those ways than a search from the start, and no further beside them.
 - **A sample:** what it all comes to in the end is tried from every so-manyth state.
-- **That a fault would be found** is tried by planting some: rules left out of `delivery.py`, and faults in `learn` and in the gateway for `loop.py`, `joint.py` and `timed.py`.
+- **That a fault would be found** is tried by planting some: rules left out of `delivery.py`, and faults in `learn` and in the gateway for `loop.py`, `joint.py`, `timed.py` and `histories.py`.
 
 ## What no rule prevents
 

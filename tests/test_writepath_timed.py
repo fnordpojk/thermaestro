@@ -4,6 +4,7 @@ told of with no time. And each fault of that kind, planted, is found."""
 
 import os
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from itertools import permutations, product
 from pathlib import Path
 
@@ -96,7 +97,7 @@ def test_from_the_same_microsecond_on_another_value_ends_it_for_both(
     for order in permutations(news):
         timed = run(steps, block_=True)
         for what in order:
-            timed.take(Step(timed.now, "learns", what))  # judged after each
+            timed.take(Step(timed.now, "learns", what, value=1))  # judged after each
         thermaestro = timed._allowed(r.Reason.MINIMUM, r.By.RELEASE)
         gone = timed.gone
         timed.take(Step(gone, "nothing"))
@@ -129,7 +130,8 @@ def test_others_writes_with_no_time_in_any_order(theirs: int, timed_too: bool, l
             timed = run(steps, block_=True)
             for what in order:
                 timed.now = told + 1 if what == wrote else at + 1  # when that is told of
-                timed.take(Step(timed.now, "learns", what, value=int(timed_too)))
+                timed_now = timed_too or what != wrote
+                timed.take(Step(timed.now, "learns", what, value=int(timed_now)))
 
 
 # --- Any of them ------------------------------------------------------------------------------
@@ -170,32 +172,52 @@ def forgets_by_the_time(m: pytest.MonkeyPatch) -> None:
 
 def told_is_over(m: pytest.MonkeyPatch) -> None:
     """A write at no known time shows from when it was told of."""
-    real = r.shows_from
-
-    def shows(over: float | None, told: float, applies_in: float) -> r.Shows:
-        return r.Shows(told) if over is None else real(over, told, applies_in)
-
-    m.setattr(r, "shows_from", shows)
+    real = r.when_over
+    m.setattr(
+        r,
+        "when_over",
+        lambda at, told, late: real(told, told, 0) if at is None else real(at, told, late),
+    )
 
 
 def told_is_over_and_it_shows_later(m: pytest.MonkeyPatch) -> None:
-    real = r.shows_from
+    real = r.when_over
     m.setattr(
         r,
-        "shows_from",
-        lambda over, told, applies_in: real(told if over is None else over, told, applies_in),
+        "when_over",
+        lambda at, told, applies_in: real(told if at is None else at, told, applies_in),
     )
+
+
+def at_the_latest(m: pytest.MonkeyPatch) -> None:
+    """Of a write at no known time, the latest it can have been over is taken for when it was."""
+    real = r.when_over
+
+    def over(at: float | None, told: float, applies_in: float) -> r.Over:
+        return replace(out := real(at, told, applies_in), first=out.last)
+
+    m.setattr(r, "when_over", over)
+
+
+def too_old_says_nothing(m: pytest.MonkeyPatch) -> None:
+    """A reading from before all that was sent must have shown is passed over."""
+    real = r._read
+
+    def read(now: r.Record, value: r.Value, at: float) -> r.Record:
+        return now if at < now.current_from else real(now, value, at)
+
+    m.setattr(r, "_read", read)
 
 
 def only_after_it(m: pytest.MonkeyPatch) -> None:
     """Thermaestro has no reading count that was taken at the very time."""
-    real = r.shows_from
-    m.setattr(r, "shows_from", lambda *of: r.Shows(r._just_after(real(*of))))
+    real = r.when_over
+    m.setattr(r, "when_over", lambda at, told, applies_in: real(at, told, applies_in + 1e-6))
 
 
 def before_it_too(m: pytest.MonkeyPatch) -> None:
-    real = r.shows_from
-    m.setattr(r, "shows_from", lambda *of: r.Shows(r._micro(real(*of) - 1e-6)))
+    real = r.when_over
+    m.setattr(r, "when_over", lambda at, told, applies_in: real(at, told, applies_in - 1e-6))
 
 
 def only_after_it_for_the_gateway(m: pytest.MonkeyPatch) -> None:
@@ -210,6 +232,8 @@ FAULTS: dict[Callable[[pytest.MonkeyPatch], None], str] = {
     forgets_by_the_time: "the gateway writes on a reading that may not show",
     told_is_over: "Thermaestro releases",
     told_is_over_and_it_shows_later: "Thermaestro releases",
+    at_the_latest: "Thermaestro re",
+    too_old_says_nothing: "Thermaestro releases",
     only_after_it: "Thermaestro leaves",
     before_it_too: "Thermaestro re",
     before_it_too_for_the_gateway: "the gateway writes",

@@ -172,7 +172,7 @@ def test_which_of_two_entries_is_gone_isnt_known(asks: str) -> None:
     after = core.comes(Rules(), 0, Told(armed=1))
     assert after.there == 0
     assert not after._replace(read=OURS).may_restore(Rules())
-    assert after.reads(Rules(), OURS).ask
+    assert after.reads(Rules(), OURS).unsure
 
 
 def test_only_the_word_and_what_it_knows_reach_what_it_decides() -> None:

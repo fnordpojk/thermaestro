@@ -811,7 +811,7 @@ def test_a_block_is_released_without_a_person_wherever_it_is_known_to_be_activat
         if end.whose == "Thermaestro's":
             assert end.record.ask, (w, end)
             assert end.record.owed is not None
-            assert not end.record.owed.activated, (w, end)
+            assert not end.record.owed.releasable, (w, end)
             left += 1
     assert left  # killed before the word on it came, with an entry gone: only a person knows
 
@@ -858,7 +858,8 @@ def its_own_accepted_is_there(now: Record, event: Event) -> Record:
     sent = now.delivery
     accepted = isinstance(event, Answered) and event.word is Word.ACCEPTED
     if accepted and sent is not None and sent.by is By.SETTING and then.owed:
-        return replace(then, owed=replace(then.owed, ours=frozenset({sent.value})))
+        its_own = tuple(c for c in then.owed.changes if c.value == sent.value)
+        return replace(then, owed=replace(then.owed, changes=its_own))
     return then
 
 
@@ -903,7 +904,7 @@ def releases_at_any_time(now: Record, event: Event) -> Record:
 
 def arms_on_an_old_reading(now: Record, event: Event) -> Record:
     if isinstance(event, Arming) and now.owed is None and now.delivery is None:
-        now = replace(now, value=event.restore, read_at=1.0, settled_at=0.0)
+        now = replace(now, value=event.restore, read_at=1.0, current_from=0.0)
     return learn(now, event)
 
 
@@ -919,7 +920,11 @@ def forgets_when_it_was_replaced(now: Record, event: Event) -> Record:
     then = learn(now, event)
     if then.owed is None:
         return then
-    return replace(then, owed=replace(then.owed, another_at=float("-inf")))
+    under_way = [c.value for c in then.owed.changes if c.over is None]
+    if not under_way:
+        return then
+    reads = tuple(x for x in then.owed.reads if x[0] in under_way)
+    return replace(then, owed=replace(then.owed, reads=reads))
 
 
 def a_word_is_of_whatever_is_there(now: Record, event: Event) -> Record:
@@ -927,7 +932,9 @@ def a_word_is_of_whatever_is_there(now: Record, event: Event) -> Record:
     if isinstance(event, r.Vouched) and now.owed is not None:
         then = learn(now, event)
         assert then.owed is not None
-        return replace(then, owed=replace(then.owed, ours=now.owed.ours))
+        (its,) = then.owed.changes
+        every = tuple(replace(its, value=value) for value in now.owed.ours)
+        return replace(then, owed=replace(then.owed, changes=every))
     return learn(now, event)
 
 
@@ -943,7 +950,8 @@ def a_value_gone_clears_the_others(now: Record, event: Event) -> Record:
     """That the gateway found one of Thermaestro's values gone, taken to say that another is its."""
     then = learn(now, event)
     if isinstance(event, r.Reported) and event.outcome is Outcome.SKIPPED and then.owed:
-        return replace(then, owed=replace(then.owed, expected=None))
+        left = tuple(c for c in then.owed.changes if not c.gone)
+        return replace(then, owed=replace(then.owed, changes=left))
     return then
 
 
@@ -1015,15 +1023,15 @@ def test_that_a_block_isnt_released_is_found_too() -> None:
         record=Record(
             owner=r.Owner.UNCLEAR,
             owed=r.Obligation(
-                *("offset", frozenset({FIRST}), FOUND, r.Owner.AS_FOUND),
+                "offset",
+                (r.Change(FIRST, -0.25, r.Over(0, 0, 0), accepted=True),),
+                *(FOUND, r.Owner.AS_FOUND),
                 block=True,
                 due=frozenset({Reason.MINIMUM}),
-                activated=True,
-                since=0.0,
             ),
             entries=(r.Held(1, FIRST, FOUND),),
             ask=True,
-            settled_at=0.0,
+            current_from=0.0,
         ),
         holds=FIRST,
         whose="Thermaestro's",

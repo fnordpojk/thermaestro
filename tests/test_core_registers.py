@@ -35,6 +35,7 @@ from thermaestro.core.registers import (
     Known,
     NotDue,
     Outcome,
+    Over,
     Owner,
     Phase,
     Read,
@@ -52,7 +53,7 @@ from thermaestro.core.registers import (
     Word,
     Written,
     learn,
-    shows_from,
+    when_over,
 )
 
 FOUND, OURS, SECOND, THEIRS, PERSONS = -4, -2, 0, 1, 3
@@ -255,25 +256,27 @@ def as_record(core: model.Core, shown: r.Value | None = None) -> Record:
     held = Held(1, model.OURS, model.FOUND, There.REPORTED if core.reported else there)
     owed = None
     if core.owed:
-        ours = frozenset[r.Value]({model.OURS})
-        owed = r.Obligation("offset", ours, model.FOUND, Owner.AS_FOUND, doubt=core.back)
+        its = r.Change(model.OURS, 0, r.Over(0.5, 0.5, 0), accepted=True)
+        since = (r.Other(model.FOUND, r.Over(0.6, 0.6, 0), 0),) if core.back else ()
+        owed = r.Obligation("offset", (its,), model.FOUND, Owner.AS_FOUND, others=since)
     return Record(
         owner=Owner.UNCLEAR if core.ask else Owner.AS_FOUND,
         delivery=None if out is None else r.Delivery("x", BY[out], out, handed_over=True),
         owed=owed,
         entries=(held,) if core.armed or core.reported else (),
-        ask=core.ask,
+        ask=core.ask or core.unsure,
+        again=core.ask,
         said=core.said,
         said_of=shown,
         said_at=2 if shown is None else 4,
         read_at=1,
-        settled_at=2,
+        current_from=2,
     )
 
 
 def told_apart(record: Record) -> tuple[Any, ...]:
     """What both say, and no more."""
-    doubt = record.owed is not None and record.owed.doubt
+    doubt = record.owed is not None and record.owed.doubtful
     out = record.delivery and record.delivery.value
     there = tuple(held.there for held in record.entries)
     owed = record.owed is not None and bool(record.owed.ours)
@@ -910,7 +913,7 @@ def test_another_value_learned_of_late_ends_the_first_change_while_a_second_is_u
 @pytest.mark.parametrize(("over", "since"), [(3, 13), (None, 22)])
 def test_from_when_on_a_write_shows(over: float | None, since: float) -> None:
     """Told of at 7. Where nobody knows when it was over, the device may have it yet."""
-    assert shows_from(over, 7, 10) == since
+    assert when_over(over, 7, 10).shows == since
 
 
 @pytest.mark.parametrize("since", [20, 1_798_000_000])
@@ -920,8 +923,9 @@ def test_the_same_microsecond_is_the_same_however_it_is_summed(since: int) -> No
     for n in range(0, 2_000_000, 997):
         at = since * 1_000_000 + n  # in microseconds
         read, over, told = at / 1e6, (at - 10_000_000) / 1e6, (at - 15_000_000) / 1e6
-        assert shows_from(over, told, 10) == shows_from(None, told, 10) == read
-        now = after(*CHANGING, Answered("a", Word.ACCEPTED, shows_from(over, told, 10)))
+        shown = (when_over(over, told, 10), when_over(None, told, 10))
+        assert {x.shows for x in shown} == {read}
+        now = after(*CHANGING, Answered("a", Word.ACCEPTED, when_over(over, told, 10)))
         assert learn(now, Read(OURS, read)).read_since
         assert not learn(now, Read(OURS, (at - 1) / 1e6)).read_since
         started = learn(now, Started(read))
@@ -1242,6 +1246,18 @@ def test_nor_does_it_last_past_a_change_of_thermaestros_own() -> None:
     assert now.owed.ours == {SECOND}
 
 
+def test_an_entry_armed_again_for_a_release_answers_no_question() -> None:
+    """After a new session the gateway hasn't said that it was there. It may have restored the
+    block, and someone set the same one since."""
+    now = after(*BLOCK, Reconnected(4), Read(OURS, 5))
+    assert now.ask
+    now = after(Due(Reason.MINIMUM), *armed(1, OURS), Read(OURS, 6), start=now)
+    assert now.any(There.ARMED)
+    assert now.ask
+    assert not refused(now, Reserved("z", By.RELEASE, FOUND))  # that waits for no person
+    assert not restorable(after(NotDue(Reason.MINIMUM), start=now))
+
+
 def test_a_request_never_handed_over_changed_nothing() -> None:
     now = after(*CHANGING[:4], Answered("a", Word.NOT_SENT, shows(2)))
     assert (now.owed, now.closed) == (None, Closed.UNCHANGED)
@@ -1277,7 +1293,7 @@ def test_whatever_comes_nothing_is_forgotten() -> None:
                 was: float | None = at - rng.choice((0, 0, 0, 1.5, 3.5))
                 if isinstance(event, Reported | Written):
                     was = rng.choice((None, was))
-                timed = {"at": was} if isinstance(event, Read) else {"shows": shows(was, at)}
+                timed = {"at": was} if isinstance(event, Read) else {"over": shows(was, at)}
                 event = replace(event, **timed)
             if isinstance(event, Started | AllArmed | Reconnected):
                 event = replace(event, at=at)
@@ -1304,7 +1320,7 @@ def test_whatever_comes_nothing_is_forgotten() -> None:
 
 LAG = 10.0
 """How long the device may take to apply what it has accepted."""
-OVER = shows_from(2, 2, LAG)
+OVER = when_over(2, 2, LAG)
 
 
 @pytest.mark.parametrize("theirs", [THEIRS, FOUND, OURS, None])
@@ -1313,7 +1329,7 @@ def test_a_write_at_no_known_time_never_leaves_what_is_there_thermaestros(
     theirs: int | None, read_at: float
 ) -> None:
     """Told of at 5, so it may be over at 10, and show at 20. Whatever is learned first."""
-    untimed = Written(theirs, shows_from(None, 5, LAG))
+    untimed = Written(theirs, when_over(None, 5, LAG))
     told: tuple[Event, ...] = (Answered("a", Word.ACCEPTED, OVER), untimed, Read(OURS, read_at))
     for events in permutations(told):
         now = after(*CHANGING, *events)
@@ -1323,8 +1339,8 @@ def test_a_write_at_no_known_time_never_leaves_what_is_there_thermaestros(
 
 
 def test_nor_where_others_writes_are_told_of_with_their_time_as_well() -> None:
-    untimed = Written(THEIRS, shows_from(None, 5, LAG))
-    timed = Written(SECOND, shows_from(1, 5, LAG))  # before its own
+    untimed = Written(THEIRS, when_over(None, 5, LAG))
+    timed = Written(SECOND, when_over(1, 5, LAG))  # before its own
     told: tuple[Event, ...] = (
         *(Answered("a", Word.ACCEPTED, OVER), untimed, timed),
         *(Read(OURS, 13.5), Read(OURS, 29)),
@@ -1347,8 +1363,8 @@ def test_nor_where_others_writes_are_told_of_with_their_time_as_well() -> None:
 def test_no_other_time_is_taken_for_when_a_write_shows(
     make: Callable[[Any], Event], at: Any
 ) -> None:
-    """Not when it was over, nor when it was told of, nor none."""
-    with pytest.raises(TypeError, match="shows_from"):
+    """No bare number, which doesn't say how early it may have been; nor none."""
+    with pytest.raises(TypeError, match="what `Over` says"):
         make(at)
 
 
@@ -1359,8 +1375,8 @@ def test_no_other_time_is_taken_for_when_a_write_shows(
 def test_nor_is_one_made_of_what_is_no_time(
     over: float | None, told: float, applies_in: float
 ) -> None:
-    with pytest.raises(ValueError, match="from when on"):
-        shows_from(over, told, applies_in)
+    with pytest.raises(ValueError, match=r"when was it over|before it can have"):
+        when_over(over, told, applies_in)
 
 
 @pytest.mark.parametrize("off", [-1e-6, 0, 1e-6])
@@ -1369,7 +1385,7 @@ def test_another_value_ends_a_change_from_the_very_microsecond_it_shows(
     off: float, epoch: int
 ) -> None:
     """And its own found there again is someone else's then."""
-    shown = shows_from(epoch + 2.3, epoch + 2.3, LAG)
+    shown = when_over(epoch + 2.3, epoch + 2.3, LAG)
     block = BLOCK[:-1]
     for other, again in ((THEIRS, 1), (FOUND, 1)):
         told: tuple[Event, ...] = (
@@ -1389,3 +1405,73 @@ def test_what_was_read_at_the_moment_of_a_start_was_read_before_it(missed: Any) 
     now = after(*CHANGED, Reconnected(4), missed(7))
     assert not after(Read(OURS, 7), start=now).read_since
     assert after(Read(OURS, 7 + 1e-6), start=now).read_since
+
+
+# --- What each question goes by ---------------------------------------------------------------
+
+UNHEARD = (*BLOCK[:-1], RuledOut("a", shows(2)))
+"""The block may have been activated. Nobody heard."""
+NEEDED = Due(Reason.MINIMUM)
+
+
+@pytest.mark.parametrize(("over", "known"), [(6, False), (14.9, False), (15, True), (16, True)])
+def test_a_reading_shows_an_activation_only_from_before_anyone_elses_write_began(
+    over: float, known: bool
+) -> None:
+    """Read at 5. A write that was over within 10 seconds of that may have been under way."""
+    told: tuple[Event, ...] = (Read(OURS, 5), Written(THEIRS, shows(over)), Read(OURS, 20))
+    for events in permutations(told):
+        assert after(*UNHEARD, *events, NEEDED).protective == known, events
+
+
+def test_the_first_of_several_writes_decides_that() -> None:
+    told: tuple[Event, ...] = tuple(Written(THEIRS, shows(at)) for at in (12, 30, 40))
+    for events in permutations((*told, Read(OURS, 5))):
+        assert not after(*UNHEARD, *events, NEEDED).protective, events
+
+
+def test_and_the_first_time_that_something_was_missed() -> None:
+    missed = after(*UNHEARD, Reconnected(4), Read(OURS, 5), Reconnected(7), Read(OURS, 8), NEEDED)
+    assert not missed.protective
+    assert after(*UNHEARD, Read(OURS, 3), Reconnected(4), NEEDED).protective
+
+
+def test_what_shows_only_after_what_a_person_was_shown_may_be_someone_elses() -> None:
+    """It was over before that reading, and needn't have shown in it."""
+    asked = after(*BLOCK[:-1], RuledOut("a", shows(2)), Written(THEIRS, shows(3)), Read(OURS, 20))
+    now = after(Vouched(OURS, 20), Written(THEIRS, when_over(15, 15, LAG)), start=asked)
+    assert after(Read(OURS, 25), start=now).ask
+
+
+def test_their_word_on_whose_it_is_answers_what_was_missed_before_it() -> None:
+    now = after(*UNHEARD, Reconnected(4), Read(OURS, 5))
+    assert now.ask
+    now = after(Vouched(OURS, 5), *armed(1, OURS), *armed(2, SECOND), start=now)
+    again = Reserved("c", By.SETTING, SECOND, "block", block=True)
+    now = after(*sent(again, Answered("c", Word.ACCEPTED, shows(7))), Read(SECOND, 8), start=now)
+    assert (now.ask, now.owner) == (False, Owner.THERMAESTRO)
+
+
+def test_a_write_that_only_one_of_two_changes_followed_holds_no_release_back() -> None:
+    """It had shown by the time the second change was decided on."""
+    again = Reserved("c", By.SETTING, SECOND, "block", block=True)
+    second = (*armed(2, SECOND), *sent(again, Answered("c", Word.ACCEPTED, shows(10))))
+    now = after(*BLOCK, Read(OURS, 8), *second, Written(THEIRS, shows(5)), NEEDED)
+    assert not now.read_since
+    assert not refused(now, Reserved("z", By.RELEASE, FOUND))
+
+
+def test_a_report_says_by_when_its_own_was_over_and_not_since_when() -> None:
+    """Something else was read there before the gateway looked: it may have ended by then."""
+    way = (Read(FOUND, 1), *armed(1, OURS), *armed(2, SECOND), *BLOCK[3:-1])
+    skipped = Reported(2, Outcome.SKIPPED, shows(30))
+    for events in permutations((Read(THEIRS, 15), Read(OURS, 45))):
+        assert not after(*way, *events, skipped, NEEDED).protective
+    assert after(*way, skipped, Read(OURS, 45), NEEDED).protective
+
+
+@pytest.mark.parametrize("first", [3, float("nan"), float("inf")])
+def test_nothing_was_over_before_it_can_have_been(first: float) -> None:
+    with pytest.raises(ValueError, match="before it can have been"):
+        Over(first, 2, LAG)
+    assert Over(2, 2, LAG).may_show == Over(float("-inf"), 2, LAG).shows == 12

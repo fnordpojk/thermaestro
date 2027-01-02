@@ -26,7 +26,7 @@ from thermaestro.core.registers import (
     Waits,
     Word,
     learn,
-    shows_from,
+    when_over,
 )
 
 FIRST, SECOND = 0xFFFE, 0  # -2 and 0, as the register has them
@@ -258,7 +258,7 @@ class Block:
     def hears(self, said: p.Triggered, at_us: int) -> None:
         outcome = OUTCOMES[p.TriggeredOutcome(said.outcome)]
         over = said.triggered_us / S if said.triggered_us else None
-        at = shows_from(over, at_us / S, SHOWS_US / S)
+        at = when_over(over, at_us / S, SHOWS_US / S)
         self.record = after(self.record, r.Reported(said.entry, outcome, at))
 
     def acknowledges(self, client: Client, at_us: int) -> None:
@@ -350,7 +350,7 @@ def test_what_is_read_before_its_release_can_show_permits_none(
         assert isinstance(said, p.Triggered)
         assert said.triggered_us == 0
         from_then = 402 + (DEFAULT_ANSWER_TIMEOUT_US + SHOWS_US) / S
-        event = r.Reported(0, Outcome.UNVERIFIED, shows_from(None, 402, SHOWS_US / S))
+        event = r.Reported(0, Outcome.UNVERIFIED, when_over(None, 402, SHOWS_US / S))
         both.record = after(both.record, event)
     else:
         client = both.comes_back(now_us)

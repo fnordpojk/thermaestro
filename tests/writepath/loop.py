@@ -26,6 +26,7 @@ from thermaestro.core.registers import (
     Armed,
     Arming,
     By,
+    Change,
     Closed,
     Confirmed,
     Disarmed,
@@ -33,7 +34,10 @@ from thermaestro.core.registers import (
     Due,
     Event,
     HandedOver,
+    Obligation,
+    Other,
     Outcome,
+    Over,
     Owner,
     Read,
     Reason,
@@ -44,6 +48,7 @@ from thermaestro.core.registers import (
     RuledOut,
     Started,
     Unlisted,
+    Value,
     Vouched,
     Word,
     Written,
@@ -61,6 +66,8 @@ NUMBER = {FIRST: 1, SECOND: 2, BETWEEN: 3}
 NOW = 2.0
 AT = (NOW, 0.8, 0.5)
 """When it was, if since then nothing was read; something; or a value not of Thermaestro's."""
+WRITTEN = 0.88
+"""Or nothing was read, but something was written."""
 BEFORE = -1.0
 """When a reading was taken that is from before what the device had accepted by then can show."""
 SHOWN = (1.0, 0.5, 0.0)
@@ -133,7 +140,7 @@ class Late(NamedTuple):
 
 
 class World(NamedTuple):
-    record: Record = Record(settled_at=0.0)
+    record: Record = Record(current_from=0.0)
     """What is stored, and what a Thermaestro that is there knows: the same here."""
     alive: bool = True
     linked: bool = True
@@ -271,10 +278,15 @@ class Rules:
         """Thermaestro learns this."""
         record = w.record
         for event in events:
+            before = record
+            if isinstance(event, Written | Reported) and event.over.first > LONG_AGO:
+                before = _long_before(record, event.over.first)
+            learned = self.learn(before, event)
+            if learned == before:  # it knew that
+                learned = before = record
             # Its own that the device has yet to do is there from when on it can't but show.
             lags = self.lags and not (w.late is not None and w.late.its_own)
-            before = record
-            record = _compressed(self.learn(record, event), lags, answered=w.answer is not None)
+            record = _compressed(learned, lags, answered=w.answer is not None)
             closed = record.closed is Closed.CONFIRMED and before.closed is not Closed.CONFIRMED
             # What may stay is what they were shown. Of anything else, they said nothing.
             if closed and w.whose == "Thermaestro's" and record.said_of in (None, w.holds):
@@ -587,7 +599,9 @@ class Rules:
                     "hears its answer",
                     self.told(
                         heard,
-                        Answered("x", word, shows(AT[max(earlier, 1) if written else earlier])),
+                        Answered(
+                            "x", word, shows(WRITTEN if written and not earlier else AT[earlier])
+                        ),
                     ),
                 )
             else:
@@ -637,7 +651,8 @@ class Rules:
                 untold = w.untold - {e.value} if outcome is Outcome.SKIPPED else frozenset[int]()
                 skipped = outcome is Outcome.SKIPPED and len(self.values) == 1
                 heard = w._replace(untold=untold, ended=w.ended or skipped)
-                report = Reported(e.id, outcome, shows(AT[max(e.earlier, 0)], NOW))
+                at = None if e.earlier == UNDATED else AT[e.earlier]
+                report = Reported(e.id, outcome, shows(at, NOW))
                 learned = self.told(_told(heard) if e.written or e.done else heard, report)
                 if learned.record != record:  # or it had heard it before
                     yield f"hears the report of {e.id}", learned
@@ -815,27 +830,137 @@ def _why(w: World, why: str) -> Late | None:
 
 def _compressed(record: Record, lags: bool = False, *, answered: bool = False) -> Record:
     """Its times, with only what came first left of them, and without what is only shown."""
-    settled = record.settled_at
+    settled = record.current_from
     owner = Owner.UNCLEAR if record.owner is Owner.UNCLEAR else Owner.AS_FOUND
-    owed = record.owed and replace(record.owed, was=Owner.AS_FOUND, accepted=False)
-    if owed is not None and owed.since != float("inf"):
-        # Each reading here is taken later than that, but for one taken `BEFORE`: then it is later
-        # only than what was so before the last that was settled.
-        since = 2 * BEFORE if lags and owed.since < settled else 0.0
-        owed = replace(owed, since=since, another_at=float("-inf"))
-    elif owed is not None and owed.another_at != float("-inf"):
-        owed = replace(owed, another_at=0.75)
-    if owed is not None:
-        written_at = owed.written_at
-        if owed.since != float("inf"):  # all that is told of from here on comes after its own
-            written_at = 0.0 if owed.doubtful and not owed.doubt else None
-        elif written_at == NOW:  # after the answer to its own, which it hasn't heard; or before
-            written_at = 0.9 if answered else 0.6
-        owed = replace(owed, own_at=float("-inf"), written_at=written_at)
-    record = replace(record, owner=owner, owed=owed, settled_at=0.0)
-    if record.read_at is None or record.read_at <= settled:
+    counts = record.read_at is not None and record.read_at > settled
+    now = record.value if counts else None
+    sent = record.delivery
+    until = float("inf")
+    if sent and sent.by not in (By.SETTING, By.STEP) and sent.after > float("-inf"):
+        until = sent.after  # with no such time, all that was read was read before it was sent
+    if counts and sent is None and record.read_at is not None:
+        until = record.read_at - 1e-6  # what that one is the first to show, it shows alone
+    owed = record.owed and _plain(record.owed, settled, now, until, lags=lags, answered=answered)
+    sent = record.delivery and replace(record.delivery, after=0.7)
+    record = replace(record, owner=owner, owed=owed, delivery=sent, current_from=0.0)
+    if not counts:
         return replace(record, value=None, read_at=None, value_since=None)
     return replace(record, read_at=1.0, value_since=1.0)
+
+
+def _long_before(record: Record, at: float) -> Record:
+    """Whatever was before someone else wrote, or the gateway did, was long before: no reading was
+    under way as they did. What may come of one that was, `timed.py` and `histories.py` try."""
+
+    def then(x: float) -> float:
+        return x - 20 if x < at else x
+
+    def over(x: Over) -> Over:
+        return Over(then(x.first), then(x.last), 0)
+
+    owed, sent = record.owed, record.delivery
+    if owed is not None:
+        owed = replace(
+            owed,
+            changes=tuple(
+                replace(c, after=then(c.after), over=c.over and over(c.over)) for c in owed.changes
+            ),
+            others=tuple(replace(x, over=over(x.over), after=then(x.after)) for x in owed.others),
+            reads=tuple((value, then(x)) for value, x in owed.reads),
+            missed_at=owed.missed_at if owed.missed_at is None else then(owed.missed_at),
+        )
+    return replace(
+        record,
+        owed=owed,
+        delivery=sent and replace(sent, after=then(sent.after)),
+        current_from=then(record.current_from),
+        read_at=record.read_at if record.read_at is None else then(record.read_at),
+        value_since=record.value_since if record.value_since is None else then(record.value_since),
+        said_at=then(record.said_at),
+    )
+
+
+LONG_AGO = -9.0
+SINCE_READ = 0.9
+SOMETHING = "another"
+
+
+def _at(at: float) -> Over:
+    return Over(at, at, 0)
+
+
+def _plain(
+    owed: Obligation,
+    settled: float,
+    now: Value | None,
+    until: float,
+    *,
+    lags: bool,
+    answered: bool,
+) -> Obligation:
+    """The least evidence from which the same follows, now and whatever comes. Each reading here is
+    taken later than what is over, but for one taken `BEFORE`: then it is later only than what was
+    so before the last that was settled. `until`: when it was read before the request that is under
+    way, which may replace it."""
+    live = [c for c in owed.changes if not c.gone]
+    # One that is gone says only that it came after another.
+    kept = [c for c in owed.changes if not c.gone or (c.accepted and live)] or owed.changes[:1]
+    changes, others, reads = list[Change](), set[Other](), set[tuple[Value, float]]()
+    for n, change in enumerate(kept):
+        if change.over is None:
+            changes.append(Change(change.value, n / 2 - 0.25))
+            its = [x[1] for x in owed.reads if x[0] == change.value and x[1] > change.after]
+            own = max(its, default=float("-inf"))
+            another = [x for x in owed.reads if x[0] != change.value and x[1] > change.after]
+            value, at = max(another, key=lambda x: x[1], default=(0, float("-inf")))
+            if another:
+                reads.add((value if value in owed.ours else SOMETHING, 0.75))
+            if own > at:  # and since then something may have been written, or missed
+                reads.add((change.value, 1.0 if now == change.value else 0.85))
+            for other in owed.since(change):
+                # After the answer to its own, which it hasn't heard; or before.
+                told = other.over.last
+                told = told if told in (0.6, 0.9) else 0.9 if answered else 0.6
+                same = other.value is None or other.value == change.value
+                others.add(Other(None if same else SOMETHING, _at(told), LONG_AGO))
+            continue
+        t = n / 2 + (2 * BEFORE if lags and change.over.shows < settled else 0.0)
+        if change.gone:
+            changes.append(Change(FIRST, t - 0.25, _at(t), accepted=True, gone=True))
+            continue
+        # Read to be activated, it counts only once what was missed turns out to be nothing.
+        seen = replace(owed, missed_at=None)
+        before = replace(seen, reads=tuple(x for x in owed.reads if x[1] <= until))
+        shown = not change.accepted and before.activated(change)
+        if shown:
+            reads.add((change.value, t + 0.02))
+        elif not change.accepted and seen.activated(change):
+            reads.add((change.value, 1.0 if now == change.value else 0.85))
+        over, rest = _at(t), [c.value for c in live if c is not change]
+        if owed.may_have_ended(change) and rest:
+            reads.add((rest[0], t - n / 2 + 0.55 + n / 100))
+        elif owed.may_have_ended(change):  # or not: nobody can tell
+            over = Over(t, t + 0.04, 0)
+            reads.add((SOMETHING, t + 0.02))
+        changes.append(Change(change.value, t - 0.25, over, accepted=change.accepted))
+        doubts = owed.doubts(change)
+        if doubts or any(not other.doubts for other in owed.since(change)):
+            others.add(Other(None, _at(t + 0.1), t + 0.05 if shown else t - 0.25, doubts))
+        elif owed.unseen(change):
+            others.add(Other(SOMETHING, _at(t - 0.1), t - 0.25))
+    if now is not None and now in owed.ours:
+        reads.add((now, 1.0))
+    # Something was missed: after they were read to be activated, or before.
+    sure = all(c.accepted or owed.activated(c) for c in owed.changes)
+    return replace(
+        owed,
+        was=Owner.AS_FOUND,
+        accepted=False,
+        changes=tuple(changes),
+        others=tuple(sorted(others, key=str)),
+        reads=tuple(sorted(reads, key=str)),
+        missed_at=None if owed.missed_at is None else SINCE_READ if sure else LONG_AGO,
+    )
 
 
 def _entry(

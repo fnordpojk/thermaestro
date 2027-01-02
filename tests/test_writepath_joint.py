@@ -136,8 +136,8 @@ def never_by_a_reading(m: pytest.MonkeyPatch) -> None:
 def told_is_enough(m: pytest.MonkeyPatch) -> None:
     """What Thermaestro is told of is taken to show at once."""
     m.setattr(
-        "writepath.joint.shows_from",
-        lambda over, told, _: r.Shows(told if over is None else over),
+        "writepath.joint.when_over",
+        lambda at, told, _: r.when_over(told if at is None else at, told, 0),
     )
 
 
@@ -147,7 +147,7 @@ def needs_no_reading(m: pytest.MonkeyPatch) -> None:
     def learned(now: r.Record, event: r.Event) -> r.Record:
         then = real(now, event)
         if isinstance(event, r.Acknowledged) and then.owed is not None:
-            return replace(then, owed=replace(then.owed, replaced=False))
+            return replace(then, owed=replace(then.owed, others=()))
         return then
 
     m.setattr("writepath.joint.learn", learned)

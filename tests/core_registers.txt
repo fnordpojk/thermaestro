@@ -179,7 +179,7 @@ reserved: as found a- owed:standing [1 armed]
     reads ours: as found a- owed:standing [1 armed] *
     reads the second: as found a- owed:standing [1 armed] *
     reads theirs: as found a- owed:standing [1 armed] *
-    reads old: as found a- owed:standing [1 armed] *
+    reads old: -
     written: unclear a- owed:standing? [1 armed]
     ours written, no time: unclear a- owed:standing? [1 armed]
     written, no time: unclear a- owed:standing? [1 armed]
@@ -227,7 +227,7 @@ outstanding: as found a owed:standing [1 armed]
     reads ours: as found a owed:standing [1 armed] *
     reads the second: as found a owed:standing [1 armed] *
     reads theirs: as found a owed:standing [1 armed] *
-    reads old: as found a owed:standing [1 armed] *
+    reads old: -
     written: unclear a owed:standing? [1 armed]
     ours written, no time: unclear a owed:standing? [1 armed]
     written, no time: unclear a owed:standing? [1 armed]
@@ -508,7 +508,7 @@ accepted back: Thermaestro's owed:due? [1 armed]
     acknowledged: REFUSED, there was no report
     acknowledged, armed yet: REFUSED, there was no report
     gateway restored: Thermaestro's owed:due? [1 reported]
-    gateway skipped: Thermaestro's owed:due?[] [1 reported]
+    gateway skipped: Thermaestro's owed:due[] [1 reported]
     gateway unclear: unclear owed:due? [1 reported] ask
     gateway unverified: unclear owed:due? [1 reported] ask
     reads found: as found [1 armed] (read as restored)
@@ -988,7 +988,7 @@ a person's over a change: Thermaestro's owed:standing? [1 armed]
     acknowledged: REFUSED, there was no report
     acknowledged, armed yet: REFUSED, there was no report
     gateway restored: Thermaestro's owed:standing? [1 reported]
-    gateway skipped: Thermaestro's owed:standing?[] [1 reported]
+    gateway skipped: Thermaestro's owed:standing[] [1 reported]
     gateway unclear: unclear owed:standing? [1 reported] ask
     gateway unverified: unclear owed:standing? [1 reported] ask
     reads found: as found [1 armed] (read as restored)
