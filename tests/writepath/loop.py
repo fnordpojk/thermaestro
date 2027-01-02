@@ -840,7 +840,10 @@ def _compressed(record: Record, lags: bool = False, *, answered: bool = False) -
         until = sent.after  # with no such time, all that was read was read before it was sent
     if counts and sent is None and record.read_at is not None:
         until = record.read_at - 1e-6  # what that one is the first to show, it shows alone
-    owed = record.owed and _plain(record.owed, settled, now, until, lags=lags, answered=answered)
+    read_at = float("-inf") if record.read_at is None else record.read_at
+    owed = record.owed and _plain(
+        record.owed, settled, now, read_at, until, lags=lags, answered=answered
+    )
     sent = record.delivery and replace(record.delivery, after=0.7)
     record = replace(record, owner=owner, owed=owed, delivery=sent, current_from=0.0)
     if not counts:
@@ -893,6 +896,7 @@ def _plain(
     owed: Obligation,
     settled: float,
     now: Value | None,
+    read_at: float,
     until: float,
     *,
     lags: bool,
@@ -908,7 +912,9 @@ def _plain(
     changes, others, reads = list[Change](), set[Other](), set[tuple[Value, float]]()
     for n, change in enumerate(kept):
         if change.over is None:
-            changes.append(Change(change.value, n / 2 - 0.25))
+            # What it rests on, as long as nothing was read since, isn't from after it.
+            rests = now is not None and change.after >= read_at
+            changes.append(Change(change.value, 1.0 if rests else n / 2 - 0.25))
             its = [x[1] for x in owed.reads if x[0] == change.value and x[1] > change.after]
             own = max(its, default=float("-inf"))
             another = [x for x in owed.reads if x[0] != change.value and x[1] > change.after]
@@ -932,10 +938,12 @@ def _plain(
         seen = replace(owed, missed_at=None)
         before = replace(seen, reads=tuple(x for x in owed.reads if x[1] <= until))
         shown = not change.accepted and before.activated(change)
+        after = t + 0.05 if shown else t - 0.25
         if shown:
             reads.add((change.value, t + 0.02))
         elif not change.accepted and seen.activated(change):
             reads.add((change.value, 1.0 if now == change.value else 0.85))
+            after = 0.87 if now is None else after
         over, rest = _at(t), [c.value for c in live if c is not change]
         if owed.may_have_ended(change) and rest:
             reads.add((rest[0], t - n / 2 + 0.55 + n / 100))
@@ -945,7 +953,7 @@ def _plain(
         changes.append(Change(change.value, t - 0.25, over, accepted=change.accepted))
         doubts = owed.doubts(change)
         if doubts or any(not other.doubts for other in owed.since(change)):
-            others.add(Other(None, _at(t + 0.1), t + 0.05 if shown else t - 0.25, doubts))
+            others.add(Other(None, _at(t + 0.1), after, doubts))
         elif owed.unseen(change):
             others.add(Other(SOMETHING, _at(t - 0.1), t - 0.25))
     if now is not None and now in owed.ours:
