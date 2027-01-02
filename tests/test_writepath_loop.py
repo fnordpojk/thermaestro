@@ -72,6 +72,8 @@ MISTAKEN = {"a block released that Thermaestro never activated"}
 KNOWN = BY_GATEWAY | BY_THERMAESTRO | {"changed again by Thermaestro: the same number"}
 """Someone sets the very number of Thermaestro's, and nothing that anyone was told tells the two
 apart."""
+REPLACED = {"restored by the gateway: what someone else had replaced"}
+"""Accepted: once Thermaestro is gone, there is nobody to ask."""
 CROSSED = {"changed before the device had done what it had accepted"}
 """In those seconds: nobody can know, and nobody can stop what the device has accepted."""
 
@@ -81,7 +83,7 @@ WHOLE: dict[str, tuple[dict[str, Any], set[str]]] = {
     "a gateway that restores nothing": ({"values": ONE, "guarded": False}, BY_THERMAESTRO),
 }
 WIDER: dict[str, tuple[dict[str, Any], set[str]]] = {
-    "someone else": ({"persons": 0, "values": ONE}, BY_GATEWAY | BY_THERMAESTRO),
+    "someone else": ({"persons": 0, "values": ONE}, BY_GATEWAY | BY_THERMAESTRO | REPLACED),
     "a person": ({"others": 0, "values": ONE}, set()),
     "nobody else, and it is done later": (
         {"others": 0, "persons": 0, "values": ONE, "lags": True},
@@ -93,7 +95,7 @@ WIDER: dict[str, tuple[dict[str, Any], set[str]]] = {
     ),
 }
 
-ALLOWED = KNOWN | RELEASED | MISTAKEN | OWNS | INFERRED | CROSSED
+ALLOWED = KNOWN | RELEASED | MISTAKEN | OWNS | INFERRED | CROSSED | REPLACED
 
 UNPROTECTED = {UNKEPT, UNSTORED, NOT_BACK, UNHEARD, EMPTIED, LEFT}
 UNPROTECTED_BLOCK = {UNSTORED, EMPTIED, LEFT}
@@ -466,6 +468,68 @@ def test_a_release_that_isnt_needed_now_isnt_accepted() -> None:
             rules._may_send(needed._replace(due=due), event)
     with pytest.raises(Wrong):
         Rules(others=1, persons=0, values=ONE)._may_send(needed, event)
+
+
+# --- What another program wrote right before its own ------------------------------------------
+
+WROTE = f"someone writes {THEIRS} through the route, kept=True"
+BEFORE_ITS_OWN = (*CHANGE, WROTE, DOES, "hears its answer", "reads it")
+STOP = "it is due: Thermaestro stops"
+REPLACED_IN: dict[str, dict[str, Any]] = {
+    "a setting": {**TWO_VALUES, "values": ONE, "others": 2},
+    "a block": {**BLOCK, "others": 2},
+}
+
+
+@pytest.mark.parametrize("name", REPLACED_IN)
+def test_thermaestro_asks_what_to_restore_and_the_gateway_alone_restores_it(name: str) -> None:
+    rules = Rules(**REPLACED_IN[name])
+    there = follow(rules, *BEFORE_ITS_OWN)
+    assert (there.holds, there.whose, there.record.ask) == (FIRST, "Thermaestro's", True)
+    due = follow(rules, STOP, start=there)
+    assert not [n for part in rules.steps(due) for n, _ in part if n == RESTORES[-1]]
+    if name == "a block":
+        assert follow(rules, *RELEASE, start=there).coming == (FOUND, By.RELEASE)
+    assert not rules.unknowable
+    assert alone(rules, follow(rules, "killed", start=there)).holds == FOUND
+    assert rules.unknowable == REPLACED
+
+
+@pytest.mark.parametrize(
+    "then",
+    [
+        (f"someone writes {THEIRS} through the route, kept=False",),
+        (f"someone sets {THEIRS}", "reads it", SOMEONES),
+    ],
+    ids=["another wrote since", "another was read since"],
+)
+def test_but_not_once_it_cant_go_by_its_own_last_write(then: tuple[str, ...]) -> None:
+    """The nearest neighbors: for an ordinary setting the gateway leaves them alone, and one that
+    remembers nothing is found."""
+    bounds = {**REPLACED_IN["a setting"], "others": 3}
+    way = (*BEFORE_ITS_OWN, *then, "killed")
+    rules = Rules(**bounds)
+    assert alone(rules, follow(rules, *way)).holds == FIRST
+    forgets = Rules(**bounds, remembers=False)
+    with pytest.raises(Wrong, match="written over by the gateway"):
+        alone(forgets, follow(forgets, *way))
+
+
+def test_nor_by_thermaestro_which_is_found() -> None:
+    """It goes only by who came last, and that was Thermaestro."""
+
+    def forgets(now: Record, event: Event) -> Record:
+        then = learn(now, event)
+        if then.owed is None or not then.owed.outdated:
+            return then
+        then = replace(then, owed=replace(then.owed, outdated=False))
+        asks = then.ask and then.owed is not None and then.owed.doubtful
+        return replace(then, ask=asks, owner=then.owner if asks else r.Owner.THERMAESTRO)
+
+    for bounds in REPLACED_IN.values():
+        rules = Rules(forgets, **bounds)
+        found = explore(rules, 200_000, all_of_it=False, start=follow(rules, *CHANGE))
+        assert "restored to what someone else had replaced" in found.broken
 
 
 # --- A release that is lost ---------------------------------------------------------------

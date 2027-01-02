@@ -313,3 +313,42 @@ def test_what_the_other_gateway_is_given_is_what_this_one_does() -> None:
     if to := os.environ.get("RUNS_TO"):
         Path(to).write_text(runs())
     assert RUNS.read_text() == runs()
+
+
+# --- What another program wrote right before Thermaestro's own --------------------------------
+
+
+@pytest.mark.parametrize("block_", [False, True])
+@pytest.mark.parametrize("timed", [0, 1])
+def test_thermaestro_asks_what_to_restore_and_the_gateway_alone_restores_it(
+    block_: bool, timed: int
+) -> None:
+    """Both through the gateway's own code: another program's write, and then Thermaestro's, sent
+    before it was told of that. In every order in which it learns of them."""
+    steps = [
+        Step(S + 1, "writes", "rig", BLOCK, ELSE),
+        Step(2 * S, "answers", value=1, shows=2 * S),
+        Step(2 * S + 1, "writes", "own", BLOCK, BLOCKED),
+        Step(3 * S, "answers", value=1, shows=3 * S),
+        Step(30 * S, "asks", "own", BLOCK),
+        Step(31 * S, "says", "", BLOCK, shows=31 * S),
+    ]
+    for order in permutations(("answer", f"write {S + 1}", f"reading {30 * S}")):
+        one = t.Timed(block_=block_)
+        for step in steps:
+            one.take(step)
+        for who in order:
+            one.take(Step(one.now, "learns", who, value=timed if who.startswith("write") else 1))
+        assert not one._allowed(r.Reason.STOP, r.By.RESTORE)
+        # Told of with no time, it may show only after that reading: another is to be taken.
+        one.take(Step(60 * S, "asks", "own", BLOCK))
+        one.take(Step(61 * S, "says", "", BLOCK, shows=61 * S))
+        one.take(Step(one.now, "learns", f"reading {60 * S}"))
+        assert one.record.ask, order
+        assert not one._allowed(r.Reason.STOP, r.By.RESTORE)
+        assert one._allowed(r.Reason.MINIMUM, r.By.RELEASE) == block_
+        for what in ("gateway asks", "says", "gateway writes"):
+            at = max(one.now, one.gone) + S
+            one.take(Step(at, what, "", BLOCK if what == "says" else 0, shows=at))
+            assert one.steps[-1].what == what
+        assert one.over  # it wrote, and nothing is broken by that

@@ -384,7 +384,7 @@ def known(record: Record) -> dict[str, object]:
         "values to restore": owed and owed.ours,
         "value to restore it to": owed and owed.restore,
         "knowledge of the activation": owed and [c.value for c in owed.releasable],
-        "doubt": owed and (owed.doubtful, owed.due),
+        "doubt": owed and (owed.doubtful, owed.outdated, owed.due),
     }
 
 

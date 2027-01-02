@@ -165,8 +165,9 @@ def _at(facts: tuple[Fact, ...]) -> Right:
         and last.value == OURS
         and all(_from(last.at, f.at + LAG) for f in (own, *writes))
     )
+    # Another value, though its own came after it, is theirs to have back: nobody has read it.
     its_own = not writes or (
-        accepted and all(f.at < own.at - MICRO / 2 and f.value != OURS for f in writes)
+        accepted and all(f.at < own.at - MICRO / 2 and f.value == FOUND for f in writes)
     )
     activated = accepted or any(all(at <= f.at for f in writes) for at in ours)
     seen = [f.at for f in reads if f.value == OURS]

@@ -171,7 +171,20 @@ def what_ended_it_is_dropped(m: pytest.MonkeyPatch) -> None:
     m.setattr(r, "_pruned", pruned)
 
 
+def what_came_before_its_own_is_nothing(m: pytest.MonkeyPatch) -> None:
+    """Thermaestro came last, so what it had read before is restored, whatever was written since."""
+    real = r._weighed
+
+    def weighed(now: Record) -> Record:
+        return real(
+            now if now.owed is None else replace(now, owed=replace(now.owed, outdated=False))
+        )
+
+    m.setattr(r, "_weighed", weighed)
+
+
 FAULTS: tuple[Callable[[pytest.MonkeyPatch], None], ...] = (
+    what_came_before_its_own_is_nothing,
     at_the_latest,
     too_old_says_nothing,
     who_came_last_by_the_latest,

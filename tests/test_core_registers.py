@@ -846,20 +846,24 @@ def test_someone_elses_write_during_ones_own_is_unclear() -> None:
     both = after(*CHANGING, Written(OURS, shows(2)), Written(THEIRS, shows(2.5)), accepted)
     assert learn(both, Read(OURS, 4)).ask
     now = after(*CHANGING, Written(THEIRS, shows(2)), accepted)
-    assert restorable(learn(now, Read(OURS, 4)))
+    assert learn(now, Read(OURS, 4)).ask  # its own, and theirs may be the one to restore
     assert learn(now, Read(THEIRS, 4)).closed is Closed.THEIRS
+    now = after(*CHANGING, Written(FOUND, shows(2)), accepted)
+    assert restorable(learn(now, Read(OURS, 4)))
 
 
 @pytest.mark.parametrize("word", [Word.ACCEPTED, None])
 @pytest.mark.parametrize("theirs_at", [4, 5, 6, None])
+@pytest.mark.parametrize("theirs", [THEIRS, FOUND])
 def test_whose_came_last_is_judged_by_when_and_not_by_what_was_learned_first(
-    word: Word | None, theirs_at: float | None
+    word: Word | None, theirs_at: float | None, theirs: int
 ) -> None:
     """Thermaestro's number is read after someone wrote another: it is its own only if that is known
-    to have been accepted after theirs. Else someone may have set it since."""
+    to have been accepted after theirs. Else someone may have set it since. And it is restored only
+    if what they wrote is what is to be restored anyway."""
     over: Event = RuledOut("a", shows(5)) if word is None else Answered("a", word, shows(5))
-    known = word is Word.ACCEPTED and theirs_at == 4
-    for events in permutations((over, Written(THEIRS, shows(theirs_at, 2)), Read(OURS, 8))):
+    known = word is Word.ACCEPTED and theirs_at == 4 and theirs == FOUND
+    for events in permutations((over, Written(theirs, shows(theirs_at, 2)), Read(OURS, 8))):
         now = after(*CHANGING, *events)
         assert (now.ask, restorable(now)) == (not known, known), events
 
@@ -897,7 +901,8 @@ def test_one_over_in_the_same_microsecond_as_its_own_may_have_come_last(
     """Told of only once a later session has read it again."""
     now = after(*CHANGED, Reconnected(4), AllArmed(4), Read(OURS, 5))
     assert restorable(now)
-    now = learn(now, Written(THEIRS, shows(at)))
+    assert learn(now, Written(THEIRS, shows(at))).ask
+    now = learn(now, Written(FOUND, shows(at)))
     assert (now.ask, restorable(now)) == (not known, known)
 
 
@@ -959,7 +964,8 @@ def test_someone_elses_write_wants_a_new_reading_and_ends_nothing(
 def test_a_write_told_of_late_counts_by_when_it_was() -> None:
     """Told of once Thermaestro's own has been accepted and read."""
     now = after(*CHANGING, Answered("a", Word.ACCEPTED, shows(3)), Read(OURS, 4))
-    assert learn(now, Written(THEIRS, shows(2))) == now  # its own came after that
+    assert learn(now, Written(FOUND, shows(2))) == now  # its own came after that
+    assert learn(now, Written(THEIRS, shows(2))).ask  # so did it here: and theirs is lost
     same = learn(now, Written(OURS, shows(2)))
     assert same.ask
     assert not restorable(same)
@@ -1475,3 +1481,76 @@ def test_nothing_was_over_before_it_can_have_been(first: float) -> None:
     with pytest.raises(ValueError, match="before it can have been"):
         Over(first, 2, LAG)
     assert Over(2, 2, LAG).may_show == Over(float("-inf"), 2, LAG).shows == 12
+
+
+# --- What another program wrote right before Thermaestro's own ------------------------------------
+
+
+@pytest.mark.parametrize("block", [False, True])
+@pytest.mark.parametrize("theirs", [THEIRS, None])
+@pytest.mark.parametrize("timed", [False, True])
+def test_what_someone_wrote_before_its_own_change_is_a_persons_to_decide(
+    block: bool, theirs: int | None, timed: bool
+) -> None:
+    """Thermaestro came last, for certain. What it read before is no longer what to restore, and
+    nobody has read what is. Released for the household's sake, a block waits for none of that."""
+    change = Reserved("a", By.SETTING, OURS, "x", block=block)
+    begun = (Read(FOUND, 1), *armed(1, OURS), *sent(change))
+    gone = (Disarming(1), Disarmed(1))
+    told: tuple[Event, ...] = (
+        Written(theirs, shows(2 if timed else None, 2)),
+        Answered("a", Word.ACCEPTED, shows(9)),
+        Read(OURS, 12),
+    )
+    for events in permutations(told):
+        now = after(*begun, *events)
+        assert (now.ask, now.owner) == (True, Owner.UNCLEAR), events
+        for reason in Reason:
+            assert refused(after(Due(reason), start=now), Reserved("z", By.RESTORE, FOUND))
+            needed = after(Due(reason), start=now)
+            released = not refused(needed, Reserved("z", By.RELEASE, FOUND))
+            # Of a write that says no value, nobody knows that it didn't set the block itself.
+            assert released == (block and reason in r.PROTECTIVE), (events, reason)
+        for later in (Read(OURS, 13), Reconnected(13)):
+            assert after(later, start=now).ask
+        later_on = after(Reconnected(13), AllArmed(14), Read(OURS, 15), start=now)
+        assert later_on.ask
+        assert refused(now, Reserved("c", By.SETTING, SECOND, "x", block=block))
+        assert restorable(after(Vouched(OURS, 12), start=now))  # they say so, of that value
+        assert after(Confirmed(OURS, 12), *gone, start=now).closed is Closed.CONFIRMED
+
+
+@pytest.mark.parametrize(("over", "asks"), [(1 - 1e-6, False), (1, False), (1 + 1e-6, True)])
+def test_but_not_where_what_is_to_be_restored_was_read_after_it(over: float, asks: bool) -> None:
+    """That reading shows it: whatever they wrote, this was there then."""
+    told: tuple[Event, ...] = (
+        Written(THEIRS, shows(over)),
+        Answered("a", Word.ACCEPTED, shows(3)),
+        Read(OURS, 4),
+    )
+    for events in permutations(told):
+        now = after(*CHANGING, *events)
+        assert (now.ask, restorable(now)) == (asks, not asks), events
+
+
+def test_nor_where_it_is_read_to_be_restored_already() -> None:
+    now = after(*CHANGED, Written(THEIRS, shows(1.5)))
+    assert now.ask
+    assert after(Read(FOUND, 5), start=now).closed is Closed.VERIFIED
+    assert after(Read(THEIRS, 5), start=now).closed is Closed.THEIRS
+
+
+def test_one_of_several_that_wrote_something_else_is_enough() -> None:
+    told = (Written(THEIRS, shows(1.5)), Written(FOUND, shows(1.7)))
+    for events in permutations(told):
+        assert after(*CHANGED, *events).ask, events
+
+
+def test_a_persons_word_on_what_to_restore_is_asked_for_once() -> None:
+    """Nor is it asked for again once that write is told of anew, which they knew of."""
+    again = (Reconnected(6), AllArmed(7), Read(OURS, 8))
+    theirs = Written(THEIRS, shows(1.5))
+    now = after(*CHANGED, theirs, Vouched(OURS, 3))
+    assert restorable(after(*again, start=now))
+    assert restorable(after(theirs, *again, start=now))
+    assert after(Written(THEIRS, shows(5)), *again, start=now).ask

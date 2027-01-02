@@ -183,9 +183,10 @@ class Told:
             return False
         if not self.wrote:
             return True
-        # Its own has to have come after each, for certain, and they have to differ.
+        # Its own has to have come after each, for certain, and they may have set only what is to
+        # be restored: else that isn't it any more.
         known = self.own.word is Word.ACCEPTED
-        return known and all(over < own_over and w.value != BLOCKED for w, over, _ in self.wrote)
+        return known and all(over < own_over and w.value == FREE for w, over, _ in self.wrote)
 
     def _may_release(self, own_over: int) -> bool:
         if self.own is None or self.own.over is None or not self.own.counts:

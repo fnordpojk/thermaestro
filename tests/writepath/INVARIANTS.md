@@ -94,6 +94,12 @@ A change made at the device's own display **between the gateway's own reading an
 - **It holds only where nobody could have known.** The gateway restores nothing unless the last write it passed on to the register was a request of the entry's own client, of the entry's value, **and the pump has stated no other value since, to anyone.** Tested in both gateways. One that doesn't look at both isn't covered.
 - `loop.py` names each way it comes about, and the tests hold those names to a list.
 
+**Another program's write right before Thermaestro's own isn't restored by the gateway alone.** Thermaestro reads 45, another program sets 50 through the gateway, and Thermaestro's own 15, sent before it was told of that, is accepted after it. By I6 the 50 is the one to restore, and nobody has read it. So **Thermaestro restores neither: it asks a person,** and the setting stays as it is until they answer; a release for protection doesn't wait for that. But if Thermaestro is gone for the timeout there is nobody to ask, and **the gateway restores the 45.** The household has accepted that, and nothing wider.
+
+- **It holds only for the gateway alone, and only where it goes by Thermaestro's own write as the last one:** nothing else was passed on since, and the pump has stated no other value. Its nearest neighbors are left alone: another write since, or another value read since. Of a block, its own rule below holds. Tested in both gateways.
+- `loop.py` names it by itself, and finds a function that goes only by who came last. What is told of once the restoration is on its way is the exception at the display's: nobody can know it then.
+- The other choice was to leave Thermaestro's value until Thermaestro is back.
+
 **The gateway passes on a write that replaces Thermaestro's value, loses power before it has stored that, and someone sets Thermaestro's number then.** It is restored as if it were Thermaestro's. The household has accepted this as well, and nothing wider.
 
 - **It holds only for a gateway that stores it at once,** and tries again every 10 seconds where that failed; and only if no other value was read since. Tested in both gateways. Usually storing takes a moment; while the gateway's storage fails, it lasts until that works again.
@@ -144,16 +150,11 @@ The last row errs on the side of not writing over anyone, as decided for ordinar
 | Who came last? | Thermaestro did only if the **earliest** its own can have been over is later than the **latest** the other's can |
 | Did Thermaestro's change end? | it may have, if another value was read once its own can have shown, by the **earliest**. Then nothing is restored or released on its account |
 | What is there now? | the latest reading, if it is from after all must show |
+| Is what was read before still what to restore? | not if anyone has written something else since, and that reading needn't have shown it, by the **latest** it can have been over. Then a person is asked, though Thermaestro came last for certain |
 
 **Two rules hold over all of that,** and are tried as such (`histories.py`): a time that is missing never adds to what may be done; and the order in which the same things are learned makes no difference to it. So a reading that says nothing of now isn't thrown away: what it says of then is kept, for as long as it may matter.
 
 `Over` checks itself as it is made, so none of them says something that can't be. An event with a bare number for a time, or with none, is refused.
-
-## Open: another program's write right before Thermaestro's own
-
-Thermaestro reads 45. Another program sets 50 through the gateway. Thermaestro's own 15, sent before it was told of that, is accepted after it. It is told of both, and later restores 45.
-
-**I6 says otherwise:** the latest reliably established value is the one to restore, and that is 50. `learn` restores the 45 all the same, and so does a gateway left alone. Tests in `test_core_registers.py` say so on purpose, and the judges of `loop.py`, `timed.py` and `histories.py` permit it. It is no accepted exception. **It is an open defect until it is decided** whether a person is asked instead.
 
 ## Who restores, and when
 
@@ -241,7 +242,7 @@ Agreement between code and model says nothing of what neither has. This is what 
 - **At random,** from a seed: 400 runs of 30 steps in every test run, thirty thousand at night.
 - **Planted faults** show that a difference would be found: among them a report timed when the pump took the write, and a reading that counts at once.
 
-It isn't in it: a gateway that can't read what it had stored, a write by someone else while the gateway's is late, and Thermaestro hearing that an earlier request is over while the gateway is at an entry. Nor is any time but before and after: that is the next one's.
+It isn't in it: a gateway that can't read what it had stored, a write by someone else while Thermaestro's own request is under way (in `timed.py`), a write by someone else while the gateway's is late, and Thermaestro hearing that an earlier request is over while the gateway is at an entry. Nor is any time but before and after: that is the next one's.
 
 ## By the clock
 
@@ -269,7 +270,7 @@ The models above have an order of events and no times. `timed.py` has the times,
 The values are Thermaestro's own, the one to restore, another, and a second of Thermaestro's. The moments are those at each limit, a microsecond to either side of it, and some between.
 
 - **What isn't kept changes nothing:** the function drops evidence that can't matter any more. The same histories are tried with nothing dropped, and compared.
-- **Planted faults are found** among those of every test run: that the latest a write can have been over is taken for when it was; that a reading from before all shows is passed over; and two more of each kind.
+- **Planted faults are found** among those of every test run: that the latest a write can have been over is taken for when it was; that a reading from before all shows is passed over; two more of each kind; and that what was read before is restored because Thermaestro came last.
 - **It leaves out** four facts or more beside Thermaestro's own, a person's word, what the gateway itself does, and whatever the last column doesn't name.
 
 ## What each promise rests on

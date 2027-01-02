@@ -189,6 +189,9 @@ class World(NamedTuple):
     """Of a block: Thermaestro's values that the gateway didn't hear accepted, and that the pump
     said were there once that write could show, before any other write and any other value, with
     nothing else stated since."""
+    outdated: bool = False
+    """Someone has written something else through the route since Thermaestro read what it is to
+    restore, which it was told: that is theirs to have back."""
     unread: bool = False
     """Of a block: a write that wasn't to activate it has been passed on, and Thermaestro has read
     nothing that says what came of it."""
@@ -534,6 +537,11 @@ class Rules:
         after that one it can only have failed to store by losing power. And of a block, the same as
         it heard the pump accept from Thermaestro, or say was there once Thermaestro's write could
         show and before any other, with nothing else stated since."""
+        goes_by = w.proof == e.value or (self.releases and e.value in w.known | w.inferred)
+        if w.outdated and w.holds != e.restore:
+            if not goes_by:
+                raise Wrong("somebody's value written over by the gateway")
+            self.unknowable.add("restored by the gateway: what someone else had replaced")
         if w.whose != "Thermaestro's":
             if w.proof == e.value:
                 lost = "it lost power before storing its write"
@@ -571,6 +579,8 @@ class Rules:
                     seen = changed if kept else w._replace(others=w.others + 1)
                     seen = self._passed(seen._replace(untold=frozenset()), None)
                     seen = seen._replace(answer=w.answer and (*w.answer[:2], True))
+                    another = w.record.owed is not None and value != w.base[0]
+                    seen = seen._replace(outdated=w.outdated or (kept and another))
                     name = f"someone writes {value} through the route, {kept=}"
                     yield name, self.told(seen, Written(value, shows(NOW)))
 
@@ -679,7 +689,7 @@ class Rules:
         yield from self._tries("a person says all is well", w, Confirmed(value, at))
         if whose == "Thermaestro's":
             if at == SHOWN[0]:  # else more has been learned since than they were shown
-                w = w._replace(untold=frozenset({value}), ended=False)
+                w = w._replace(untold=frozenset({value}), ended=False, outdated=False)
             yield from self._tries("a person says it is Thermaestro's", w, Vouched(value, at))
 
     def _tries(self, name: str, w: World, *events: Event) -> Iterator[Step]:
@@ -767,6 +777,9 @@ class Rules:
             raise Wrong("sent while another request may still arrive")
         if w.linked and any(e.state in BUSY for e in w.entries):
             raise Wrong("sent while the gateway is restoring it")
+        # By what it had been told as it sent this: what comes after that, nobody can know.
+        if w.outdated and event.by in (By.RESTORE, By.STEP) and w.holds != w.base[0]:
+            raise Wrong("restored to what someone else had replaced")
         if event.by in (By.RESTORE, By.RELEASE):
             if not w.due:
                 raise Wrong("restored for no reason")
@@ -963,6 +976,7 @@ def _plain(
     return replace(
         owed,
         was=Owner.AS_FOUND,
+        found_at=LONG_AGO,
         accepted=False,
         changes=tuple(changes),
         others=tuple(sorted(others, key=str)),

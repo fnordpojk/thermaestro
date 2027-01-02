@@ -41,6 +41,16 @@ def write(value: int, register: int = OFFSET, id: int = 50) -> p.Request:
     )
 
 
+def read(register: int = OFFSET, id: int = 51) -> p.Request:
+    return p.Request(
+        address=nibe.MODBUS40,
+        token=nibe.READ_TOKEN,
+        flags=p.RequestFlag.EXPECT_ANSWER,
+        frame=nibe.read_request(register),
+        id=id,
+    )
+
+
 def armed(path: Path | None = None) -> tuple[Control, Client, Pump]:
     """Thermaestro's entry is armed, and its change isn't sent yet."""
     control = make(path)
@@ -122,6 +132,22 @@ def test_nor_what_another_program_has_sent(value: int, plain: bool) -> None:
         sent(Client(control, B, 3 * S, client=RIG), pump, value, 3 * S)
     pump.registers[OFFSET] = SET
     assert came_to(control, pump) == (NO_ANSWER, SET)
+
+
+def test_what_another_program_sent_before_its_clients_is_written_over() -> None:
+    """Accepted: with its client gone, there is nobody to ask which of the two is to be restored.
+    Not where the pump has said since that something else is there."""
+    for said in (False, True):
+        control, client, pump = armed()
+        rig = Client(control, B, 2 * S, client=RIG)
+        sent(rig, pump, ANOTHER, 2 * S)
+        sent(client, pump, SET, 3 * S)
+        if said:
+            pump.registers[OFFSET] = ANOTHER
+            rig.send(read(), 20 * S)
+            pump.cycle(20 * S)
+            pump.registers[OFFSET] = SET
+        assert came_to(control, pump) == ((NO_ANSWER, SET) if said else (RESTORED, FOUND))
 
 
 def test_another_session_of_the_same_client_is_the_same() -> None:

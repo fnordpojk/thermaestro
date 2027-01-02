@@ -23,7 +23,7 @@ that, nobody can tell whose it is by now: a person is asked.
 
 **What is learned is kept as evidence, and what follows from it is worked out anew each time**
 (`_weighed`). So neither the order in which things are told, nor a time that is missing, adds to
-what may be done. Five questions are kept apart, as each takes evidence of its own:
+what may be done. Six questions are kept apart, as each takes evidence of its own:
 
 - *when can a write have been over?* Between two moments (`Over`), and any of them may be the one;
 - *when must it show?* From the latest of those on, and the device's own time (`Over.shows`);
@@ -33,6 +33,8 @@ what may be done. Five questions are kept apart, as each takes evidence of its o
 - *has Thermaestro's change ended?* It may have, if another value was read once its own can have
   shown (`Obligation.may_have_ended`), however old that reading is by now and whatever was written
   since; and it has, for certain, if that was once it must have shown;
+- *is what was there before still what to restore?* Not if anyone else has written something else
+  since that was read, though Thermaestro came last for certain (`Obligation.outdated`);
 - *what is there now?* What the latest reading says, if it was taken once all must have shown
   (`Record.current_from`). That is all this moment is for.
 
@@ -272,6 +274,11 @@ class Obligation:
     restore: Value
     was: Owner
     """Whose the value to restore is."""
+    found_at: float = float("-inf")
+    """When it was read; or what a person was shown as they said that it is to be restored."""
+    outdated: bool = False
+    """Someone else has written something else since, or that reading needn't have shown it: theirs
+    may be the one to restore, and nobody has read it. So a person is asked."""
     block: bool = False
     """It blocks something, and to restore it only releases that."""
     due: frozenset[Reason] = frozenset()
@@ -762,6 +769,7 @@ def _learned(now: Record, event: Event) -> Record:
             # Of that value, and of no other that Thermaestro has set it to.
             change = Change(value, at, Over(at, at, 0), accepted=True, said=True)
             owed = replace(now.owed, changes=(change,), vouched=True, accepted=False)
+            owed = replace(owed, found_at=at, outdated=False)
             owed = _pruned(replace(owed, missed_at=None))
             return replace(now, owed=owed, owner=Owner.THERMAESTRO, ask=False, again=False)
         case Due(reason):
@@ -881,7 +889,9 @@ def _changing(now: Record, event: Reserved) -> Record:
             raise Unlisted("that is a restoration")
     change = Change(value, now.read_at)
     if owed is None:
-        owed = Obligation(event.setting, (change,), now.value, now.owner, block=event.block)
+        owed = Obligation(
+            event.setting, (change,), now.value, now.owner, now.read_at, block=event.block
+        )
     else:
         # What a person vouched for is what was there before this.
         owed = replace(owed, changes=(*owed.changes, change), accepted=False, vouched=False)
@@ -1170,6 +1180,7 @@ def _judged(seen: Record, owed: Obligation, value: Value) -> Record:
     # That an entry has been armed since doesn't say that it was there all along.
     missed = seen.any(There.UNSURE) or owed.missed_at is not None or not covered
     unclear = owed.doubts(change) or owed.lost(change) or owed.may_have_ended(change)
+    unclear = unclear or owed.outdated
     owed = replace(owed, accepted=False)
     if seen.again or missed or unclear:
         return replace(judged, owed=owed, ask=True, owner=Owner.UNCLEAR)
@@ -1235,4 +1246,7 @@ def _written(now: Record, event: Written) -> Record:
         return then
     # It was under way for a while before it was over, and so may a reading be.
     other = Other(event.value, event.over, event.over.first - 2 * ANSWERED_WITHIN)
-    return _weighed(replace(then, owed=_also(now.owed, other), owner=Owner.UNCLEAR))
+    owed = _also(now.owed, other)
+    another = event.value != owed.restore and event.over.shows > owed.found_at
+    owed = replace(owed, outdated=owed.outdated or another)
+    return _weighed(replace(then, owed=owed, owner=Owner.UNCLEAR))
